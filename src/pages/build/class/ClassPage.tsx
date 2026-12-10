@@ -1,7 +1,8 @@
 import { Sword } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
+import { Button } from '@/components/ui/button'
 import { type CompactPane, SplitPane } from '@/components/ui/SplitPane'
 import { WorkspaceBody, WorkspacePage } from '@/components/workspace'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
@@ -40,8 +41,10 @@ import {
 import { EPIC_BOON_LEVEL } from '@/lib/character/epicBoonSlots'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { optionalClassOwner } from '@/lib/character/optionalClassFeatureIdentity'
+import { getReanimatedCompanionChoices } from '@/lib/character/tceCompanions'
 import { isWildCompanionFeature } from '@/lib/character/wildCompanion'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
+import { companionSetupPath } from '@/lib/navigation/companionNavigation'
 import { getReadinessFocus } from '@/lib/navigation/readinessFocus'
 import { NoCharCard } from '@/pages/_shared'
 import { CurrentClassChoiceModal } from '@/pages/build/class/components/CurrentClassChoiceModal'
@@ -555,6 +558,23 @@ export function BuildClassPage() {
     ],
   )
   const allSpells = spells as Spell5e[]
+  const featureTarget =
+    selectedFeature?.origin?.kind === 'declared' ? selectedFeature.origin.target : undefined
+  const companionChoices = useMemo(
+    () =>
+      calculation
+        ? getReanimatedCompanionChoices(
+            calculation.character,
+            calculation.lookups.primary.classChoiceFeatureCatalogs,
+          )
+        : [],
+    [calculation],
+  )
+  const companionChoice = companionChoices.find(
+    ({ grantTarget, setupTarget }) =>
+      featureTarget === grantTarget || featureTarget === setupTarget,
+  )
+
   if (!character) {
     return <NoCharCard icon={<Sword weight="duotone" />} noun="configure your class" />
   }
@@ -666,13 +686,19 @@ export function BuildClassPage() {
               viewingClassData={viewingClassData}
               onClearSelection={handleShowClassDetails}
               featureControl={
-                calculation &&
-                selectedFeature?.origin?.kind === 'declared' &&
-                isWildCompanionFeature(selectedFeature.origin.target) ? (
+                companionChoice ? (
+                  <Button asChild variant="outline">
+                    <Link to={companionSetupPath(character.id, companionChoice.id)}>
+                      {companionChoice.selected.length < companionChoice.required
+                        ? 'Choose companion modifications'
+                        : 'Edit companion modifications'}
+                    </Link>
+                  </Button>
+                ) : calculation && featureTarget && isWildCompanionFeature(featureTarget) ? (
                   <ClassWildCompanionForm
                     character={character}
                     calculation={calculation}
-                    target={selectedFeature.origin.target}
+                    target={featureTarget}
                   />
                 ) : undefined
               }

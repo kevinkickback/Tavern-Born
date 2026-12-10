@@ -2365,7 +2365,7 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await openRoster()
   const spellRoster = page.getByRole('list', { name: 'Companion roster' })
   const familiarCard = spellRoster.getByRole('button', {
-    name: 'Set up Find Familiar',
+    name: 'Add companion from Find Familiar',
     exact: true,
   })
   const firstRosterActions = spellRoster.getByRole('listitem')
@@ -2373,7 +2373,9 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
     firstRosterActions.nth(0).getByRole('button', { name: 'Add companion', exact: true }),
   ).toBeVisible()
   await expect(
-    firstRosterActions.nth(1).getByRole('button', { name: 'Set up Find Familiar', exact: true }),
+    firstRosterActions
+      .nth(1)
+      .getByRole('button', { name: 'Add companion from Find Familiar', exact: true }),
   ).toBeVisible()
   await expect(familiarCard).toHaveCSS('border-top-style', 'dashed')
   await expect(familiarCard.locator('img')).toHaveAttribute('src', /placeholder\.webp$/)
@@ -2492,7 +2494,10 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await battleEditor.getByRole('button', { name: 'Next', exact: true }).click()
   await battleEditor.getByRole('button', { name: 'Done', exact: true }).click()
 
-  const simulacrumCard = spellRoster.getByRole('button', { name: 'Set up Simulacrum', exact: true })
+  const simulacrumCard = spellRoster.getByRole('button', {
+    name: 'Add companion from Simulacrum',
+    exact: true,
+  })
   await simulacrumCard.click()
   const setup = page.getByRole('dialog', { name: 'Add companion' })
   await expect(setup.getByRole('combobox', { name: 'Casting source' })).toHaveCount(0)
@@ -2522,7 +2527,10 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await expect(
     spellRoster.getByRole('button', { name: 'Add companion', exact: true }),
   ).toBeFocused()
-  const summonCard = spellRoster.getByRole('button', { name: 'Set up Summon Beast', exact: true })
+  const summonCard = spellRoster.getByRole('button', {
+    name: 'Add companion from Summon Beast',
+    exact: true,
+  })
   await expect(summonCard).toHaveCount(1)
   await summonCard.press('Enter')
   await setup.getByRole('textbox', { name: 'Name', exact: true }).fill('Moon Owl')
@@ -2689,6 +2697,7 @@ test('sets up earned modifications and links familiar source rules outside trait
     'spells/spells-xphb.json',
     'generated/gendata-spell-source-lookup.json',
     'bestiary/bestiary-rhw.json',
+    'bestiary/bestiary-efa.json',
     'bestiary/bestiary-xmm.json',
   ]
   test.skip(
@@ -2726,6 +2735,9 @@ test('sets up earned modifications and links familiar source rules outside trait
         ...read('bestiary/bestiary-rhw.json').monster.filter(
           ({ name }: Creature5e) => name === 'Reanimated Companion',
         ),
+        ...read('bestiary/bestiary-efa.json').monster.filter(
+          ({ name }: Creature5e) => name === 'Steel Defender',
+        ),
         ...read('bestiary/bestiary-xmm.json').monster.filter(
           ({ name }: Creature5e) => name === 'Octopus',
         ),
@@ -2744,6 +2756,21 @@ test('sets up earned modifications and links familiar source rules outside trait
         levels: 9,
         subclass: 'Reanimator',
         subclassSource: 'RHW',
+      },
+    ],
+  })
+  const smith = makeCharacterFixture({
+    id: crypto.randomUUID(),
+    name: 'Defender Smith',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'EFA'],
+    classProgression: [
+      {
+        name: 'Artificer',
+        source: 'EFA',
+        levels: 3,
+        subclass: 'Battle Smith',
+        subclassSource: 'EFA',
       },
     ],
   })
@@ -2805,7 +2832,7 @@ test('sets up earned modifications and links familiar source rules outside trait
   await page.goto('/')
   await seedAppState(page, {
     sourcePath,
-    characters: [artificer, chainKeeper],
+    characters: [artificer, chainKeeper, smith],
     gameData: { ...gameData, lookups: undefined },
   })
   await page.reload()
@@ -2815,11 +2842,49 @@ test('sets up earned modifications and links familiar source rules outside trait
     await page.getByRole('button', { name: 'Editor', exact: true }).click()
     await page.getByRole('link', { name: 'Companions', exact: true }).click()
   }
-  await openRoster(artificer.name)
+  const overviewLink = page.getByRole('link', { name: /^Overview\b/ })
+  const buildLink = page.getByRole('link', { name: 'Build', exact: true })
+  const attention = page.getByTestId('overview-attention')
+  const reanimatedAction = page.getByRole('link', {
+    name: /^Choose Reanimated Companion modifications/,
+  })
   const roster = page.getByRole('list', { name: 'Companion roster' })
   const pending = roster.getByRole('button', { name: 'Set up Reanimated Companion', exact: true })
-  await pending.press('Enter')
   const wizard = page.getByRole('dialog', { name: 'Set up Reanimated Companion', exact: true })
+  const buildModifications = page.getByRole('link', {
+    name: 'Review Reanimated Companion modifications',
+    exact: true,
+  })
+  async function showCompanionChoice() {
+    await buildLink.click()
+    const group = page
+      .getByRole('region', { name: 'Build selections' })
+      .getByRole('button', { name: /^Features\b/ })
+    if ((await group.getAttribute('aria-expanded')) === 'false') await group.click()
+    return page.getByRole('listitem').filter({ has: buildModifications })
+  }
+
+  await openRoster(artificer.name)
+  await overviewLink.click()
+  if (!(await reanimatedAction.isVisible())) {
+    await attention.getByRole('button', { name: /^View all .* actions$/ }).click()
+  }
+  await expect(reanimatedAction).toHaveCount(1)
+  await expect(reanimatedAction).toContainText('0 of 2 required modifications selected')
+  await reanimatedAction.click()
+  await expect(wizard.getByRole('heading', { name: 'Set up Reanimated Companion' })).toBeFocused()
+  await wizard.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(pending).toBeFocused()
+
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  await page.getByRole('button', { name: /Macabre Modifications/ }).click()
+  await page.getByRole('link', { name: 'Choose companion modifications', exact: true }).click()
+  await expect(wizard).toBeVisible()
+  await wizard.getByRole('button', { name: 'Cancel', exact: true }).click()
+
+  await expect(await showCompanionChoice()).toContainText('0 / 2 selected')
+  await buildModifications.click()
+  await expect(wizard.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('')
   await wizard.getByRole('button', { name: 'Next', exact: true }).click()
   await expect(wizard.getByRole('group', { name: 'Modifications (0/2)' })).toBeFocused()
   await wizard.getByRole('checkbox', { name: 'Gaunt', exact: true }).check()
@@ -2835,15 +2900,22 @@ test('sets up earned modifications and links familiar source rules outside trait
   await expect(configured).toBeFocused()
   await expect(configured).toHaveAttribute('aria-pressed', 'true')
 
-  await roster
-    .getByRole('button', { name: 'Edit Reanimated Companion', exact: true })
-    .press('Enter')
+  await overviewLink.click()
+  if (await attention.getByRole('button', { name: /^View all .* actions$/ }).isVisible()) {
+    await attention.getByRole('button', { name: /^View all .* actions$/ }).click()
+    await expect(reanimatedAction).toHaveCount(0)
+    await page.keyboard.press('Escape')
+  }
+  await expect(reanimatedAction).toHaveCount(0)
+  await expect(await showCompanionChoice()).toContainText('2 / 2 selected')
+  await buildModifications.click()
   const edit = page.getByRole('dialog', { name: 'Edit Reanimated Companion', exact: true })
   await edit.getByRole('checkbox', { name: 'Gaunt', exact: true }).uncheck()
   await edit.getByRole('button', { name: 'Next', exact: true }).click()
   await edit.getByRole('button', { name: 'Next', exact: true }).click()
   await edit.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(pending).toBeFocused()
+  await expect(await showCompanionChoice()).toContainText('1 / 2 selected')
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
   await page.goto('/')
@@ -2860,4 +2932,13 @@ test('sets up earned modifications and links familiar source rules outside trait
   await expect(page.locator('[data-rules-preview-layer]')).toContainText(
     'You gain the service of a familiar',
   )
+  await page.goto('/')
+  await openRoster(smith.name)
+  const defender = roster.getByRole('button', { name: 'Steel Defender', exact: true })
+  await expect(defender.locator('img')).toHaveAttribute('src', /defender\.webp$/)
+  await expect(
+    roster.getByRole('button', { name: 'Set up Steel Defender', exact: true }),
+  ).toHaveCount(0)
+  await overviewLink.click()
+  await expect(reanimatedAction).toHaveCount(0)
 })

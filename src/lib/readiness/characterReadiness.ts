@@ -1,6 +1,7 @@
 import type { BuildChoice, CollectBuildChoice } from '@/lib/character/buildChoices'
 import type { Character } from '@/types/character'
 import { validateClassChoices } from './classReadiness'
+import { validateCompanionSetup } from './companionReadiness'
 import {
   validateBaseScores,
   validateEquipment,
@@ -60,6 +61,7 @@ export function getCharacterReadiness(
       ...validateSourceReferences(character, calculation),
       ...validateOriginAbilityChoices(character, calculation, collect),
       ...validateClassChoices(character, calculation, context.classChoiceCatalogs, collect),
+      ...validateCompanionSetup(calculation, collect),
       ...validateSpells(character, calculation, context.spellsByKey, collect),
     )
   }

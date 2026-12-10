@@ -15,13 +15,9 @@ import type {
   OriginSystem,
 } from '@/types/character'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
-import {
-  getClassChoiceDeclaration,
-  getClassChoiceOptionKey,
-  getFeatureOwnerKey,
-} from './classChoiceIdentity'
+import { getClassChoiceDeclaration } from './classChoiceIdentity'
 import { resolveCompanionCreature } from './companionBestiary'
-import { getChoiceCompanionIds } from './companionIdentity'
+import { companionGrantId, companionGrantKey, getChoiceCompanionIds } from './companionIdentity'
 import { getCompanionPreset } from './companionPresets'
 import { applyManualCompanionRules, companionSourceRule } from './companionRules'
 import { getCompanionSelectionStates, isRegisteredCompanionSelection } from './companionSelections'
@@ -41,7 +37,10 @@ import {
 import { getFeatureOptionSelectionStates } from './featureOptionSelections'
 import { applyManualCompanionStats, getCompanionFixedSkillTotals } from './manualCompanionStats'
 import { applyDrakeSheetRules, getRangerCompanion } from './rangerCompanion'
-import { applyReanimatedCompanionRules } from './reanimatedCompanion'
+import {
+  applyReanimatedCompanionRules,
+  getCompanionModificationProgress,
+} from './reanimatedCompanion'
 import { projectCompanionSummon } from './summonCompanionForms'
 import { getSubclassCompanions } from './tceCompanions'
 import { getWildCompanionFormId, getWildCompanionReferences } from './wildCompanion'
@@ -257,19 +256,11 @@ function getRosterRows(
     ...retainerGrants,
     ...infusionGrants,
     ...wildCompanions,
-  ].map(({ target, subclassName, subclassSource, ...row }) => {
-    const grantKey = [
-      'grant',
-      getFeatureOwnerKey(row.className, row.classSource, subclassName, subclassSource),
-      target,
-    ]
+  ].map((grant) => {
+    const { target: _target, subclassName, subclassSource, ...row } = grant
+    const grantKey = companionGrantKey(grant)
     const wildForm = 'wildForm' in row ? row.wildForm : undefined
-    const id = JSON.stringify([
-      ...grantKey,
-      wildForm
-        ? 'wild-companion-profile'
-        : getClassChoiceOptionKey({ entityType: 'creature', name: row.name, source: row.source }),
-    ])
+    const id = companionGrantId(grantKey, row, wildForm ? 'wild-companion-profile' : undefined)
     const formId = wildForm
       ? JSON.stringify([...grantKey, getWildCompanionFormId(wildForm.reference)])
       : id
@@ -378,9 +369,11 @@ export type RosterCompanion = CompanionRosterRows['managed'][number]
 
 export function needsCompanionSetup(companion: RosterCompanion) {
   if (companion.kind !== 'reference' || !companion.reanimation) return false
-  const { options, max } = companion.reanimation.rules
-  const selected = options.filter(({ name }) => companion.details?.referenceOptions?.includes(name))
-  return selected.length < Math.min(options.length, max)
+  const { selected, required } = getCompanionModificationProgress(
+    companion.reanimation.rules,
+    companion.details?.referenceOptions,
+  )
+  return selected.length < required
 }
 
 export function getWildFamiliarSetup(

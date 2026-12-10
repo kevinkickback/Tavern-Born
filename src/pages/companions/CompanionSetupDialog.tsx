@@ -1,5 +1,14 @@
 import { PencilSimple, Plus, Sword } from '@phosphor-icons/react'
-import { type FormEvent, type Ref, type RefObject, useId, useMemo, useRef, useState } from 'react'
+import {
+  type FormEvent,
+  type Ref,
+  type RefObject,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { WizardNavigation, WizardStepStatus } from '@/components/character/wizard/WizardNavigation'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
 import { SelectionModal } from '@/components/modals/SelectionModal'
@@ -84,7 +93,11 @@ import {
   readManualStatDraft,
 } from '@/lib/character/manualCompanionStats'
 import { applyDrakeSheetRules } from '@/lib/character/rangerCompanion'
-import { applyReanimatedCompanionRules } from '@/lib/character/reanimatedCompanion'
+import {
+  applyReanimatedCompanionRules,
+  changeCompanionModification,
+  getCompanionModificationProgress,
+} from '@/lib/character/reanimatedCompanion'
 import { getWildCompanionFormId, getWildCompanionFormOptions } from '@/lib/character/wildCompanion'
 import { COMPANION_PLACEHOLDER_COVER } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
@@ -167,6 +180,7 @@ export function CompanionSetupDialog({
   calculation,
   mutations,
   triggerRef,
+  openRequest,
   onCreated,
   spellOptions,
   battle,
@@ -176,6 +190,7 @@ export function CompanionSetupDialog({
   calculation: CharacterCalculationContext
   mutations: CompanionMutations
   triggerRef?: Ref<HTMLButtonElement>
+  openRequest?: () => boolean
   battle?: EditSnapshot['battle']
   onCreated?: (id: string, focusAdd?: boolean) => void
   spellOptions?: readonly CompanionSpellRoute[]
@@ -187,18 +202,19 @@ export function CompanionSetupDialog({
   const setupName = pending ? companion?.name : spellOptions?.[0]?.spell.name
   const [snapshot, setSnapshot] = useState<EditSnapshot>()
 
+  useLayoutEffect(() => {
+    if (openRequest?.()) {
+      setSnapshot({ ...mutations.begin(character, calculation), companion, spellOptions, battle })
+    }
+  }, [battle, calculation, character, companion, mutations, openRequest, spellOptions])
+
   return (
     <Dialog
       open={!!snapshot}
       onOpenChange={(open) =>
         setSnapshot(
           open
-            ? {
-                ...mutations.begin(character, calculation),
-                companion,
-                spellOptions,
-                battle,
-              }
+            ? { ...mutations.begin(character, calculation), companion, spellOptions, battle }
             : undefined,
         )
       }
@@ -208,12 +224,12 @@ export function CompanionSetupDialog({
           <button
             ref={rosterTrigger}
             type="button"
-            aria-label={`Set up ${setupName}`}
+            aria-label={companion ? `Set up ${setupName}` : `Add companion from ${setupName}`}
             className="companion-roster-card companion-setup-card"
           >
             <CompanionCardFrame
               name={setupName}
-              subtitle={companion ? 'Set up companion' : 'Set up spell'}
+              subtitle={companion ? 'Set up companion' : 'Add from spell'}
               manuallyAdded={false}
               cover={COMPANION_PLACEHOLDER_COVER}
             />
@@ -426,13 +442,9 @@ function CompanionSetupForm({
     earnedProfile?.details?.referenceOptions ?? [],
   )
   const availableReferenceOptions = reanimation?.rules.options ?? []
-  const activeReferenceOptions = referenceOptions.filter((name) =>
-    availableReferenceOptions.some((option) => option.name === name),
-  )
-  const requiredReferenceOptions = Math.min(
-    availableReferenceOptions.length,
-    reanimation?.rules.max ?? 0,
-  )
+  const { required: requiredReferenceOptions, selected: activeReferenceOptions } = reanimation
+    ? getCompanionModificationProgress(reanimation.rules, referenceOptions)
+    : { required: 0, selected: [] }
   const modificationsReady = activeReferenceOptions.length >= requiredReferenceOptions
   const earnedCreature =
     editedBattle?.creature ??
@@ -1619,7 +1631,7 @@ function CompanionSetupForm({
                         {...fieldError(`${id}-modifications`)}
                       >
                         <legend className="text-sm font-medium">
-                          Modifications ({activeReferenceOptions.length}/{reanimation.rules.max})
+                          Modifications ({activeReferenceOptions.length}/{requiredReferenceOptions})
                         </legend>
                         <div className="flex flex-wrap gap-x-4 gap-y-2">
                           {availableReferenceOptions.map(({ name }) => (
@@ -1633,14 +1645,17 @@ function CompanionSetupForm({
                                 checked={activeReferenceOptions.includes(name)}
                                 disabled={
                                   !activeReferenceOptions.includes(name) &&
-                                  activeReferenceOptions.length >= reanimation.rules.max
+                                  activeReferenceOptions.length >= requiredReferenceOptions
                                 }
                                 onCheckedChange={(selected) => {
                                   clearFieldError(`${id}-modifications`)
                                   setReferenceOptions((previous) =>
-                                    selected === true
-                                      ? [...previous, name]
-                                      : previous.filter((option) => option !== name),
+                                    changeCompanionModification(
+                                      reanimation.rules,
+                                      previous,
+                                      name,
+                                      selected === true,
+                                    ),
                                   )
                                 }}
                               />

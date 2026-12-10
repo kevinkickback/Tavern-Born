@@ -1,6 +1,30 @@
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Character, CharacterClassChoiceSelection } from '@/types/character'
-import { getClassChoiceOptionKey } from './classChoiceIdentity'
+import { getClassChoiceOptionKey, getFeatureOwnerKey } from './classChoiceIdentity'
+
+export function companionGrantKey({
+  className,
+  classSource,
+  subclassName,
+  subclassSource,
+  target,
+}: {
+  className: string
+  classSource: string
+  subclassName: string
+  subclassSource: string
+  target: string
+}) {
+  return ['grant', getFeatureOwnerKey(className, classSource, subclassName, subclassSource), target]
+}
+
+export function companionGrantId(
+  key: readonly string[],
+  { name, source }: { name: string; source: string },
+  formKey = getClassChoiceOptionKey({ entityType: 'creature', name, source }),
+) {
+  return JSON.stringify([...key, formKey])
+}
 
 export function getChoiceCompanionIds(selection: CharacterClassChoiceSelection) {
   const owner = [

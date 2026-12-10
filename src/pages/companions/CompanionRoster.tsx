@@ -24,6 +24,7 @@ export function CompanionRoster({
   calculation,
   companions,
   selectedId,
+  setupRequest,
   addButton,
   onSelect,
   onCreated,
@@ -33,6 +34,7 @@ export function CompanionRoster({
   calculation: CharacterCalculationContext
   companions: readonly RosterCompanion[]
   selectedId?: string
+  setupRequest?: { id: string; claim: () => boolean }
   addButton: Ref<HTMLButtonElement>
   onSelect: (id: string, trigger: HTMLButtonElement) => void
   onCreated: (id: string, focusAdd?: boolean) => void
@@ -77,6 +79,7 @@ export function CompanionRoster({
         {results.map((companion) => {
           const origin = getCompanionOrigin(companion)
           const pending = needsCompanionSetup(companion)
+          const openRequest = setupRequest?.id === companion.id ? setupRequest.claim : undefined
           const automatic = getDefaultCompanionCover(companion)
           const battleSetup = getBattleFamiliarSetup(companion)
           const battle = battleSetup && getEmpoweredFamiliarRow(companion, battleSetup, calculation)
@@ -87,7 +90,7 @@ export function CompanionRoster({
             <li key={companion.id} className="companion-roster-item">
               {pending ? (
                 <CompanionSetupDialog
-                  {...{ character, companion, calculation, mutations, onCreated }}
+                  {...{ character, companion, calculation, mutations, onCreated, openRequest }}
                 />
               ) : (
                 <button
@@ -111,7 +114,7 @@ export function CompanionRoster({
               <div className="companion-roster-tools">
                 {!pending && (
                   <CompanionSetupDialog
-                    {...{ character, companion, calculation, mutations, onCreated }}
+                    {...{ character, companion, calculation, mutations, onCreated, openRequest }}
                   />
                 )}
                 {battle && (

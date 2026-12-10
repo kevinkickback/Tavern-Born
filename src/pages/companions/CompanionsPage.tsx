@@ -45,6 +45,7 @@ function CompanionWorkspace({
   const [collapsedPane, setCollapsedPane] = useState<CompactPane>()
   const addButton = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const handledSetup = useRef<string>(undefined)
   const rosterSelection = useRef<{ id: string; trigger: HTMLButtonElement }>(null)
   const rows = useMemo(
     () => getCalculatedCompanionRoster(calculation, character).managed,
@@ -55,14 +56,31 @@ function CompanionWorkspace({
       ? rows.find((row) => row.id === search.get('companion'))
       : undefined
   const requestId = requested?.id
+  const setupRequest =
+    requestId && search.get('setup') === '1'
+      ? {
+          id: requestId,
+          claim: () => {
+            if (handledSetup.current === location.key) return false
+            handledSetup.current = location.key
+            return true
+          },
+        }
+      : undefined
+  const openingSetup = !!setupRequest
   const fromRoster = location.state?.companionPicker === true
   useLayoutEffect(() => {
     if (!requestId || fromRoster) return
+    if (openingSetup) {
+      setCompactPane('left')
+      setCollapsedPane((pane) => (pane === 'left' ? undefined : pane))
+      return
+    }
     setCompactPane('right')
     setCollapsedPane((pane) => (pane === 'right' ? undefined : pane))
     const frame = requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }))
     return () => cancelAnimationFrame(frame)
-  }, [requestId, fromRoster])
+  }, [requestId, fromRoster, openingSetup])
   useLayoutEffect(() => {
     const selection = rosterSelection.current
     if (
@@ -132,6 +150,7 @@ function CompanionWorkspace({
                   calculation={calculation}
                   companions={rows}
                   selectedId={companion?.id}
+                  setupRequest={setupRequest}
                   addButton={addButton}
                   onSelect={showDetails}
                   onCreated={selectNewCompanion}

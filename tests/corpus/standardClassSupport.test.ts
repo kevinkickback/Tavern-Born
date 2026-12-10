@@ -38,10 +38,12 @@ import {
 import { preserveDailyClassSpellIntent } from '@/lib/character/dailyClassSpells'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
+import { changeCompanionModification } from '@/lib/character/reanimatedCompanion'
 import {
   getCompanionSummonForms,
   projectCompanionSummon,
 } from '@/lib/character/summonCompanionForms'
+import { getReanimatedCompanionChoices } from '@/lib/character/tceCompanions'
 import { getWildCompanionReferences, setWildCompanionForm } from '@/lib/character/wildCompanion'
 import { captureSavedCompanionSubject } from '@/lib/pdf/characterCompanionSnapshot'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
@@ -56,6 +58,87 @@ import { authorManagedClassSpellFixture } from '../fixtures/managedClassSpellFix
 import { generateTestCharacterSheet } from '../fixtures/pdfTemplates'
 
 const hasCatalog = existsSync('data/class/class-bard.json')
+
+test.skipIf(!hasCatalog)(
+  'Reanimated Companion keeps dormant modifications through level and source recovery',
+  async () => {
+    const { primary, sources } = await loadStandardCatalog('2024', ['EFA', 'RHW'])
+    const catalogs = primary.classChoiceFeatureCatalogs
+    const owner = {
+      name: 'Artificer',
+      source: 'EFA',
+      subclass: 'Reanimator',
+      subclassSource: 'RHW',
+      levels: 15,
+    }
+    const artificer = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: sources,
+      classProgression: [owner],
+    })
+    const choicesFor = (character: typeof artificer) =>
+      getReanimatedCompanionChoices(character, catalogs)
+    const [pending] = choicesFor(artificer)
+    expect(pending).toMatchObject({ required: 3, selected: [] })
+    const selections = ['Ferocity', 'Gaunt', 'Moist']
+    const setup = saveCompanionCommand(
+      artificer,
+      createCharacterCalculationContext(artificer, primary),
+      {
+        id: pending.id,
+        draft: { kind: 'earned', details: { referenceOptions: selections } },
+      },
+    )
+    const configured = characterPersistenceSchema.parse({ ...artificer, ...setup.characterPatch })
+    const reduced = { ...configured, classProgression: [{ ...owner, levels: 9 }] }
+    const reducedContext = createCharacterCalculationContext(reduced, primary)
+    expect(choicesFor(reduced)).toMatchObject([
+      { id: pending.id, required: 2, selected: ['Ferocity', 'Gaunt'] },
+    ])
+    const reducedCompanion = getCalculatedCompanionRoster(reducedContext).managed.find(
+      ({ id }) => id === pending.id,
+    )
+    expect(reducedCompanion?.creature?.trait?.map(({ name }) => name)).not.toContain('Moist')
+    if (reducedCompanion?.kind !== 'reference' || !reducedCompanion.reanimation)
+      throw new Error('Expected Reanimated Companion rules at level 9')
+    const clearedOptions = changeCompanionModification(
+      reducedCompanion.reanimation.rules,
+      selections,
+      'Ferocity',
+      false,
+    )
+    const edited = saveCompanionCommand(reduced, reducedContext, {
+      id: pending.id,
+      draft: { kind: 'earned', details: { referenceOptions: clearedOptions } },
+    })
+    const partial = characterPersistenceSchema.parse({ ...reduced, ...edited.characterPatch })
+    expect(choicesFor(partial)).toMatchObject([
+      { id: pending.id, required: 2, selected: ['Gaunt'] },
+    ])
+    const rename = saveCompanionCommand(reduced, reducedContext, {
+      id: pending.id,
+      draft: { kind: 'earned', details: { name: 'Dusk', referenceOptions: selections } },
+    })
+    const restored = characterPersistenceSchema.parse({
+      ...reduced,
+      ...rename.characterPatch,
+      classProgression: [owner],
+    })
+    expect(restored.companionDetails?.[pending.id]?.referenceOptions).toEqual(selections)
+    expect(choicesFor(restored)).toMatchObject([
+      { id: pending.id, required: 3, selected: selections },
+    ])
+    expect(
+      getReanimatedCompanionChoices(restored, {
+        ...catalogs,
+        creatures: catalogs.creatures?.filter(
+          ({ name, source }) => name !== 'Reanimated Companion' || source !== 'RHW',
+        ),
+      }),
+    ).toEqual([])
+  },
+  30_000,
+)
 
 test.skipIf(!hasCatalog)(
   'classic Wild Companion requires its adoption and retains an unavailable exact familiar form',

@@ -19,8 +19,12 @@ import {
 } from './classChoiceFeatureCatalogs'
 import { getFeatureOwnerKey } from './classChoiceIdentity'
 import { resolveCompanionCreature } from './companionBestiary'
+import { companionGrantId, companionGrantKey } from './companionIdentity'
 import { companionSourceRule } from './companionRules'
-import { getReanimatedCompanionRules } from './reanimatedCompanion'
+import {
+  getCompanionModificationProgress,
+  getReanimatedCompanionRules,
+} from './reanimatedCompanion'
 import { getCompanionSummonForms } from './summonCompanionForms'
 
 const companionRules = [
@@ -317,6 +321,36 @@ export function getSubclassCompanions(
           ...creature,
           trait: [...(creature.trait ?? []), companionSourceRule(feature, instructions)],
         },
+      },
+    ]
+  })
+}
+
+export function getReanimatedCompanionChoices(
+  character: Character,
+  catalogs: ClassChoiceFeatureCatalogs | undefined,
+) {
+  return getSubclassCompanions(character, catalogs).flatMap((grant) => {
+    const rules = grant.reanimation
+    if (!grant.creature || !rules?.setupTarget) return []
+    const id = companionGrantId(companionGrantKey(grant), grant)
+    const { required, selected } = getCompanionModificationProgress(
+      rules,
+      character.companionDetails?.[id]?.referenceOptions,
+    )
+    if (!required) return []
+    return [
+      {
+        id,
+        className: grant.className,
+        classSource: grant.classSource,
+        subclassName: grant.subclassName,
+        subclassSource: grant.subclassSource,
+        featureName: grant.featureName,
+        grantTarget: grant.target,
+        setupTarget: rules.setupTarget,
+        required,
+        selected,
       },
     ]
   })

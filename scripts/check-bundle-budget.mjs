@@ -15,7 +15,7 @@ export const BUNDLE_BUDGETS = Object.freeze({
   applicationBundle: 37 * MIB,
   staticAssets: 32 * MIB,
   // Source-defined summon forms and casting choices measured about 6969 KiB on Node 24.
-  rendererCode: 6973 * KIB,
+  rendererCode: 6977 * KIB,
   initialRendererScript: 1688 * KIB,
   initialStylesheet: 185 * KIB,
   largestLazyScript: 620 * KIB,

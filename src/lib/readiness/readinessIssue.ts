@@ -1,5 +1,6 @@
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
 import { BUILD_CHOICES_PATH } from '@/lib/character/buildChoices'
+import { COMPANIONS_PATH } from '@/lib/navigation/companionNavigation'
 import type { CharacterClassEntry } from '@/types/character'
 import type {
   CharacterReadinessIssue,
@@ -18,6 +19,7 @@ const SECTION_TARGETS: Record<CharacterReadinessSection, string> = {
   feats: '/feats',
   spells: '/spells',
   equipment: '/equipment',
+  companions: COMPANIONS_PATH,
   portrait: '/details/portrait',
   sources: '/sources',
 }

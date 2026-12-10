@@ -57,7 +57,7 @@ export function getDefaultCompanionCover(companion?: RosterCompanion): Companion
   const { baseName, source } = companion
   if (companion.kind === 'feature') {
     if (baseName === 'Drake Companion' && source === 'FTD') return 'drake'
-    if (baseName === 'Steel Defender' && source === 'TCE') return 'defender'
+    if (baseName === 'Steel Defender' && (source === 'TCE' || source === 'EFA')) return 'defender'
   }
   if (
     companion.kind === 'choice' &&
