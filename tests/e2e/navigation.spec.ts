@@ -693,7 +693,7 @@ test('New Character opens over Settings and returns to the same focused control'
   try {
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect.poll(wizardModule.requested).toBe(true)
-    await expect(page.getByText('From any page in the desktop app')).toBeVisible()
+    await expect(page.getByText('Open Character Creator', { exact: true })).toBeVisible()
     await expect(startup.getByRole('status')).toHaveText('Opening your workspace…')
   } finally {
     wizardModule.release()
@@ -701,7 +701,7 @@ test('New Character opens over Settings and returns to the same focused control'
 
   const guide = page.getByRole('region', { name: 'Keyboard Shortcuts', exact: true })
   await expect(startup).toBeHidden()
-  await expect(guide.getByText('From any page in the desktop app')).toBeVisible()
+  await expect(guide.getByText('Open Character Creator', { exact: true })).toBeVisible()
   await guide.focus()
   const settingsUrl = page.url()
   await page.keyboard.press('Control+p')
@@ -814,10 +814,10 @@ test('opens and reads the Keyboard Shortcuts reference using the keyboard', asyn
   await expect(
     guide.getByRole('heading', { name: 'Keyboard Navigation', exact: true }),
   ).toBeAttached()
-  const macNote = guide.getByRole('heading', { name: 'macOS' })
+  const lastShortcut = guide.getByText('Restore automatic sizing', { exact: true })
   await expect(guide.getByRole('heading', { name: 'Rules previews' })).toBeAttached()
   await expect(guide.getByRole('heading', { name: 'Options pane' })).toBeAttached()
-  await expect(macNote).not.toBeInViewport()
+  await expect(lastShortcut).not.toBeInViewport()
   for (
     let step = 0;
     step < 8 && !(await guide.evaluate((element) => element.matches(':focus')));
@@ -827,14 +827,25 @@ test('opens and reads the Keyboard Shortcuts reference using the keyboard', asyn
   }
   await expect(guide).toBeFocused()
   await page.keyboard.press('End')
-  await expect(macNote).toBeInViewport()
+  await expect(lastShortcut).toBeInViewport()
   await expect
     .poll(() => guide.evaluate((element) => element.scrollWidth - element.clientWidth))
     .toBe(0)
 
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'electronAPI', {
+      value: {
+        platform: 'darwin',
+        getAppVersion: () => Promise.resolve('1.0.0'),
+        onConfirmClose: () => () => {},
+      },
+    })
+  })
   await page.reload()
   await expect(shortcuts).toHaveAttribute('aria-current', 'page')
   await expect(guide).toBeVisible()
+  await expect(guide.locator('kbd', { hasText: /^Command$/ })).toHaveCount(3)
+  await expect(guide.locator('kbd', { hasText: /^Ctrl$/ })).toHaveCount(0)
 })
 
 test('browses bundled changelog history offline in a compact viewport', async ({ page }) => {

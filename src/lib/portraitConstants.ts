@@ -17,6 +17,10 @@ export const PLACEHOLDER_PORTRAITS = [
   getBundledFileUrl('assets/images/characters/placeholder_char_card9.jpg'),
   getBundledFileUrl('assets/images/characters/placeholder_char_card10.jpg'),
   getBundledFileUrl('assets/images/characters/placeholder_char_card11.jpg'),
+  getBundledFileUrl('assets/images/characters/placeholder_char_card12.jpg'),
+  getBundledFileUrl('assets/images/characters/placeholder_char_card13.jpg'),
+  getBundledFileUrl('assets/images/characters/placeholder_char_card14.jpg'),
+  getBundledFileUrl('assets/images/characters/placeholder_char_card15.jpg'),
 ]
 
 /** Resolves a portrait path to a URL safe for dev and packaged Electron runtimes. */
@@ -25,7 +29,7 @@ export function resolvePortraitSrc(src: string, baseUrl?: string): string {
 }
 
 export const DEFAULT_PORTRAIT_TRANSFORM: PortraitTransform = {
-  zoom: 150,
+  zoom: 130,
   panX: 25,
   panY: 25,
   rotation: 0,

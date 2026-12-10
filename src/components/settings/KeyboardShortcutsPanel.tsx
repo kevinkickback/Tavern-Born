@@ -16,14 +16,14 @@ const desktopShortcuts = [
   },
   {
     action: 'Open Character Creator',
-    scope: 'From any page in the desktop app',
+    scope: 'From any page',
     key: 'N',
     icon: UserPlus,
   },
   {
     action: 'Export character sheet PDF',
     scope:
-      'With an active character, opens Character Sheet and focuses Generate preview. On a ready preview, opens Save PDF.',
+      'Opens Character Sheet for the active character. When the preview is ready, opens Save PDF.',
     key: 'P',
     icon: FilePdf,
   },
@@ -102,13 +102,7 @@ export function KeyboardShortcutsPanel() {
   return (
     <div className="@container space-y-8">
       <section className="space-y-3">
-        <div>
-          <h2 className="text-xl font-semibold tracking-tight">Keyboard Shortcuts</h2>
-          <p className="mt-1 text-muted-foreground">
-            In the desktop app, use <kbd>Ctrl</kbd> on Windows and Linux or <kbd>Command</kbd> on
-            Mac.
-          </p>
-        </div>
+        <h2 className="text-xl font-semibold tracking-tight">Keyboard Shortcuts</h2>
         <dl className="grid divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle border-l-2 border-l-primary bg-surface-raised @min-[37rem]:grid-cols-3 @min-[37rem]:divide-x @min-[37rem]:divide-y-0">
           {desktopShortcuts.map(({ action, scope, key, icon: Icon }) => (
             <div key={action} className="flex min-w-0 flex-col gap-3 px-3 py-3.5 @min-[37rem]:p-5">
@@ -168,18 +162,6 @@ export function KeyboardShortcutsPanel() {
             </p>
             <ShortcutList shortcuts={optionsPane} />
           </div>
-        </div>
-        <div className="space-y-2 border-t border-border-subtle pt-4">
-          <h3 className="font-semibold">macOS</h3>
-          <p>
-            <kbd>Enter</kbd> may be labeled <kbd>Return</kbd>. On compact Apple keyboards, use{' '}
-            <kbd>Fn + Left Arrow</kbd> for <kbd>Home</kbd> and <kbd>Fn + Right Arrow</kbd> for{' '}
-            <kbd>End</kbd>.
-          </p>
-          <p>
-            If <kbd>Tab</kbd> skips controls, check <strong>Keyboard navigation</strong> under{' '}
-            <strong>System Settings</strong> → <strong>Keyboard</strong>.
-          </p>
         </div>
       </section>
     </div>
