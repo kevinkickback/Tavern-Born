@@ -85,6 +85,7 @@ import { getChosenScionAllegiance, isScionOwner } from './rogueScion'
 import { parseSpellToken } from './spellTokens'
 import { getLimitedSubclassCasts } from './subclassLimitedCasting'
 import { getSharedSubclassResourceCasts } from './subclassResourceCasting'
+import { getEarnedUndeadThralls } from './undeadThralls'
 import {
   getChosenWarlockSpellBlock,
   hasWarlockPatronSpellConfiguration,
@@ -209,6 +210,43 @@ export function getEarnedSubclassSpellGrants(
   // Ranger's ordinary class spellcasting is independent of its subclass grants.
   if (subclasses.length !== 1) return norm(entry.name) === 'ranger' ? [] : unavailable
   if (!land) {
+    const thralls =
+      landContext?.character &&
+      getEarnedUndeadThralls(landContext.character, entry, landContext.catalogs, classLevel)
+    if (thralls?.revised) {
+      const blocks = subclasses[0].additionalSpells
+      const grants = parseSubclassSpells(blocks, classLevel)
+      const hasDailyCast = blocks?.some((block) => {
+        const schedule = block.innate?.['6']
+        if (!schedule || typeof schedule !== 'object' || !('daily' in schedule)) return false
+        const daily = schedule.daily
+        if (!daily || typeof daily !== 'object' || !('1' in daily)) return false
+        return (
+          Array.isArray(daily['1']) &&
+          daily['1'].some(
+            (token) =>
+              typeof token === 'string' &&
+              getSpellReferenceKey(parseSpellToken(token).name) === 'animate dead|xphb',
+          )
+        )
+      })
+      return grants.map((grant) =>
+        hasDailyCast &&
+        grant.mode === 'innate' &&
+        grant.level === 6 &&
+        getSpellReferenceKey(grant.spellName) === 'animate dead|xphb'
+          ? {
+              ...grant,
+              expectedSpellLevel: 3,
+              feature: {
+                name: thralls.rule.name,
+                target: thralls.target,
+                castingNote: 'This feature grants one casting without a spell slot per Long Rest.',
+              },
+            }
+          : grant,
+      )
+    }
     const revisedRanger = getRevisedRangerSubclassSpells(classData, subclasses[0], classLevel)
     if (revisedRanger)
       return applyFeyWandererSpellUpgrades(classData, subclasses[0], classLevel, revisedRanger)

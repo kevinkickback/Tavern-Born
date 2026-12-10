@@ -137,7 +137,9 @@ export function getManualCompanionRow(
     representedCreatures: spellSheet?.representedCreatures,
     referenceOnly:
       custom.spellSetup &&
-      ['battleFamiliar', 'summon'].includes(companionSpellBondKind(custom.spellSetup.spell) ?? ''),
+      ['battleFamiliar', 'summon', 'createUndead', 'createMagen'].includes(
+        companionSpellBondKind(custom.spellSetup.spell) ?? '',
+      ),
     startingTemporaryHp: spellSheet?.startingTemporaryHp,
     spellLevelBond: spellSheet?.spellLevelBond,
     explicitSkillTotals: getCompanionFixedSkillTotals(custom.statistics),
@@ -347,22 +349,23 @@ type CompanionRosterRows = ReturnType<typeof getRosterRows>
 export function getCharacterCompanionRoster(...args: Parameters<typeof getRosterRows>) {
   const roster = getRosterRows(...args)
   const calculation = args[3]
-  const printable = roster.managed.flatMap((row) => {
+  const exportCandidates = roster.managed.flatMap((row) => {
     if (!row.creature) return []
     const setup = getBattleFamiliarSetup(row)
-    const empowered =
-      calculation &&
-      setup &&
-      setup.printInPdf !== false &&
-      getEmpoweredFamiliarRow(row, setup, calculation)
+    const empowered = calculation && setup && getEmpoweredFamiliarRow(row, setup, calculation)
     const semblance =
       calculation &&
       row.kind !== 'manual' &&
       getVestigeSemblanceRow(row, row.details?.semblanceForm, calculation)
-    const alternate = empowered || semblance
+    const alternate = empowered
+      ? { ...empowered, excludedFromAutomaticPdf: setup?.printInPdf === false }
+      : semblance
     return alternate ? [row, alternate] : [row]
   })
-  return { ...roster, printable }
+  const printable = exportCandidates.filter(
+    (row) => !('excludedFromAutomaticPdf' in row && row.excludedFromAutomaticPdf),
+  )
+  return { ...roster, printable, exportCandidates }
 }
 
 export type RosterCompanion = CompanionRosterRows['managed'][number]

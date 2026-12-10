@@ -284,6 +284,7 @@ export interface CharacterSheetViewModel {
     id?: string
     referenceOnly?: boolean
     referenceOf?: string
+    excludedFromAutomaticPdf?: boolean
     revisedFamiliar?: boolean
     battleFamiliar?: boolean
     summonReference?: boolean
@@ -1504,8 +1505,11 @@ export function projectCharacterSheetViewModel(
     ...item,
     description: item.description?.trim() || descriptions.get(item) || '',
   }))
-  const { unavailable, printable } = getCalculatedCompanionRoster(calculationContext, character)
-  const companions: CharacterSheetViewModel['companions'] = printable.map((row) => {
+  const { unavailable, exportCandidates } = getCalculatedCompanionRoster(
+    calculationContext,
+    character,
+  )
+  const companions: CharacterSheetViewModel['companions'] = exportCandidates.map((row) => {
     const { name, source, creature } = row
     return {
       name,
@@ -1515,6 +1519,8 @@ export function projectCharacterSheetViewModel(
       referenceOnly:
         row.kind === 'reference' || (row.kind === 'manual' && row.referenceOnly) || undefined,
       referenceOf: 'referenceOf' in row ? row.referenceOf : undefined,
+      excludedFromAutomaticPdf:
+        'excludedFromAutomaticPdf' in row && row.excludedFromAutomaticPdf === true,
       revisedFamiliar: canEmpowerFamiliar(row),
       battleFamiliar:
         row.kind === 'manual' &&

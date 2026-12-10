@@ -28719,6 +28719,326 @@
         "recordSha256": "550a3f60a0e8ade44ebdb242848e26d2e1452aff001243d26c917cab1b20d864",
         "relativePath": "data/variantrules.json",
         "srdVersion": "5.2.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Bat|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Bat",
+        "provenanceType": "root-marker",
+        "recordSha256": "87a7f0a4fb49b7a070866cb7bc241f91be9c42ab565dd3e9c665ff4503f02808",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Camel|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Camel",
+        "provenanceType": "root-marker",
+        "recordSha256": "8df3a49c92782f571abff0e6cfcbdecd9553fc3edfce535241a69cf776054d30",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Cat|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Cat",
+        "provenanceType": "root-marker",
+        "recordSha256": "1e73aca26e8b72f94a6d4832c47073726f34533c4fd5baa99a7a9dad5b2b06e0",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Crab|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Crab",
+        "provenanceType": "root-marker",
+        "recordSha256": "5601f7ccafe31671a7d747479130965f3b6e777957139bfb2f62f2ded58f178b",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Elk|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Elk",
+        "provenanceType": "root-marker",
+        "recordSha256": "05a9934977afe7e8b5919e559d70c43bc20f1f5be488cc10da02ec7447acc5eb",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Frog|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Frog",
+        "provenanceType": "root-marker",
+        "recordSha256": "dc84d77d4efc33d3d1a674c025f2b1919bd63b8637a48d86c87e089846cbd3b9",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Hawk|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Hawk",
+        "provenanceType": "root-marker",
+        "recordSha256": "194d3284e78cc21272a6da66e1dce57a7822cfeca54749046e3bdd8f5ba6a262",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Lizard|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Lizard",
+        "provenanceType": "root-marker",
+        "recordSha256": "2ccaadb17ceeae48241f507e083ae74ec41e44018504ca387a7c9665da045b34",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Mastiff|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Mastiff",
+        "provenanceType": "root-marker",
+        "recordSha256": "5768a2cd1218e918a603d460f5c55a5ff6a0bc7de9ed4f5dbaf3cac3544052c4",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Octopus|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Octopus",
+        "provenanceType": "root-marker",
+        "recordSha256": "aa15d7fd93f8b59f9ec31b7c91734add1cf27aad7161a404a86e2dec5c280f61",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Owl|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Owl",
+        "provenanceType": "root-marker",
+        "recordSha256": "62b2144aacd8f8b77a623328d80ef5a41d45ad771db213a3339f032bc92aa503",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Poisonous Snake|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Poisonous Snake",
+        "provenanceType": "root-marker",
+        "recordSha256": "7f4c4160bd351ef644832e831354593c26844d94033bc90cf282329956d317dc",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Pony|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Pony",
+        "provenanceType": "root-marker",
+        "recordSha256": "bd53bfad82feb51c0636bbfd879c0488819bd2262c741280b40de43c7ea23dee",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Quipper|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Quipper",
+        "provenanceType": "root-marker",
+        "recordSha256": "8619dba0daf160c91adc4cd5796f6ef286914d03aa52990322761ec48549d38d",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Rat|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Rat",
+        "provenanceType": "root-marker",
+        "recordSha256": "238d282d4443a3ab59a52e30a2e55af7a0308890f1494d59fa8df7d66fc4e9b7",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Raven|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Raven",
+        "provenanceType": "root-marker",
+        "recordSha256": "ce513bea6aea93f9c621a34f66dd97761582e1893c1c3ef150a761b01b2b078d",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Sea Horse|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Sea Horse",
+        "provenanceType": "root-marker",
+        "recordSha256": "a92b4954041175e108f8bd328a6c718a20a263a82e9789eadb9627f0d4cbc8bc",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Spider|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Spider",
+        "provenanceType": "root-marker",
+        "recordSha256": "91fd5a9f89b17fc891944f143b60c5684bed90769f1feeb472815ef2865293b2",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Warhorse|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Warhorse",
+        "provenanceType": "root-marker",
+        "recordSha256": "a2a34b8f816b1f7e31df2d8234971216941947f93c4849ff29b343ae601e8830",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Weasel|MM",
+        "marker": "srd",
+        "officialSection": "Monsters – Weasel",
+        "provenanceType": "root-marker",
+        "recordSha256": "c339e2b6aefafe112b41815702d15e6fd4c6ed380b74475946c2fe94523c595d",
+        "relativePath": "data/bestiary/bestiary-mm.json",
+        "srdVersion": "5.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Bat|XMM",
+        "marker": "srd52",
+        "officialSection": "Monsters – Bat",
+        "provenanceType": "root-marker",
+        "recordSha256": "cbe168b84571620fe0cc82969943c52c03639cd2783ece022f27f9fb9891dee0",
+        "relativePath": "data/bestiary/bestiary-xmm.json",
+        "srdVersion": "5.2.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Cat|XMM",
+        "marker": "srd52",
+        "officialSection": "Monsters – Cat",
+        "provenanceType": "root-marker",
+        "recordSha256": "abf33c423f47f9c68f24c2c4369a7dfaeaee88f7f24d7f3e9ea85b38470666f8",
+        "relativePath": "data/bestiary/bestiary-xmm.json",
+        "srdVersion": "5.2.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Frog|XMM",
+        "marker": "srd52",
+        "officialSection": "Monsters – Frog",
+        "provenanceType": "root-marker",
+        "recordSha256": "b3104c1836243cb2343bb9fb2126de057d0f90319a1c30ef5ee88cc26c1fa85a",
+        "relativePath": "data/bestiary/bestiary-xmm.json",
+        "srdVersion": "5.2.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Hawk|XMM",
+        "marker": "srd52",
+        "officialSection": "Monsters – Hawk",
+        "provenanceType": "root-marker",
+        "recordSha256": "df4a4806f38aeacb67dd55c9459fb3eaa891e9ede5f13ca194c0db4d50a07828",
+        "relativePath": "data/bestiary/bestiary-xmm.json",
+        "srdVersion": "5.2.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Lizard|XMM",
+        "marker": "srd52",
+        "officialSection": "Monsters – Lizard",
+        "provenanceType": "root-marker",
+        "recordSha256": "abdb500fba75b0ed9ffe49338212533112c173ddcb1296f75437d261d72011e6",
+        "relativePath": "data/bestiary/bestiary-xmm.json",
+        "srdVersion": "5.2.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Octopus|XMM",
+        "marker": "srd52",
+        "officialSection": "Monsters – Octopus",
+        "provenanceType": "root-marker",
+        "recordSha256": "1d07f28727d5416967fa8cf708e1e57da4d376addeaa50a1320dbeda63505f41",
+        "relativePath": "data/bestiary/bestiary-xmm.json",
+        "srdVersion": "5.2.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Owl|XMM",
+        "marker": "srd52",
+        "officialSection": "Monsters – Owl",
+        "provenanceType": "root-marker",
+        "recordSha256": "33fbc6a4b79ab306fb244bc4bd624330f5a641c91b2840d1c6077564eb566439",
+        "relativePath": "data/bestiary/bestiary-xmm.json",
+        "srdVersion": "5.2.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Rat|XMM",
+        "marker": "srd52",
+        "officialSection": "Monsters – Rat",
+        "provenanceType": "root-marker",
+        "recordSha256": "eaf66ac1fedcca1ba44c3a4be0f184ea9b2c9d76f2ec7bff31046fa8cd442f4a",
+        "relativePath": "data/bestiary/bestiary-xmm.json",
+        "srdVersion": "5.2.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Raven|XMM",
+        "marker": "srd52",
+        "officialSection": "Monsters – Raven",
+        "provenanceType": "root-marker",
+        "recordSha256": "3c7f04e0e8eeee851053d3660283bfad516785d1f1a58c35512cb6bf9d69e86a",
+        "relativePath": "data/bestiary/bestiary-xmm.json",
+        "srdVersion": "5.2.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Spider|XMM",
+        "marker": "srd52",
+        "officialSection": "Monsters – Spider",
+        "provenanceType": "root-marker",
+        "recordSha256": "283a211dd0edc88dc433d58b72d87a845b7e9ceadb2c7dad4646b1b48e641914",
+        "relativePath": "data/bestiary/bestiary-xmm.json",
+        "srdVersion": "5.2.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Weasel|XMM",
+        "marker": "srd52",
+        "officialSection": "Monsters – Weasel",
+        "provenanceType": "root-marker",
+        "recordSha256": "eaec8a2a7b21bd25799169c6d3a719b52d24a39654b8423747dd486c6d9dbb48",
+        "relativePath": "data/bestiary/bestiary-xmm.json",
+        "srdVersion": "5.2.1"
+      },
+      {
+        "collection": "monster",
+        "identity": "Otherworldly Steed|XPHB",
+        "marker": "srd52",
+        "officialSection": "Spells – Find Steed",
+        "provenanceType": "root-marker",
+        "recordSha256": "46a0d73f70683d4f7bde701de66e8ddfbbd09a7c2dd80e71199b17bcc8b35e78",
+        "relativePath": "data/bestiary/bestiary-xphb.json",
+        "srdVersion": "5.2.1"
       }
     ],
     "referenceExclusions": [
@@ -29358,7 +29678,10 @@
       "spells/spells-xphb.json#spell": 339,
       "trapshazards.json#hazard": 0,
       "trapshazards.json#trap": 16,
-      "variantrules.json#variantrule": 115
+      "variantrules.json#variantrule": 115,
+      "bestiary/bestiary-mm.json#monster": 20,
+      "bestiary/bestiary-xmm.json#monster": 11,
+      "bestiary/bestiary-xphb.json#monster": 1
     },
     "strippedContent": {
       "bardRepertoireSidebar": 1,
@@ -29614,7 +29937,11 @@
     "data/spells/spells-phb.json": "f720246aaf9ed42ec2e3f76d37ee9c9477c261790186459f2be5fe7b5eadf432",
     "data/spells/spells-xphb.json": "bd580a8e80fc7ca691c321240f81eddf990505b6daf4782fe215b7e918f18b13",
     "data/trapshazards.json": "e0f08122390f1858f9944559892e8cdd5e383d0235ca65d9d587186dd524532a",
-    "data/variantrules.json": "b2bafc6d81050a206249254e851c956de50d1ee2d21ce765ba0e21af82070120"
+    "data/variantrules.json": "b2bafc6d81050a206249254e851c956de50d1ee2d21ce765ba0e21af82070120",
+    "data/bestiary/bestiary-mm.json": "b329650b4d71fd9bc0e96d37a746ae801e4b2e1444cfec564d3096257600e902",
+    "data/bestiary/bestiary-xmm.json": "a2bf9b773a4182ffd93e1426ef8008285d6f0fdbe00281cda2b1e9c358a84cc7",
+    "data/bestiary/bestiary-xphb.json": "880eb074b2c9df58fa3c3c99ecbbef683c18e13d036e535746d9e546c0d148d9",
+    "data/bestiary/index.json": "ba3812633b61a4e8a2454796830664eea58332b813033fe2055881d73c14476e"
   },
   "generatedAt": "2026-09-20T00:00:00.000Z",
   "license": {
@@ -29623,7 +29950,7 @@
     "url": "https://creativecommons.org/licenses/by/4.0/legalcode"
   },
   "packId": "tavern-born-srd-core",
-  "packVersion": "1.0.1",
+  "packVersion": "1.0.2",
   "schemaVersion": 1,
   "transformationNotice": "Tavern Born converts selected SRD material into a structured, 5etools-compatible data snapshot and may omit SRD material that the application does not consume.",
   "upstreamRevision": "e5d052071b635f58cc8006e9727053eaf78ea8f9"

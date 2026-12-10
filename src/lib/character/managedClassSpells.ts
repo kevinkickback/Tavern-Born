@@ -128,8 +128,6 @@ import {
   managedClassSpellUniquenessGroup,
 } from './managedClassSpellIdentity'
 import { stripManagedClassSpellState } from './managedClassSpellState'
-import { necromancerSpellbookProfileId } from './necromancerFamiliarIdentity'
-import { getNecromancerFamiliar } from './necromancerFamiliarSource'
 import { createOptionalClassFeatureActivity } from './optionalClassFeatureActivity'
 import {
   type ClassFixedSpellGrant,
@@ -147,6 +145,7 @@ import {
   indexSorcererReplacementTargets,
   replaySorcererBonusSpellReplacements,
 } from './sorcererBonusSpellReplacements'
+import { getSpellbookInscriptions } from './spellbookInscriptions'
 import {
   getCurrentClassicPactRitual,
   isClassicPactOfTheChainOption,
@@ -566,16 +565,15 @@ function getClassicPactRitualProjection(
   }
 }
 
-function isNecromancerInscriptionAtGain(
-  grant: ClassFixedSpellGrant | undefined,
+function isSpellbookInscriptionAtGain(
+  grant: ClassFixedSpellGrant,
   slot: ManagedClassSpellSlot,
   spell: Spell5e,
 ) {
   return (
-    !!grant &&
     slot[1] === 'class-spellbook' &&
-    slot[0][1] === 'wizard' &&
-    slot[0][2] === 'xphb' &&
+    slot[0][1] === grant.owner[1] &&
+    slot[0][2] === grant.owner[2] &&
     slot[3] >= grant.level &&
     getSpellReferenceKey(spell.name, spell.source) === getSpellReferenceKey(grant.reference)
   )
@@ -1205,14 +1203,12 @@ export function getManagedClassSpellPool(
     slot[1] === 'class-known' && slot[0][1] === 'warlock' && slot[0][2] === 'phb'
       ? getClassicPactRitualProjection(character, context, targets)
       : undefined
-  const inscription =
-    slot[1] === 'class-spellbook'
-      ? getNecromancerFamiliar(character, context?.catalogs)?.ritual
-      : undefined
+  const inscriptions =
+    slot[1] === 'class-spellbook' ? getSpellbookInscriptions(character, context?.catalogs) : []
   const spells = [...targets.values()].flatMap((spell) =>
     spell &&
     permitted(allowed, spell.source) &&
-    !isNecromancerInscriptionAtGain(inscription, slot, spell) &&
+    !inscriptions.some((grant) => isSpellbookInscriptionAtGain(grant, slot, spell)) &&
     !targetError(spell, slot, state) &&
     (!state.arcana || hasDefaultManagedSpellRoute(character, spell, slot, state, context)) &&
     !isDirectPreparationAtGain(directPrepared, slot, spell) &&
@@ -1282,16 +1278,7 @@ export function projectManagedClassSpellState(
     ),
   )
   const pactRitual = getClassicPactRitualProjection(character, context, targets)
-  const familiarInscription = getNecromancerFamiliar(character, context?.catalogs)?.ritual
-  const familiarProfile = necromancerSpellbookProfileId
-  const preparedInscription =
-    !!familiarInscription &&
-    !!dailyIntentSource.spells.spellProfiles
-      .find(({ id }) => id === familiarProfile)
-      ?.preparedSpells.some(
-        (reference) =>
-          getSpellReferenceKey(reference) === getSpellReferenceKey(familiarInscription.reference),
-      )
+  const inscriptions = getSpellbookInscriptions(character, context?.catalogs)
   const inheritedDomain = character.classProgression.some(isRevisedInheritedDomainOwner)
   const includedDomainReprints = inheritedDomain
     ? getIncludedDomainSpellReprints(context?.oathSpellSourceByKey)
@@ -1378,7 +1365,7 @@ export function projectManagedClassSpellState(
       (!saved &&
       (isDirectPreparationAtGain(directPrepared, choice.slot, spell) ||
         isClassicPactRitualAtGain(pactRitual, choice.slot, spell) ||
-        isNecromancerInscriptionAtGain(familiarInscription, choice.slot, spell))
+        inscriptions.some((grant) => isSpellbookInscriptionAtGain(grant, choice.slot, spell)))
         ? 'Choose another spell; this class already grants that spell at this level.'
         : undefined)
     if (constraint) {
@@ -1595,20 +1582,22 @@ export function projectManagedClassSpellState(
       grant,
     })),
     ...(pactRitual ? [pactRitual] : []),
-    ...(familiarInscription
-      ? [
-          {
-            grant: familiarInscription,
-            castOnly: preparedInscription ? undefined : familiarInscription.castOnly,
-            prepareInscribed: preparedInscription,
-            castingNote: familiarInscription.castingNote,
-            sourceReason:
-              targets.get(getSpellReferenceKey(familiarInscription.reference))?.level === 1
-                ? undefined
-                : 'Restore the exact Find Familiar ritual printing.',
-          },
-        ]
-      : []),
+    ...inscriptions.map(({ inscribedSpellRank, inscribedProfileId, ...grant }) => {
+      const key = getSpellReferenceKey(grant.reference)
+      const prepareInscribed = dailyIntentSource.spells.spellProfiles
+        .find(({ id }) => id === inscribedProfileId)
+        ?.preparedSpells.some((reference) => getSpellReferenceKey(reference) === key)
+      return {
+        grant,
+        castOnly: prepareInscribed ? undefined : grant.castOnly,
+        prepareInscribed,
+        castingNote: grant.castingNote,
+        sourceReason:
+          targets.get(key)?.level === inscribedSpellRank
+            ? undefined
+            : 'Restore the exact spellbook printing from the enabled content.',
+      }
+    }),
     ...directPrepared.map(({ spellLevel, castingNote, sourceReason, ...grant }) => ({
       grant,
       spellLevel,
@@ -1616,7 +1605,7 @@ export function projectManagedClassSpellState(
       sourceReason,
     })),
   ]
-  let inscriptionPrepared = false
+  const preparedInscriptions: { profileId: string; reference: string; active: true }[] = []
   for (const {
     grant,
     cantrip,
@@ -1646,11 +1635,13 @@ export function projectManagedClassSpellState(
       ...(!reason && castingNote && { castingNote }),
     })
     if (reason) continue
-    if (prepareInscribed) inscriptionPrepared = true
     const entry = character.classProgression.find(
       (entry) => norm(entry.name) === grant.owner[1] && norm(entry.source) === grant.owner[2],
     )
     if (!entry) continue
+    const profileId = toClassProfileId(entry.name, entry.source)
+    if (prepareInscribed)
+      preparedInscriptions.push({ profileId, reference: grant.reference, active: true })
     const add = (references: string[]) =>
       references.some(
         (reference) => getSpellReferenceKey(reference) === getSpellReferenceKey(grant.reference),
@@ -1658,7 +1649,7 @@ export function projectManagedClassSpellState(
         ? references
         : [...references, grant.reference]
     profiles = profiles.map((profile) =>
-      profile.id === toClassProfileId(entry.name, entry.source)
+      profile.id === profileId
         ? {
             ...profile,
             ...(cantrip
@@ -2159,13 +2150,7 @@ export function projectManagedClassSpellState(
       [...invocationTargets].map(([id, rows]) => [id, [...rows.values()]]),
     ),
     statuses,
-    dailyStatuses:
-      inscriptionPrepared && familiarInscription
-        ? [
-            ...daily.statuses,
-            { profileId: familiarProfile, reference: familiarInscription.reference, active: true },
-          ]
-        : daily.statuses,
+    dailyStatuses: [...daily.statuses, ...preparedInscriptions],
     fixedClassSpellStatuses,
   }
 }

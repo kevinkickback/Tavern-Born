@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { Link } from 'react-router-dom'
 import { WizardNavigation, WizardStepStatus } from '@/components/character/wizard/WizardNavigation'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
 import { SelectionModal } from '@/components/modals/SelectionModal'
@@ -68,7 +69,9 @@ import {
   companionSpellFixedForm,
   companionSpellRouteId,
   companionSpellUsesSpirit,
+  getCompanionFormLimit,
   getCompanionSpellSheetRoutes,
+  hasCompanionSpellForm,
   isCompanionSpellForm,
   resolveSpellCompanionSheet,
   uniqueCompanionSpellBond,
@@ -99,6 +102,7 @@ import {
   getCompanionModificationProgress,
 } from '@/lib/character/reanimatedCompanion'
 import { getWildCompanionFormId, getWildCompanionFormOptions } from '@/lib/character/wildCompanion'
+import { COMPANION_CONTENT_SETTINGS_PATH } from '@/lib/navigation/companionNavigation'
 import { COMPANION_PLACEHOLDER_COVER } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import {
@@ -299,18 +303,36 @@ const companionSpellTypes: Partial<
   servant: 'pet',
   homunculus: 'pet',
   animateDead: 'follower',
+  createUndead: 'follower',
+  createMagen: 'follower',
   simulacrum: 'follower',
   summon: 'follower',
 }
 
-function initialCompanionSpellSetup(route: CompanionSpellRoute): CompanionSpellSetup {
+function initialCompanionSpellSetup(
+  route: CompanionSpellRoute,
+  calculation: CharacterCalculationContext,
+): CompanionSpellSetup {
   const { spell, profileId, kind, castModes, templateForms } = route
+  const creatures = calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures
+  const availableCast =
+    kind === 'createUndead'
+      ? castModes
+          ?.flatMap(({ mode, levels }) => levels.map((level) => ({ mode, level })))
+          .find(({ level }) =>
+            creatures?.some(
+              (creature) =>
+                getCompanionFormLimit(route, { level }, creature) > 0 &&
+                resolveCompanionCreature(creature, creatures) === creature,
+            ),
+          )
+      : undefined
   return {
     spell: { name: spell.name, source: spell.source },
     profileId,
-    level: castModes?.[0]?.levels[0] ?? spell.level,
+    level: availableCast?.level ?? castModes?.[0]?.levels[0] ?? spell.level,
     spirit: companionSpellUsesSpirit(route) ? 'fey' : undefined,
-    castMode: castModes?.[0]?.mode,
+    castMode: availableCast?.mode ?? castModes?.[0]?.mode,
     battleForm: kind === 'battleFamiliar' ? 'Brute' : undefined,
     summonForm: kind === 'summon' ? templateForms?.[0]?.label : undefined,
   }
@@ -354,7 +376,8 @@ function CompanionSetupForm({
   )
   const initialRoute = spellOptions?.[0]
   const [spellSetup, setSpellSetup] = useState(
-    () => manual?.spellSetup ?? (initialRoute && initialCompanionSpellSetup(initialRoute)),
+    () =>
+      manual?.spellSetup ?? (initialRoute && initialCompanionSpellSetup(initialRoute, calculation)),
   )
   const [subjectSnapshot, setSubjectSnapshot] = useState(manual?.snapshot)
   const [snapshotCharacterId, setSnapshotCharacterId] = useState(manual?.snapshotCharacterId)
@@ -499,9 +522,11 @@ function CompanionSetupForm({
   const spellBestiaryOptions = useMemo(
     () =>
       fromSpell && route
-        ? getCompanionBestiaryOptions(creatures).filter((item) => isCompanionSpellForm(route, item))
+        ? getCompanionBestiaryOptions(creatures).filter((item) =>
+            isCompanionSpellForm(route, item, spellSetup),
+          )
         : [],
-    [creatures, fromSpell, route],
+    [creatures, fromSpell, route, spellSetup],
   )
   const [bestiaryOpen, setBestiaryOpen] = useState(false)
   const bestiaryButton = useRef<HTMLButtonElement>(null)
@@ -978,7 +1003,12 @@ function CompanionSetupForm({
     if (active === 'type' && creating && fromSpell && !spellBase) {
       if (route?.kind === 'familiar') {
         reportFieldError(`${id}-familiar-form`, 'Choose an available familiar form.')
-      } else if (route && !fixedForm && !route.castModes) {
+      } else if (
+        route &&
+        !fixedForm &&
+        route.kind !== 'summon' &&
+        route.kind !== 'battleFamiliar'
+      ) {
         reportFieldError(`${id}-spell-form`, 'Choose an available creature form.')
       } else {
         setError({ message: 'The companion stat block is unavailable.' })
@@ -1183,7 +1213,11 @@ function CompanionSetupForm({
                             if (!next) return
                             setError(undefined)
                             setType(companionSpellTypes[next.kind] ?? 'mount')
-                            selectBase(undefined, undefined, initialCompanionSpellSetup(next))
+                            selectBase(
+                              undefined,
+                              undefined,
+                              initialCompanionSpellSetup(next, calculation),
+                            )
                           }}
                         />
                       )}
@@ -1197,9 +1231,27 @@ function CompanionSetupForm({
                       <div className="companion-spell-fields">
                         {!chooseSpellSource && !route && (
                           <p className="col-span-full text-sm text-muted-foreground">
-                            The saved casting source is unavailable.
+                            The saved casting source is unavailable.{' '}
+                            <Link to={COMPANION_CONTENT_SETTINGS_PATH} className="underline">
+                              Manage additional content
+                            </Link>
                           </p>
                         )}
+                        {route &&
+                          route.kind !== 'simulacrum' &&
+                          (!hasCompanionSpellForm(route, calculation) ||
+                            (bestiary && !resolveCompanionCreature(bestiary, creatures))) && (
+                            <p className="col-span-full text-sm text-muted-foreground">
+                              The companion form is unavailable.{' '}
+                              <Link to="/sources" className="underline">
+                                Character sources
+                              </Link>
+                              {' · '}
+                              <Link to={COMPANION_CONTENT_SETTINGS_PATH} className="underline">
+                                Additional content
+                              </Link>
+                            </p>
+                          )}
                         {route && spellSetup && (
                           <>
                             {route.mascot && !route.mascot.forms.length && (
@@ -1318,13 +1370,104 @@ function CompanionSetupForm({
                                 setSpellSetup({ ...spellSetup, familiarOptions })
                               }
                             />
-                            {route.kind === 'animateDead' && (
+                            {route.castModes &&
+                              route.kind !== 'summon' &&
+                              route.kind !== 'battleFamiliar' && (
+                                <>
+                                  <SpellSetupSelect
+                                    id={`${id}-creation-cast-mode`}
+                                    label="Casting mode"
+                                    value={spellSetup.castMode ?? route.castModes[0]?.mode}
+                                    options={route.castModes.map(({ mode }) => ({
+                                      value: mode,
+                                      label:
+                                        mode === 'feature'
+                                          ? 'Feature cast'
+                                          : mode === 'pact'
+                                            ? 'Pact Magic slot'
+                                            : 'Spellcasting slot',
+                                    }))}
+                                    onChange={(value) => {
+                                      const mode = route.castModes?.find(
+                                        ({ mode }) => mode === value,
+                                      )
+                                      if (mode?.levels[0])
+                                        setSpellSetup({
+                                          ...spellSetup,
+                                          castMode: mode.mode,
+                                          level: mode.levels[0],
+                                          quantity: undefined,
+                                          undeadUpcast: undefined,
+                                        })
+                                    }}
+                                  />
+                                  <SpellLevelField
+                                    id={`${id}-creation-spell-level`}
+                                    level={spellSetup.level}
+                                    levels={
+                                      route.castModes.find(
+                                        ({ mode }) => mode === spellSetup.castMode,
+                                      )?.levels ?? route.levels
+                                    }
+                                    returnFocusId={`${id}-creation-cast-mode`}
+                                    onChange={(level) =>
+                                      setSpellSetup({
+                                        ...spellSetup,
+                                        level,
+                                        quantity: undefined,
+                                        undeadUpcast: undefined,
+                                      })
+                                    }
+                                  />
+                                </>
+                              )}
+                            {route.undeadThralls?.revised && route.spell.school === 'N' && (
+                              <label
+                                htmlFor={`${id}-undead-spellbook`}
+                                className="flex items-center gap-2 text-sm"
+                              >
+                                <Checkbox
+                                  id={`${id}-undead-spellbook`}
+                                  checked={!!spellSetup.undeadSpellbook}
+                                  onCheckedChange={(value) =>
+                                    setSpellSetup({
+                                      ...spellSetup,
+                                      undeadSpellbook: value === true ? true : undefined,
+                                    })
+                                  }
+                                />
+                                Caster holds their spellbook
+                              </label>
+                            )}
+                            {route.kind === 'animateDead' &&
+                              route.undeadThralls?.revised &&
+                              spellSetup.level < 9 && (
+                                <label
+                                  htmlFor={`${id}-undead-upcast`}
+                                  className="flex items-center gap-2 text-sm"
+                                >
+                                  <Checkbox
+                                    id={`${id}-undead-upcast`}
+                                    checked={!!spellSetup.undeadUpcast}
+                                    onCheckedChange={(value) =>
+                                      setSpellSetup({
+                                        ...spellSetup,
+                                        undeadUpcast: value === true ? true : undefined,
+                                        quantity: undefined,
+                                      })
+                                    }
+                                  />
+                                  Increase effective spell level by 1
+                                </label>
+                              )}
+                            {(route.kind === 'animateDead' ||
+                              (route.kind === 'createUndead' && bestiary)) && (
                               <SpellSetupSelect
                                 id={`${id}-undead-quantity`}
                                 label="Creatures represented"
                                 value={String(spellSetup.quantity ?? 1)}
                                 options={Array.from(
-                                  { length: 1 + (spellSetup.level - route.spell.level) * 2 },
+                                  { length: getCompanionFormLimit(route, spellSetup, bestiary) },
                                   (_, index) => {
                                     const quantity = String(index + 1)
                                     return { value: quantity, label: quantity }
@@ -1335,35 +1478,38 @@ function CompanionSetupForm({
                                 }
                               />
                             )}
-                            {route.kind !== 'familiar' && !fixedForm && !route.castModes && (
-                              <div className="space-y-2">
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  id={`${id}-spell-form`}
-                                  {...fieldError(`${id}-spell-form`)}
-                                  ref={bestiaryButton}
-                                  onClick={() => setBestiaryOpen(true)}
-                                >
-                                  {bestiary
-                                    ? `${bestiary.name} · ${bestiary.source}`
-                                    : 'Choose creature form'}
-                                </Button>
-                                {route.kind === 'simulacrum' && (
-                                  <SimulacrumSubjectPicker
-                                    sourceData={snapshot.sourceData}
-                                    spellSource={route.spell.source}
-                                    selectedId={snapshotCharacterId}
-                                    savedName={
-                                      snapshotCharacterId ? subjectSnapshot?.name : undefined
-                                    }
-                                    onSelect={(id, captured) =>
-                                      selectBase(undefined, undefined, spellSetup, captured, id)
-                                    }
-                                  />
-                                )}
-                              </div>
-                            )}
+                            {route.kind !== 'familiar' &&
+                              !fixedForm &&
+                              route.kind !== 'summon' &&
+                              route.kind !== 'battleFamiliar' && (
+                                <div className="space-y-2">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    id={`${id}-spell-form`}
+                                    {...fieldError(`${id}-spell-form`)}
+                                    ref={bestiaryButton}
+                                    onClick={() => setBestiaryOpen(true)}
+                                  >
+                                    {bestiary
+                                      ? `${bestiary.name} · ${bestiary.source}`
+                                      : 'Choose creature form'}
+                                  </Button>
+                                  {route.kind === 'simulacrum' && (
+                                    <SimulacrumSubjectPicker
+                                      sourceData={snapshot.sourceData}
+                                      spellSource={route.spell.source}
+                                      selectedId={snapshotCharacterId}
+                                      savedName={
+                                        snapshotCharacterId ? subjectSnapshot?.name : undefined
+                                      }
+                                      onSelect={(id, captured) =>
+                                        selectBase(undefined, undefined, spellSetup, captured, id)
+                                      }
+                                    />
+                                  )}
+                                </div>
+                              )}
                             {(route.kind === 'legacySteed' || route.kind === 'greaterSteed') && (
                               <div className="space-y-2">
                                 <Label htmlFor={`${id}-steed-language`}>Language understood</Label>

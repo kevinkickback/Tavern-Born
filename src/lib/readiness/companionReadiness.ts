@@ -1,14 +1,12 @@
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getSpellNameKey } from '@/lib/calculations/spellIdentity'
 import { buildClassChoiceOwner, type CollectBuildChoice } from '@/lib/character/buildChoices'
-import { resolveCompanionCreature } from '@/lib/character/companionBestiary'
 import {
   getNewCompanionSpellSheetRoutes,
   type RosterCompanion,
 } from '@/lib/character/companionDetails'
 import {
-  captureCompanionSnapshot,
-  isCompanionSpellForm,
+  hasCompanionSpellForm,
   uniqueCompanionSpellBond,
 } from '@/lib/character/companionSpellSheets'
 import { getReanimatedCompanionChoices } from '@/lib/character/tceCompanions'
@@ -19,26 +17,15 @@ export function recommendCompanionSetup(
   calculation: CharacterCalculationContext,
   companions: readonly RosterCompanion[],
 ) {
-  const creatures = calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures
   const suggestions = new Map<string, ReturnType<typeof readinessIssue>>()
   for (const route of getNewCompanionSpellSheetRoutes(calculation, companions)) {
-    const { spell, kind, mascot } = route
-    if (!uniqueCompanionSpellBond(spell) || mascot?.forms.length === 0) {
+    const { spell } = route
+    if (!uniqueCompanionSpellBond(spell)) {
       continue
     }
     const id = `companion:spell:${getSpellNameKey(spell.name)}`
     if (suggestions.has(id)) continue
-    if (
-      kind !== 'battleFamiliar' &&
-      !creatures?.some(
-        (creature) =>
-          isCompanionSpellForm(route, creature) &&
-          resolveCompanionCreature(creature, creatures) === creature &&
-          (kind !== 'simulacrum' || captureCompanionSnapshot(creature) !== undefined),
-      )
-    ) {
-      continue
-    }
+    if (!hasCompanionSpellForm(route, calculation)) continue
     suggestions.set(
       id,
       readinessIssue(

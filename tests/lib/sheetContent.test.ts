@@ -431,6 +431,43 @@ describe('Automatic sheet content and lossless overflow', () => {
     )
   }, 30_000)
 
+  test('prints only selected companion sheets and honors opt-out in Automatic', async () => {
+    const vm = model()
+    vm.companions = [
+      { id: 'owl', name: 'Owl' },
+      { id: 'wolf', name: 'Wolf' },
+      {
+        id: 'owl:alt',
+        name: 'Empowered Owl',
+        referenceOf: 'owl',
+        referenceOnly: true,
+        excludedFromAutomaticPdf: true,
+      },
+    ]
+    const pages = { companionReferences: true, notes: false }
+    expect(
+      planSheetContent(vm, '2014-custom', {}, pages).viewModel.companions.map(({ id }) => id),
+    ).toEqual(['owl', 'wolf'])
+    expect(
+      planSheetContent(vm, '2014-custom', { companions: ['missing'] }, pages).viewModel.companions,
+    ).toEqual([])
+    const doc = await PDFDocument.load(
+      await generateTestCharacterSheet(vm, '2014-custom', {
+        content: { companions: ['owl:alt'] },
+        pages,
+      }),
+    )
+    expect(doc.getPageCount()).toBe(5)
+    expect(doc.getForm().getTextField('P4.AScomp.Comp.Desc.Name').getText()).toBe('Empowered Owl')
+    const empty = await PDFDocument.load(
+      await generateTestCharacterSheet(vm, '2014-custom', {
+        content: { companions: [] },
+        pages,
+      }),
+    )
+    expect(empty.getPageCount()).toBe(4)
+  }, 30_000)
+
   test('continues 2014 spells by level, preserving each spell and preparation state', async () => {
     const vm = model()
     vm.spellRows = Array.from({ length: 27 }, (_, index) => ({

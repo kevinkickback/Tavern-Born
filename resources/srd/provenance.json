@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "packVersion": "1.0.1",
+  "packVersion": "1.0.2",
   "distributionStatus": "approved-for-distribution",
   "snapshotGeneratedAt": "2026-09-20T00:00:00.000Z",
   "review": {
@@ -21,6 +21,46 @@
       "record": "Druidic Focus|PHB",
       "source": "SRD 5.1, Druid starting equipment and Adventuring Gear table (PDF pages 19 and 69)",
       "reason": "Restore the missing group dependency for the four existing PHB items."
+    },
+    {
+      "packVersion": "1.0.2",
+      "date": "2026-12-09",
+      "record": [
+        "Bat|MM",
+        "Camel|MM",
+        "Cat|MM",
+        "Crab|MM",
+        "Elk|MM",
+        "Frog|MM",
+        "Hawk|MM",
+        "Lizard|MM",
+        "Mastiff|MM",
+        "Octopus|MM",
+        "Owl|MM",
+        "Poisonous Snake|MM",
+        "Pony|MM",
+        "Quipper|MM",
+        "Rat|MM",
+        "Raven|MM",
+        "Sea Horse|MM",
+        "Spider|MM",
+        "Warhorse|MM",
+        "Weasel|MM",
+        "Bat|XMM",
+        "Cat|XMM",
+        "Frog|XMM",
+        "Hawk|XMM",
+        "Lizard|XMM",
+        "Octopus|XMM",
+        "Owl|XMM",
+        "Rat|XMM",
+        "Raven|XMM",
+        "Spider|XMM",
+        "Weasel|XMM",
+        "Otherworldly Steed|XPHB"
+      ],
+      "source": "SRD 5.1 and SRD 5.2.1, Find Familiar, Find Steed, and their named creature stat blocks",
+      "reason": "Make the Included SRD spell setup routes usable through the normal bestiary loader. Retain the printed records and omit unrelated compendium metadata."
     }
   ],
   "documents": [

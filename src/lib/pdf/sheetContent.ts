@@ -10,6 +10,11 @@ import {
   formatSheetFeatName,
 } from './characterSheetViewModel'
 import { formatSheetResource } from './classResourceSheetRules'
+import {
+  COMPANION_CONTENT_GROUP,
+  companionPageEnabled,
+  selectCompanionSheets,
+} from './companionExportSelection'
 import type {
   CharacterSheetPageOptions,
   CharacterSheetTemplateId,
@@ -22,7 +27,7 @@ export interface SheetContentGroup {
   id: string
   label: string
   capacity: number
-  entries: { id: string; name: string; detail: string; text: string }[]
+  entries: { id: string; name: string; detail: string; text: string; disabled?: boolean }[]
   selected: string[]
   automatic: boolean
 }
@@ -139,6 +144,37 @@ export function planSheetContent(
     ]
   const groups: SheetContentGroup[] = []
   const overflow: SheetOverflowSection[] = []
+  const companionChoices = choices[COMPANION_CONTENT_GROUP]
+  const companions = selectCompanionSheets(vm.companions, pages, companionChoices)
+  groups.push({
+    id: COMPANION_CONTENT_GROUP,
+    label: 'Companion sheets',
+    capacity: vm.companions.length,
+    entries: vm.companions.flatMap((row) =>
+      row.id
+        ? [
+            {
+              id: row.id,
+              name: row.name,
+              detail: [
+                row.referenceOf
+                  ? `Alternate · ${row.creature?.name ?? row.baseName ?? row.name}`
+                  : row.baseName,
+                row.featureSource ?? row.source,
+                !companionPageEnabled(row, pages) &&
+                  `Enable ${row.referenceOnly ? 'Companion feature references' : 'Companion page'} to select this sheet`,
+              ]
+                .filter(Boolean)
+                .join(' · '),
+              text: '',
+              disabled: !companionPageEnabled(row, pages),
+            },
+          ]
+        : [],
+    ),
+    selected: companions.flatMap(({ id }) => (id ? [id] : [])),
+    automatic: companionChoices === undefined,
+  })
   function select<T>(
     id: string,
     label: string,
@@ -442,6 +478,7 @@ export function planSheetContent(
       : overflow,
     viewModel: {
       ...vm,
+      companions,
       weaponRows,
       damageCantripRows: undefined,
       actions,

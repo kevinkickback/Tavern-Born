@@ -250,6 +250,17 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
         }
       : page,
   )
+  function changeOptionalPage(id: keyof CharacterSheetPageOptions, enabled: boolean) {
+    setPreferences((current) => ({
+      ...current,
+      [selectionContext]: {
+        ...current[selectionContext],
+        content: contentChoices,
+        pages: { ...pageChoices, [id]: enabled },
+      },
+    }))
+    setErrorMessage(null)
+  }
   const pdfBytes = currentPreview?.bytes ?? null
   const truncatedFields = currentPreview?.truncatedFields ?? EMPTY_WARNINGS
 
@@ -318,7 +329,13 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
         setIsGenerating(true)
         setErrorMessage(null)
 
-        const plan = getCharacterSheetAssetPlan(viewModel, templateId, pageChoices, spellSheetStyle)
+        const plan = getCharacterSheetAssetPlan(
+          viewModel,
+          templateId,
+          pageChoices,
+          spellSheetStyle,
+          contentChoices,
+        )
         const loaded = await Promise.all(
           plan.map(async (part) => ({ id: part.id, bytes: await loadPdfAsset(part.path) })),
         )
@@ -472,17 +489,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
                     checked={page.included}
                     disabled={isGenerating}
                     onSelect={(event) => event.preventDefault()}
-                    onCheckedChange={(checked) => {
-                      setPreferences((current) => ({
-                        ...current,
-                        [selectionContext]: {
-                          ...current[selectionContext],
-                          content: contentChoices,
-                          pages: { ...pageChoices, [page.id]: checked === true },
-                        },
-                      }))
-                      setErrorMessage(null)
-                    }}
+                    onCheckedChange={(checked) => changeOptionalPage(page.id, checked === true)}
                     className="cursor-pointer"
                   >
                     {page.label}
@@ -663,6 +670,10 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
           (viewModel.spellcastingSources.length > 0 || viewModel.spellRows.length > 0)
         }
         spellcastingAbilities={contentPlan?.spellcastingAbilities ?? []}
+        companionPages={baseOptionalPages.filter(
+          (page) => page.id === 'companion' || page.id === 'companionReferences',
+        )}
+        onCompanionPageChange={(id, enabled) => changeOptionalPage(id, enabled)}
         onTextChange={(text) => {
           setPreferences((current) => ({
             ...current,

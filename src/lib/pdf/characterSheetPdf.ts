@@ -98,24 +98,13 @@ export async function generateFilledCharacterSheetPdf(
   const spellSheetStyle = resolveSpellSheetStyle(templateId, options.text?.spellSheetStyle)
   const continueInNotes =
     (options.text?.overflow ?? DEFAULT_SHEET_PRESENTATION_OPTIONS.overflow) === 'notes'
-  const plan = getCharacterSheetAssetPlan(viewModel, templateId, options.pages, spellSheetStyle)
-  const references = options.pages?.companionReferences === true
-  const empoweredIds = new Set(
-    references
-      ? viewModel.companions.flatMap(({ referenceOf }) => (referenceOf ? [referenceOf] : []))
-      : [],
+  const plan = getCharacterSheetAssetPlan(
+    viewModel,
+    templateId,
+    options.pages,
+    spellSheetStyle,
+    options.content,
   )
-  const hasRevisedFamiliar = viewModel.companions.some(
-    ({ revisedFamiliar, creature }) => revisedFamiliar && creature,
-  )
-  viewModel = {
-    ...viewModel,
-    companions: viewModel.companions.filter((companion) => {
-      if (companion.id && empoweredIds.has(companion.id)) return false
-      if (companion.battleFamiliar && !companion.referenceOf && hasRevisedFamiliar) return false
-      return companion.referenceOnly ? references : options.pages?.companion !== false
-    }),
-  }
   const selection = planSheetContent(
     options.text?.descriptions === 'names' ? withoutSheetDescriptions(viewModel) : viewModel,
     templateId,

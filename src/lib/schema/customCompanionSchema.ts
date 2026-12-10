@@ -219,7 +219,9 @@ export const companionSpellSetupSchema = z.strictObject({
     })
     .optional(),
   language: z.string().trim().min(1).max(80).optional(),
-  quantity: z.number().int().min(1).max(13).optional(),
+  quantity: z.number().int().min(1).max(14).optional(),
+  undeadSpellbook: z.literal(true).optional(),
+  undeadUpcast: z.literal(true).optional(),
 })
 export type CompanionSpellSetup = z.infer<typeof companionSpellSetupSchema>
 export const battleFamiliarSetupSchema = companionSpellSetupSchema
@@ -240,6 +242,8 @@ export const battleFamiliarSetupSchema = companionSpellSetupSchema
       summonForm,
       summonVariant,
       summonResistance,
+      undeadSpellbook,
+      undeadUpcast,
     }) =>
       spell.name === 'Battle Familiar' &&
       spell.source === 'AU' &&
@@ -253,7 +257,9 @@ export const battleFamiliarSetupSchema = companionSpellSetupSchema
       !language &&
       !summonForm &&
       !summonVariant &&
-      !summonResistance,
+      !summonResistance &&
+      !undeadSpellbook &&
+      !undeadUpcast,
     'Choose a form and valid casting mode for Battle Familiar.',
   )
 export type BattleFamiliarSetup = z.infer<typeof battleFamiliarSetupSchema>

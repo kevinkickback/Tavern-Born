@@ -67,6 +67,15 @@ export function getOfficial2014SectionText(
         (subclasses.length === 1 ? 'Subclass: ' : 'Subclasses: ') + subclasses.join(', '),
       viewModel.additionalMovementSummary !== '—' &&
         'Additional movement: ' + viewModel.additionalMovementSummary,
+      viewModel.background?.name === 'Variant Noble (Knight)' &&
+        viewModel.background.source === 'PHB' &&
+        viewModel.backgroundFeature.name &&
+        !viewModel.character.features.some(
+          ({ name }) => name === viewModel.backgroundFeature.name,
+        ) &&
+        [viewModel.backgroundFeature.name, viewModel.backgroundFeature.description]
+          .filter(Boolean)
+          .join(': '),
       withClassResourceText(viewModel.classResourceRows, viewModel.featuresSummary),
     ]
       .filter(Boolean)

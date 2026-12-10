@@ -32,6 +32,7 @@ import {
   getCharacterCompanionRoster,
 } from '@/lib/character/companionDetails'
 import {
+  getCompanionFormLimit,
   getCompanionSpellSheetRoutes,
   resolveSpellCompanionSheet,
 } from '@/lib/character/companionSpellSheets'
@@ -48,6 +49,8 @@ import { getWildCompanionReferences, setWildCompanionForm } from '@/lib/characte
 import { captureSavedCompanionSubject } from '@/lib/pdf/characterCompanionSnapshot'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { buildCompanionSheetData } from '@/lib/pdf/companionSheet'
+import { getOfficial2014SectionText } from '@/lib/pdf/official2014Text'
+import { planSheetContent } from '@/lib/pdf/sheetContent'
 import { recommendCompanionSetup } from '@/lib/readiness/companionReadiness'
 import { COMPANION_COVER_IDS, COMPANION_PLACEHOLDER_COVER } from '@/lib/schema/companionCoverIds'
 import type { CompanionSpellSetup } from '@/lib/schema/customCompanionSchema'
@@ -509,7 +512,20 @@ test.skipIf(!hasCatalog)(
         battleFamiliar: { ...alternateSetup, printInPdf: false },
       })),
     })
-    expect(createCharacterSheetViewModel(chosenBase, raw, primary).companions).toHaveLength(1)
+    const optedOut = createCharacterSheetViewModel(chosenBase, raw, primary)
+    expect(
+      planSheetContent(optedOut, '2024-official', {}, { companionReferences: true }).viewModel
+        .companions,
+    ).toHaveLength(1)
+    const optedOutAlternate = optedOut.companions.find(({ referenceOf }) => referenceOf)!
+    expect(
+      planSheetContent(
+        optedOut,
+        '2024-official',
+        { companions: [optedOutAlternate.id!] },
+        { companionReferences: true },
+      ).viewModel.companions,
+    ).toEqual([optedOutAlternate])
     expect(chosenBase.customCompanions?.[0].battleFamiliar?.overrides?.armorClass).toBe(17)
     const view = createCharacterSheetViewModel(edited, raw, primary)
     const baseOnly = await generateTestCharacterSheet(view, '2024-official', {
@@ -520,6 +536,13 @@ test.skipIf(!hasCatalog)(
     })
     expect(view.companions[1].creature?.trait?.some(({ name }) => name === 'Moonlit')).toBe(false)
     expect(JSON.stringify(buildCompanionSheetData(view, view.companions[1]))).toContain('Moonlit')
+    const explicitAlternate = await generateTestCharacterSheet(view, '2024-official', {
+      pages: { companion: false, companionReferences: true, spells: false, notes: false },
+      content: { companions: [view.companions.find(({ referenceOf }) => referenceOf)!.id!] },
+    })
+    const explicitPdf = await PDFDocument.load(explicitAlternate)
+    expect(explicitPdf.getForm().getTextField('Companion1__MAX HP').getText()).toBe('23')
+    expect(explicitPdf.getForm().getFieldMaybe('Companion2__companion name')).toBeUndefined()
     const basePdf = await PDFDocument.load(baseOnly)
     const alternatePdf = await PDFDocument.load(alternate)
     expect(alternatePdf.getPageCount()).toBe(basePdf.getPageCount())
@@ -761,6 +784,226 @@ test.skipIf(!hasCatalog)(
       expect(rollback.managedClassSpellChoices).toHaveLength(1)
       expect(known(rollback)).toContain(firstRef)
     }
+  },
+  30_000,
+)
+
+test.skipIf(!hasCatalog)(
+  'qualifies exact creation forms and the earned Necromancer casting assumptions',
+  async () => {
+    const { data, primary, raw, sources } = await loadStandardCatalog('2024', [
+      'AU',
+      'IDRotF',
+      'XMM',
+    ])
+    const owner = {
+      name: 'Wizard',
+      source: 'XPHB',
+      levels: 16,
+      subclass: 'Necromancer',
+      subclassSource: 'AU',
+    }
+    const actor = authorManagedClassSpellFixture(
+      makeCharacterFixture({
+        originSystem: '2024',
+        allowedSources: sources,
+        classProgression: [owner],
+      }),
+      {
+        data,
+        spells: data.spells,
+        context: { catalogs: primary.classChoiceFeatureCatalogs, spellsByKey: primary.spellsByKey },
+        lookups: primary,
+      },
+      [
+        {
+          owner,
+          domain: 'class-spellbook',
+          gain: 13,
+          targets: [{ name: 'Create Undead', source: 'XPHB', prepare: true }],
+        },
+      ],
+    )
+    const calculation = createCharacterCalculationContext(actor, primary, raw)
+    const routes = getCompanionSpellSheetRoutes(calculation)
+    const undead = routes.find(({ kind }) => kind === 'createUndead')!
+    expect(undead.castModes).toContainEqual({ mode: 'shared', levels: [6, 7, 8] })
+    const wight = { name: 'Wight', source: 'XMM' }
+    expect(getCompanionFormLimit(undead, { level: 7 }, wight)).toBe(0)
+    expect(getCompanionFormLimit(undead, { level: 8 }, wight)).toBe(2)
+    const creatures = primary.classChoiceFeatureCatalogs.creatures
+    const base = creatures?.find(
+      ({ name, source }) => name === wight.name && source === wight.source,
+    )
+    if (base?.hp?.average === undefined) throw new Error('Expected the revised Wight stat block.')
+    const sheet = {
+      id: 'created-wight',
+      name: 'Wights',
+      size: 'M' as const,
+      companionType: 'follower' as const,
+      bestiary: wight,
+      spellSetup: {
+        spell: { name: undead.spell.name, source: undead.spell.source },
+        profileId: undead.profileId,
+        level: 8,
+        castMode: 'shared' as const,
+        quantity: 2,
+        undeadSpellbook: true as const,
+      },
+    }
+    expect(resolveSpellCompanionSheet(sheet, calculation, creatures)).toMatchObject({
+      representedCreatures: 2,
+      creature: {
+        hp: { average: base.hp.average + 8 + calculation.abilityScores.modifiers.intelligence },
+      },
+    })
+    expect(
+      resolveSpellCompanionSheet(
+        {
+          ...sheet,
+          spellSetup: { ...sheet.spellSetup, quantity: 3 },
+        },
+        calculation,
+        creatures,
+      ),
+    ).toBeUndefined()
+    const animate = routes.find(({ kind }) => kind === 'animateDead')!
+    expect(animate.castModes).toContainEqual({ mode: 'feature', levels: [3] })
+    expect(getCompanionFormLimit(animate, { level: 3, undeadUpcast: true })).toBe(3)
+
+    const withoutBenefit = createCharacterCalculationContext(
+      {
+        ...actor,
+        classProgression: [{ ...owner, subclass: undefined, subclassSource: undefined }],
+      },
+      primary,
+      raw,
+    )
+    expect(resolveSpellCompanionSheet(sheet, withoutBenefit, creatures)).toMatchObject({
+      representedCreatures: 2,
+      creature: { hp: { average: base.hp.average } },
+    })
+  },
+  30_000,
+)
+
+test.skipIf(!hasCatalog)(
+  'inscribes classic Animate Dead, prepares it through Spells, and uses Wizard level for Thralls HP',
+  async () => {
+    const { data, primary, raw, sources } = await loadStandardCatalog('2014', [
+      'MM',
+      'TCE',
+      'PHB',
+      'IDRotF',
+    ])
+    const owner = {
+      name: 'Wizard',
+      source: 'PHB',
+      levels: 13,
+      subclass: 'School of Necromancy',
+      subclassSource: 'PHB',
+    }
+    const actor = authorManagedClassSpellFixture(
+      makeCharacterFixture({
+        originSystem: '2014',
+        allowedSources: sources,
+        classProgression: [{ name: 'Fighter', source: 'PHB', levels: 4 }, owner],
+      }),
+      {
+        data,
+        spells: data.spells,
+        context: { catalogs: primary.classChoiceFeatureCatalogs, spellsByKey: primary.spellsByKey },
+        lookups: primary,
+      },
+      [
+        {
+          owner,
+          domain: 'class-spellbook',
+          gain: 13,
+          targets: [{ name: 'Create Magen', source: 'IDRotF', prepare: true }],
+        },
+      ],
+    )
+    const before = createCharacterCalculationContext(actor, primary, raw)
+    const profile = before.character.spells.spellProfiles.find(
+      ({ className }) => className === 'Wizard',
+    )!
+    const creatures = primary.classChoiceFeatureCatalogs.creatures
+    expect(profile.spellsKnown).toContain('Animate Dead|PHB')
+    expect(profile.preparedSpells).not.toContain('Animate Dead|PHB')
+    expect(getCompanionSpellSheetRoutes(before).map(({ kind }) => kind)).not.toContain(
+      'animateDead',
+    )
+
+    const preparation = setDailyClassSpellPreparedCommand(
+      actor,
+      actor.provenance,
+      profile.id,
+      'Animate Dead|PHB',
+      true,
+      { ...before.classChoices.spellContext, abilityScores: before.abilityScores.total },
+    )
+    const saved = characterPersistenceSchema.parse(applyCharacterCommandResult(actor, preparation))
+    const after = createCharacterCalculationContext(saved, primary, raw)
+    const skeleton = { name: 'Skeleton', source: 'MM' }
+    const base = creatures?.find(
+      ({ name, source }) => name === skeleton.name && source === skeleton.source,
+    )
+    if (base?.hp?.average === undefined) throw Error('Expected the classic Skeleton.')
+    const animate = getCompanionSpellSheetRoutes(after).find(({ kind }) => kind === 'animateDead')!
+    const sheet = {
+      id: 'animated-skeletons',
+      name: 'Animated Skeletons',
+      size: 'M' as const,
+      companionType: 'follower' as const,
+      bestiary: skeleton,
+      spellSetup: {
+        spell: { name: animate.spell.name, source: animate.spell.source },
+        profileId: animate.profileId,
+        level: 3,
+        quantity: 2,
+      },
+    }
+    const result = resolveSpellCompanionSheet(sheet, after, creatures)
+    expect(result).toMatchObject({
+      representedCreatures: 2,
+      creature: { hp: { average: base.hp.average + owner.levels } },
+    })
+    expect(JSON.stringify(result?.creature.action)).toContain('{@damage 1d6 + 2 + 6}')
+    const magen = getCompanionSpellSheetRoutes(after).find(({ kind }) => kind === 'createMagen')!
+    const magenSheet = resolveSpellCompanionSheet(
+      {
+        ...sheet,
+        bestiary: { name: 'Demos Magen', source: 'IDRotF' },
+        spellSetup: {
+          spell: { name: magen.spell.name, source: magen.spell.source },
+          profileId: magen.profileId,
+          level: 7,
+          castMode: 'shared',
+        },
+      },
+      after,
+      creatures,
+    )
+    expect(JSON.stringify(magenSheet?.creature.trait)).toContain('2 maximum Hit Points')
+  },
+  30_000,
+)
+
+test.skipIf(!hasCatalog)(
+  'the PHB Knight prints the authored squire reference without duplicating ordinary retainers',
+  async () => {
+    const { primary, raw, sources } = await loadStandardCatalog('2014', ['MM', 'PHB'])
+    const character = makeCharacterFixture({
+      originSystem: '2014',
+      allowedSources: sources,
+      background: 'Variant Noble (Knight)',
+      backgroundSource: 'PHB',
+    })
+    const view = createCharacterSheetViewModel(character, raw, primary)
+    expect(view.backgroundFeature.description).toContain('squire')
+    expect(getOfficial2014SectionText(view)['Features and Traits']).toContain('squire')
+    expect(view.companions).toEqual([])
   },
   30_000,
 )

@@ -14,8 +14,9 @@ import { getDailyClassSpellAccess, getDailyClassSpellEntry } from '../dailyClass
 import { dailySpellPreparationChange } from '../independentSpellHistory'
 import { isPlainSpellIdentityPart } from '../managedClassSpellIdentity'
 import { type ManagedClassSpellContext, projectManagedClassSpellState } from '../managedClassSpells'
-import { isNecromancerFamiliarPreparation } from '../necromancerFamiliarIdentity'
-import { getNecromancerFamiliar } from '../necromancerFamiliarSource'
+
+import { canRetainSpellbookInscription } from '../necromancerFamiliarIdentity'
+import { getSpellbookInscriptions } from '../spellbookInscriptions'
 import type { SpellCommandResult } from './spellCommands'
 
 /** Desired exact daily intent; withdrawal is source-free, a new benefit requires current authority. */
@@ -45,12 +46,14 @@ export function setDailyClassSpellPreparedCommand(
     spellsKnown: [],
     preparedSpells: [],
   }
-  const inscription =
-    profileId === toClassProfileId('Wizard', 'XPHB') &&
-    getSpellReferenceKey(reference) === 'find familiar|xphb'
+  const inscription = canRetainSpellbookInscription(character, profileId, reference)
   const grantsInscription =
-    isNecromancerFamiliarPreparation(character, profileId, reference) &&
-    !!getNecromancerFamiliar(character, context?.catalogs)
+    inscription &&
+    getSpellbookInscriptions(character, context?.catalogs).some(
+      ({ inscribedProfileId, reference: granted }) =>
+        inscribedProfileId === profileId &&
+        getSpellReferenceKey(granted) === getSpellReferenceKey(reference),
+    )
   const savedEntry = getDailyClassSpellEntry(
     character,
     profile,

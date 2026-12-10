@@ -800,7 +800,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const previewBox = await livePreview.boundingBox()
   if (!descriptionBounds || !helpBounds || !previewBox) throw new Error('Missing rule editor')
   expect(descriptionBounds.height).toBeGreaterThan(140)
-  const helpGap = previewBox.y - helpBounds.y - helpBounds.height
+  const helpGap = Math.round(previewBox.y - helpBounds.y - helpBounds.height)
   expect(helpGap).toBeGreaterThanOrEqual(16)
   expect(helpGap).toBeLessThanOrEqual(24)
   const editorOverflow = await tagHelp.evaluate((summary) =>
@@ -1411,6 +1411,24 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   expect(printedManualNotes).toContain('Made from river stones.')
   expect(printedManualNotes).toContain('Saving Throws: Dex +5')
   expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.Traits').getText()).toContain('Flyby')
+
+  await page.getByRole('button', { name: 'Customize PDF' }).click()
+  const customize = page.getByRole('dialog', { name: 'Customize PDF' })
+  await customize.getByRole('button', { name: /^Companion sheets/ }).click()
+  const companionChoices = customize.getByRole('region', { name: 'Companion sheets' })
+  await companionChoices.getByRole('checkbox', { name: /^Sable/ }).uncheck()
+  await expect(companionChoices.getByRole('checkbox', { name: /^Pebble/ })).toBeChecked()
+  await customize.getByRole('button', { name: 'Done' }).click()
+  await page.getByRole('button', { name: 'Generate preview' }).click()
+  await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 30_000 })
+  const customDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download PDF' }).click()
+  const customPath = testInfo.outputPath('2014-companion-selected.pdf')
+  await (await customDownload).saveAs(customPath)
+  const customForm = (await PDFDocument.load(fs.readFileSync(customPath))).getForm()
+  expect(customForm.getTextField('P4.AScomp.Comp.Desc.Name').getText()).toBe('Pebble')
+  expect(customForm.getTextField('P4.AScomp.Comp.Use.HP.Max').getText()).toBe('11')
+  expect(customForm.getFieldMaybe('Companion2__P4.AScomp.Comp.Desc.Name')).toBeUndefined()
 
   await page.getByRole('link', { name: 'Official 2014' }).click()
   await expect(page.getByTitle('Official 2014', { exact: true })).toBeVisible()

@@ -1,5 +1,7 @@
 import { getClassSpellProfilePolicy } from '@/lib/5etools/classCastingRules'
+import { getCreatureChallengeRatingValue } from '@/lib/5etools/creatureStatBlock'
 import { permitsClassRuleSource } from '@/lib/5etools/earnedClassFeatureSource'
+import { classicUndeadThrallsTarget, revisedUndeadThrallsTarget } from '@/lib/5etools/undeadThralls'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import {
   getActiveManagedClassSpellStatuses,
@@ -20,6 +22,13 @@ import { getClassChoiceFeatureId } from './classChoiceIdentity'
 import { hasCurrentClassSpellListRoute } from './classSpellAuthority'
 import { resolveCompanionCreature } from './companionBestiary'
 import { companionSourceRule } from './companionRules'
+import {
+  applyUndeadThralls,
+  type CreationKind,
+  getCreatedCompanionKind,
+  getCreatedCompanionLimit,
+  getUndeadThralls,
+} from './createdCompanionRules'
 import { getEffectiveClassChoiceFeatureRoutes } from './effectiveClassChoiceFeatures'
 import {
   applyFamiliarBenefits,
@@ -45,7 +54,7 @@ type RouteKind =
   | 'revisedSteed'
   | 'servant'
   | 'homunculus'
-  | 'animateDead'
+  | CreationKind
   | 'simulacrum'
   | 'summon'
 
@@ -58,8 +67,6 @@ const routeKinds: Readonly<Record<string, RouteKind | undefined>> = {
   'find greater steed|xge': 'greaterSteed',
   'homunculus servant|efa': 'servant',
   'create homunculus|xge': 'homunculus',
-  'animate dead|phb': 'animateDead',
-  'animate dead|xphb': 'animateDead',
   'simulacrum|phb': 'simulacrum',
   'simulacrum|xphb': 'simulacrum',
 }
@@ -81,15 +88,17 @@ interface SpellSheetRoute {
   templateForms?: ReturnType<typeof getCompanionSummonForms>
   summonBenefit?: ReturnType<typeof getSummonCastingBenefit>
   featureCastNote?: string
+  undeadThralls?: ReturnType<typeof getUndeadThralls>
 }
 
 export function companionSpellRouteId(spell: CompanionCreatureReference, profileId: string) {
   return JSON.stringify([getSpellReferenceKey(spell.name, spell.source), profileId])
 }
 
-export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationContext) {
+export function getCompanionSpellSheetOpportunities(calculation: CharacterCalculationContext) {
   const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
   const routes = new Map<string, SpellSheetRoute>()
+  const earnedThralls = getUndeadThralls(calculation)
   const familiar = getFamiliarBenefits(calculation.character, calculation.lookups.primary)
   const pools = (['shared', 'pact'] as const).map((mode) => ({
     mode,
@@ -136,7 +145,8 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
     },
   ) {
     const key = getSpellReferenceKey(reference)
-    const kind = routeKinds[key] ?? (isCompanionSummon(key) ? 'summon' : undefined)
+    const creation = getCreatedCompanionKind(key)
+    const kind = routeKinds[key] ?? creation ?? (isCompanionSummon(key) ? 'summon' : undefined)
     if (!kind) return
     const currentSpells = catalogs?.spells?.filter(
       (spell) => getSpellReferenceKey(spell.name, spell.source) === key,
@@ -157,6 +167,13 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
     )
       return
     const [spell] = spells
+    const undeadThralls = creation || kind === 'summon' ? earnedThralls : undefined
+    const createdMode =
+      creation === 'createUndead' ||
+      creation === 'createMagen' ||
+      (creation === 'animateDead' &&
+        undeadThralls?.revised &&
+        authority?.owner === undeadThralls.wizard)
     const id = companionSpellRouteId(spell, profileId)
     const chain = kind === 'familiar' && !!authority?.chain
     const chainSource = spell.source === 'XPHB' ? 'XPHB' : 'PHB'
@@ -186,13 +203,12 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
       kind === 'summon' || kind === 'battleFamiliar'
         ? getCompanionSummonForms(spell, catalogs?.creatures)
         : undefined
-    if ((kind === 'summon' || kind === 'battleFamiliar') && !templateForms?.length) return
     const summonBenefit =
       kind === 'summon' && authority?.owner
         ? getSummonCastingBenefit(spell, authority.owner, calculation, authority.fixed)
         : undefined
     const castModes =
-      kind === 'battleFamiliar' || kind === 'summon'
+      kind === 'battleFamiliar' || kind === 'summon' || createdMode
         ? [
             ...(authority?.featCast || summonBenefit?.free || authority?.featureCastNote
               ? [{ mode: 'feature' as const, levels: [spell.level] }]
@@ -207,7 +223,8 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
               : []),
           ]
         : undefined
-    if ((kind === 'battleFamiliar' || kind === 'summon') && !castModes?.length) return
+    if ((kind === 'battleFamiliar' || kind === 'summon' || createdMode) && !castModes?.length)
+      return
     const invocationRules = chain
       ? [
           ...(chainDeclarations?.length === 1 && chainDeclarations[0].entries?.length
@@ -257,6 +274,7 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
         templateForms,
         summonBenefit,
         featureCastNote: authority?.featureCastNote,
+        undeadThralls,
       })
   }
   for (const detail of calculation.classCasting.details) {
@@ -273,6 +291,7 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
         owner[2].toLowerCase() === detail.classSource?.toLowerCase(),
     )
     for (const status of ownFixed) {
+      if (status.target === classicUndeadThrallsTarget && !status.prepared) continue
       const chain = chainTargets.has(status.target)
       add(
         status.reference,
@@ -281,7 +300,13 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
         detail.maxSpellLevel,
         detail,
         !status.castOnly,
-        { chain, owner: entry, fixed: status },
+        {
+          chain,
+          owner: entry,
+          fixed: status,
+          featureCastNote:
+            status.target === revisedUndeadThrallsTarget ? status.castingNote : undefined,
+        },
       )
     }
     if (!profile) continue
@@ -307,11 +332,13 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
       )
       const key = getSpellReferenceKey(reference)
       const summon = isCompanionSummon(key)
-      const requiresPreparation = summon
+      const creation = getCreatedCompanionKind(key)
+      const managed = summon || creation === 'createUndead' || creation === 'createMagen'
+      const requiresPreparation = managed
         ? requiresSummonPreparation
-        : key === 'battle familiar|au' && bookCaster
+        : bookCaster && (key === 'battle familiar|au' || creation === 'animateDead')
       if (
-        summon &&
+        managed &&
         hasActiveMysticArcanum(calculation.managedClassSpellStatuses, reference, profile)
       ) {
         const [arcanumNote] = getManagedSpellCastingNotes(
@@ -329,7 +356,7 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
       if (
         spell &&
         (!requiresPreparation || prepared.has(key)) &&
-        ((summon &&
+        ((managed &&
           getActiveManagedClassSpellStatuses(
             calculation.managedClassSpellStatuses,
             reference,
@@ -368,15 +395,46 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
   return [...routes.values()]
 }
 
+export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationContext) {
+  return getCompanionSpellSheetOpportunities(calculation).filter(
+    ({ kind, templateForms }) =>
+      (kind !== 'summon' && kind !== 'battleFamiliar') || !!templateForms?.length,
+  )
+}
+
+export function hasCompanionSpellForm(
+  route: SpellSheetRoute,
+  calculation: CharacterCalculationContext,
+  creatures = calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures,
+) {
+  if (route.kind === 'summon' || route.kind === 'battleFamiliar') {
+    return (
+      !!route.templateForms?.length ||
+      (creatures !== calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures &&
+        getCompanionSummonForms(route.spell, creatures).length > 0)
+    )
+  }
+  if (route.mascot?.forms.length === 0) return false
+  return !!creatures?.some(
+    (creature) =>
+      isCompanionSpellForm(route, creature) &&
+      resolveCompanionCreature(creature, creatures) === creature &&
+      (route.kind !== 'simulacrum' || captureCompanionSnapshot(creature) !== undefined),
+  )
+}
+
 export function companionSpellBondKind(spell: CompanionCreatureReference) {
   const key = getSpellReferenceKey(spell.name, spell.source)
-  const kind = isCompanionSummon(key) ? 'summon' : routeKinds[key]
+  const kind = isCompanionSummon(key) ? 'summon' : (routeKinds[key] ?? getCreatedCompanionKind(key))
   return kind === 'legacySteed' || kind === 'greaterSteed' ? 'legacySteed' : kind
 }
 
 export function uniqueCompanionSpellBond(spell: CompanionCreatureReference) {
   const bond = companionSpellBondKind(spell)
-  return bond === 'animateDead' || bond === 'summon' ? undefined : bond
+  return getCreatedCompanionKind(getSpellReferenceKey(spell.name, spell.source)) ||
+    bond === 'summon'
+    ? undefined
+    : bond
 }
 
 export function companionSpellFixedForm(
@@ -388,10 +446,54 @@ export function companionSpellFixedForm(
 }
 
 export function companionSpellUsesSpirit(route: SpellSheetRoute) {
-  return !['servant', 'homunculus', 'animateDead', 'simulacrum', 'summon'].includes(route.kind)
+  return ![
+    'servant',
+    'homunculus',
+    'animateDead',
+    'createUndead',
+    'createMagen',
+    'simulacrum',
+    'summon',
+  ].includes(route.kind)
 }
 
-export function isCompanionSpellForm(route: SpellSheetRoute, creature: Creature5e) {
+function effectiveCreationLevel(
+  route: SpellSheetRoute,
+  { level, undeadUpcast }: Pick<CompanionSpellSetup, 'level' | 'undeadUpcast'>,
+) {
+  return route.kind === 'animateDead' && route.undeadThralls?.revised && undeadUpcast && level < 9
+    ? level + 1
+    : level
+}
+
+export function getCompanionFormLimit(
+  route: SpellSheetRoute,
+  setup: Pick<CompanionSpellSetup, 'level' | 'undeadUpcast'>,
+  form?: CompanionCreatureReference,
+) {
+  const kind = getCreatedCompanionKind(getSpellReferenceKey(route.spell.name, route.spell.source))
+  if (!kind) return 0
+  return getCreatedCompanionLimit(
+    kind,
+    route.spell,
+    effectiveCreationLevel(route, setup),
+    form,
+    route.undeadThralls,
+  )
+}
+
+export function isCompanionSpellForm(
+  route: SpellSheetRoute,
+  creature: Creature5e,
+  setup?: CompanionSpellSetup,
+) {
+  if (route.kind === 'createUndead' || route.kind === 'createMagen') {
+    if (route.kind === 'createMagen' && getCreatureChallengeRatingValue(creature.cr) === null)
+      return false
+    return setup
+      ? getCompanionFormLimit(route, setup, creature) > 0
+      : route.levels.some((level) => getCompanionFormLimit(route, { level }, creature) > 0)
+  }
   if (route.kind === 'simulacrum') {
     const type = typeof creature.type === 'string' ? creature.type : creature.type?.type
     return (type === 'beast' || type === 'humanoid') && typeof creature.hp?.average === 'number'
@@ -470,13 +572,24 @@ function getCompanionSpellSetup(
   if (
     route.castModes &&
     !route.castModes.some(
-      ({ mode, levels }) => mode === setup.castMode && levels.includes(setup.level),
+      ({ mode, levels }) =>
+        (mode === setup.castMode || (route.kind === 'animateDead' && !setup.castMode)) &&
+        levels.includes(setup.level),
     )
   )
     return
-  if (!route.castModes && setup.castMode) return
+  if (
+    !route.castModes &&
+    setup.castMode &&
+    (route.kind !== 'animateDead' ||
+      setup.castMode === 'feature' ||
+      !calculation.classCasting.slots[setup.castMode][setup.level]?.max)
+  )
+    return
   if ((route.kind === 'battleFamiliar') !== !!setup.battleForm) return
   if ((route.kind === 'summon') !== !!setup.summonForm) return
+  if (setup.quantity !== undefined && route.kind !== 'animateDead' && route.kind !== 'createUndead')
+    return
   if (
     setup.summonVariant &&
     !(route.summonBenefit?.spectral || route.summonBenefit?.withoutConcentration)
@@ -493,11 +606,6 @@ function getCompanionSpellSetup(
   if (
     setup.spirit === 'undead' &&
     (route.kind !== 'familiar' || route.spell.source !== 'XPHB' || !route.familiar?.necromancer)
-  )
-    return
-  if (
-    setup.quantity !== undefined &&
-    (route.kind !== 'animateDead' || setup.quantity > 1 + (setup.level - route.spell.level) * 2)
   )
     return
   return route
@@ -538,14 +646,20 @@ export function resolveSpellCompanionSheet(
       resistance: setup.summonResistance,
     })
     return {
-      creature: {
-        ...creature,
-        trait: [
-          ...(creature.trait ?? []),
-          ...assumptions.rules,
-          companionSourceRule(`${route.spell.name} · ${route.spell.source}`, route.spell.entries),
-        ],
-      },
+      creature: applyUndeadThralls(
+        {
+          ...creature,
+          trait: [
+            ...(creature.trait ?? []),
+            ...assumptions.rules,
+            companionSourceRule(`${route.spell.name} · ${route.spell.source}`, route.spell.entries),
+          ],
+        },
+        route.spell,
+        setup,
+        calculation,
+        route.undeadThralls?.revised ? route.undeadThralls : undefined,
+      ),
       casting: route.casting,
       startingTemporaryHp: assumptions.temporaryHp,
     }
@@ -560,8 +674,14 @@ export function resolveSpellCompanionSheet(
           ? projectCompanionSummon(battleForm, setup.level)
           : undefined
         : resolveCompanionCreature(companionSpellFixedForm(route) ?? companion.bestiary, creatures)
-  if (!base || (!battle && !isCompanionSpellForm(route, base))) return
+  if (!base || (!battle && !isCompanionSpellForm(route, base, setup))) return
+  const quantityLimit = getCompanionFormLimit(route, setup, base)
+  const magenChallenge =
+    route.kind === 'createMagen' ? getCreatureChallengeRatingValue(base.cr) : null
+  if (route.kind === 'createMagen' && magenChallenge === null) return
+  if (setup.quantity !== undefined && setup.quantity > quantityLimit) return
   const { level, spirit } = setup
+  const effectiveLevel = effectiveCreationLevel(route, setup)
   const revisedSteed = route.kind === 'revisedSteed'
   const servant = route.kind === 'servant'
   const legacySteed = route.kind === 'legacySteed' || route.kind === 'greaterSteed'
@@ -632,9 +752,20 @@ export function resolveSpellCompanionSheet(
     trait: [
       ...(base.trait ?? []),
       companionSourceRule(`${route.spell.name} · ${route.spell.source}`, [
-        ...(route.kind === 'animateDead'
-          ? [`This sheet represents ${setup.quantity ?? 1} creatures of this form.`]
+        ...(route.kind === 'animateDead' ||
+        route.kind === 'createUndead' ||
+        route.kind === 'createMagen'
+          ? [
+              `Cast at level ${level}${effectiveLevel !== level ? ` (effective level ${effectiveLevel})` : ''}.`,
+              ...(route.kind === 'createMagen'
+                ? []
+                : [`Creatures of this form represented by this sheet: ${setup.quantity ?? 1}.`]),
+            ]
           : []),
+        ...(magenChallenge !== null
+          ? [`Caster cost for this form: ${Math.max(1, magenChallenge)} maximum Hit Points.`]
+          : []),
+        ...(route.featureCastNote && setup.castMode === 'feature' ? [route.featureCastNote] : []),
         ...(route.kind === 'familiar' && !restrictAttacks
           ? (route.spell.entries?.map((entry) => withFamiliarAttackRule(entry)) ?? [])
           : (route.spell.entries ?? [])),
@@ -674,10 +805,10 @@ export function resolveSpellCompanionSheet(
           route.familiar,
           route.casting?.spellSaveDC,
         )
-      : projected,
+      : applyUndeadThralls(projected, route.spell, setup, calculation, route.undeadThralls),
     casting: route.casting,
     spellLevelBond: servant ? level : battle ? Math.floor(level / 2) : undefined,
-    representedCreatures: route.kind === 'animateDead' ? (setup.quantity ?? 1) : undefined,
+    representedCreatures: quantityLimit ? (setup.quantity ?? 1) : undefined,
   }
 }
 

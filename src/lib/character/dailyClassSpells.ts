@@ -17,7 +17,7 @@ import {
   sources,
 } from './classSpellAuthority'
 
-import { isNecromancerFamiliarPreparation } from './necromancerFamiliarIdentity'
+import { canRetainSpellbookInscription } from './necromancerFamiliarIdentity'
 
 const norm = normalizeOwnerIdentity
 
@@ -61,8 +61,8 @@ export function preserveDailyClassSpellIntent(saved: Character, next: Character)
         const previous = saved.spells.spellProfiles.find((row) => row.id === profile.id)
         const priorInscription = previous?.preparedSpells.find(
           (reference) =>
-            isNecromancerFamiliarPreparation(saved, profile.id, reference) &&
-            isNecromancerFamiliarPreparation(next, profile.id, reference),
+            canRetainSpellbookInscription(saved, profile.id, reference) &&
+            canRetainSpellbookInscription(next, profile.id, reference),
         )
         if (
           priorInscription &&

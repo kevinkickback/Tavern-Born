@@ -22,8 +22,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ABILITY_ABBREV_TO_TITLE, ABILITY_FULL_TO_ABBREV } from '@/lib/calculations/abilityNames'
+import { COMPANION_CONTENT_GROUP } from '@/lib/pdf/companionExportSelection'
 import type { SheetContentGroup } from '@/lib/pdf/sheetContent'
 import {
+  type CharacterSheetPageOptions,
   DEFAULT_SHEET_PRESENTATION_OPTIONS,
   type SheetContentChoices,
   type SheetPresentationOptions,
@@ -90,6 +92,8 @@ export function SheetContentDialog({
   supportsBuiltInSpells,
   showSpellLayout,
   spellcastingAbilities,
+  companionPages,
+  onCompanionPageChange,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -105,6 +109,12 @@ export function SheetContentDialog({
   supportsBuiltInSpells: boolean
   showSpellLayout: boolean
   spellcastingAbilities: readonly AbilityName[]
+  companionPages?: readonly {
+    id: keyof CharacterSheetPageOptions
+    label: string
+    included: boolean
+  }[]
+  onCompanionPageChange?: (id: keyof CharacterSheetPageOptions, enabled: boolean) => void
 }) {
   const title = useRef<HTMLHeadingElement>(null)
   const overflow = text.overflow ?? DEFAULT_SHEET_PRESENTATION_OPTIONS.overflow
@@ -245,6 +255,21 @@ export function SheetContentDialog({
                 </AccordionTrigger>
                 <AccordionContent>
                   <section aria-label={group.label}>
+                    {group.id === COMPANION_CONTENT_GROUP &&
+                      companionPages?.map(({ id, label, included }) => (
+                        <label
+                          key={id}
+                          htmlFor={`sheet-companion-page-${id}`}
+                          className="mb-2 flex items-center gap-2 text-sm"
+                        >
+                          <Checkbox
+                            id={`sheet-companion-page-${id}`}
+                            checked={included}
+                            onCheckedChange={(value) => onCompanionPageChange?.(id, value === true)}
+                          />
+                          {label}
+                        </label>
+                      ))}
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <p className="text-xs text-muted-foreground">
                         {group.selected.length} selected
@@ -276,13 +301,18 @@ export function SheetContentDialog({
                             <Checkbox
                               id={`sheet-choice-${group.id}-${entry.id}`}
                               checked={selected}
-                              disabled={!selected && group.selected.length >= group.capacity}
+                              disabled={
+                                entry.disabled ||
+                                (!selected && group.selected.length >= group.capacity)
+                              }
                               onCheckedChange={(checked) =>
                                 onChange({
                                   ...choices,
                                   [group.id]: checked
-                                    ? [...group.selected, entry.id]
-                                    : group.selected.filter((id) => id !== entry.id),
+                                    ? [...(choices[group.id] ?? group.selected), entry.id]
+                                    : (choices[group.id] ?? group.selected).filter(
+                                        (id) => id !== entry.id,
+                                      ),
                                 })
                               }
                             />
