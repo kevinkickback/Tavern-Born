@@ -25,6 +25,10 @@ import {
   type ManagedClassSpellStatus,
   projectManagedClassSpellState,
 } from '@/lib/character/managedClassSpells'
+import {
+  canRetainSpellbookInscription,
+  getSavedSpellbookInscriptionPreparation,
+} from '@/lib/character/necromancerFamiliarIdentity'
 import { getOptionalClassFixedSpellNamesAtGain } from '@/lib/character/optionalClassFixedSpells'
 import { normalizeOwnerIdentity as norm } from '@/lib/provenance/normalization'
 import type { ProvenanceLedger } from '@/lib/provenance/types'
@@ -231,22 +235,23 @@ export function setManagedClassSpellChoicesCommand(
   })
   const inverse = removeManagedClassSpellMaterialization(character, [...removed, ...dependent])
   // Withdrawing a preparation request retains its learned membership/tag even without current sources.
-  const withdrawn = edits.filter((edit) => edit.withdraw)
+  const droppedPreparations = edits.flatMap(({ occupied, sameTarget, prepare }) =>
+    occupied?.prepare && (!sameTarget || !prepare) ? [occupied] : [],
+  )
   const spellProfiles = inverse.spells.spellProfiles.map((profile) => {
-    const withdrawals = withdrawn.filter((edit) =>
-      isManagedClassSpellProfile(edit.request.slot, profile),
+    const withdrawals = droppedPreparations.filter(({ slot }) =>
+      isManagedClassSpellProfile(slot, profile),
     )
     if (!withdrawals.length) return profile
     return {
       ...profile,
       preparedSpells: profile.preparedSpells.filter(
         (reference) =>
-          isIndependentFixedClassSpell(profile, reference) ||
+          (isIndependentFixedClassSpell(profile, reference) &&
+            !canRetainSpellbookInscription(character, profile.id, reference)) ||
           !withdrawals.some(
-            (edit) =>
-              edit.occupied &&
-              getSpellReferenceKey(edit.occupied.target.name, edit.occupied.target.source) ===
-                getSpellReferenceKey(reference),
+            ({ target }) =>
+              getSpellReferenceKey(target.name, target.source) === getSpellReferenceKey(reference),
           ),
       ),
     }
@@ -267,12 +272,12 @@ export function setManagedClassSpellChoicesCommand(
       ...(edit.prepare ? { prepare: true } : {}),
     })
   }
-  const proposed: Character = {
+  const proposed = preserveDailyClassSpellIntent(character, {
     ...inverse,
     managedClassSpellChoices: next,
     ...(allocations ? { managedClassSpellRevision: revision } : {}),
     spells: { ...inverse.spells, spellProfiles },
-  }
+  })
   if (getInvalidManagedClassSpellPaths(proposed).length) {
     // If the outgoing spell was learned again later, retain evidence that the later acquisition
     // was valid. The cleared record supplies no spell and the later choice can go dormant.
@@ -347,7 +352,7 @@ export function setManagedClassSpellChoicesCommand(
     characterPatch: {
       managedClassSpellChoices: next,
       ...(allocations ? { managedClassSpellRevision: revision } : {}),
-      spells: preserveDailyClassSpellIntent(character, projected.character).spells,
+      spells: preserveDailyClassSpellIntent(proposed, projected.character).spells,
     },
     provenanceUpdate: projected.character.provenance,
   }
@@ -415,10 +420,27 @@ export function retainEarnedManagedClassSpells(
       : !nextIds.has(managedClassSpellId(choice.slot)),
   )
   const progressed = { ...character, classProgression: nextProgression }
+  progressed.spells = {
+    ...character.spells,
+    spellProfiles: character.spells.spellProfiles.map((profile) => {
+      const inscription = getSavedSpellbookInscriptionPreparation(character, profile)
+      return {
+        ...profile,
+        preparedSpells: profile.preparedSpells.filter((reference) =>
+          reference === inscription
+            ? canRetainSpellbookInscription(progressed, profile.id, reference)
+            : !canRetainSpellbookInscription(character, profile.id, reference),
+        ),
+      }
+    }),
+  }
   if (!lostSlot && !removed.length) return progressed
   const ids = new Set(removed.map((choice) => managedClassSpellId(choice.slot)))
   const inverse = removed.length
-    ? removeManagedClassSpellMaterialization(progressed, removed)
+    ? preserveDailyClassSpellIntent(
+        progressed,
+        removeManagedClassSpellMaterialization(progressed, removed),
+      )
     : progressed
   let retained = removed.length
     ? character.managedClassSpellChoices?.filter(

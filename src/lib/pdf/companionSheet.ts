@@ -1,110 +1,32 @@
-import { buildCreatureChoiceSummary, buildCreatureStatBlock } from '@/lib/5etools/creatureStatBlock'
 import { ABILITY_FULL_TO_ABBREV } from '@/lib/calculations/abilityNames'
-import type { AbilityName } from '@/lib/calculations/abilityScores'
-import {
-  getNumericCreatureArmorClass,
-  scaleClassicCompanion,
-} from '@/lib/calculations/classicCompanion'
 import { ALL_SKILLS, getSkillAbility } from '@/lib/calculations/skills'
+import { formatCompanionCheckBonus, getCompanionStats } from '@/lib/character/companionStats'
+import {
+  companionGearEntries,
+  getCompanionFixedSkillTotals,
+} from '@/lib/character/manualCompanionStats'
 import { renderEntriesToText } from '@/lib/entryText'
 import type { CharacterSheetViewModel } from './characterSheetViewModel'
 
-/** Shared companion values for the bundled form and Tavern Born supplements. */
 export function getCompanionSheetValues(
   viewModel: CharacterSheetViewModel,
   companion = viewModel.companions[0],
 ) {
-  const classicLevel = companion?.classicRangerLevel
-  const baseCreature = companion?.creature
-  const creature =
-    baseCreature && classicLevel
-      ? scaleClassicCompanion(baseCreature, classicLevel, viewModel.proficiencyBonus)
-      : baseCreature
-  const stat = creature ? buildCreatureStatBlock(creature) : undefined
-  const summary = creature ? buildCreatureChoiceSummary(creature) : undefined
-  const classEntry = viewModel.character.classProgression.find(
-    (entry) =>
-      entry.name === companion?.className &&
-      (!companion.classSource || entry.source === companion.classSource),
-  )
-  const armorFormula =
-    /^(\d+)\s*(?:\+|plus)\s*(PB|your (strength|dexterity|constitution|intelligence|wisdom|charisma) modifier)$/iu.exec(
-      (summary?.armorClass ?? '').replace(/\s*\(natural armor\)$/iu, ''),
-    )
-  const numericArmorClass = getNumericCreatureArmorClass(creature?.ac?.[0])
-  const armorClass =
-    numericArmorClass !== undefined
-      ? String(numericArmorClass)
-      : armorFormula
-        ? String(
-            Number(armorFormula[1]) +
-              (armorFormula[2].toUpperCase() === 'PB'
-                ? viewModel.proficiencyBonus
-                : viewModel.abilityModifiers[armorFormula[3].toLowerCase() as AbilityName]),
-          )
-        : (summary?.armorClass.match(/^\d+$/u)?.[0] ?? '')
-  const hpFormula =
-    /^(\d+)\s*(?:\+|plus)\s*(?:your (strength|dexterity|constitution|intelligence|wisdom|charisma) modifier\s*(?:\+|plus)\s*)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten) times your (\w+) level\b/iu.exec(
-      creature?.hp?.special ?? '',
-    )
-  const numberWords = [
-    'zero',
-    'one',
-    'two',
-    'three',
-    'four',
-    'five',
-    'six',
-    'seven',
-    'eight',
-    'nine',
-    'ten',
-  ]
-  const multiplier = hpFormula
-    ? Number(hpFormula[3]) || numberWords.indexOf(hpFormula[3].toLowerCase())
-    : 0
-  const hpModifier = hpFormula?.[2]
-    ? viewModel.abilityModifiers[hpFormula[2].toLowerCase() as AbilityName]
-    : 0
-  const maxHp =
-    creature?.hp?.average != null
-      ? String(creature.hp.average)
-      : hpFormula && classEntry?.name.toLowerCase() === hpFormula[4].toLowerCase() && multiplier > 0
-        ? String(Number(hpFormula[1]) + hpModifier + multiplier * classEntry.levels)
-        : ''
-  const walkSpeed = creature?.speed?.walk
-  const speed = typeof walkSpeed === 'number' ? `${walkSpeed} ft.` : (summary?.speed ?? '')
-  const proficiency = /^equals your (?:proficiency )?bonus$/iu.test(String(creature?.pbNote ?? ''))
-    ? `+${viewModel.proficiencyBonus}`
-    : (stat?.proficiencyBonus ?? '')
-  const spellAttackBonus = viewModel.spellcastingDetails.find(
-    (detail) => detail.className === classEntry?.name && detail.classSource === classEntry?.source,
-  )?.spellAttackBonus
-  const dice = /Hit Dice \[d(\d+)s\] equal to your (\w+) level/iu.exec(creature?.hp?.special ?? '')
-  const hitDice =
-    dice && classEntry?.name.toLowerCase() === dice[2].toLowerCase()
-      ? `${classEntry.levels}d${dice[1]}`
-      : (creature?.hp?.formula ?? '')
-  return {
-    creature,
-    stat,
-    summary,
-    armorClass,
-    maxHp,
-    speed,
-    proficiency,
-    spellAttackBonus,
-    hitDice,
-  }
+  return getCompanionStats(companion, {
+    classProgression: viewModel.character.classProgression,
+    proficiencyBonus: viewModel.proficiencyBonus,
+    abilityModifiers: viewModel.abilityModifiers,
+    spellcastingDetails: viewModel.spellcastingDetails,
+  })
 }
 
-export function renderCompanionEntries(entries: readonly unknown[] | undefined): string {
-  return renderEntriesToText(entries)
-    .replace(/\{@hitYourSpellAttack\}/gu, 'your spell attack modifier')
-    .replace(/\bmw\b(?=\s+(?:\(|[+-]?\d|your|to hit))/gu, 'Melee Weapon Attack:')
-    .replace(/\brw\b(?=\s+(?:\(|[+-]?\d|your|to hit))/gu, 'Ranged Weapon Attack:')
-    .replace(/\bm\b(?=\s+(?:[+-]?\d|Bonus equals|your spell attack))/gu, 'Melee Attack Roll:')
-    .replace(/\br\b(?=\s+(?:[+-]?\d|Bonus equals|your spell attack))/gu, 'Ranged Attack Roll:')
+export function getCompanionReferenceLabel(
+  companion: CharacterSheetViewModel['companions'][number] | undefined,
+) {
+  if (companion?.referenceOnly)
+    return companion.battleFamiliar || companion.summonReference
+      ? 'Short-lived spell reference'
+      : 'Short-lived feature reference'
 }
 
 /** Template-independent facts: a replacement layout can consume the same companion projection. */
@@ -112,51 +34,50 @@ export function buildCompanionSheetData(
   vm: CharacterSheetViewModel,
   companion: CharacterSheetViewModel['companions'][number],
 ) {
-  const { creature, stat, summary, armorClass, maxHp, proficiency, spellAttackBonus, hitDice } =
-    getCompanionSheetValues(vm, companion)
+  const {
+    creature,
+    stat,
+    summary,
+    armorClass,
+    maxHp,
+    proficiency,
+    spellAttackBonus,
+    hitDice,
+    bondProficiency,
+    sheetHp,
+  } = getCompanionSheetValues(vm, companion)
   const bonus = (value: unknown) =>
     typeof value === 'number'
       ? `${value >= 0 ? '+' : ''}${value}`
       : typeof value === 'string'
         ? value
         : ''
-  const companionBonus = (value: unknown) => {
-    const match =
-      typeof value === 'string' && /^([+-]?\d+)\s*(?:\+|plus)\s*PB(?:\s*×\s*(2))?$/u.exec(value)
-    return match
-      ? bonus(Number(match[1]) + vm.proficiencyBonus * Number(match[2] ?? 1))
-      : bonus(value)
-  }
-  const addsProficiencyToChecksAndSaves =
-    !companion.classicRangerLevel &&
-    (creature?.trait ?? []).some((trait) =>
-      /add your proficiency bonus to any ability check or saving throw/iu.test(
-        renderCompanionEntries(trait.entries),
-      ),
-    )
-  const checkBonus = (value: string) =>
-    addsProficiencyToChecksAndSaves && /^[+-]?\d+$/u.test(value)
-      ? bonus(Number(value) + vm.proficiencyBonus)
-      : value
+  const checkBonus = (value: string) => formatCompanionCheckBonus(value, bondProficiency)
   const abilities = (stat?.abilities ?? []).map((ability) => ({
     ...ability,
     modifier: ability.score == null ? '' : ability.modifier,
     save: checkBonus(
-      companionBonus(creature?.save?.[ability.key]) ||
-        (ability.score == null ? '' : ability.modifier),
+      bonus(creature?.save?.[ability.key]) || (ability.score == null ? '' : ability.modifier),
     ),
-    trained: creature?.save?.[ability.key] != null,
+    trained: Array.isArray(creature?.saveProficiencies)
+      ? creature.saveProficiencies.includes(ability.key)
+      : creature?.save?.[ability.key] != null,
   }))
+  const explicitSkills: Readonly<Record<string, number | null | undefined>> | undefined =
+    getCompanionFixedSkillTotals(companion.overrides?.statistics) ?? companion.explicitSkillTotals
   const skills = ALL_SKILLS.map((name) => {
     const key = ABILITY_FULL_TO_ABBREV[getSkillAbility(name) ?? '']
     return {
       name,
-      modifier: checkBonus(
-        companionBonus(creature?.skill?.[name]) ||
+      modifier: formatCompanionCheckBonus(
+        bonus(creature?.skill?.[name]) ||
           abilities.find((ability) => ability.key === key)?.modifier ||
           '',
+        explicitSkills?.[name] == null ? bondProficiency : 0,
       ),
-      trained: creature?.skill?.[name] != null,
+      trained: Array.isArray(creature?.skillProficiencies)
+        ? creature.skillProficiencies.includes(name)
+        : creature?.skill?.[name] != null,
     }
   })
   const movement = Object.fromEntries(
@@ -175,40 +96,37 @@ export function buildCompanionSheetData(
   )
   const actions = (creature?.action ?? []).map((action) => {
     const raw = JSON.stringify(action.entries ?? [])
-    const hit = /\{@hit ([+-]?\d+)\}( plus PB)?/u.exec(raw)
-    const fixed = companion.classicRangerLevel ? /\{@h\}\s*(\d+) ([a-z]+) damage/iu.exec(raw) : null
+    const hit = /\{@hit ([+-]?\d+)\}/u.exec(raw)
+    const flatHit = /\{@h\}\s*(\d+) ([a-z]+) damage/iu.exec(raw)
+    const fixed = companion.classicRangerLevel ? flatHit : null
     // A separate save effect belongs in the full description, outside the fixed hit.
     const rolled = fixed
       ? /^\s+plus\s+(?:\d+\s+\()?\{@damage [^}]+\}\)?(?: [a-z]+ damage)?/iu.exec(
           raw.slice(fixed.index + fixed[0].length),
         )?.[0]
       : raw
-    const damage =
-      /\{@damage ([^}|]+)[^}]*\}\)?(?: plus (PB)| plus your (strength|dexterity|constitution|intelligence|wisdom|charisma) modifier)?(?: ([a-z]+) damage)?/iu.exec(
-        rolled ?? '',
+    const damage = /\{@damage ([^}|]+)[^}]*\}\)?(?: ([a-z]+) damage)?/iu.exec(rolled ?? '')
+    const damageParts = damage ? [damage[1], damage[2]] : []
+    const addedDamage =
+      !fixed &&
+      damage &&
+      /^(?: plus )\{@damage ([^{}|]+)\} ([a-z]+) damage/iu.exec(
+        raw.slice(damage.index + damage[0].length),
       )
-    const damageParts = damage
-      ? [
-          damage[1].replace(/\bPB\b/gu, String(vm.proficiencyBonus)),
-          damage[2]
-            ? `+ ${vm.proficiencyBonus}`
-            : damage[3]
-              ? `${vm.abilityModifiers[damage[3].toLowerCase() as AbilityName] >= 0 ? '+' : '-'} ${Math.abs(vm.abilityModifiers[damage[3].toLowerCase() as AbilityName])}`
-              : '',
-          damage[4],
-        ]
-      : []
     // Mixed hits use short type labels in the narrow cell. The description retains full labels.
     const damageSummary =
       fixed && damage
-        ? `${fixed[1]} ${fixed[2].slice(0, 4)} + ${damage[1].replace(/\s+/gu, '')} ${damage[4]?.slice(0, 4) ?? ''}`.trimEnd()
+        ? `${fixed[1]} ${fixed[2].slice(0, 4)} + ${damage[1].replace(/\s+/gu, '')} ${damage[2]?.slice(0, 4) ?? ''}`.trimEnd()
         : fixed
           ? `${fixed[1]} ${fixed[2]}`
-          : damageParts.filter(Boolean).join(' ')
+          : addedDamage && damage
+            ? `${damage[1].replace(/\s+/gu, '')} ${damage[2]?.slice(0, 4) ?? ''} + ${addedDamage[1]} ${addedDamage[2].slice(0, 4)}`
+            : damageParts.filter(Boolean).join(' ') ||
+              (flatHit ? `${flatHit[1]} ${flatHit[2]}` : '')
     return {
       name: action.name ?? '',
       bonus: hit
-        ? bonus(Number(hit[1]) + (hit[2] ? vm.proficiencyBonus : 0))
+        ? bonus(Number(hit[1]))
         : /\{@hitYourSpellAttack\b/u.test(raw)
           ? bonus(spellAttackBonus)
           : '',
@@ -216,27 +134,31 @@ export function buildCompanionSheetData(
     }
   })
   const sections = stat?.sections ?? []
+  const effectiveMaxHp = maxHp || summary?.hitPoints || ''
+  const gear = companionGearEntries(creature)
   const renderSection = (section: (typeof sections)[number]) =>
-    `${section.title.toUpperCase()}\n${renderCompanionEntries([...section.intro, ...section.entries])}`
+    `${section.title.toUpperCase()}\n${renderEntriesToText([...section.intro, ...section.entries])}`
   return {
     name: companion.name,
+    notes: [
+      getCompanionReferenceLabel(companion),
+      companion.manualCompanionType && `Companion type: ${companion.manualCompanionType}`,
+      companion.notes,
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
     creature: creature?.name ?? companion.name,
     boundTo: companion.name ? vm.character.name : '',
     size: summary?.sizes.join('/') ?? '',
     type: summary?.creatureType ?? '',
-    alignment: summary?.subtitle.split(', ').slice(1).join(', ') ?? '',
+    alignment: summary?.alignment ?? '',
     armorClass: armorClass || summary?.armorClass || '',
-    maxHp: maxHp || summary?.hitPoints || '',
+    maxHp: effectiveMaxHp,
+    currentHp: String(sheetHp.currentHp),
+    temporaryHp: String(sheetHp.temporaryHp),
     hitDice,
     proficiency,
-    passive:
-      creature?.passive == null
-        ? ''
-        : String(
-            typeof creature.passive === 'number' && addsProficiencyToChecksAndSaves
-              ? creature.passive + vm.proficiencyBonus
-              : creature.passive,
-          ),
+    passive: String(creature?.passive ?? ''),
     abilities,
     skills,
     movement,
@@ -254,14 +176,16 @@ export function buildCompanionSheetData(
       .join('\n\n'),
     traits: [
       companion.source ? `Source: ${companion.source}` : '',
+      companion.featureSource && companion.featureSource !== companion.source
+        ? `Feature rules: ${companion.featureSource}`
+        : '',
       companion.className ? `Class: ${companion.className}` : '',
-      ...(stat?.core ?? []).map((line) => `${line.label}: ${renderCompanionEntries([line.value])}`),
-      ...(stat?.details ?? []).map(
-        (line) => `${line.label}: ${renderCompanionEntries([line.value])}`,
-      ),
+      ...(stat?.core ?? []).map((line) => `${line.label}: ${renderEntriesToText([line.value])}`),
+      ...(stat?.details ?? []).map((line) => `${line.label}: ${renderEntriesToText([line.value])}`),
       ...sections.filter((section) => section.id !== 'actions').map(renderSection),
       ...(stat?.footer ?? []).map(
-        (line) => `${line.label}: ${renderCompanionEntries([line.value])}`,
+        (line) =>
+          `${line.label}: ${renderEntriesToText(line.label === 'Gear' && gear.length ? gear : [line.value])}`,
       ),
     ]
       .filter(Boolean)

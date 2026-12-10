@@ -1,0 +1,586 @@
+{
+  "monster": [
+    {
+      "name": "Bat",
+      "source": "XMM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        12
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 5,
+        "fly": 30
+      },
+      "str": 2,
+      "dex": 15,
+      "con": 8,
+      "int": 2,
+      "wis": 12,
+      "cha": 4,
+      "senses": [
+        "Blindsight 60 ft."
+      ],
+      "passive": 11,
+      "cr": "0",
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atkr m} {@hit 4} to hit, reach 5 ft. {@h}1 Piercing damage."
+          ]
+        }
+      ],
+      "srd52": true
+    },
+    {
+      "name": "Cat",
+      "source": "XMM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        12
+      ],
+      "hp": {
+        "average": 2,
+        "formula": "1d4"
+      },
+      "speed": {
+        "walk": 40,
+        "climb": 40
+      },
+      "str": 3,
+      "dex": 15,
+      "con": 10,
+      "int": 3,
+      "wis": 12,
+      "cha": 7,
+      "save": {
+        "dex": "+4"
+      },
+      "skill": {
+        "perception": "+3",
+        "stealth": "+4"
+      },
+      "senses": [
+        "Darkvision 60 ft."
+      ],
+      "passive": 13,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Jumper",
+          "entries": [
+            "The cat's jump distance is determined using its Dexterity rather than its Strength."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Scratch",
+          "entries": [
+            "{@atkr m} {@hit 4}, reach 5 ft. {@h}1 Slashing damage."
+          ]
+        }
+      ],
+      "srd52": true
+    },
+    {
+      "name": "Frog",
+      "source": "XMM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        11
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 20,
+        "swim": 20
+      },
+      "str": 1,
+      "dex": 13,
+      "con": 8,
+      "int": 1,
+      "wis": 8,
+      "cha": 3,
+      "skill": {
+        "perception": "+1",
+        "stealth": "+3"
+      },
+      "senses": [
+        "Darkvision 30 ft."
+      ],
+      "passive": 11,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Amphibious",
+          "entries": [
+            "The frog can breathe air and water."
+          ]
+        },
+        {
+          "name": "Standing Leap",
+          "entries": [
+            "The frog's {@variantrule Long Jump|XPHB} is up to 10 feet and its {@variantrule High Jump|XPHB} is up to 5 feet with or without a running start."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atkr m} {@hit 3}, reach 5 ft. {@h}1 Piercing damage."
+          ]
+        }
+      ],
+      "srd52": true
+    },
+    {
+      "name": "Hawk",
+      "source": "XMM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        13
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 10,
+        "fly": 60
+      },
+      "str": 5,
+      "dex": 16,
+      "con": 8,
+      "int": 2,
+      "wis": 14,
+      "cha": 6,
+      "skill": {
+        "perception": "+6"
+      },
+      "passive": 16,
+      "cr": "0",
+      "action": [
+        {
+          "name": "Talons",
+          "entries": [
+            "{@atkr m} {@hit 5}, reach 5 ft. {@h}1 Slashing damage."
+          ]
+        }
+      ],
+      "srd52": true
+    },
+    {
+      "name": "Lizard",
+      "source": "XMM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        10
+      ],
+      "hp": {
+        "average": 2,
+        "formula": "1d4"
+      },
+      "speed": {
+        "walk": 20,
+        "climb": 20
+      },
+      "str": 2,
+      "dex": 11,
+      "con": 10,
+      "int": 1,
+      "wis": 8,
+      "cha": 3,
+      "senses": [
+        "Darkvision 30 ft."
+      ],
+      "passive": 9,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Spider Climb",
+          "entries": [
+            "The lizard can climb difficult surfaces, including along ceilings, without needing to make an ability check."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atkr m} {@hit 2}, reach 5 ft. {@h}1 Piercing damage."
+          ]
+        }
+      ],
+      "srd52": true
+    },
+    {
+      "name": "Octopus",
+      "source": "XMM",
+      "size": [
+        "S"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        12
+      ],
+      "hp": {
+        "average": 3,
+        "formula": "1d6"
+      },
+      "speed": {
+        "walk": 5,
+        "swim": 30
+      },
+      "str": 4,
+      "dex": 15,
+      "con": 11,
+      "int": 3,
+      "wis": 10,
+      "cha": 4,
+      "skill": {
+        "perception": "+2",
+        "stealth": "+6"
+      },
+      "senses": [
+        "Darkvision 30 ft."
+      ],
+      "passive": 12,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Compression",
+          "entries": [
+            "The octopus can move through a space as narrow as 1 inch without expending extra movement to do so."
+          ]
+        },
+        {
+          "name": "Water Breathing",
+          "entries": [
+            "The octopus can breathe only underwater."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Tentacles",
+          "entries": [
+            "{@atkr m} {@hit 4}, reach 5 ft. {@h}1 Bludgeoning damage."
+          ]
+        }
+      ],
+      "reaction": [
+        {
+          "name": "Ink Cloud (1/Day)",
+          "entries": [
+            "{@actTrigger} A creature ends its turn within 5 feet of the octopus while underwater. {@actResponse} The octopus releases ink that fills a 5-foot {@variantrule Cube [Area of Effect]|XPHB|Cube} centered on itself, and the octopus moves up to its {@variantrule Swim Speed|XPHB}. The {@variantrule Cube [Area of Effect]|XPHB|Cube} is {@variantrule Heavily Obscured|XPHB} for 1 minute or until a strong current or similar effect disperses the ink."
+          ]
+        }
+      ],
+      "srd52": true
+    },
+    {
+      "name": "Owl",
+      "source": "XMM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        11
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 5,
+        "fly": 60
+      },
+      "str": 3,
+      "dex": 13,
+      "con": 8,
+      "int": 2,
+      "wis": 12,
+      "cha": 7,
+      "skill": {
+        "perception": "+5",
+        "stealth": "+5"
+      },
+      "senses": [
+        "Darkvision 120 ft."
+      ],
+      "passive": 15,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Flyby",
+          "entries": [
+            "The owl doesn't provoke {@action Opportunity Attack|XPHB|Opportunity Attacks} when it flies out of an enemy's reach."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Talons",
+          "entries": [
+            "{@atkr m} {@hit 3}, reach 5 ft. {@h}1 Slashing damage."
+          ]
+        }
+      ],
+      "srd52": true
+    },
+    {
+      "name": "Rat",
+      "source": "XMM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        10
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 20,
+        "climb": 20
+      },
+      "str": 2,
+      "dex": 11,
+      "con": 9,
+      "int": 2,
+      "wis": 10,
+      "cha": 4,
+      "skill": {
+        "perception": "+2"
+      },
+      "senses": [
+        "Darkvision 30 ft."
+      ],
+      "passive": 12,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Agile",
+          "entries": [
+            "The rat doesn't provoke {@action Opportunity Attack|XPHB|Opportunity Attacks} when it moves out of an enemy's reach."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atkr m} {@hit 2}, reach 5 ft. {@h}1 Piercing damage."
+          ]
+        }
+      ],
+      "srd52": true
+    },
+    {
+      "name": "Raven",
+      "source": "XMM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        12
+      ],
+      "hp": {
+        "average": 2,
+        "formula": "1d4"
+      },
+      "speed": {
+        "walk": 10,
+        "fly": 50
+      },
+      "str": 2,
+      "dex": 14,
+      "con": 10,
+      "int": 5,
+      "wis": 13,
+      "cha": 6,
+      "skill": {
+        "perception": "+3"
+      },
+      "passive": 13,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Mimicry",
+          "entries": [
+            "The raven can mimic simple sounds it has heard, such as a whisper or chitter. A hearer can discern the sounds are imitations with a successful {@dc 10} Wisdom ({@skill Insight|XPHB}) check."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Beak",
+          "entries": [
+            "{@atkr m} {@hit 4}, reach 5 ft. {@h}1 Piercing damage."
+          ]
+        }
+      ],
+      "srd52": true
+    },
+    {
+      "name": "Spider",
+      "source": "XMM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        12
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 20,
+        "climb": 20
+      },
+      "str": 2,
+      "dex": 14,
+      "con": 8,
+      "int": 1,
+      "wis": 10,
+      "cha": 2,
+      "skill": {
+        "stealth": "+4"
+      },
+      "senses": [
+        "Darkvision 30 ft."
+      ],
+      "passive": 10,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Spider Climb",
+          "entries": [
+            "The spider can climb difficult surfaces, including along ceilings, without needing to make an ability check."
+          ]
+        },
+        {
+          "name": "Web Walker",
+          "entries": [
+            "The spider ignores movement restrictions caused by webs, and the spider knows the location of any other creature in contact with the same web."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atkr m} {@hit 4}, reach 5 ft. {@h}1 Piercing damage plus 2 ({@damage 1d4}) Poison damage."
+          ]
+        }
+      ],
+      "srd52": true
+    },
+    {
+      "name": "Weasel",
+      "source": "XMM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        13
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 30,
+        "climb": 30
+      },
+      "str": 3,
+      "dex": 16,
+      "con": 8,
+      "int": 2,
+      "wis": 12,
+      "cha": 3,
+      "skill": {
+        "acrobatics": "+5",
+        "perception": "+3",
+        "stealth": "+5"
+      },
+      "senses": [
+        "Darkvision 60 ft."
+      ],
+      "passive": 13,
+      "cr": "0",
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atkr m} {@hit 5}, reach 5 ft. {@h}1 Piercing damage."
+          ]
+        }
+      ],
+      "srd52": true
+    }
+  ]
+}

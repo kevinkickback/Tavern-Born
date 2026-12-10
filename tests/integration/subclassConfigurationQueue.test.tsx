@@ -387,7 +387,21 @@ test('real generic modal preserves saved choice when an unsaved replacement disa
   await screen.findByRole('heading', { name: 'Choose Mount' })
   fireEvent.click(sharedDialog().getByRole('button', { name: 'Cancel' }))
   fireEvent.click(screen.getByRole('button', { name: 'Edit companion' }))
-  fireEvent.click(await sharedRow('Wolf'))
+  fixture.view.rerender(
+    <SharedQueue
+      fixture={{
+        ...fixture,
+        catalogs: {
+          ...fixture.catalogs,
+          creatures: fixture.catalogs.creatures.filter((creature) => creature.name !== 'Wolf'),
+        },
+      }}
+    />,
+  )
+  expect(sharedDialog().getByRole('button', { name: 'Confirm' }).hasAttribute('disabled')).toBe(
+    true,
+  )
+  fixture.view.rerender(<SharedQueue fixture={fixture} />)
   fireEvent.click(await sharedRow('Hawk'))
   const bytes = JSON.stringify(active())
   await act(async () => {

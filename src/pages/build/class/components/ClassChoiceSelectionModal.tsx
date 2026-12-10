@@ -392,6 +392,18 @@ export function ClassChoiceSelectionModal({
     followUps[getOptionSelectionKey(option)] ?? option.reference.optionalFeatureFollowUp
   const replaceLanguages =
     startLanguageReplacement && choice.proficiencyDomain === 'languages' && !removalOnly
+  const [replaceSingleChoice] = useState(
+    () =>
+      !removalOnly &&
+      !replaceLanguages &&
+      maximumSelections === 1 &&
+      initialSelectedIds.length === 1 &&
+      options.some(
+        (option) =>
+          getOptionSelectionKey(option) === initialSelectedIds[0] &&
+          isClassChoiceOptionEligible(option),
+      ),
+  )
   const invocationCantrips = isRevisedInvocationPoolId(choice.id)
   const infusions = !removalOnly && isArtificerInfusionChoice(choice)
   const artificerItems =
@@ -784,6 +796,7 @@ export function ClassChoiceSelectionModal({
           : undefined
       }
       getConfirmationError={(ids) => {
+        if (replaceSingleChoice && ids.size === 0) return 'Choose a replacement to confirm.'
         if (retainsInvocationWithoutPrerequisite(options, new Set(initialSelectedIds), ids))
           return 'Remove the dependent Invocations before replacing their prerequisite.'
         if (
@@ -810,8 +823,9 @@ export function ClassChoiceSelectionModal({
           : getDraftError?.(options.filter((option) => ids.has(getOptionSelectionKey(option))))
       }}
       canSelect={canSelect}
-      initialSelectedIds={replaceLanguages ? [] : initialSelectedIds}
+      initialSelectedIds={replaceLanguages || replaceSingleChoice ? [] : initialSelectedIds}
       initialPriorityIds={initialSelectedIds}
+      onClearSavedSelection={replaceSingleChoice ? () => onConfirm([]) : undefined}
       onConfirm={(_ids, selected) =>
         onConfirm(
           selected.map((option) =>

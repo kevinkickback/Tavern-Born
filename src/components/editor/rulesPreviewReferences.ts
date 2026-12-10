@@ -1,13 +1,25 @@
+import { getLoadedRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { formatSpellLevel, getSchoolName } from '@/lib/calculations/spellUtils'
 import {
   getRecursiveTooltipData,
   normalizeKind,
   parseRecursiveReference,
   type RecursiveLookup,
-  resolveRecursiveEntity,
+  resolveRecursiveSpell,
 } from '@/lib/renderer/recursiveTooltip'
 import type { Spell5e } from '@/types/5etools'
 import type { RulesPreviewDescriptor } from './rulesPreviewState'
+
+const sharedPreviewLookups = new WeakMap<RecursiveLookup, RecursiveLookup>()
+
+function withLoadedReferences(lookup: RecursiveLookup): RecursiveLookup {
+  if (lookup.getLoadedReferences) return lookup
+  const cached = sharedPreviewLookups.get(lookup)
+  if (cached) return cached
+  const previewLookup = { ...lookup, getLoadedReferences: getLoadedRecursiveLookup }
+  sharedPreviewLookups.set(lookup, previewLookup)
+  return previewLookup
+}
 
 export function findRulesReferenceTrigger(target: EventTarget | null): HTMLElement | null {
   return target instanceof HTMLElement
@@ -32,25 +44,38 @@ export function getRulesPreviewDescriptor(
     trigger.getAttribute('data-hover-class-source') ?? undefined,
     trigger.getAttribute('data-hover-subclass-name') ?? undefined,
     trigger.getAttribute('data-hover-subclass-source') ?? undefined,
+    trigger.getAttribute('data-hover-feature-level') ?? undefined,
   )
+  const lookup = withLoadedReferences(recursiveLookup)
 
   if (normalizeKind(reference.kind) === 'spell') {
-    const spell = resolveRecursiveEntity(recursiveLookup.spells, reference.name, reference.source)
-    if (spell) return getSpellPreviewDescriptor(spell, recursiveLookup)
+    const spell = resolveRecursiveSpell(lookup, reference)
+    if (spell) return getSpellPreviewDescriptor(spell, lookup)
   }
 
   const resolved = getRecursiveTooltipData(
     reference,
-    recursiveLookup,
+    lookup,
     rawTitle,
     formatSpellLevel,
     getSchoolName,
   )
   return {
-    key: `${reference.kind}|${reference.name}|${reference.source ?? ''}|${reference.className ?? ''}|${reference.subclassName ?? ''}`.toLowerCase(),
+    key: [
+      reference.kind,
+      reference.name,
+      reference.source,
+      reference.className,
+      reference.classSource,
+      reference.subclassName,
+      reference.subclassSource,
+      reference.level,
+    ]
+      .join('|')
+      .toLowerCase(),
     kind: 'generic',
     ...resolved,
-    recursiveLookup,
+    recursiveLookup: lookup,
   }
 }
 

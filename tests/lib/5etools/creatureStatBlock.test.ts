@@ -1,6 +1,92 @@
 import { describe, expect, test } from 'vitest'
 import { buildCreatureChoiceSummary, buildCreatureStatBlock } from '@/lib/5etools/creatureStatBlock'
+import { getFeatureSourceDigest } from '@/lib/5etools/featureSourceAudit'
+import { getCompanionPreset } from '@/lib/character/companionPresets'
+import {
+  applyCompanionRuleOverrides,
+  changeEarnedCompanionRule,
+  companionRuleTemplates,
+  editablePresetRules,
+  splitCompanionRuleName,
+} from '@/lib/character/companionRules'
 import type { Creature5e } from '@/types/5etools'
+
+describe('companion rule templates', () => {
+  test.each([
+    '2014',
+    '2024',
+  ] as const)('offers six source-free templates per section in %s', (edition) => {
+    for (const section of ['actions', 'traits', 'bonusActions', 'reactions'] as const) {
+      const templates = companionRuleTemplates(edition, section)
+      expect(templates).toHaveLength(6)
+      expect(new Set(templates.map(({ key }) => key)).size).toBe(6)
+      for (const { label, entry } of templates) {
+        expect(label).toBe(entry.name)
+        expect(entry.description).not.toBe('')
+      }
+    }
+  })
+
+  test('includes only unique inherited names in the matching section and retains their prose', () => {
+    const wolf = getCompanionPreset('2014:wolf').creature
+    const traits = companionRuleTemplates('2014', 'traits', wolf)
+    expect(
+      traits.filter(({ entry }) => entry.name === 'Pack Tactics').map(({ label }) => label),
+    ).toEqual(['Pack Tactics'])
+    expect(traits).toContainEqual(
+      expect.objectContaining({
+        label: 'Keen Hearing and Smell · Wolf',
+        entry: expect.objectContaining({
+          description: expect.stringMatching(/Wisdom.*Perception/),
+        }),
+      }),
+    )
+
+    const creature: Creature5e = {
+      name: 'Sentinel',
+      source: 'TEST',
+      bonus: [{ name: 'Quick Step', entries: ['The sentinel moves 10 feet.'] }],
+      reaction: [
+        { name: 'parry', entries: ['The sentinel adds 4 to its armor class.'] },
+        { name: 'Warning Snap', entries: ['The sentinel snaps at the attacker.'] },
+      ],
+    }
+    expect(
+      companionRuleTemplates('2024', 'bonusActions', creature).map(({ label }) => label),
+    ).toContain('Quick Step · Sentinel')
+    const reactions = companionRuleTemplates('2024', 'reactions', creature)
+    expect(reactions.map(({ label }) => label)).not.toContain('parry · Sentinel')
+    expect(reactions).toContainEqual(
+      expect.objectContaining({
+        label: 'Warning Snap · Sentinel',
+        entry: { name: 'Warning Snap', description: 'The sentinel snaps at the attacker.' },
+      }),
+    )
+  })
+})
+
+test('keeps formatted heading words and separates recharge without merging source variants', () => {
+  const original = '{@b {@i Arcane Ward}} (When hit; {@recharge})'
+  expect(splitCompanionRuleName(original)).toEqual({
+    label: 'Arcane Ward (When hit)',
+    suffix: ' {@recharge}',
+  })
+  expect(splitCompanionRuleName('{@spell shield|PHB|Ward}')).toEqual({
+    label: 'Ward',
+    suffix: '',
+  })
+  const names = ['Arcane Ward {@recharge 4}', 'Arcane Ward {@recharge 5}']
+  const creature: Creature5e = {
+    name: 'Sentinel',
+    source: 'TEST',
+    reaction: names.map((name) => ({ name, entries: ['The sentinel blocks the attack.'] })),
+  }
+  const variants = companionRuleTemplates('2024', 'reactions', creature).filter(
+    ({ label }) => label === 'Arcane Ward · Sentinel',
+  )
+  expect(variants.map(({ entry }) => entry.name)).toEqual(names)
+  expect(new Set(variants.map(({ key }) => key)).size).toBe(2)
+})
 
 describe('buildCreatureStatBlock', () => {
   test('adapts classic 5etools creature fields into stat-block sections', () => {
@@ -98,7 +184,7 @@ describe('buildCreatureStatBlock', () => {
       type: 'beast',
       ac: [{ special: '13 + PB (natural armor)' }],
       hp: { special: '4 + four times your ranger level' },
-      speed: { walk: 10, fly: 60 },
+      speed: { walk: 10, fly: { number: 60, condition: '(while outdoors, in clear weather)' } },
       trait: [{ name: 'Flyby', entries: ["The beast doesn't provoke opportunity attacks."] }],
       action: [{ name: 'Shred', entries: ['Melee Weapon Attack.'] }],
     } as Creature5e)
@@ -107,10 +193,102 @@ describe('buildCreatureStatBlock', () => {
       subtitle: 'Small beast',
       armorClass: '13 + PB (natural armor)',
       hitPoints: '4 + four times your ranger level',
-      speed: '10 ft., fly 60 ft.',
+      speed: '10 ft., fly 60 ft. (while outdoors, in clear weather)',
+      speedLines: ['10 ft.', 'fly 60 ft. (while outdoors, in clear weather)'],
       speedModes: ['walk', 'fly'],
       traits: [{ name: 'Flyby' }],
       actions: [{ name: 'Shred' }],
     })
+  })
+
+  test('edits structured spellcasting independently of an ordinary rule with the same name', () => {
+    const creature: Creature5e = {
+      name: 'Test Mage',
+      source: 'TEST',
+      bonus: [{ name: 'Spellcasting', entries: ['An ordinary bonus action.'] }],
+      spellcasting: [
+        {
+          name: 'Spellcasting',
+          displayAs: 'bonus',
+          headerEntries: ['Uses Intelligence.'],
+          will: [
+            { entry: '{@spell light||Light}' },
+            '{@spell guidance|XPHB|Guidance}',
+            '{@spell shield|}',
+            { entry: '{@spell sleep}', hidden: true },
+          ],
+          daily: { '1': ['{@spell mage armor}'] },
+          hidden: ['daily'],
+        },
+      ],
+    }
+    const [structured, ordinary] = editablePresetRules(creature, 'bonusActions')
+    expect(editablePresetRules(creature, 'traits')).toEqual([])
+    const authoredEntries = [
+      'Uses Intelligence.',
+      '{@b At will:} {@spell light||Light}, {@spell guidance|XPHB|Guidance}, {@spell shield|}',
+    ]
+    expect(structured.entry.description).toBe(authoredEntries.join('\n\n'))
+    expect(structured.original.sourceKey).toBe(
+      `spell:${getFeatureSourceDigest(authoredEntries, false)}:0`,
+    )
+    const oldEdit = changeEarnedCompanionRule([], ordinary.original, null)
+    const edits = changeEarnedCompanionRule(oldEdit, structured.original, {
+      ...structured.entry,
+      name: 'Arcane Training',
+    })
+    const renamed = applyCompanionRuleOverrides(creature, { bonusActions: { edits } })
+    expect(renamed.spellcasting).toEqual([
+      { ...(creature.spellcasting?.[0] as object), name: 'Arcane Training' },
+    ])
+    expect(buildCreatureStatBlock(renamed).sections).toEqual([
+      {
+        id: 'bonus-actions',
+        title: 'Bonus Actions',
+        intro: [],
+        entries: [
+          {
+            type: 'item',
+            name: 'Arcane Training',
+            entries: authoredEntries,
+          },
+        ],
+      },
+    ])
+    const replacement = {
+      name: 'Arcane Training',
+      description: 'Casts {@spell shield|PHB}.',
+    }
+    const changed = changeEarnedCompanionRule(edits, structured.original, replacement)
+    expect(editablePresetRules(creature, 'bonusActions', changed)[0]?.entry).toEqual(replacement)
+    const updated = applyCompanionRuleOverrides(creature, { bonusActions: { edits: changed } })
+    expect(buildCreatureStatBlock(updated).sections[0]?.entries).toEqual([
+      { type: 'item', name: replacement.name, entries: [replacement.description] },
+    ])
+    expect(editablePresetRules(creature, 'bonusActions')).toEqual([structured, ordinary])
+  })
+
+  test('retains generated spellcasting names when edits remove an earlier block', () => {
+    const creature: Creature5e = {
+      name: 'Test Mage',
+      source: 'TEST',
+      spellcasting: [
+        { headerEntries: ['Casts {@spell light}.'] },
+        { headerEntries: ['Casts {@spell guidance}.'] },
+        { headerEntries: ['Casts {@spell mage armor}.'] },
+      ],
+    }
+    const [first, second] = editablePresetRules(creature, 'traits')
+    const removed = changeEarnedCompanionRule([], first.original, null)
+    const edits = changeEarnedCompanionRule(removed, second.original, {
+      ...second.entry,
+      description: 'Casts {@spell shield}.',
+    })
+    const updated = applyCompanionRuleOverrides(creature, { traits: { edits } })
+
+    expect(buildCreatureStatBlock(updated).sections[0]?.entries).toEqual([
+      { type: 'item', name: 'Spellcasting 2', entries: ['Casts {@spell shield}.'] },
+      { type: 'item', name: 'Spellcasting 3', entries: ['Casts {@spell mage armor}.'] },
+    ])
   })
 })

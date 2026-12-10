@@ -384,6 +384,8 @@ function fitMpmbText(
       min: isLargeNumber ? 16 : multiline ? 8 : 7,
       max: isLargeNumber ? 18 : multiline ? 9 : 11,
       multiline,
+      splitLongWords: name === 'P4.AScomp.Cnote.Left',
+      preWrap: name === 'P4.AScomp.Cnote.Left',
     }
     const borderWidth = widget.getBorderStyle()?.getWidth() ?? 0
     const fitted = fitPdfText(value, font, width, height, bounds, borderWidth)

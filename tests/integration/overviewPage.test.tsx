@@ -131,6 +131,41 @@ describe('BuildOverviewPage', () => {
     vi.clearAllMocks()
   })
 
+  test('distinguishes same-name companion tags with the same origin by their stat block source', async () => {
+    const character = makeCharacterFixture({
+      ...useCharacterStore.getState().activeCharacter!,
+      originSystem: '2024',
+      customCompanions: [
+        {
+          id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+          name: 'Ash',
+          companionType: 'familiar',
+          size: 'T',
+          preset: '2014:cat',
+        },
+        {
+          id: '99401942-608b-4d6d-8eac-98ad9d1184f9',
+          name: 'Ash',
+          companionType: 'familiar',
+          size: 'T',
+          preset: '2024:cat',
+        },
+      ],
+    })
+    useCharacterStore.setState({ characters: [character], activeCharacter: character })
+    render(
+      <MemoryRouter>
+        <BuildOverviewPage />
+      </MemoryRouter>,
+    )
+
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('tab', { name: /^Companions$/ }))
+    const tags = within(screen.getByRole('tabpanel', { name: 'Companions' }))
+    expect(tags.getByRole('button', { name: /^Ash, Familiar · SRD 5\.1 · Cat/ })).toBeTruthy()
+    expect(tags.getByRole('button', { name: /^Ash, Familiar · SRD 5\.2\.1 · Cat/ })).toBeTruthy()
+  })
+
   test('formats derived overview labels without rewriting the saved proficiencies', async () => {
     const current = useCharacterStore.getState().activeCharacter!
     const character = {

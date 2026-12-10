@@ -26,6 +26,7 @@ import {
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCommands'
 import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/managedClassSpellCommands'
+import { getCompanionSpellSheetRoutes } from '@/lib/character/companionSpellSheets'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import {
   getDeclaredInvocationRequirement,
@@ -661,6 +662,14 @@ describe('Standard subclass journeys', () => {
         }),
       )
     }
+    expect(getCompanionSpellSheetRoutes(calculate(selected))).toContainEqual(
+      expect.objectContaining({
+        kind: 'animateDead',
+        spell: expect.objectContaining({ name: 'Animate Dead', source: 'XPHB' }),
+        label: 'Undying Servitude',
+        levels: [3],
+      }),
+    )
     const rawWithoutSending = {
       ...data.raw,
       spellsByKey: Object.fromEntries(

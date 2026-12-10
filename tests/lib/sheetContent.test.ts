@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { buildClassLookup } from '@/lib/5etools/lookups'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import { buildCharacterSheetFieldMap } from '@/lib/pdf/characterSheetPdf'
+import { editCompanionSheetSelection } from '@/lib/pdf/companionExportSelection'
 import { getPdfExportPreflight } from '@/lib/pdf/exportPreflight'
 import { planSheetContent } from '@/lib/pdf/sheetContent'
 import type { SheetExportReport } from '@/lib/pdf/types'
@@ -430,6 +431,66 @@ describe('Automatic sheet content and lossless overflow', () => {
       'Wolf',
     )
   }, 30_000)
+
+  test('prints only selected companion sheets and honors opt-out in Automatic', async () => {
+    const vm = model()
+    vm.companions = [
+      { id: 'owl', name: 'Owl' },
+      { id: 'wolf', name: 'Wolf' },
+      {
+        id: 'owl:alt',
+        name: 'Empowered Owl',
+        referenceOf: 'owl',
+        referenceOnly: true,
+        excludedFromAutomaticPdf: true,
+      },
+    ]
+    const pages = { companionReferences: true, notes: false }
+    expect(
+      planSheetContent(vm, '2014-custom', {}, pages).viewModel.companions.map(({ id }) => id),
+    ).toEqual(['owl', 'wolf'])
+    expect(
+      planSheetContent(vm, '2014-custom', { companions: ['missing'] }, pages).viewModel.companions,
+    ).toEqual([])
+    const doc = await PDFDocument.load(
+      await generateTestCharacterSheet(vm, '2014-custom', {
+        content: { companions: ['owl:alt'] },
+        pages,
+      }),
+    )
+    expect(doc.getPageCount()).toBe(5)
+    expect(doc.getForm().getTextField('P4.AScomp.Comp.Desc.Name').getText()).toBe('Empowered Owl')
+    const empty = await PDFDocument.load(
+      await generateTestCharacterSheet(vm, '2014-custom', {
+        content: { companions: [] },
+        pages,
+      }),
+    )
+    expect(empty.getPageCount()).toBe(4)
+  }, 30_000)
+
+  test('a deliberate companion selection edit drops missing IDs and preserves gated candidates', () => {
+    const vm = model()
+    const owl = { id: 'owl', name: 'Owl' }
+    const gated = { id: 'owl:alt', name: 'Empowered Owl', referenceOnly: true }
+    const dog = { id: 'dog', name: 'Dog' }
+    vm.companions = [gated, dog]
+    const original = ['owl', 'owl:alt']
+    const pages = { companionReferences: false }
+    const edited = editCompanionSheetSelection(original, [gated, dog], 'dog', true)
+    expect(edited).toEqual(['owl:alt', 'dog'])
+    vm.companions = [owl, gated, dog]
+    expect(
+      planSheetContent(vm, '2014-custom', { companions: original }, pages).viewModel.companions,
+    ).toEqual([owl])
+    expect(
+      planSheetContent(vm, '2014-custom', { companions: edited }, pages).viewModel.companions,
+    ).toEqual([dog])
+    expect(
+      planSheetContent(vm, '2014-custom', { companions: edited }, { companionReferences: true })
+        .viewModel.companions,
+    ).toEqual([gated, dog])
+  })
 
   test('continues 2014 spells by level, preserving each spell and preparation state', async () => {
     const vm = model()

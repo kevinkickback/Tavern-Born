@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
 import type { RulesPreviewDescriptor } from '@/components/editor/rulesPreviewState'
 
@@ -7,14 +7,22 @@ export function RulesPreviewButton({
   children,
   className,
   descriptor,
+  dismissWithTrigger,
   label,
+  description,
 }: {
   children: ReactNode
   className?: string
   descriptor: RulesPreviewDescriptor
+  dismissWithTrigger?: boolean
   label?: string
+  description?: string
 }) {
-  const { cancelClose, openPreview, pinPreview, scheduleClose } = useRulesPreview()
+  const { cancelClose, dismissPreview, openPreview, pinPreview, scheduleClose } = useRulesPreview()
+
+  useEffect(() => {
+    if (dismissWithTrigger) return () => dismissPreview(descriptor)
+  }, [descriptor, dismissPreview, dismissWithTrigger])
 
   return (
     <button
@@ -22,6 +30,7 @@ export function RulesPreviewButton({
       aria-haspopup="dialog"
       aria-expanded={false}
       aria-label={label}
+      aria-description={description}
       className={className}
       onMouseEnter={(event) => openPreview(descriptor, event.currentTarget)}
       onMouseMove={cancelClose}

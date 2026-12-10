@@ -43,6 +43,7 @@ import { lazy, type Ref, Suspense } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { BUILD_CHOICES_PATH } from '@/lib/character/buildChoices'
+import { COMPANIONS_PATH } from '@/lib/navigation/companionNavigation'
 import {
   getSettingsSection,
   isSettingsPath,
@@ -113,7 +114,7 @@ const workspaces: Workspace[] = [
     icon: Wrench,
     requiresCharacter: true,
     matches: (pathname) =>
-      ['/build', '/feats', '/spells', '/equipment', '/details'].some((prefix) =>
+      ['/build', '/feats', '/spells', '/equipment', COMPANIONS_PATH, '/details'].some((prefix) =>
         pathname.startsWith(prefix),
       ),
     groups: [
@@ -134,6 +135,7 @@ const workspaces: Workspace[] = [
           { label: 'Feats', path: '/feats', icon: Medal },
           { label: 'Spells', path: '/spells', icon: MagicWand },
           { label: 'Equipment', path: '/equipment', icon: Backpack },
+          { label: 'Companions', path: COMPANIONS_PATH, icon: PawPrint },
         ],
       },
       {

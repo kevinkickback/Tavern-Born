@@ -1,0 +1,35 @@
+@layer utilities {
+  .tab-scroll-strip {
+    container: tab-strip / inline-size;
+  }
+
+  @container tab-strip (width < 14rem) {
+    .tab-scroll-layout[data-stack-controls] {
+      display: grid;
+      grid-template-columns: 1.5rem minmax(0, 1fr) 1.5rem;
+      grid-template-rows: auto 1.5rem;
+      height: auto;
+      gap: 0;
+
+      > [data-slot="tab-scroll-viewport"] {
+        grid-column: 1 / -1;
+        grid-row: 1;
+        height: auto;
+      }
+
+      > button:first-child {
+        grid-column: 1;
+      }
+
+      > button:last-child {
+        grid-column: 3;
+      }
+
+      > button {
+        grid-row: 2;
+        width: 1.5rem;
+        height: 1.5rem;
+      }
+    }
+  }
+}

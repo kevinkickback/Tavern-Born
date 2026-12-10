@@ -52,6 +52,10 @@ const CONDITIONS = [
   'stunned',
 ]
 
+function hasDefense(entries: unknown[], name: string) {
+  return entries.some((entry) => typeof entry === 'string' && entry.trim().toLowerCase() === name)
+}
+
 export function mapCompanionSheet(
   data: ReturnType<typeof buildCompanionSheetData>,
 ): CharacterSheetFieldMap {
@@ -64,6 +68,8 @@ export function mapCompanionSheet(
     'companion.1.2': data.type,
     AC: data.armorClass,
     'MAX HP': data.maxHp,
+    'current hit points': data.currentHp,
+    'temporary hit points': data.temporaryHp,
     'hit dice': data.hitDice,
     'Proficiency Bonus': data.proficiency,
     'passive wisdom (perception)': data.passive,
@@ -75,6 +81,7 @@ export function mapCompanionSheet(
     'burrowing speed': data.movement.burrow ?? '',
     'Attacks.3': data.attacks,
     'Feats & Traits': data.traits,
+    personality: data.notes,
   }
   const checkboxFields: Record<string, boolean> = {}
   data.abilities.forEach((ability, index) => {
@@ -99,13 +106,15 @@ export function mapCompanionSheet(
     textFields[`Attacks.0.${index}.2`] = action.damage
   })
   DAMAGE.forEach((name, index) => {
-    checkboxFields[`irv.0.${index}`] = data.defenses.immune.includes(name)
-    checkboxFields[`irv.1.${index}`] = data.defenses.resist.includes(name)
-    checkboxFields[index === 12 ? 'irv.2.12' : `irv.2.${index}.0`] =
-      data.defenses.vulnerable.includes(name)
+    checkboxFields[`irv.0.${index}`] = hasDefense(data.defenses.immune, name)
+    checkboxFields[`irv.1.${index}`] = hasDefense(data.defenses.resist, name)
+    checkboxFields[index === 12 ? 'irv.2.12' : `irv.2.${index}.0`] = hasDefense(
+      data.defenses.vulnerable,
+      name,
+    )
   })
   CONDITIONS.forEach((name, index) => {
-    checkboxFields[`irv.2.${index}.1`] = data.defenses.conditions.includes(name)
+    checkboxFields[`irv.2.${index}.1`] = hasDefense(data.defenses.conditions, name)
   })
   // Conditional defenses remain in prose: marking them as unconditional would be misleading.
   return { textFields, checkboxFields }

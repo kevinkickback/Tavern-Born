@@ -34,6 +34,7 @@ import {
   GAME_DATA_STORE_VERSION,
   type GameDataCacheEntry,
   type GameDataCacheMetadata,
+  isCacheForPreviousBundledVersion,
   isCacheForSource,
   markCatalogChecked,
   persistCatalogRepair,
@@ -217,7 +218,7 @@ interface GameDataState {
     checkForUpdates?: boolean
     retry?: boolean
   }) => Promise<{ backgroundRefresh?: Promise<boolean> }>
-  checkCatalogIfDue: (startup?: boolean) => Promise<boolean> | undefined
+  checkCatalogIfDue: (startup?: boolean, bundledUpdate?: boolean) => Promise<boolean> | undefined
 
   /** Prepare a catalog. Background checks stage changed content for explicit Apply. */
   loadCatalog: (
@@ -271,7 +272,7 @@ export const useGameDataStore = create<GameDataState>()(
         }),
       setHasHydrated: (v) => set({ hasHydrated: v }),
 
-      checkCatalogIfDue: (startup = false) => {
+      checkCatalogIfDue: (startup = false, bundledUpdate = false) => {
         const state = get()
         const config = state.dataSourceConfig
         if (
@@ -287,7 +288,7 @@ export const useGameDataStore = create<GameDataState>()(
             config,
             state.catalogRefreshCheck,
             state.lastUpdateCheckAt,
-            state.sessionBundledSource !== null,
+            bundledUpdate || state.sessionBundledSource !== null,
             Date.now(),
           )
         )
@@ -365,13 +366,21 @@ export const useGameDataStore = create<GameDataState>()(
         ) {
           set({ externalKeys: savedCache.externalKeys })
         }
+        const cachedComposite =
+          identity && availableCache && isCacheForPreviousBundledVersion(availableCache, identity)
         const openCache = async (source: typeof identity) => {
-          if (!availableCache || !source || !isCacheForSource(availableCache, source)) return false
+          if (!availableCache || !source) return false
+          const previousBase = cachedComposite && source === identity
+          if (!previousBase && !isCacheForSource(availableCache, source)) return false
           let { data, contentFingerprint } = availableCache
           const { cachedAt, lastDataChangedAt, externalKeys } = availableCache
           if (availableCache.sourceSnapshot.type === 'bundled' && !hasCatalogRecords(data))
             return false
-          if (hasCatalogWorker() && (!data.lookups || contentFingerprint?.length !== 64)) {
+          if (
+            !previousBase &&
+            hasCatalogWorker() &&
+            (!data.lookups || contentFingerprint?.length !== 64)
+          ) {
             const repairController = new AbortController()
             remoteStartupPreparation = repairController
             const repairTimeout = setTimeout(
@@ -466,7 +475,7 @@ export const useGameDataStore = create<GameDataState>()(
             ? get()
                 .loadCatalog(external, true)
                 .then((result) => result.kind === 'applied' && result.changed)
-            : get().checkCatalogIfDue(true)
+            : get().checkCatalogIfDue(true, !!cachedComposite)
           if (backgroundRefresh) return { backgroundRefresh }
         }
         if (get().isStartupRecovering) set({ isStartupRecovering: false })
@@ -794,8 +803,17 @@ export const useGameDataStore = create<GameDataState>()(
             ((prior.externalKeys !== undefined && !sameExternalKeys) ||
               (!!cached && (!sameLayers || !isCacheForSource(cached, cacheIdentity))))
           const recovering = !!prior.sessionBundledSource || !!request?.recovery
+          const bundledUpdate =
+            candidate &&
+            cached?.cacheSchemaVersion === GAME_DATA_CACHE_SCHEMA_VERSION &&
+            isCacheForPreviousBundledVersion(cached, cacheIdentity)
+          const cachedAdditional = bundledUpdate ? cached?.sourceSnapshot.layers?.[1] : undefined
+          const sameAdditionalLayer =
+            !!cachedAdditional?.contentFingerprint &&
+            cachedAdditional.contentFingerprint === layerMetadata?.additional?.contentFingerprint &&
+            cachedAdditional.entityCount === layerMetadata?.additional?.entityCount
           const sameInputs =
-            recovering && candidate && hadExternal
+            (recovering || bundledUpdate) && candidate && hadExternal
               ? compareAcceptedSource(priorSource, candidate.config, candidate.revision)
               : undefined
           const verifiedRestore = Boolean(
@@ -826,14 +844,13 @@ export const useGameDataStore = create<GameDataState>()(
           if (
             !verifiedRestore &&
             !request?.confirmed &&
-            prior.isStartupRecovering &&
-            recovering &&
+            ((prior.isStartupRecovering && recovering) || bundledUpdate) &&
             candidate &&
             priorSource &&
             priorSource.type !== 'bundled' &&
             cached?.generation &&
             typeof cached.cacheSchemaVersion === 'number' &&
-            cached.cacheSchemaVersion < GAME_DATA_CACHE_SCHEMA_VERSION &&
+            (bundledUpdate || cached.cacheSchemaVersion < GAME_DATA_CACHE_SCHEMA_VERSION) &&
             cached.contentFingerprint &&
             cached.contentFingerprint === prior.savedContentFingerprint &&
             candidateFingerprint &&
@@ -843,7 +860,9 @@ export const useGameDataStore = create<GameDataState>()(
             !incompleteRemovalPreview &&
             priorSource.availableResources &&
             candidate.config.availableResources &&
-            isCacheForSource(cached, cacheIdentity) &&
+            (bundledUpdate
+              ? sameAdditionalLayer && sameExternalKeys && sameInputs === true
+              : isCacheForSource(cached, cacheIdentity)) &&
             (sameInputs === true ||
               (sameInputs === undefined &&
                 sameSource &&

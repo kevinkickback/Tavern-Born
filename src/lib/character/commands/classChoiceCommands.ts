@@ -206,6 +206,7 @@ import type {
   Feature,
 } from '@/types/character'
 import type { NormalizedCharacterChoice, NormalizedChoiceOptionReference } from '@/types/classRules'
+import { clearChoiceCompanionFields } from '../companionIdentity'
 import type { CharacterCommandResult } from './commandResult'
 import { replaceClassFeatSelectionsCommand } from './featCommands'
 import { projectProficiencyCommandResult } from './proficiencyProjection'
@@ -888,6 +889,9 @@ export function retainSavedFeatureOptionsCommand(
       characterPatch: {
         classChoiceSelections: next,
         mysticDisciplineReplacements,
+        ...(registeredCompanion &&
+          !remainingKeys.length &&
+          clearChoiceCompanionFields(character, selection)),
         features: grants.features,
         proficiencies: projected?.proficiencies ?? grants.proficiencies,
       },
@@ -2130,6 +2134,21 @@ export function applyClassChoiceSelectionWithGrantsCommand(
     proficiencies: grants.proficiencies,
     provenance: grants.provenanceUpdate,
   }
+  const clearedCompanion =
+    choice.kind === 'creature' &&
+    !selected.length &&
+    character.classChoiceSelections?.find(
+      (row) =>
+        row.choiceId === choice.id &&
+        row.kind === 'creature' &&
+        row.selected.length === 1 &&
+        normalizeOwnerIdentity(row.className) === normalizeOwnerIdentity(choice.owner.name) &&
+        normalizeOwnerIdentity(row.classSource) === normalizeOwnerIdentity(choice.owner.source) &&
+        normalizeOwnerIdentity(row.subclassName) ===
+          normalizeOwnerIdentity(choice.owner.subclassName) &&
+        normalizeOwnerIdentity(row.subclassSource) ===
+          normalizeOwnerIdentity(choice.owner.subclassSource),
+    )
   const featMirror = reconcileClassChoiceFeatMirror(
     withSelections,
     grants.provenanceUpdate,
@@ -2160,6 +2179,7 @@ export function applyClassChoiceSelectionWithGrantsCommand(
     {
       characterPatch: {
         ...featMirror.characterPatch,
+        ...(clearedCompanion && clearChoiceCompanionFields(character, clearedCompanion)),
         classChoiceSelections,
         mysticDisciplineReplacements,
         features: grants.features,

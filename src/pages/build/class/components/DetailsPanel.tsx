@@ -1,4 +1,5 @@
 import { CaretLeft, DiceFive, GitBranch, MagicWand, Sword } from '@phosphor-icons/react'
+import type { ReactNode } from 'react'
 import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -33,6 +34,7 @@ export interface BuildClassDetailsPanelProps {
   selectedFeature: SelectedFeatureState | null
   viewingClassData?: Class5e
   onClearSelection: () => void
+  featureControl?: ReactNode
 }
 
 const featureEntryStyle =
@@ -54,6 +56,7 @@ export function BuildClassDetailsPanel({
   selectedFeature,
   viewingClassData,
   onClearSelection,
+  featureControl,
 }: BuildClassDetailsPanelProps) {
   const classEntries = Array.isArray(viewingClassData?.entries) ? viewingClassData.entries : []
   return (
@@ -95,6 +98,7 @@ export function BuildClassDetailsPanel({
       {selectedFeature ? (
         <ScrollArea key="feature" className="flex-1 overflow-hidden">
           <WorkspaceDetailContent className="space-y-4">
+            {featureControl}
             {selectedFeature.levelFeatures ? (
               selectedFeature.levelFeatures
                 .slice()

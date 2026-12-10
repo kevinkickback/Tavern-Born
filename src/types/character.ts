@@ -1,4 +1,12 @@
 import type { ProvenanceLedger } from '@/lib/provenance/types'
+import type { CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
+import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
+import type {
+  CompanionPresetRuleEdits,
+  EarnedCompanionOverrides,
+  ManualCompanionStatistics,
+  ManualCompanionType,
+} from '@/lib/schema/customCompanionSchema'
 import type { FeatOptionSelections, OptionalFeatureFollowUpSelection } from '@/types/feat'
 import type { ItemPropertyReference } from './5etools'
 import type { CharacterAction } from './actions'
@@ -147,6 +155,53 @@ export interface CharacterClassChoiceSelection {
   selected: CharacterClassChoiceOption[]
 }
 
+export interface CharacterCompanionDetails {
+  name?: string
+  notes?: string
+  overrides?: EarnedCompanionOverrides
+  isProfile?: true
+  referenceOptions?: string[]
+  familiarOptions?: import('@/lib/schema/customCompanionSchema').CompanionSpellSetup['familiarOptions']
+  battleFamiliar?: import('@/lib/schema/customCompanionSchema').BattleFamiliarSetup
+  drakeEssence?: typeof import('@/lib/schema/customCompanionSchema').DRAKE_ESSENCES[number]
+  semblanceForm?: string
+}
+
+/** Manually authored creature. Its statistics and identity are independent of PC rules. */
+export interface CharacterCustomCompanion {
+  id: string
+  name: string
+  notes?: string
+  size: RaceSize
+  companionType?: ManualCompanionType
+  /** Edition-qualified SRD starting statistics. Explicit fields take precedence. */
+  preset?: CompanionPresetId
+  bestiary?: import('@/lib/schema/customCompanionSchema').CompanionCreatureReference
+  spellSetup?: import('@/lib/schema/customCompanionSchema').CompanionSpellSetup
+  battleFamiliar?: import('@/lib/schema/customCompanionSchema').BattleFamiliarSetup
+  snapshot?: import('@/lib/schema/customCompanionSchema').CompanionSnapshot
+  snapshotCharacterId?: string
+  rulesBasis?: OriginSystem
+  formEdits?: Record<string, import('@/lib/schema/customCompanionSchema').ManualCompanionSheet>
+  /** Creature description saved by the original manual companion editor. */
+  creatureType?: string
+  armorClass?: number
+  maxHp?: number
+  walkingSpeed?: number
+  statistics?: ManualCompanionStatistics
+  actions?: CompanionRuleEntry[]
+  traits?: CompanionRuleEntry[]
+  presetRuleEdits?: CompanionPresetRuleEdits
+  rules?: EarnedCompanionOverrides['rules']
+}
+
+export interface CompanionRuleEntry {
+  name: string
+  description: string
+  /** Only present on an inherited editor row. */
+  sourceKey?: string
+}
+
 export interface MysticDisciplineReplacement {
   classLevel: number
   choiceId: string
@@ -275,6 +330,14 @@ export interface Character {
 
   /** Structured choices owned by a source-qualified class feature or progression. */
   classChoiceSelections?: CharacterClassChoiceSelection[]
+  /** Personalization keyed by the exact earned choice, owner and creature or form. */
+  companionDetails?: Record<string, CharacterCompanionDetails>
+  wildCompanionForms?: Partial<
+    Record<'TCE' | 'XPHB', import('@/lib/schema/customCompanionSchema').CompanionCreatureReference>
+  >
+  customCompanions?: CharacterCustomCompanion[]
+  /** Explicit roster cover choices keyed by the exact companion row. */
+  companionCovers?: Record<string, CompanionCoverAssignment>
 
   /** One optional known-discipline replacement per recorded Mystic level gain. */
   mysticDisciplineReplacements?: MysticDisciplineReplacement[]

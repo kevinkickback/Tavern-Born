@@ -1,5 +1,11 @@
+import { getCreatureSpellcastingRules } from '@/lib/5etools/creatureStatBlock'
 import type { AbilityName } from '@/lib/calculations/abilityScores'
 import { getNormalizedItemTraits } from '@/lib/calculations/itemClassification'
+import {
+  describeActionMechanics,
+  withoutTerminalPunctuation,
+} from '@/lib/character/characterCombatProjection'
+import { companionGearEntries } from '@/lib/character/manualCompanionStats'
 import { renderEntriesToText } from '@/lib/entryText'
 import { CHARACTER_SHEET_CAPACITIES } from '@/lib/pdf/characterSheetCapacities'
 import {
@@ -12,7 +18,7 @@ import {
   sheetResourceLabel,
   withClassResourceText,
 } from '@/lib/pdf/classResourceSheetRules'
-import { getCompanionSheetValues, renderCompanionEntries } from '@/lib/pdf/companionSheet'
+import { getCompanionReferenceLabel, getCompanionSheetValues } from '@/lib/pdf/companionSheet'
 import type { CharacterSheetFieldMap } from '@/lib/pdf/types'
 import type { CharacterAction } from '@/types/actions'
 
@@ -78,57 +84,13 @@ function limitMpmbCardDescription(description: string): string {
   return `${description.slice(0, MPMB_CARD_DESCRIPTION_LIMIT - 1).trimEnd()}…`
 }
 
-function titleCase(value: string): string {
-  return value.replace(/^\p{L}/u, (letter) => letter.toUpperCase())
-}
-
-function formatActionDamage(action: CharacterAction): string {
-  return (action.damage ?? [])
-    .map((damage) => {
-      const amount = [
-        damage.dice,
-        damage.bonus === 0
-          ? undefined
-          : damage.dice
-            ? formatViewModelModifier(damage.bonus)
-            : String(damage.bonus),
-      ]
-        .filter(Boolean)
-        .join(' ')
-      return [amount, damage.damageType].filter(Boolean).join(' ')
-    })
-    .filter(Boolean)
-    .join(', ')
-}
-
-function withoutTerminalPunctuation(value: string): string {
-  return value.trim().replace(/[.,;:]+$/u, '')
-}
-
 function truncateActionEntry(value: string): string {
   if (value.length <= ACTION_FIELD_MAX_LENGTH) return value
   return `${value.slice(0, ACTION_FIELD_MAX_LENGTH - 3).trimEnd()}...`
 }
 
 export function formatActionEntry(action: CharacterAction, fullText = false): string {
-  const mechanics = [
-    action.attackBonus != null
-      ? `${formatViewModelModifier(action.attackBonus)} to hit`
-      : undefined,
-    action.attackDisadvantage,
-    action.save
-      ? `DC ${action.save.dc}${action.save.ability ? ` ${titleCase(action.save.ability)}` : ''}`
-      : undefined,
-    action.range,
-    formatActionDamage(action) || undefined,
-    action.resourceCost
-      ? `${action.resourceCost.amount} ${action.resourceCost.resourceId}`
-      : undefined,
-    action.recharge?.rest ? `${titleCase(action.recharge.rest)} rest` : undefined,
-    action.recharge?.note,
-  ]
-    .filter((detail): detail is string => Boolean(detail))
-    .map(withoutTerminalPunctuation)
+  const mechanics = describeActionMechanics(action)
   const description = action.description ? withoutTerminalPunctuation(action.description) : ''
   const core = mechanics.length > 0 ? `${action.name}: ${mechanics.join('; ')}` : action.name
   if (fullText) return description ? `${core}: ${description}` : core
@@ -177,6 +139,110 @@ function splitRuledSection(value: string, visibleCharacters: number): [string, s
   return [value.slice(0, cut).trimEnd(), value.slice(cut).trimStart()]
 }
 
+export function mapCompanionSheet2014(
+  viewModel: CharacterSheetViewModel,
+  companion = viewModel.companions[0],
+) {
+  const {
+    creature: companionCreature,
+    stat: companionStat,
+    summary: companionSummary,
+    armorClass: companionArmorClass,
+    maxHp: companionMaxHp,
+    speed: companionSpeed,
+    hitDice: companionHitDice,
+    sheetHp,
+  } = getCompanionSheetValues(viewModel, companion)
+  const referenceLabel = getCompanionReferenceLabel(companion)
+  const gear = companionGearEntries(companionCreature)
+  const actionIntro = companionStat?.sections.find(({ id }) => id === 'actions')?.intro ?? []
+  const extraActionRules = getCreatureSpellcastingRules(companionCreature?.spellcasting)
+    .filter(({ field }) => field === 'action')
+    .map(({ name, entries }) => ({ type: 'item', name, entries }))
+  const actionRules = renderEntriesToText([...actionIntro, ...extraActionRules])
+  const textFields: Record<string, string> = {
+    'P4.AScomp.Comp.Desc.Name': companion?.name ?? '',
+    'P4.AScomp.Comp.Desc.Size': companionSummary?.sizes[0] ?? '',
+    'P4.AScomp.Comp.Desc.MonsterType': companionSummary?.creatureType ?? '',
+    'P4.AScomp.Comp.Use.Speed': companionSpeed,
+    'P4.AScomp.Comp.Use.AC': companionArmorClass,
+    'P4.AScomp.Comp.Use.HP.Max': companionMaxHp,
+    'P4.AScomp.Comp.Use.HP.Current': companion?.name ? String(sheetHp.currentHp) : '',
+    'P4.AScomp.Comp.Use.HP.Temp': companion?.name ? String(sheetHp.temporaryHp) : '',
+    'P4.AScomp.Comp.Use.Proficiency Bonus':
+      companionCreature?.pbNote === 'equals your bonus'
+        ? formatViewModelModifier(viewModel.proficiencyBonus)
+        : (companionStat?.proficiencyBonus ?? ''),
+    'P4.AScomp.Comp.Use.Senses':
+      companionStat?.details.find((line) => line.label === 'Senses')?.value ?? '',
+    'P4.AScomp.Comp.Use.Features': [
+      ...(actionRules ? [`Actions\n${actionRules}`] : []),
+      ...(companionStat?.sections
+        .filter((section) => section.id !== 'traits' && section.id !== 'actions')
+        .map(
+          (section) =>
+            `${section.title}\n${renderEntriesToText([...section.intro, ...section.entries])}`,
+        ) ?? []),
+    ].join('\n\n'),
+    'P4.AScomp.Comp.Use.Traits':
+      companionStat?.sections
+        .filter(({ id }) => id === 'traits')
+        .map(({ intro, entries }) => renderEntriesToText([...intro, ...entries]))
+        .join('\n\n') ?? '',
+    'P4.AScomp.Cnote.Left': companionStat
+      ? [
+          `${companion?.baseName ?? companion?.name} (${companion?.source ?? 'unknown source'})`,
+          ...(companionCreature &&
+          companion?.baseName &&
+          companionCreature.name !== companion.baseName
+            ? [`Form: ${companionCreature.name} (${companionCreature.source})`]
+            : []),
+          ...(companionHitDice ? [`Hit Dice: ${companionHitDice}`] : []),
+          ...(companionSummary?.armorClass && companionArmorClass !== companionSummary.armorClass
+            ? [`Armor Class: ${companionSummary.armorClass}`]
+            : []),
+          ...(companionSummary?.speed && companionSummary.speed !== companionSpeed
+            ? [`Speed: ${companionSummary.speed}`]
+            : []),
+          ...(companion?.manualCompanionType
+            ? [`Companion type: ${companion.manualCompanionType}`]
+            : []),
+          ...(referenceLabel ? [referenceLabel] : []),
+          ...(companion?.notes ? [`Notes: ${companion.notes}`, ''] : []),
+          ...companionStat.core
+            .filter((line) => line.label === 'Hit Points' && companionCreature?.hp?.average == null)
+            .map((line) => `${line.label}: ${line.value}`),
+          ...companionStat.details
+            .filter((line) => line.label !== 'Senses')
+            .map((line) => `${line.label}: ${line.value}`),
+          ...(gear.length ? [`Gear: ${renderEntriesToText(gear)}`] : []),
+        ].join('\n')
+      : '',
+  }
+  const actions = companionCreature?.action ?? []
+  for (const ability of companionStat?.abilities ?? []) {
+    const prefix = `P4.AScomp.Comp.Use.Ability.${ability.label.charAt(0)}${ability.label.slice(1).toLowerCase()}`
+    textFields[`${prefix}.Score`] = ability.score == null ? '' : String(ability.score)
+    textFields[`${prefix}.Mod`] = ability.score == null ? '' : ability.modifier
+  }
+
+  for (const [index, action] of actions.slice(0, 3).entries()) {
+    const prefix = `P4.AScomp.Comp.Use.Attack.${index + 1}`
+    textFields[`${prefix}.Weapon Selection`] = action.name ?? ''
+    textFields[`${prefix}.Description`] = renderEntriesToText(action.entries)
+  }
+
+  return {
+    fields: { textFields, checkboxFields: {} } satisfies CharacterSheetFieldMap,
+    additionalAttacks: actions
+      .slice(3)
+      .map((action) =>
+        [action.name, renderEntriesToText(action.entries)].filter(Boolean).join(': '),
+      )
+      .join('\n\n'),
+  }
+}
+
 export function mapCharacterSheet2014(viewModel: CharacterSheetViewModel): CharacterSheetFieldMap {
   const { character } = viewModel
   const printedEquipment = viewModel.equipmentForSheet ?? character.equipment
@@ -203,16 +269,6 @@ export function mapCharacterSheet2014(viewModel: CharacterSheetViewModel): Chara
   const spellcastingTwo = viewModel.spellcastingSources[1]
   const strengthScore = viewModel.effectiveAbilityScores.strength
   const ammoRows = getAmmunitionRows(viewModel)
-  const companion = viewModel.companions[0]
-  const {
-    creature: companionCreature,
-    stat: companionStat,
-    summary: companionSummary,
-    armorClass: companionArmorClass,
-    maxHp: companionMaxHp,
-    speed: companionSpeed,
-    hitDice: companionHitDice,
-  } = getCompanionSheetValues(viewModel, companion)
   const [racialTraits, racialOverflow] = splitRuledSection(
     [viewModel.racialTraitsSummary, additionalMovement].filter(Boolean).join('\n'),
     310,
@@ -344,64 +400,13 @@ export function mapCharacterSheet2014(viewModel: CharacterSheetViewModel): Chara
     'Extra.Notes': [viewModel.toolExpertiseSummary, ...viewModel.defensiveTraits.slice(6)]
       .filter(Boolean)
       .join('\n'),
-    'P4.AScomp.Comp.Desc.Name': companion?.name ?? '',
-    'P4.AScomp.Comp.Desc.Size': companionSummary?.sizes[0] ?? '',
-    'P4.AScomp.Comp.Desc.MonsterType': companionSummary?.creatureType ?? '',
-    'P4.AScomp.Comp.Use.Speed': companionSpeed,
-    'P4.AScomp.Comp.Use.AC': companionArmorClass,
-    'P4.AScomp.Comp.Use.HP.Max': companionMaxHp,
-    'P4.AScomp.Comp.Use.Proficiency Bonus':
-      companionCreature?.pbNote === 'equals your bonus'
-        ? formatViewModelModifier(viewModel.proficiencyBonus)
-        : (companionStat?.proficiencyBonus ?? ''),
-    'P4.AScomp.Comp.Use.Senses':
-      companionStat?.details.find((line) => line.label === 'Senses')?.value ?? '',
-    'P4.AScomp.Comp.Use.Features':
-      companionStat?.sections
-        .filter((section) => section.id !== 'traits' && section.id !== 'actions')
-        .map((section) => `${section.title}\n${renderCompanionEntries(section.entries)}`)
-        .join('\n\n') ?? '',
-    'P4.AScomp.Comp.Use.Traits': (companionCreature?.trait ?? [])
-      .map((trait) =>
-        [trait.name, renderCompanionEntries(trait.entries)].filter(Boolean).join(': '),
-      )
-      .join('\n\n'),
-    'P4.AScomp.Cnote.Left': companionStat
-      ? [
-          `${companion?.name} (${companion?.source ?? 'unknown source'})`,
-          ...(companionHitDice ? [`Hit Dice: ${companionHitDice}`] : []),
-          ...(companionSummary?.armorClass && companionArmorClass !== companionSummary.armorClass
-            ? [`Armor Class: ${companionSummary.armorClass}`]
-            : []),
-          ...(companionSummary?.speed && companionSummary.speed !== companionSpeed
-            ? [`Speed: ${companionSummary.speed}`]
-            : []),
-          ...companionStat.core
-            .filter((line) => line.label === 'Hit Points' && companionCreature?.hp?.average == null)
-            .map((line) => `${line.label}: ${line.value}`),
-          ...companionStat.details
-            .filter((line) => line.label !== 'Senses')
-            .map((line) => `${line.label}: ${line.value}`),
-        ].join('\n')
-      : '',
+    ...mapCompanionSheet2014(viewModel).fields.textFields,
     'P5.ASnotes.Notes.Left': [
       racialOverflow ? `RACIAL TRAITS (CONTINUED)\n${racialOverflow}` : '',
       organizationOverflow ? `ORGANIZATION (CONTINUED)\n${organizationOverflow}` : '',
     ]
       .filter(Boolean)
       .join('\n\n'),
-  }
-
-  for (const ability of companionStat?.abilities ?? []) {
-    const prefix = `P4.AScomp.Comp.Use.Ability.${ability.label.charAt(0)}${ability.label.slice(1).toLowerCase()}`
-    textFields[`${prefix}.Score`] = ability.score == null ? '' : String(ability.score)
-    textFields[`${prefix}.Mod`] = ability.score == null ? '' : ability.modifier
-  }
-
-  for (const [index, action] of (companionCreature?.action ?? []).slice(0, 3).entries()) {
-    const prefix = `P4.AScomp.Comp.Use.Attack.${index + 1}`
-    textFields[`${prefix}.Weapon Selection`] = action.name ?? ''
-    textFields[`${prefix}.Description`] = renderCompanionEntries(action.entries)
   }
 
   for (let index = 0; index < Math.min(printedEquipment.length, CAPACITY.equipment); index += 1) {

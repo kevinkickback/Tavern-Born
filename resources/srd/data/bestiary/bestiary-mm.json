@@ -1,0 +1,1023 @@
+{
+  "monster": [
+    {
+      "name": "Bat",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        12
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 5,
+        "fly": 30
+      },
+      "str": 2,
+      "dex": 15,
+      "con": 8,
+      "int": 2,
+      "wis": 12,
+      "cha": 4,
+      "senses": [
+        "blindsight 60 ft."
+      ],
+      "passive": 11,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Echolocation",
+          "entries": [
+            "The bat can't use its blindsight while {@condition deafened}."
+          ]
+        },
+        {
+          "name": "Keen Hearing",
+          "entries": [
+            "The bat has advantage on Wisdom ({@skill Perception}) checks that rely on hearing."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atk mw} {@hit 0} to hit, reach 5 ft., one creature. {@h}1 piercing damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Camel",
+      "source": "MM",
+      "size": [
+        "L"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        9
+      ],
+      "hp": {
+        "average": 15,
+        "formula": "2d10 + 4"
+      },
+      "speed": {
+        "walk": 50
+      },
+      "str": 16,
+      "dex": 8,
+      "con": 14,
+      "int": 2,
+      "wis": 8,
+      "cha": 5,
+      "passive": 9,
+      "cr": "1/8",
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atk mw} {@hit 5} to hit, reach 5 ft., one target. {@h}2 ({@damage 1d4}) bludgeoning damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Cat",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        12
+      ],
+      "hp": {
+        "average": 2,
+        "formula": "1d4"
+      },
+      "speed": {
+        "walk": 40,
+        "climb": 30
+      },
+      "str": 3,
+      "dex": 15,
+      "con": 10,
+      "int": 3,
+      "wis": 12,
+      "cha": 7,
+      "skill": {
+        "perception": "+3",
+        "stealth": "+4"
+      },
+      "passive": 13,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Keen Smell",
+          "entries": [
+            "The cat has advantage on Wisdom ({@skill Perception}) checks that rely on smell."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Claws",
+          "entries": [
+            "{@atk mw} {@hit 0} to hit, reach 5 ft., one target. {@h}1 slashing damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Crab",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        {
+          "ac": 11,
+          "from": [
+            "natural armor"
+          ]
+        }
+      ],
+      "hp": {
+        "average": 2,
+        "formula": "1d4"
+      },
+      "speed": {
+        "walk": 20,
+        "swim": 20
+      },
+      "str": 2,
+      "dex": 11,
+      "con": 10,
+      "int": 1,
+      "wis": 8,
+      "cha": 2,
+      "skill": {
+        "stealth": "+2"
+      },
+      "senses": [
+        "blindsight 30 ft."
+      ],
+      "passive": 9,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Amphibious",
+          "entries": [
+            "The crab can breathe air and water."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Claw",
+          "entries": [
+            "{@atk mw} {@hit 0} to hit, reach 5 ft., one target. {@h}1 bludgeoning damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Elk",
+      "source": "MM",
+      "size": [
+        "L"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        10
+      ],
+      "hp": {
+        "average": 13,
+        "formula": "2d10 + 2"
+      },
+      "speed": {
+        "walk": 50
+      },
+      "str": 16,
+      "dex": 10,
+      "con": 12,
+      "int": 2,
+      "wis": 10,
+      "cha": 6,
+      "passive": 10,
+      "cr": "1/4",
+      "trait": [
+        {
+          "name": "Charge",
+          "entries": [
+            "If the elk moves at least 20 feet straight toward a target and then hits it with a ram attack on the same turn, the target takes an extra 7 ({@damage 2d6}) damage. If the target is a creature, it must succeed on a {@dc 13} Strength saving throw or be knocked {@condition prone}."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Ram",
+          "entries": [
+            "{@atk mw} {@hit 5} to hit, reach 5 ft., one target. {@h}6 ({@damage 1d6 + 3}) bludgeoning damage."
+          ]
+        },
+        {
+          "name": "Hooves",
+          "entries": [
+            "{@atk mw} {@hit 5} to hit, reach 5 ft., one {@condition prone} creature. {@h}8 ({@damage 2d4 + 3}) bludgeoning damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Frog",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        11
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 20,
+        "swim": 20
+      },
+      "str": 1,
+      "dex": 13,
+      "con": 8,
+      "int": 1,
+      "wis": 8,
+      "cha": 3,
+      "skill": {
+        "perception": "+1",
+        "stealth": "+3"
+      },
+      "senses": [
+        "darkvision 30 ft."
+      ],
+      "passive": 11,
+      "cr": {
+        "cr": "0",
+        "xp": 0
+      },
+      "trait": [
+        {
+          "name": "Amphibious",
+          "entries": [
+            "The frog can breathe air and water."
+          ]
+        },
+        {
+          "name": "Standing Leap",
+          "entries": [
+            "The frog's long jump is up to 10 feet and its high jump is up to 5 feet, with or without a running start."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Hawk",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        13
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 10,
+        "fly": 60
+      },
+      "str": 5,
+      "dex": 16,
+      "con": 8,
+      "int": 2,
+      "wis": 14,
+      "cha": 6,
+      "skill": {
+        "perception": "+4"
+      },
+      "passive": 14,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Keen Sight",
+          "entries": [
+            "The hawk has advantage on Wisdom ({@skill Perception}) checks that rely on sight."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Talons",
+          "entries": [
+            "{@atk mw} {@hit 5} to hit, reach 5 ft., one target. {@h}1 slashing damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Lizard",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        10
+      ],
+      "hp": {
+        "average": 2,
+        "formula": "1d4"
+      },
+      "speed": {
+        "walk": 20,
+        "climb": 20
+      },
+      "str": 2,
+      "dex": 11,
+      "con": 10,
+      "int": 1,
+      "wis": 8,
+      "cha": 3,
+      "senses": [
+        "darkvision 30 ft."
+      ],
+      "passive": 9,
+      "cr": "0",
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atk mw} {@hit 0} to hit, reach 5 ft., one target. {@h}1 piercing damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Mastiff",
+      "source": "MM",
+      "size": [
+        "M"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        12
+      ],
+      "hp": {
+        "average": 5,
+        "formula": "1d8 + 1"
+      },
+      "speed": {
+        "walk": 40
+      },
+      "str": 13,
+      "dex": 14,
+      "con": 12,
+      "int": 3,
+      "wis": 12,
+      "cha": 7,
+      "skill": {
+        "perception": "+3"
+      },
+      "passive": 13,
+      "cr": "1/8",
+      "trait": [
+        {
+          "name": "Keen Hearing and Smell",
+          "entries": [
+            "The mastiff has advantage on Wisdom ({@skill Perception}) checks that rely on hearing or smell."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atk mw} {@hit 3} to hit, reach 5 ft., one target. {@h}4 ({@damage 1d6 + 1}) piercing damage. If the target is a creature, it must succeed on a {@dc 11} Strength saving throw or be knocked {@condition prone}."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Octopus",
+      "source": "MM",
+      "size": [
+        "S"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        12
+      ],
+      "hp": {
+        "average": 3,
+        "formula": "1d6"
+      },
+      "speed": {
+        "walk": 5,
+        "swim": 30
+      },
+      "str": 4,
+      "dex": 15,
+      "con": 11,
+      "int": 3,
+      "wis": 10,
+      "cha": 4,
+      "skill": {
+        "perception": "+2",
+        "stealth": "+4"
+      },
+      "senses": [
+        "darkvision 30 ft."
+      ],
+      "passive": 12,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Hold Breath",
+          "entries": [
+            "While out of water, the octopus can hold its breath for 30 minutes."
+          ]
+        },
+        {
+          "name": "Underwater Camouflage",
+          "entries": [
+            "The octopus has advantage on Dexterity ({@skill Stealth}) checks made while underwater."
+          ]
+        },
+        {
+          "name": "Water Breathing",
+          "entries": [
+            "The octopus can breathe only underwater."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Tentacles",
+          "entries": [
+            "{@atk mw} {@hit 4} to hit, reach 5 ft., one target. {@h}1 bludgeoning damage, and the target is {@condition grappled} (escape {@dc 10}). Until this grapple ends, the octopus can't use its tentacles on another target."
+          ]
+        },
+        {
+          "name": "Ink Cloud (Recharges after a Short or Long Rest)",
+          "entries": [
+            "A 5-foot-radius cloud of ink extends all around the octopus if it is underwater. The area is {@quickref Vision and Light||2||heavily obscured} for 1 minute, although a significant current can disperse the ink. After releasing the ink, the octopus can use the {@action Dash} action as a bonus action."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Owl",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        11
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 5,
+        "fly": 60
+      },
+      "str": 3,
+      "dex": 13,
+      "con": 8,
+      "int": 2,
+      "wis": 12,
+      "cha": 7,
+      "skill": {
+        "perception": "+3",
+        "stealth": "+3"
+      },
+      "senses": [
+        "darkvision 120 ft."
+      ],
+      "passive": 13,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Flyby",
+          "entries": [
+            "The owl doesn't provoke opportunity attacks when it flies out of an enemy's reach."
+          ]
+        },
+        {
+          "name": "Keen Hearing and Sight",
+          "entries": [
+            "The owl has advantage on Wisdom ({@skill Perception}) checks that rely on hearing or sight."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Talons",
+          "entries": [
+            "{@atk mw} {@hit 3} to hit, reach 5 ft., one target. {@h}1 slashing damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Poisonous Snake",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        13
+      ],
+      "hp": {
+        "average": 2,
+        "formula": "1d4"
+      },
+      "speed": {
+        "walk": 30,
+        "swim": 30
+      },
+      "str": 2,
+      "dex": 16,
+      "con": 11,
+      "int": 1,
+      "wis": 10,
+      "cha": 3,
+      "senses": [
+        "blindsight 10 ft."
+      ],
+      "passive": 10,
+      "cr": "1/8",
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atk mw} {@hit 5} to hit, reach 5 ft., one target. {@h}1 piercing damage, and the target must make a {@dc 10} Constitution saving throw, taking 5 ({@damage 2d4}) poison damage on a failed save, or half as much damage on a successful one."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Pony",
+      "source": "MM",
+      "size": [
+        "M"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        10
+      ],
+      "hp": {
+        "average": 11,
+        "formula": "2d8 + 2"
+      },
+      "speed": {
+        "walk": 40
+      },
+      "str": 15,
+      "dex": 10,
+      "con": 13,
+      "int": 2,
+      "wis": 11,
+      "cha": 7,
+      "passive": 10,
+      "cr": "1/8",
+      "action": [
+        {
+          "name": "Hooves",
+          "entries": [
+            "{@atk mw} {@hit 4} to hit, reach 5 ft., one target. {@h}7 ({@damage 2d4 + 2}) bludgeoning damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Quipper",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        13
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "swim": 40
+      },
+      "str": 2,
+      "dex": 16,
+      "con": 9,
+      "int": 1,
+      "wis": 7,
+      "cha": 2,
+      "senses": [
+        "darkvision 60 ft."
+      ],
+      "passive": 8,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Blood Frenzy",
+          "entries": [
+            "The quipper has advantage on melee attack rolls against any creature that doesn't have all its hit points."
+          ]
+        },
+        {
+          "name": "Water Breathing",
+          "entries": [
+            "The quipper can breathe only underwater."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atk mw} {@hit 5} to hit, reach 5 ft., one target. {@h}1 piercing damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Rat",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        10
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 20
+      },
+      "str": 2,
+      "dex": 11,
+      "con": 9,
+      "int": 2,
+      "wis": 10,
+      "cha": 4,
+      "senses": [
+        "darkvision 30 ft."
+      ],
+      "passive": 10,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Keen Smell",
+          "entries": [
+            "The rat has advantage on Wisdom ({@skill Perception}) checks that rely on smell."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atk mw} {@hit 0} to hit, reach 5 ft., one target. {@h}1 piercing damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Raven",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        12
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 10,
+        "fly": 50
+      },
+      "str": 2,
+      "dex": 14,
+      "con": 8,
+      "int": 2,
+      "wis": 12,
+      "cha": 6,
+      "skill": {
+        "perception": "+3"
+      },
+      "passive": 13,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Mimicry",
+          "entries": [
+            "The raven can mimic simple sounds it has heard, such as a person whispering, a baby crying, or an animal chittering. A creature that hears the sounds can tell they are imitations with a successful {@dc 10} Wisdom ({@skill Insight}) check."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Beak",
+          "entries": [
+            "{@atk mw} {@hit 4} to hit, reach 5 ft., one target. {@h}1 piercing damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Sea Horse",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        11
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "swim": 20
+      },
+      "str": 1,
+      "dex": 12,
+      "con": 8,
+      "int": 1,
+      "wis": 10,
+      "cha": 2,
+      "passive": 10,
+      "cr": {
+        "cr": "0",
+        "xp": 0
+      },
+      "trait": [
+        {
+          "name": "Water Breathing",
+          "entries": [
+            "The sea horse can breathe only underwater."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Spider",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        12
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 20,
+        "climb": 20
+      },
+      "str": 2,
+      "dex": 14,
+      "con": 8,
+      "int": 1,
+      "wis": 10,
+      "cha": 2,
+      "skill": {
+        "stealth": "+4"
+      },
+      "senses": [
+        "darkvision 30 ft."
+      ],
+      "passive": 10,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Spider Climb",
+          "entries": [
+            "The spider can climb difficult surfaces, including upside down on ceilings, without needing to make an ability check."
+          ]
+        },
+        {
+          "name": "Web Sense",
+          "entries": [
+            "While in contact with a web, the spider knows the exact location of any other creature in contact with the same web."
+          ]
+        },
+        {
+          "name": "Web Walker",
+          "entries": [
+            "The spider ignores movement restrictions caused by webbing."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atk mw} {@hit 4} to hit, reach 5 ft., one creature. {@h}1 piercing damage, and the target must succeed on a {@dc 9} Constitution saving throw or take 2 ({@damage 1d4}) poison damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Warhorse",
+      "source": "MM",
+      "size": [
+        "L"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        11
+      ],
+      "hp": {
+        "average": 19,
+        "formula": "3d10 + 3"
+      },
+      "speed": {
+        "walk": 60
+      },
+      "str": 18,
+      "dex": 12,
+      "con": 13,
+      "int": 2,
+      "wis": 12,
+      "cha": 7,
+      "passive": 11,
+      "cr": "1/2",
+      "trait": [
+        {
+          "name": "Trampling Charge",
+          "entries": [
+            "If the horse moves at least 20 feet straight toward a creature and then hits it with a hooves attack on the same turn, that target must succeed on a {@dc 14} Strength saving throw or be knocked {@condition prone}. If the target is {@condition prone}, the horse can make another attack with its hooves against it as a bonus action."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Hooves",
+          "entries": [
+            "{@atk mw} {@hit 6} to hit, reach 5 ft., one target. {@h}11 ({@damage 2d6 + 4}) bludgeoning damage."
+          ]
+        }
+      ],
+      "srd": true
+    },
+    {
+      "name": "Weasel",
+      "source": "MM",
+      "size": [
+        "T"
+      ],
+      "type": "beast",
+      "alignment": [
+        "U"
+      ],
+      "ac": [
+        13
+      ],
+      "hp": {
+        "average": 1,
+        "formula": "1d4 - 1"
+      },
+      "speed": {
+        "walk": 30
+      },
+      "str": 3,
+      "dex": 16,
+      "con": 8,
+      "int": 2,
+      "wis": 12,
+      "cha": 3,
+      "skill": {
+        "perception": "+3",
+        "stealth": "+5"
+      },
+      "passive": 13,
+      "cr": "0",
+      "trait": [
+        {
+          "name": "Keen Hearing and Smell",
+          "entries": [
+            "The weasel has advantage on Wisdom ({@skill Perception}) checks that rely on hearing or smell."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Bite",
+          "entries": [
+            "{@atk mw} {@hit 5} to hit, reach 5 ft., one creature. {@h}1 piercing damage."
+          ]
+        }
+      ],
+      "srd": true
+    }
+  ]
+}

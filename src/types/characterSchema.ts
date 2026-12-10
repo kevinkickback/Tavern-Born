@@ -32,6 +32,7 @@ import {
   matchesRacialSpellHistoryChoice,
   matchesRacialSpellHistorySuite,
 } from '@/lib/character/characterRacialSpellHistory'
+import { migrateChoiceCompanionProfiles } from '@/lib/character/companionIdentity'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
 import {
   allowsManagedSpellListBypass,
@@ -43,6 +44,7 @@ import {
   getOptionalClassAdoptionRule,
 } from '@/lib/character/optionalClassFeatureIdentity'
 import { raceHistoryAddress } from '@/lib/character/originChoiceHistory'
+import { IMAGE_FRAMING_LIMITS } from '@/lib/imageFraming'
 import { isReservedProficiencyCheckNoteId } from '@/lib/provenance/conditionalProficiencyIdentity'
 import {
   getEarnedMagicInitiateId,
@@ -75,11 +77,35 @@ import {
 import { resolveRaceAsiChoicesInLedger } from '@/lib/provenance/resolveRaceAsiChoices'
 import { getInvalidSpecialSpellPaths } from '@/lib/provenance/specialSpellValidation'
 import { sourceTypes } from '@/lib/provenance/types'
-import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
+import {
+  CURRENT_CHARACTER_SCHEMA_VERSION,
+  V1_0_CHARACTER_SCHEMA_VERSION,
+} from '@/lib/schema/characterSchemaVersion'
 import {
   getInvalidClassProficiencyPaths,
   getInvalidClassProficiencySelectionIds,
 } from '@/lib/schema/classProficiencyValidation'
+import {
+  COMPANION_COVER_IDS,
+  type CompanionCoverImage,
+  isCompanionCoverImage,
+  isCompanionProfileKey,
+  isEarnedCompanionCoverKey,
+} from '@/lib/schema/companionCoverIds'
+import {
+  COMPANION_NAME_MAX_LENGTH,
+  COMPANION_NOTES_MAX_LENGTH,
+} from '@/lib/schema/companionTextLimits'
+import {
+  battleFamiliarSetupSchema,
+  companionCreatureReferenceSchema,
+  companionSpellSetupSchema,
+  customCompanionSchema,
+  DRAKE_ESSENCES,
+  earnedCompanionOverridesSchema,
+  MAX_CUSTOM_COMPANIONS,
+  type ManualCompanionStatistics,
+} from '@/lib/schema/customCompanionSchema'
 import { getInvalidFeatureOptionSelectionPaths } from '@/lib/schema/featureOptionValidation'
 import { getInvalidFixedProficiencyPaths } from '@/lib/schema/fixedProficiencyValidation'
 import {
@@ -1841,6 +1867,18 @@ const portraitTransformSchema = z.object({
   rotation: z.number(),
 })
 
+const companionCoverImageSchema = z.union([
+  z.enum(COMPANION_COVER_IDS),
+  z.custom<CompanionCoverImage>(isCompanionCoverImage),
+])
+
+const companionCoverTransformSchema = z.strictObject({
+  zoom: z.number().min(IMAGE_FRAMING_LIMITS.zoom.min).max(IMAGE_FRAMING_LIMITS.zoom.max),
+  panX: z.number().min(IMAGE_FRAMING_LIMITS.panX.min).max(IMAGE_FRAMING_LIMITS.panX.max),
+  panY: z.number().min(IMAGE_FRAMING_LIMITS.panY.min).max(IMAGE_FRAMING_LIMITS.panY.max),
+  rotation: z.literal(0),
+})
+
 const allySchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -2321,6 +2359,99 @@ export const characterSchema = z
     specialFeats: z.array(featSchema).optional(),
     classFeatChoices: z.array(classFeatChoiceSchema).optional(),
     classChoiceSelections: z.array(characterClassChoiceSelectionSchema).optional(),
+    companionDetails: z
+      .record(
+        z.string().startsWith('["'),
+        z
+          .strictObject({
+            name: z.string().trim().min(1).max(COMPANION_NAME_MAX_LENGTH).optional(),
+            notes: z.string().trim().min(1).max(COMPANION_NOTES_MAX_LENGTH).optional(),
+            overrides: earnedCompanionOverridesSchema.optional(),
+            isProfile: z.literal(true).optional(),
+            referenceOptions: z
+              .array(z.string().trim().min(1).max(60))
+              .min(1)
+              .max(5)
+              .refine((values) => new Set(values).size === values.length)
+              .optional(),
+            drakeEssence: z.enum(DRAKE_ESSENCES).optional(),
+            semblanceForm: companionSpellSetupSchema.shape.summonForm,
+            battleFamiliar: battleFamiliarSetupSchema.optional(),
+            familiarOptions: companionSpellSetupSchema.shape.familiarOptions,
+          })
+          .refine(
+            ({
+              name,
+              notes,
+              overrides,
+              drakeEssence,
+              semblanceForm,
+              isProfile,
+              referenceOptions,
+              battleFamiliar,
+              familiarOptions,
+            }) =>
+              !!(
+                name ||
+                notes ||
+                overrides ||
+                drakeEssence ||
+                semblanceForm ||
+                isProfile ||
+                referenceOptions ||
+                battleFamiliar ||
+                familiarOptions
+              ),
+          ),
+      )
+      .refine(
+        (details) =>
+          Object.entries(details).every(([key, detail]) =>
+            detail.isProfile
+              ? isCompanionProfileKey(key) &&
+                !detail.overrides &&
+                !detail.drakeEssence &&
+                !detail.semblanceForm &&
+                !detail.referenceOptions &&
+                !detail.battleFamiliar &&
+                !detail.familiarOptions
+              : !isCompanionProfileKey(key) &&
+                ((!detail.overrides &&
+                  !detail.drakeEssence &&
+                  !detail.semblanceForm &&
+                  !detail.referenceOptions &&
+                  !detail.battleFamiliar &&
+                  !detail.familiarOptions) ||
+                  isEarnedCompanionCoverKey(key)),
+          ),
+        { message: 'Companion overrides require an exact earned companion identity.' },
+      )
+      .optional(),
+    wildCompanionForms: z
+      .partialRecord(z.enum(['TCE', 'XPHB']), companionCreatureReferenceSchema)
+      .optional(),
+    customCompanions: z
+      .array(customCompanionSchema)
+      .max(MAX_CUSTOM_COMPANIONS)
+      .refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length, {
+        message: 'Custom companion IDs must be unique within their character.',
+      })
+      .optional(),
+    companionCovers: z
+      .record(
+        z.union([
+          z.templateLiteral(['custom:', z.uuid()]),
+          z.string().refine(isEarnedCompanionCoverKey),
+        ]),
+        z.union([
+          companionCoverImageSchema,
+          z.strictObject({
+            cover: companionCoverImageSchema.optional(),
+            transform: companionCoverTransformSchema,
+          }),
+        ]),
+      )
+      .optional(),
     mysticDisciplineReplacements: z
       .array(
         z.strictObject({
@@ -2364,6 +2495,18 @@ export const characterSchema = z
   })
   .strict()
   .superRefine((char, ctx) => {
+    for (const key of Object.keys(char.companionCovers ?? {})) {
+      if (
+        key.startsWith('custom:') &&
+        !char.customCompanions?.some(({ id }) => key === `custom:${id}`)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['companionCovers', key],
+          message: 'The companion cover must belong to an existing custom companion.',
+        })
+      }
+    }
     const editedHitDice = new Set<string>()
     char.hitPointLevelOverrides?.forEach((entry, index) => {
       const { className, classSource, classLevel } = entry
@@ -2656,6 +2799,65 @@ export const characterSchema = z
   .transform(({ movementHoverOverride: _retiredHoverOverride, ...character }) => character)
 
 export const characterPersistenceSchema = characterSchema
+
+/** File readers upgrade recognized legacy rows before applying the strict current contract. */
+export function readSavedCharacter(value: unknown) {
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    'schemaVersion' in value &&
+    value.schemaVersion === V1_0_CHARACTER_SCHEMA_VERSION
+  ) {
+    const migrated = characterPersistenceSchema.safeParse({
+      ...value,
+      schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION,
+    })
+    if (!migrated.success) return migrated
+
+    const v17 = migrated.data
+    const hasNewStatistics = (stats?: ManualCompanionStatistics) =>
+      !!stats &&
+      (stats.ownerScaling !== undefined ||
+        stats.spellcastingText !== undefined ||
+        stats.gear !== undefined ||
+        stats.skillTraining !== undefined)
+    const hasNewCompanions = v17.customCompanions?.some(
+      (row) =>
+        !!(
+          row.bestiary ||
+          row.spellSetup ||
+          row.battleFamiliar ||
+          row.snapshot ||
+          row.rulesBasis ||
+          row.formEdits ||
+          row.rules
+        ) || hasNewStatistics(row.statistics),
+    )
+    const hasNewDetails = Object.entries(v17.companionDetails ?? {}).some(
+      ([key, detail]) =>
+        isCompanionProfileKey(key) ||
+        detail.drakeEssence !== undefined ||
+        detail.semblanceForm !== undefined ||
+        detail.referenceOptions !== undefined ||
+        detail.battleFamiliar !== undefined ||
+        detail.familiarOptions !== undefined ||
+        hasNewStatistics(detail.overrides?.statistics) ||
+        Object.values(detail.overrides?.rules ?? {}).some((group) =>
+          group?.edits?.some(({ sourceKey }) => sourceKey !== undefined),
+        ),
+    )
+    if (
+      hasNewCompanions ||
+      hasNewDetails ||
+      v17.wildCompanionForms !== undefined ||
+      Object.keys(v17.companionCovers ?? {}).some(isCompanionProfileKey)
+    ) {
+      return characterPersistenceSchema.safeParse(value)
+    }
+    return characterPersistenceSchema.safeParse(migrateChoiceCompanionProfiles(v17))
+  }
+  return characterPersistenceSchema.safeParse(value)
+}
 
 type PersistedCharacter = z.output<typeof characterPersistenceSchema>
 type IsAssignable<Source, Target> = [Source] extends [Target] ? true : false

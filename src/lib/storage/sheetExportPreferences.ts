@@ -23,7 +23,8 @@ export function readSheetExportPreferences(): Record<string, SheetExportPreferen
         const pages = Object.fromEntries(
           Object.entries(value.pages ?? {}).filter(
             ([key, enabled]) =>
-              ['spells', 'companion', 'notes'].includes(key) && typeof enabled === 'boolean',
+              ['spells', 'companion', 'companionReferences', 'notes'].includes(key) &&
+              typeof enabled === 'boolean',
           ),
         )
         const content = Object.fromEntries(

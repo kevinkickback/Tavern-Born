@@ -24,7 +24,8 @@ export function getOptionalCharacterSheetPages(
             !viewModel.spellcastingDetails.some((detail) => detail.profileId === profile.id)) ||
           (profile.choices?.length ?? 0) > 0,
       ),
-    companion: viewModel.companions.length > 0,
+    companion: viewModel.companions.some((companion) => !companion.referenceOnly),
+    companionReferences: false,
     notes: getCharacterSheetTemplate(templateId).id === '2014-custom',
   }
   const template = getCharacterSheetTemplate(templateId)
@@ -34,8 +35,19 @@ export function getOptionalCharacterSheetPages(
     resolveSpellSheetStyle(templateId, spellSheetStyle) !== 'built-in'
       ? [{ id: 'spells' as const, label: 'Spellcasting page' }, ...options]
       : options
-  return pages.map((page) => ({
+  const eligible = pages.map((page) => ({
     ...page,
     included: choices[page.id] ?? defaults[page.id],
   }))
+  if (
+    pages.some((page) => page.id === 'companion') &&
+    viewModel.companions.some((companion) => companion.referenceOnly)
+  ) {
+    eligible.push({
+      id: 'companionReferences',
+      label: 'Companion feature references',
+      included: choices.companionReferences === true,
+    })
+  }
+  return eligible
 }

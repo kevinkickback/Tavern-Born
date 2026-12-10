@@ -29,7 +29,10 @@ import { buildInitialCharacter } from '@/lib/character/commands/originSelectionC
 import { setRacialSpellChoice } from '@/lib/character/commands/spellCommands'
 import { applyRaceGrants } from '@/lib/provenance'
 import { applyFeatGrantBlocks } from '@/lib/provenance/applyFeatAndOptionalFeatureGrants'
-import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
+import {
+  CURRENT_CHARACTER_SCHEMA_VERSION,
+  V1_0_CHARACTER_SCHEMA_VERSION,
+} from '@/lib/schema/characterSchemaVersion'
 import { pruneSpellsForDisabledSources } from '@/lib/sourceConflicts'
 import { CHARACTER_LIBRARY_REVISION_KEY } from '@/lib/storage/characterLibrarySnapshot'
 import {
@@ -1411,7 +1414,7 @@ describe('acknowledged character library in IndexedDB', () => {
     const originals = [
       {
         ...makeCharacterFixture({ id: 'old', name: 'Old' }),
-        schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION - 1,
+        schemaVersion: V1_0_CHARACTER_SCHEMA_VERSION - 1,
       },
       {
         ...makeCharacterFixture({ id: 'newer', name: 'Newer' }),
@@ -1420,7 +1423,7 @@ describe('acknowledged character library in IndexedDB', () => {
       malformed,
       malformedRevised,
       missingTarget,
-      { ...sharedSetup, schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION - 1 },
+      { ...sharedSetup, schemaVersion: V1_0_CHARACTER_SCHEMA_VERSION },
       { ...sharedSetup, id: 'relabeled-shared-setup' },
       (() => {
         const contradictory = makeNonracialSourceCharacter()

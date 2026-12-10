@@ -84,11 +84,13 @@ export interface CreatureChoiceSummary {
   subtitle: string
   sizes: string[]
   creatureType: string
+  alignment: string
   challenge: string
   challengeValue: number | null
   armorClass: string
   hitPoints: string
   speed: string
+  speedLines: string[]
   speedModes: string[]
   traits: CreatureNamedContent[]
   actions: CreatureNamedContent[]
@@ -203,21 +205,19 @@ function formatSpeedValue(value: unknown): string {
   return [distance, condition].filter(Boolean).join(' ')
 }
 
-function formatSpeed(value: unknown): string {
-  if (!isRecord(value)) return ''
-  return Object.entries(value)
-    .flatMap(([mode, speed]) => {
-      if (mode === 'canHover' || speed === false || speed == null) return []
-      const formatted = Array.isArray(speed)
-        ? speed.map(formatSpeedValue).filter(Boolean).join(' or ')
-        : formatSpeedValue(speed)
-      if (!formatted) return []
-      return [mode === 'walk' ? formatted : `${mode} ${formatted}`]
-    })
-    .join(', ')
+function formatSpeedLines(value: unknown): string[] {
+  if (!isRecord(value)) return []
+  return Object.entries(value).flatMap(([mode, speed]) => {
+    if (mode === 'canHover' || speed === false || speed == null) return []
+    const formatted = Array.isArray(speed)
+      ? speed.map(formatSpeedValue).filter(Boolean).join(' or ')
+      : formatSpeedValue(speed)
+    if (!formatted) return []
+    return [mode === 'walk' ? formatted : `${mode} ${formatted}`]
+  })
 }
 
-function formatNestedList(value: unknown): string {
+export function formatNestedList(value: unknown): string {
   if (typeof value === 'string' || typeof value === 'number') return String(value)
   if (Array.isArray(value)) return value.map(formatNestedList).filter(Boolean).join(', ')
   if (!isRecord(value)) return ''
@@ -250,7 +250,7 @@ function formatChallengeRating(value: unknown): string {
   return rating == null ? '' : String(rating)
 }
 
-function challengeRatingValue(value: unknown): number | null {
+export function getCreatureChallengeRatingValue(value: unknown): number | null {
   const formatted = formatChallengeRating(value).trim()
   if (!formatted) return null
   const fraction = /^(\d+)\/(\d+)$/.exec(formatted)
@@ -289,7 +289,12 @@ function namedEntries(value: unknown): unknown[] {
 
 function spellList(value: unknown): string {
   return asArray(value)
-    .filter((entry): entry is string => typeof entry === 'string')
+    .flatMap((entry) => {
+      if (typeof entry === 'string') return [entry]
+      return isRecord(entry) && !entry.hidden && typeof entry.entry === 'string'
+        ? [entry.entry]
+        : []
+    })
     .join(', ')
 }
 
@@ -307,26 +312,33 @@ function appendFrequencyEntries(entries: unknown[], value: unknown, period: stri
   }
 }
 
-function spellcastingEntries(value: unknown): unknown[] {
+const spellcastingFields = ['trait', 'action', 'bonus', 'reaction', 'legendary', 'mythic'] as const
+
+export function getCreatureSpellcastingRules(value: Creature5e['spellcasting']) {
   return asArray(value).flatMap((spellcasting, index) => {
     if (!isRecord(spellcasting)) return []
     const entries: unknown[] = [...asArray(spellcasting.headerEntries)]
+    const hidden = asArray(spellcasting.hidden)
 
     for (const [key, label] of [
       ['constant', 'Constant'],
       ['will', 'At will'],
       ['ritual', 'Rituals'],
     ] as const) {
-      const list = spellList(spellcasting[key])
+      const list = hidden.includes(key) ? '' : spellList(spellcasting[key])
       if (list) entries.push(`{@b ${label}:} ${list}`)
     }
 
-    appendFrequencyEntries(entries, spellcasting.daily, 'day')
-    appendFrequencyEntries(entries, spellcasting.rest, 'rest')
-    appendFrequencyEntries(entries, spellcasting.weekly, 'week')
-    appendFrequencyEntries(entries, spellcasting.yearly, 'year')
+    for (const [key, period] of [
+      ['daily', 'day'],
+      ['rest', 'rest'],
+      ['weekly', 'week'],
+      ['yearly', 'year'],
+    ] as const) {
+      if (!hidden.includes(key)) appendFrequencyEntries(entries, spellcasting[key], period)
+    }
 
-    if (isRecord(spellcasting.spells)) {
+    if (!hidden.includes('spells') && isRecord(spellcasting.spells)) {
       for (const [level, valueAtLevel] of Object.entries(spellcasting.spells)) {
         if (!isRecord(valueAtLevel)) continue
         const list = spellList(valueAtLevel.spells)
@@ -343,7 +355,9 @@ function spellcastingEntries(value: unknown): unknown[] {
     if (!entries.length) return []
     return [
       {
-        type: 'item',
+        index,
+        field: spellcastingFields.find((field) => field === spellcasting.displayAs) ?? 'trait',
+        source: spellcasting,
         name:
           typeof spellcasting.name === 'string' ? spellcasting.name : `Spellcasting ${index + 1}`,
         entries,
@@ -360,17 +374,21 @@ function buildSections(creature: Creature5e): CreatureStatSection[] {
     sections.push({ id: 'description', title: 'Description', intro: [], entries: descriptions })
   }
 
-  const traits = [...spellcastingEntries(record.spellcasting), ...namedEntries(record.trait)]
-  if (traits.length) sections.push({ id: 'traits', title: 'Traits', intro: [], entries: traits })
-
+  const spellcasting = getCreatureSpellcastingRules(creature.spellcasting)
   for (const [id, title, field, introField] of [
+    ['traits', 'Traits', 'trait', 'traitHeader'],
     ['actions', 'Actions', 'action', 'actionHeader'],
     ['bonus-actions', 'Bonus Actions', 'bonus', 'bonusHeader'],
     ['reactions', 'Reactions', 'reaction', 'reactionHeader'],
     ['legendary-actions', 'Legendary Actions', 'legendary', 'legendaryHeader'],
     ['mythic-actions', 'Mythic Actions', 'mythic', 'mythicHeader'],
   ] as const) {
-    const entries = namedEntries(record[field])
+    const entries = [
+      ...spellcasting
+        .filter((rule) => rule.field === field)
+        .map(({ name, entries }) => ({ type: 'item', name, entries })),
+      ...namedEntries(record[field]),
+    ]
     if (entries.length) {
       sections.push({ id, title, intro: asArray(record[introField]), entries })
     }
@@ -436,6 +454,7 @@ export function buildCreatureChoiceSummary(creature: Creature5e): CreatureChoice
   const creatureType = formatCreatureType(creature.type)
   const alignment = formatAlignment(record.alignment)
   const typeLine = [size, creatureType].filter(Boolean).join(' ')
+  const speedLines = formatSpeedLines(creature.speed)
   const speedModes = isRecord(creature.speed)
     ? Object.entries(creature.speed).flatMap(([mode, value]) =>
         mode === 'canHover' || value === false || value == null ? [] : [mode],
@@ -446,11 +465,13 @@ export function buildCreatureChoiceSummary(creature: Creature5e): CreatureChoice
     subtitle: typeLine + (alignment ? `, ${alignment}` : ''),
     sizes,
     creatureType,
+    alignment,
     challenge: formatChallengeRating(creature.cr),
-    challengeValue: challengeRatingValue(creature.cr),
+    challengeValue: getCreatureChallengeRatingValue(creature.cr),
     armorClass: formatArmorClass(creature.ac),
     hitPoints: formatHitPoints(creature.hp),
-    speed: formatSpeed(creature.speed),
+    speed: speedLines.join(', '),
+    speedLines,
     speedModes,
     traits: namedContent(record.trait),
     actions: namedContent(record.action),

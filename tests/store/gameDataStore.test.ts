@@ -92,6 +92,7 @@ vi.mock('@/lib/storage/dataCache', () => ({
     refreshStorage.check = check
     return Promise.resolve()
   },
+  isCacheForPreviousBundledVersion: () => false,
   isCacheForSource: (cache: { sourceSnapshot: { path: string } }, config: DataSourceConfig) =>
     cache.sourceSnapshot.path === config.path,
   computeGameDataFingerprint: () => 'layer-fingerprint',

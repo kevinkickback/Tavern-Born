@@ -61,3 +61,7 @@ export function useRawRecursiveLookup(): RecursiveLookup {
 
   return useMemo(() => getRawRecursiveLookup(gameData), [gameData])
 }
+
+export function getLoadedRecursiveLookup(): RecursiveLookup {
+  return getRawRecursiveLookup(useGameDataStore.getState().gameData)
+}

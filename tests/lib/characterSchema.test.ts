@@ -4,18 +4,495 @@ import { describe, expect, expectTypeOf, test } from 'vitest'
 import { getEffectiveCharacterMovement } from '@/lib/calculations/movement'
 import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
+import { getManualCompanionStatBlockOptions } from '@/lib/character/companionBestiary'
+import {
+  getCharacterCompanionRoster,
+  getManualCompanionRow,
+} from '@/lib/character/companionDetails'
+import { getCompanionPreset } from '@/lib/character/companionPresets'
+import {
+  changeManualCompanionSaveProficiency,
+  getManualCompanionSaveTraining,
+} from '@/lib/character/companionSavingThrows'
+import {
+  companionGearEntries,
+  getCompanionHpDefaults,
+  initialManualStatDraft,
+  manualStatDefaults,
+  readManualStatDraft,
+} from '@/lib/character/manualCompanionStats'
 import { applyRaceGrants } from '@/lib/provenance'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
-import type { Race5e } from '@/types/5etools'
+import type { Creature5e, Race5e } from '@/types/5etools'
 import {
   type CharacterSchemaOutputContract,
   characterPersistenceSchema,
+  readSavedCharacter,
 } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 describe('characterPersistenceSchema', () => {
+  test('migrates format 17 without inventing printed HP and preserves an entered zero', () => {
+    const legacy = {
+      ...makeCharacterFixture(),
+      schemaVersion: 17,
+      customCompanions: [
+        {
+          id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+          name: 'Ash',
+          size: 'T',
+          companionType: 'pet',
+          preset: '2014:cat',
+          statistics: { currentHp: 0, abilities: { wis: 18 } },
+        },
+      ],
+    }
+    expect(characterPersistenceSchema.safeParse(legacy).success).toBe(false)
+    const upgraded = readSavedCharacter(legacy)
+    expect(upgraded.success).toBe(true)
+    if (!upgraded.success || !upgraded.data.customCompanions?.[0]) return
+    expect(upgraded.data.schemaVersion).toBe(CURRENT_CHARACTER_SCHEMA_VERSION)
+    expect(legacy.schemaVersion).toBe(17)
+    expect(readSavedCharacter({ ...legacy, unsupportedField: true }).success).toBe(false)
+    expect(
+      readSavedCharacter({
+        ...legacy,
+        customCompanions: [{ ...legacy.customCompanions[0], rulesBasis: '2024' }],
+      }).success,
+    ).toBe(false)
+    expect(
+      readSavedCharacter({
+        ...legacy,
+        customCompanions: [
+          { ...legacy.customCompanions[0], statistics: { skillTraining: { perception: true } } },
+        ],
+      }).success,
+    ).toBe(false)
+    const row = getManualCompanionRow(upgraded.data.customCompanions[0], '2014')
+    expect(row.currentHp).toBe(0)
+    expect(row.temporaryHp).toBeUndefined()
+    expect(row.creature).toMatchObject({ wis: 18, skill: { perception: '+6' }, passive: 16 })
+  })
+
+  test('uses only the exact enabled bestiary printing and suspends an ambiguous reference', () => {
+    const companion = characterPersistenceSchema.parse({
+      ...makeCharacterFixture(),
+      customCompanions: [
+        {
+          id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+          name: 'Bramble',
+          size: 'S',
+          companionType: 'pet',
+          bestiary: { name: 'Wolf', source: 'XMM' },
+        },
+      ],
+    }).customCompanions![0]
+    const legacy = { name: 'Wolf', source: 'MM', hp: { average: 11 } }
+    const revised = { name: 'Wolf', source: 'XMM', hp: { average: 16 } }
+    expect(getManualCompanionRow(companion, '2024', [legacy]).creature).toBeUndefined()
+    expect(
+      getManualCompanionRow(companion, '2024', [revised, { ...revised }]).creature,
+    ).toBeUndefined()
+    expect(getManualCompanionRow(companion, '2024', [legacy, revised]).creature?.hp?.average).toBe(
+      16,
+    )
+  })
+
+  test('uses 2014 rules for a classic owner with a previously saved revised override', () => {
+    const [companion] = characterPersistenceSchema.parse({
+      ...makeCharacterFixture(),
+      customCompanions: [
+        {
+          id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+          name: 'Ash',
+          size: 'T',
+          companionType: 'pet',
+          preset: '2024:cat',
+          rulesBasis: '2024',
+        },
+      ],
+    }).customCompanions!
+    expect(getManualCompanionRow(companion, '2014')).toMatchObject({
+      ruleset: '2014',
+      source: 'SRD 5.2.1',
+    })
+    expect(getManualCompanionRow(companion, '2024').ruleset).toBe('2024')
+    expect(getManualCompanionRow({ ...companion, rulesBasis: '2014' }, '2024').ruleset).toBe('2014')
+  })
+  test('derives trained preset saves from the edited score and monster challenge', () => {
+    const character = makeCharacterFixture()
+    const cat = {
+      id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+      name: 'Ash',
+      size: 'T',
+      companionType: 'pet',
+      preset: '2024:cat',
+    }
+    const read = (companion: unknown) =>
+      getCharacterCompanionRoster(
+        characterPersistenceSchema.parse({ ...character, customCompanions: [companion] }),
+        [],
+        undefined,
+      ).managed[0]?.creature
+    expect(read(cat)?.save).toEqual({ dex: '+4' })
+    const statistics = { challenge: '5', abilities: { dex: 18 } }
+    expect(read({ ...cat, statistics })).toMatchObject({ save: { dex: '+7' }, pb: 3 })
+    expect(
+      read({ ...cat, statistics: { ...statistics, saveTraining: { dex: { proficient: false } } } })
+        ?.save,
+    ).toBeUndefined()
+    expect(read({ ...cat, statistics: { challenge: '4.5' } })).toMatchObject({
+      cr: '4.5',
+      save: { dex: '+4' },
+    })
+    const source = getCompanionPreset('2024:cat').creature
+    const unchecked = changeManualCompanionSaveProficiency({}, source, 'dex', false)
+    const restored = changeManualCompanionSaveProficiency(unchecked, source, 'dex', true)
+    expect(restored).toEqual({})
+    expect(
+      read({ ...cat, preset: '2024:wolf', statistics: { saveTraining: restored } })?.save,
+    ).toBeUndefined()
+  })
+
+  test('carries legacy save adjustments and explicit untrained choices through a stat edit', () => {
+    const character = makeCharacterFixture()
+    const [cat] = characterPersistenceSchema.parse({
+      ...character,
+      customCompanions: [
+        {
+          id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+          name: 'Ash',
+          size: 'T',
+          companionType: 'pet',
+          preset: '2024:cat',
+          statistics: { abilities: { wis: 14, con: null }, saves: { dex: null, wis: 3, con: 2 } },
+        },
+      ],
+    }).customCompanions!
+    const original = getCharacterCompanionRoster(
+      { ...character, customCompanions: [cat] },
+      [],
+      undefined,
+    )
+    expect(original.managed[0]?.creature?.save).toEqual({ wis: '+3', con: '+2' })
+    const training = getManualCompanionSaveTraining(
+      getCompanionPreset('2024:cat').creature,
+      cat.statistics,
+    )
+    const draft = { ...initialManualStatDraft(cat), 'abilities.wis': '18', challenge: '5' }
+    const saved = characterPersistenceSchema.parse({
+      ...character,
+      customCompanions: [{ ...cat, ...readManualStatDraft(draft, cat.statistics, training) }],
+    })
+    expect(saved.customCompanions?.[0]?.statistics?.saves).toBeUndefined()
+    expect(getCharacterCompanionRoster(saved, [], undefined).managed[0]?.creature?.save).toEqual({
+      wis: '+6',
+      con: '+3',
+    })
+  })
+
+  test('scopes companion rule replacements and explicit removals to the exact preset', () => {
+    const character = makeCharacterFixture()
+    const wolf = {
+      id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+      name: 'Ash',
+      size: 'M',
+      companionType: 'pet',
+      preset: '2024:wolf',
+      actions: [{ name: 'Bite', description: 'A second, independently authored bite.' }],
+      presetRuleEdits: {
+        preset: '2024:wolf',
+        actions: [{ originalName: 'Bite', replacement: null }],
+        traits: [{ originalName: 'Pack Tactics', replacement: null }],
+      },
+    }
+    const saved = characterPersistenceSchema.parse({ ...character, customCompanions: [wolf] })
+    const [row] = getCharacterCompanionRoster(saved, [], undefined).managed
+    expect(row?.creature?.action).toEqual([
+      {
+        name: 'Bite',
+        entries: ['A second, independently authored bite.'],
+      },
+    ])
+    expect(row?.creature?.trait).toEqual([])
+
+    const changedPreset = characterPersistenceSchema.parse({
+      ...character,
+      customCompanions: [{ ...wolf, preset: '2014:wolf' }],
+    })
+    const [older] = getCharacterCompanionRoster(changedPreset, [], undefined).managed
+    expect(older?.creature?.action?.map(({ name }) => name)).toEqual(['Bite', 'Bite'])
+    expect(older?.creature?.trait?.map(({ name }) => name)).toContain('Pack Tactics')
+  })
+
+  test('keeps qualified defenses intact when adding a resistance to imported companion stats', () => {
+    const character = makeCharacterFixture()
+    const [companion] = characterPersistenceSchema.parse({
+      ...character,
+      customCompanions: [
+        {
+          id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+          name: 'Ash',
+          size: 'M',
+          companionType: 'pet',
+          statistics: { resist: ['Fire, except sunlight'] },
+        },
+      ],
+    }).customCompanions!
+    const [qualified] =
+      manualStatDefaults(
+        {
+          name: 'Severin',
+          source: 'RoT',
+          resist: [
+            {
+              preNote: 'While wearing the mask of the Dragon Queen:',
+              resist: [
+                'acid',
+                'cold',
+                'lightning',
+                'poison',
+                'bludgeoning',
+                'piercing',
+                'slashing',
+              ],
+              note: 'from nonmagical attacks',
+            },
+          ],
+        },
+        '2014',
+      ).resist ?? []
+    if (!qualified) throw new Error('Expected a qualified resistance')
+    expect(qualified).toBe(
+      'While wearing the mask of the Dragon Queen: acid, cold, lightning, poison, bludgeoning, piercing, slashing from nonmagical attacks',
+    )
+    const draft = initialManualStatDraft(companion)
+    const stats = readManualStatDraft(
+      {
+        ...draft,
+        resist: [...(draft.resist ?? []), qualified, 'Cold'],
+      },
+      companion.statistics,
+    )
+    const edited = characterPersistenceSchema.parse({
+      ...character,
+      customCompanions: [{ ...companion, ...stats }],
+    })
+    expect(getCharacterCompanionRoster(edited, [], undefined).managed[0]?.creature?.resist).toEqual(
+      ['Fire, except sunlight', qualified, 'Cold'],
+    )
+  })
+
+  test('recalculates chosen skills and inherited expertise while retaining unrelated legacy values', () => {
+    const base = {
+      name: 'Giant Owl',
+      source: 'MM',
+      cr: '1/4',
+      wis: 13,
+      passive: 15,
+      hp: { average: 19 },
+      skill: { perception: '+5', stealth: '+4 (+6 while hidden)' },
+      languages: ["understands Common, Elvish, and Sylvan but can't speak them"],
+    }
+    const [owl] = characterPersistenceSchema.parse({
+      ...makeCharacterFixture(),
+      customCompanions: [
+        {
+          id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+          name: 'Ash',
+          size: 'L',
+          companionType: 'pet',
+          bestiary: { name: base.name, source: base.source },
+          statistics: { ownerScaling: { maxHp: 'character-level' }, skills: { history: 0 } },
+        },
+      ],
+    }).customCompanions!
+    const next = readManualStatDraft(
+      {
+        ...initialManualStatDraft(owl),
+        challenge: '5',
+        'abilities.wis': '14',
+        skillTraining: { insight: true },
+        languages: [...base.languages, 'River Cant, quiet dialect'],
+        gear: 'Rope, 50 ft.\nRations | as needed',
+      },
+      owl.statistics,
+    )
+    const [saved] = characterPersistenceSchema.parse({
+      ...makeCharacterFixture(),
+      customCompanions: [{ ...owl, ...next }],
+    }).customCompanions!
+    expect(saved.statistics).toMatchObject({
+      ownerScaling: { maxHp: 'character-level' },
+      skills: { history: 0 },
+      skillTraining: { insight: true },
+      gear: ['Rope, 50 ft.', 'Rations | as needed'],
+    })
+    expect(getManualCompanionRow(saved, '2014', [base]).creature).toMatchObject({
+      hp: { average: 19 },
+      skill: { history: '+0', insight: '+5', perception: '+8', stealth: '+4 (+6 while hidden)' },
+      passive: 18,
+      languages: [...base.languages, 'River Cant, quiet dialect'],
+    })
+    const cleared = {
+      ...saved,
+      statistics: { ...saved.statistics, skillTraining: { perception: false } },
+    }
+    const untrained = getManualCompanionRow(cleared, '2014', [base]).creature
+    expect(untrained?.skill?.perception).toBeUndefined()
+    expect(untrained?.passive).toBe(12)
+    const emptyGear = { ...saved, statistics: { gear: [] } }
+    expect(
+      readManualStatDraft(initialManualStatDraft(emptyGear), emptyGear.statistics).statistics?.gear,
+    ).toEqual([])
+    expect(
+      companionGearEntries({
+        name: 'Knight',
+        source: 'EFA',
+        freeTextGear: true,
+        gear: ['Kit|Spare'],
+      }),
+    ).toEqual(['Kit|Spare'])
+    expect(
+      manualStatDefaults(
+        { name: 'Animated Object (Tiny)', source: 'PHB', hp: { special: '20' } },
+        '2014',
+      ).maxHp,
+    ).toBe('20')
+    expect(
+      manualStatDefaults(
+        { name: 'Animated Object (Tiny)', source: 'PHB', hp: { special: '5 + PB' } },
+        '2014',
+      ).maxHp,
+    ).toBeUndefined()
+    expect(
+      manualStatDefaults({ name: 'Guard', source: 'XMM', gear: ['chain shirt|xphb'] }, '2024').gear,
+    ).toBe('{@item chain shirt|xphb}')
+    expect(getCompanionHpDefaults('19')).toEqual({ currentHp: '19', temporaryHp: '0' })
+    expect(getCompanionHpDefaults('0', 3)).toEqual({ currentHp: '0', temporaryHp: '3' })
+    expect(
+      companionGearEntries({
+        name: 'Knight',
+        source: 'EFA',
+        gear: [{ item: 'javelin|PHB', quantity: 5 }, 'Rations | as needed'],
+      }),
+    ).toEqual(['{@item javelin|PHB} × 5', 'Rations | as needed'])
+  })
+
+  test('leaves an authored creature type choice intact without using it as text input', () => {
+    const source = {
+      name: 'Empyrean',
+      source: 'XMM',
+      type: { type: { choose: ['celestial', 'fiend'] }, tags: ['titan'] },
+    } as unknown as Creature5e
+    expect(manualStatDefaults(source, '2024').creatureType).toBeUndefined()
+    expect(
+      manualStatDefaults({ ...source, type: { type: 'celestial', tags: ['titan'] } }, '2024')
+        .creatureType,
+    ).toBe('celestial')
+  })
+
+  test('admits independent manual companions and rejects class claims or duplicate IDs', () => {
+    const character = makeCharacterFixture()
+    const companion = {
+      id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+      name: ' Pebble ',
+      size: 'S',
+      creatureType: ' Construct ',
+      armorClass: 12,
+      walkingSpeed: 0,
+    }
+    const reopened = characterPersistenceSchema.parse({
+      ...character,
+      customCompanions: [
+        companion,
+        {
+          id: 'bc8223e2-b7b3-4ebf-b72a-8fe1a80e5d43',
+          name: 'Willow',
+          size: 'S',
+          companionType: 'familiar',
+        },
+      ],
+    })
+    expect(reopened.customCompanions).toEqual([
+      { ...companion, name: 'Pebble', creatureType: 'Construct' },
+      {
+        id: 'bc8223e2-b7b3-4ebf-b72a-8fe1a80e5d43',
+        name: 'Willow',
+        size: 'S',
+        companionType: 'familiar',
+      },
+    ])
+    expect(reopened.classChoiceSelections).toEqual(character.classChoiceSelections)
+    expect(characterPersistenceSchema.parse(character).customCompanions).toBeUndefined()
+    for (const customCompanions of [
+      [companion, { ...companion, id: companion.id.toUpperCase() }],
+      [{ ...companion, className: 'Ranger' }],
+      [{ ...companion, companionType: 'steel-defender' }],
+      [{ ...companion, creatureType: undefined }],
+      [{ ...companion, walkingSpeed: Number.MAX_SAFE_INTEGER + 1 }],
+    ]) {
+      expect(characterPersistenceSchema.safeParse({ ...character, customCompanions }).success).toBe(
+        false,
+      )
+    }
+  })
+
   test('keeps normalized persistence output compatible with the runtime Character type', () => {
     expectTypeOf<CharacterSchemaOutputContract>().toEqualTypeOf<true>()
+  })
+
+  test('persists built-in covers for exact companion owners and rejects orphaned manual covers', () => {
+    const character = makeCharacterFixture()
+    const id = '5b831c9a-5f31-4d27-8f6f-81803afe4760'
+    const manualKey = `custom:${id}`
+    const sourceKey = JSON.stringify([
+      'grant',
+      '["ranger|phb","drakewarden|ftd"]',
+      'subclass-feature|drake companion|ranger|phb|drakewarden|ftd|3|ftd',
+      'creature|drake companion|ftd',
+    ])
+    const saved = {
+      ...character,
+      customCompanions: [{ id, name: 'Pebble', size: 'S', companionType: 'pet' }],
+      companionCovers: { [manualKey]: 'dog', [sourceKey]: 'drake' },
+    }
+    expect(characterPersistenceSchema.parse(saved).companionCovers).toEqual(saved.companionCovers)
+    expect(characterPersistenceSchema.parse(character).companionCovers).toBeUndefined()
+
+    const orphan = characterPersistenceSchema.safeParse({ ...saved, customCompanions: [] })
+    expect(orphan.error?.issues[0]?.path).toEqual(['companionCovers', manualKey])
+    const unsafeValue = characterPersistenceSchema.safeParse({
+      ...saved,
+      companionCovers: { [manualKey]: 'https://example.com/cover.png' },
+    })
+    expect(unsafeValue.error?.issues[0]?.path).toEqual(['companionCovers', manualKey])
+    const incompleteKey = '["grant","owner"]'
+    const malformedOwner = characterPersistenceSchema.safeParse({
+      ...saved,
+      companionCovers: { [incompleteKey]: 'drake' },
+    })
+    expect(malformedOwner.error?.issues[0]?.path).toEqual(['companionCovers', incompleteKey])
+    const olderDetails = { [incompleteKey]: { name: 'Ember' } }
+    const earnedDetails = {
+      [sourceKey]: { name: 'Ember', overrides: { statistics: { currentHp: 0 } } },
+    }
+    expect(
+      characterPersistenceSchema.parse({ ...saved, companionDetails: earnedDetails })
+        .companionDetails,
+    ).toEqual(earnedDetails)
+    expect(
+      characterPersistenceSchema.parse({ ...saved, companionDetails: olderDetails })
+        .companionDetails,
+    ).toEqual(olderDetails)
+    const malformedDetails = characterPersistenceSchema.safeParse({
+      ...saved,
+      companionDetails: { [incompleteKey]: earnedDetails[sourceKey] },
+    })
+    expect(malformedDetails.error?.issues[0]).toMatchObject({
+      path: ['companionDetails'],
+      message: 'Companion overrides require an exact earned companion identity.',
+    })
   })
 
   test('accepts the current exported character fixture', () => {
@@ -26,6 +503,89 @@ describe('characterPersistenceSchema', () => {
 
     expect(fixture.schemaVersion).toBe(CURRENT_CHARACTER_SCHEMA_VERSION)
     expect(result.success ? [] : result.error.issues).toEqual([])
+  })
+
+  test('pairs optional cover art and bounded framing under the same exact companion owner', () => {
+    const key = 'custom:5b831c9a-5f31-4d27-8f6f-81803afe4760'
+    const character = {
+      ...makeCharacterFixture(),
+      customCompanions: [{ id: key.slice(7), name: 'Ash', size: 'S', companionType: 'pet' }],
+    }
+    const transform = { zoom: 125, panX: 30, panY: -15, rotation: 0 }
+    for (const assignment of [{ transform }, { cover: 'raven', transform }]) {
+      expect(
+        characterPersistenceSchema.parse({
+          ...character,
+          companionCovers: { [key]: assignment },
+        }).companionCovers,
+      ).toEqual({ [key]: assignment })
+    }
+    for (const assignment of [
+      { transform: { ...transform, zoom: 401 } },
+      { cover: 'https://example.com/cover.png', transform },
+    ]) {
+      expect(
+        characterPersistenceSchema.safeParse({
+          ...character,
+          companionCovers: { [key]: assignment },
+        }).success,
+      ).toBe(false)
+    }
+  })
+
+  test('keeps edition-qualified starting stats for manual companions without a bestiary', () => {
+    const character = makeCharacterFixture()
+    const horses = [
+      { id: '5b831c9a-5f31-4d27-8f6f-81803afe4760', preset: '2014:riding-horse' },
+      { id: 'bc8223e2-b7b3-4ebf-b72a-8fe1a80e5d43', preset: '2024:riding-horse' },
+    ].map((preset) => ({ ...preset, name: 'Scout', size: 'L', companionType: 'mount' }))
+    const saved = characterPersistenceSchema.parse({ ...character, customCompanions: horses })
+    const roster = getCharacterCompanionRoster(saved, [], undefined)
+    expect(
+      roster.managed.map(({ id, baseName, creature }) => [id, baseName, creature?.ac]),
+    ).toEqual([
+      [`custom:${horses[0].id}`, 'Riding Horse', [10]],
+      [`custom:${horses[1].id}`, 'Riding Horse', [11]],
+    ])
+    expect(
+      characterPersistenceSchema.safeParse({
+        ...character,
+        customCompanions: [{ ...horses[0], preset: '2014:unknown' }],
+      }).error?.issues[0]?.path,
+    ).toEqual(['customCompanions', 0, 'preset'])
+  })
+
+  test('offers an exact catalog form next to an already edited bundled stat block', () => {
+    const cat = { name: 'Cat', source: 'MM' }
+    const optionsFor = (formEdits?: Parameters<typeof getManualCompanionStatBlockOptions>[3]) =>
+      getManualCompanionStatBlockOptions([cat], '2014', [], formEdits).filter(({ label }) =>
+        label.startsWith('Cat ·'),
+      )
+    expect(optionsFor()).toEqual([
+      { value: 'bestiary:["cat","mm"]', label: 'Cat · MM', bestiary: cat },
+    ])
+    expect(optionsFor({ 'preset:2014:cat': { size: 'T', armorClass: 15 } })).toEqual([
+      { value: 'bestiary:["cat","mm"]', label: 'Cat · MM', bestiary: cat },
+      { value: 'preset:2014:cat', label: 'Cat · SRD 5.1', preset: '2014:cat' },
+    ])
+  })
+
+  test('rejects oversized or incomplete embedded JPEGs when importing a companion cover', () => {
+    const character = makeCharacterFixture()
+    const id = '5b831c9a-5f31-4d27-8f6f-81803afe4760'
+    const key = `custom:${id}`
+    for (const hex of [
+      'ffd8ffc00011080001040003011100021100031100ffda000c03010002000300003f0000ffd9',
+      'ffd8ffc00011080001000103011100021100031100ffd9',
+    ]) {
+      const encoded = Buffer.from(hex, 'hex').toString('base64')
+      const parsed = characterPersistenceSchema.safeParse({
+        ...character,
+        customCompanions: [{ id, name: 'Pebble', size: 'S', companionType: 'pet' }],
+        companionCovers: { [key]: `data:image/jpeg;base64,${encoded}` },
+      })
+      expect(parsed.error?.issues[0]?.path).toEqual(['companionCovers', key])
+    }
   })
 
   test('preserves sparse current-format records and existing spell-slot normalization', () => {

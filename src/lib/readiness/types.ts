@@ -16,6 +16,7 @@ export type CharacterReadinessSection =
   | 'feats'
   | 'spells'
   | 'equipment'
+  | 'companions'
   | 'portrait'
   | 'sources'
 

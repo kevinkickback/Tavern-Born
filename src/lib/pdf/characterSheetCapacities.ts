@@ -5,7 +5,6 @@ export const CHARACTER_SHEET_CAPACITIES = {
     magicItems: 5,
     feats: 4,
     ammunitionDisplays: 2,
-    companionPages: 1,
     hitDice: 3,
     classResources: 8,
     spellcastingProfiles: 2,

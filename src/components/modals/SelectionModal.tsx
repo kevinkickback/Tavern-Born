@@ -89,6 +89,7 @@ export interface SelectionModalProps<T> {
   initialFilters?: ActiveFilters
   /** Controllers with multi-step setup own successful confirmation and closing. */
   closeOnConfirm?: boolean
+  onClearSavedSelection?: () => void
   /** Optional bounded quantities; ordinary selectors retain their existing Set semantics. */
   quantitySelection?: { max: number; initialQuantities?: Readonly<Record<string, number>> }
   onConfirm: (
@@ -142,6 +143,7 @@ function SelectionModalInner<T>({
   initialFilters,
   onConfirm,
   closeOnConfirm = true,
+  onClearSavedSelection,
   quantitySelection,
   onClose,
 }: Omit<SelectionModalProps<T>, 'open' | 'onOpenChange' | 'returnFocusRef' | 'fallbackFocusRef'> & {
@@ -724,7 +726,12 @@ function SelectionModalInner<T>({
             <p className="mt-2 text-xs text-muted-foreground">{confirmationError}</p>
           )}
         </div>
-        <div className="flex gap-2 flex-shrink-0">
+        <div className="flex max-w-full shrink-0 flex-wrap gap-2">
+          {onClearSavedSelection && selectedIds.size === 0 && (
+            <Button variant="ghost" onClick={onClearSavedSelection}>
+              Clear saved choice
+            </Button>
+          )}
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>

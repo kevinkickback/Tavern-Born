@@ -63,6 +63,12 @@ describe('rulesPreviewReducer', () => {
     expect(third.chain[1]?.id).toBe(first.chain[0]?.id)
     expect(third.chain[1]?.position).toEqual(first.chain[0]?.position)
     expect(third.chain[1]?.positionLocked).toBe(true)
+    expect(
+      rulesPreviewReducer(third, {
+        type: 'dismiss-descriptor',
+        descriptor: first.chain[0].descriptor,
+      }),
+    ).toEqual(initialRulesPreviewState)
   })
 
   test('reuses the existing transient slot when a pin opens another reference', () => {
@@ -112,6 +118,12 @@ describe('rulesPreviewReducer', () => {
       position: { left: 30, top: 70 },
     })
     expect(withChild.chain.map((preview) => preview.descriptor.title)).toEqual(['Second', 'Third'])
+    expect(
+      rulesPreviewReducer(withChild, {
+        type: 'dismiss-descriptor',
+        descriptor: pinned.pinned!.descriptor,
+      }),
+    ).toEqual(initialRulesPreviewState)
 
     const transferredPin = rulesPreviewReducer(withChild, {
       type: 'pin',
@@ -134,6 +146,18 @@ describe('rulesPreviewReducer', () => {
 
     expect(withRoot.pinned).toBe(pinned.pinned)
     expect(withRoot.chain.map((preview) => preview.descriptor.title)).toEqual(['Unrelated'])
+    expect(
+      rulesPreviewReducer(withRoot, {
+        type: 'close-descendants',
+        parentId: 'rules-preview-pinned',
+      }),
+    ).toBe(withRoot)
+    expect(
+      rulesPreviewReducer(withRoot, {
+        type: 'dismiss-descriptor',
+        descriptor: pinned.pinned!.descriptor,
+      }),
+    ).toEqual({ pinned: null, chain: withRoot.chain })
   })
 
   test('closes the newest preview, the remaining chain, and the pin in layers', () => {

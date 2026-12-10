@@ -27,7 +27,9 @@ import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import {
   CURRENT_CHARACTER_SCHEMA_VERSION,
+  NEWER_CHARACTER_SCHEMA_VERSION_MESSAGE,
   UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE,
+  V1_0_CHARACTER_SCHEMA_VERSION,
 } from '@/lib/schema/characterSchemaVersion'
 import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -903,13 +905,30 @@ describe('characterStore', () => {
 
   test.each([
     0,
-    CURRENT_CHARACTER_SCHEMA_VERSION - 1,
-    CURRENT_CHARACTER_SCHEMA_VERSION + 1,
+    V1_0_CHARACTER_SCHEMA_VERSION - 1,
     String(CURRENT_CHARACTER_SCHEMA_VERSION),
   ])('rejects unsupported schema version %s', (schemaVersion) => {
     expect(validateCharacterData({ ...makeCharacterFixture(), schemaVersion })).toContain(
       UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE,
     )
+  })
+
+  test('reports numeric future saves as requiring a newer app version', () => {
+    expect(
+      validateCharacterData({
+        ...makeCharacterFixture(),
+        schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION + 1,
+      }),
+    ).toBe(`Invalid character structure: ${NEWER_CHARACTER_SCHEMA_VERSION_MESSAGE}`)
+  })
+
+  test('accepts the supported v1.0 save at the import boundary', () => {
+    expect(
+      validateCharacterData({
+        ...makeCharacterFixture(),
+        schemaVersion: V1_0_CHARACTER_SCHEMA_VERSION,
+      }),
+    ).toBeNull()
   })
 
   test('rejects a partial racial identity update atomically and permits its complete replacement', async () => {
@@ -1380,7 +1399,7 @@ describe('characterStore', () => {
   test('persist rehydrate durably quarantines unsupported characters until acknowledgment', async () => {
     const persisted = {
       ...makeCharacterFixture({ id: 'c8', name: 'Persisted' }),
-      schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION - 1,
+      schemaVersion: V1_0_CHARACTER_SCHEMA_VERSION - 1,
     }
 
     storageMocks.getItem.mockResolvedValueOnce({

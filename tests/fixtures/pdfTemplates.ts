@@ -36,7 +36,13 @@ export function generateTestCharacterSheet(
   id: CharacterSheetTemplateId,
   options: Parameters<typeof generateFilledCharacterSheetPdf>[3] = {},
 ) {
-  const plan = getCharacterSheetAssetPlan(vm, id, options.pages, options.text?.spellSheetStyle)
+  const plan = getCharacterSheetAssetPlan(
+    vm,
+    id,
+    options.pages,
+    options.text?.spellSheetStyle,
+    options.content,
+  )
   const supplements = Object.fromEntries(
     plan.slice(1).map((part) => [part.id, new Uint8Array(readFileSync(`public/${part.path}`))]),
   )

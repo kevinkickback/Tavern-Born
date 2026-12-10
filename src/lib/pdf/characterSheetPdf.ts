@@ -3,6 +3,7 @@ import {
   formatActionEntry,
   getAmmunitionRows,
   mapCharacterSheet2014,
+  mapCompanionSheet2014,
 } from '@/lib/pdf/characterSheetMapping2014'
 import {
   mapCharacterSheet2014Official,
@@ -39,7 +40,6 @@ import {
 import { CHARACTER_SHEET_CAPACITIES } from './characterSheetCapacities'
 import { formatSheetResource } from './classResourceSheetRules'
 import { addCombinedPactSlotTracker } from './combinedSpellSlotsPdf'
-import { buildCompanionSheetData } from './companionSheet'
 import { createCompanionSheetDocument } from './companionSheetPdf'
 import { getOfficial2014SectionText } from './official2014Text'
 import { get2024FieldLabel } from './official2024Text'
@@ -98,6 +98,13 @@ export async function generateFilledCharacterSheetPdf(
   const spellSheetStyle = resolveSpellSheetStyle(templateId, options.text?.spellSheetStyle)
   const continueInNotes =
     (options.text?.overflow ?? DEFAULT_SHEET_PRESENTATION_OPTIONS.overflow) === 'notes'
+  const plan = getCharacterSheetAssetPlan(
+    viewModel,
+    templateId,
+    options.pages,
+    spellSheetStyle,
+    options.content,
+  )
   const selection = planSheetContent(
     options.text?.descriptions === 'names' ? withoutSheetDescriptions(viewModel) : viewModel,
     templateId,
@@ -204,10 +211,10 @@ export async function generateFilledCharacterSheetPdf(
         text: organization,
       })
   }
-  const plan = getCharacterSheetAssetPlan(original, templateId, options.pages, spellSheetStyle)
   const overflow: SheetOverflowSection[] = [...selection.overflow, ...actionDetails]
   const shortened: string[] = []
   const noteReferences: string[] = []
+  const companionTextOverflow = new Set<string>()
   const compactWeaponNotes = new Map<string, CharacterSheetViewModel['weaponRows'][number]>(
     template.edition === '2024'
       ? viewModel.weaponRows.flatMap((row, index) =>
@@ -275,7 +282,10 @@ export async function generateFilledCharacterSheetPdf(
           viewModel,
           (label) => shortened.push(label),
           (title, text, field) => {
-            overflow.push({ id: `text-limit:${field}`, title, text })
+            const id = `text-limit:${field}`
+            if (field.endsWith('__personality') || field.endsWith('__companion name'))
+              companionTextOverflow.add(id)
+            overflow.push({ id, title, text })
             noteReferences.push(field)
           },
         ),
@@ -285,29 +295,35 @@ export async function generateFilledCharacterSheetPdf(
     if (part.id === 'companion' && template.id === '2014-custom') {
       const companions = viewModel.companions.length ? viewModel.companions : [{ name: '' }]
       for (const [index, companion] of companions.entries()) {
-        const fields = selectMap(
-          mapCharacterSheet2014({ ...viewModel, companions: [companion] }),
-          (name) => kind(name) === 'companion',
-        )
+        const { fields, additionalAttacks } = mapCompanionSheet2014(viewModel, companion)
         const prefix = index === 0 ? '' : `Companion${index + 1}__`
         const doc = await fillCharacterSheetDocument(source, fields, {
           templateId: '2014-custom',
           cleanupProfile: 'mpmb-2014',
           onTextTruncated: (name) => {
             shortened.push(prefix + name)
+            const id = `text-limit:${prefix}${name}`
+            const isCompanionNotes = name === 'P4.AScomp.Cnote.Left' && !!companion.notes
+            const isCompanionName = name === 'P4.AScomp.Comp.Desc.Name' && !!companion.baseName
+            if (isCompanionNotes || isCompanionName) companionTextOverflow.add(id)
+            const label = isCompanionNotes
+              ? 'Companion notes'
+              : isCompanionName
+                ? 'Companion name'
+                : name.replace('P4.AScomp.Comp.Use.', '').replace('P4.AScomp.', '')
             overflow.push({
-              id: `text-limit:${prefix}${name}`,
-              title: `${companion.name || `Companion ${index + 1}`}: ${name.replace('P4.AScomp.Comp.Use.', '').replace('P4.AScomp.', '')}`,
+              id,
+              title: `${companion.name || `Companion ${index + 1}`}: ${label}`,
               text: fields.textFields[name],
             })
             noteReferences.push(prefix + name)
           },
         })
-        if ((companion.creature?.action?.length ?? 0) > 3)
+        if (additionalAttacks)
           overflow.push({
             id: `companion-attacks:${index}`,
             title: `${companion.name}: attacks`,
-            text: buildCompanionSheetData(viewModel, companion).attacks,
+            text: additionalAttacks,
           })
         await appendPdfForm(output, doc, prefix)
       }
@@ -470,6 +486,7 @@ export async function generateFilledCharacterSheetPdf(
       section.id === 'capacity:spellcasting-profiles' ||
       section.id === 'resource-counter-details' ||
       resourceLabelNotes.has(section.id) ||
+      companionTextOverflow.has(section.id) ||
       (section.id === 'capacity:class-resources' &&
         original.classResourceRows
           .slice(resourceCapacity)

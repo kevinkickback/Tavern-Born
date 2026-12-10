@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { existsSync, readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
+import { resolveCopiedRecords } from '@/lib/5etools/copyResolution'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { getCurrentRangerFeatures } from '@/lib/5etools/rangerFeatureSource'
 import { getRangerJourneyResources } from '@/lib/5etools/rangerResources'
 import { getEarnedSubclassSpellGrants } from '@/lib/5etools/subclassSpells'
 import { deriveRangerPassiveEffects } from '@/lib/calculations/rangerPassiveEffects'
+import { decodeCharacterImport, prepareCharacterDownload } from '@/lib/character/characterTransfer'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import {
   createClassChoiceCatalogs,
@@ -16,6 +18,10 @@ import { getEffectiveOwnerProficiencyChoices } from '@/lib/character/classProfic
 import { refreshClassProficiencyState } from '@/lib/character/classProficiencySelections'
 import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
 import { setHistoricalProficiencySetupCommand } from '@/lib/character/commands/historicalProficiencyCommands'
+import {
+  getCharacterCompanionRoster,
+  getCompanionExportCandidates,
+} from '@/lib/character/companionDetails'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { buildCompanionSheetData } from '@/lib/pdf/companionSheet'
@@ -161,13 +167,95 @@ test.skipIf(!existsSync(file))(
         hitDice: '15d10',
         actions: [{ name: 'Bite', bonus: '+8', damage: '1d6 + 5 piercing' }],
       })
-      const withoutCreature = {
-        ...inputs,
-        classChoiceFeatureCatalogs: { ...catalogs, creatures: [] },
+      const early = character(3, source)
+      const companionKey = getCharacterCompanionRoster(early, data.classes, catalogs).managed[0].id
+      const edited = characterPersistenceSchema.parse({
+        ...early,
+        classProgression: [...early.classProgression, { name: 'Fighter', source, levels: 2 }],
+        companionDetails: {
+          [companionKey]: {
+            name: 'Ember',
+            overrides: {
+              armorClass: 18,
+              walkingSpeed: 50,
+              statistics: { currentHp: 0, abilities: { dex: 16 } },
+              rules: {
+                reactions: {
+                  edits: [
+                    {
+                      originalName: 'Infused Strikes',
+                      replacement: {
+                        name: 'Infused Strike',
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      })
+      const download = prepareCharacterDownload(edited)
+      const imported = decodeCharacterImport(download.text, download.filename)
+      const reopened = characterPersistenceSchema.parse(imported.characters[0]?.character)
+      expect(reopened.companionDetails).toEqual(edited.companionDetails)
+      const earlyEdited = createCharacterSheetViewModel(reopened, lookups, inputs)
+      expect(buildCompanionSheetData(earlyEdited, earlyEdited.companions[0])).toMatchObject({
+        name: 'Ember',
+        armorClass: '18',
+        maxHp: '20',
+        currentHp: '0',
+        hitDice: '3d10',
+        movement: { walk: '50' },
+        actions: [{ name: 'Bite', bonus: '+6', damage: '1d6 + 3 piercing' }],
+        abilities: expect.arrayContaining([
+          { key: 'dex', label: 'DEX', score: 16, modifier: '+3', save: '+6', trained: true },
+        ]),
+        traits: expect.stringContaining('Infused Strike'),
+      })
+      const actor = { ...reopened, classProgression: character(15, source).classProgression }
+      const lateEdited = createCharacterSheetViewModel(actor, lookups, inputs)
+      expect(buildCompanionSheetData(lateEdited, lateEdited.companions[0])).toMatchObject({
+        armorClass: '18',
+        maxHp: '80',
+        currentHp: '0',
+        hitDice: '15d10',
+        movement: { walk: '50', fly: '50' },
+        actions: [{ name: 'Bite', bonus: '+8', damage: '1d6 + 5 piercing' }],
+      })
+      const restored = getCharacterCompanionRoster(actor, data.classes, catalogs)
+      expect(restored.managed).toMatchObject([
+        {
+          id: companionKey,
+          name: 'Ember',
+          creature: { name: 'Drake Companion', source: 'FTD' },
+          overrides: { armorClass: 18 },
+        },
+      ])
+      const unresolved = resolveCopiedRecords(
+        [{ ...drake, _copy: { name: 'Unavailable Drake Parent', source: 'FTD' } }],
+        'monster',
+      )
+      expect(unresolved.diagnostics).toHaveLength(1)
+      for (const creatures of [
+        [{ ...drake, source: 'MM' }],
+        [{ ...drake, sourceIdentityConflict: true }],
+        unresolved.records,
+        [{ ...drake, _copy: null }],
+      ]) {
+        const unavailableCatalog = { ...catalogs, creatures }
+        const unavailable = getCharacterCompanionRoster(actor, data.classes, unavailableCatalog)
+        expect(unavailable.managed).toMatchObject([
+          { id: restored.managed[0].id, source: 'FTD', creature: undefined },
+        ])
+        expect(getCompanionExportCandidates(unavailable)).toEqual([])
+        expect(
+          createCharacterSheetViewModel(actor, lookups, {
+            ...inputs,
+            classChoiceFeatureCatalogs: unavailableCatalog,
+          }).companions,
+        ).toEqual([])
       }
-      expect(
-        createCharacterSheetViewModel(character(15, source), lookups, withoutCreature).companions,
-      ).toEqual([])
       const pools = (level: number) =>
         getRangerJourneyResources(
           getCurrentRangerFeatures(character(level, source), catalogs),

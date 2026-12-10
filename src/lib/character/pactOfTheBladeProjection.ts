@@ -24,7 +24,7 @@ interface PactBladeSheetRule {
   body?: string
 }
 
-/** Project the current selected blade rule once for both the feature and PDF-only action paths. */
+/** Project the current selected blade rule once for feature summaries and action projections. */
 export function getPactOfTheBladeSheetRules(
   character: Character,
   catalogs: ClassChoiceFeatureCatalogs | undefined,

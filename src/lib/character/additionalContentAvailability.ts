@@ -18,6 +18,7 @@ import type { Character, CharacterClassChoiceOption, Equipment, Feat } from '@/t
 import { getEffectiveClassChoiceSelections } from './classChoiceActivity'
 import { getClassProficiencySelectionStates } from './classProficiencySelections'
 import { hasProficiencyCatalogTarget } from './classProficiencyVocabulary'
+import { resolveCompanionCreature } from './companionBestiary'
 import {
   getCompanionFamilyRules,
   isCompanionFamilyMastery,
@@ -27,6 +28,7 @@ import { getCompanionSelectionStates } from './companionSelections'
 import { getFeatureOptionSelectionStates } from './featureOptionSelections'
 import { getMysticDisciplineState } from './mysticDisciplineReplacement'
 import { createOptionalClassFeatureActivity } from './optionalClassFeatureActivity'
+import { getWildCompanionReferences } from './wildCompanion'
 
 export interface GameDataAvailabilityIndex {
   backgrounds: ReadonlySet<string>
@@ -191,6 +193,22 @@ export function* getUnavailableCharacterContent(
   }
   if (referenceIsMissing(character.background, character.backgroundSource, index.backgrounds)) {
     yield { name: character.background, source: character.backgroundSource }
+  }
+  for (const companion of character.customCompanions ?? []) {
+    if (
+      companion.bestiary &&
+      !companion.snapshot &&
+      !resolveCompanionCreature(companion.bestiary, index.featureOptions?.creatures)
+    )
+      yield companion.bestiary
+  }
+  for (const row of getWildCompanionReferences(character, index.featureOptions)) {
+    if (
+      row.reference &&
+      !row.creature &&
+      !resolveCompanionCreature(row.reference, index.featureOptions?.creatures)
+    )
+      yield row.reference
   }
 
   const classes = index.choiceClasses ?? []

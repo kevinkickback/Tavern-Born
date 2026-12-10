@@ -43,7 +43,7 @@ afterEach(() => {
 const active = () => useCharacterStore.getState().activeCharacter!
 const modal = () => within(screen.getByRole('dialog'))
 
-function footer(name: 'Confirm' | 'Cancel') {
+function footer(name: 'Confirm' | 'Cancel' | 'Clear saved choice') {
   const candidate = modal().getByText(name, { selector: 'button' })
   const control = within(candidate.parentElement!).getByRole('button', { name })
   expect(control).toBe(candidate)
@@ -351,6 +351,7 @@ test('subclass confirmation immediately configures ancestry; one parent holds bo
   const bytes = JSON.stringify(active())
   useCharacterStore.setState({ isActiveCharacterDirty: false })
   fireEvent.click(parent.getByRole('button', { name: 'Change Dragon Ancestor' }))
+  fireEvent.click(await row('Red'))
   await confirm()
   expect(JSON.stringify(active())).toBe(bytes)
   expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(false)
@@ -395,7 +396,6 @@ test('configured reselect does not reopen ancestry; changing only ancestry prese
       name: 'Change Dragon Ancestor',
     }),
   )
-  fireEvent.click(await row('Red'))
   fireEvent.click(await row('Blue'))
   await confirm()
   expect(active().classChoiceSelections?.[0].selected.map((option) => option.name)).toEqual([
@@ -521,7 +521,7 @@ test.runIf(rangerAvailable)(
 )
 
 test.runIf(rangerAvailable)(
-  'strictly reopened actual classic companion unchanged Edit preserves bytes, dirty state and manual features',
+  'classic companion replacement stages locally, preserves canceled choices and repairs reselected choices',
   async () => {
     const { data, character } = classicCompanionFixture()
     const classData = data.classes.find((row) => row.name === 'Ranger' && row.source === 'PHB')!
@@ -569,6 +569,16 @@ test.runIf(rangerAvailable)(
       await useCharacterStore.setState({ isActiveCharacterDirty: false })
     })
     fireEvent.click(screen.getByRole('button', { name: "Change Ranger's Companion" }))
+    expect((footer('Confirm') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(await row('Panther'))
+    expect((footer('Confirm') as HTMLButtonElement).disabled).toBe(false)
+    expect(JSON.stringify(active())).toBe(bytes)
+    fireEvent.click(footer('Cancel'))
+    expect(JSON.stringify(active())).toBe(bytes)
+    expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: "Change Ranger's Companion" }))
+    fireEvent.click(await row('Wolf'))
     await confirm()
     expect(JSON.stringify(active())).toBe(bytes)
     expect(active().classChoiceSelections).toEqual(reopened.classChoiceSelections)
@@ -589,8 +599,22 @@ test.runIf(rangerAvailable)(
       within(screen.getByRole('group', { name: 'Ranger Archetype' })).queryByText('Complete'),
     ).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: "Change Ranger's Companion" }))
+    fireEvent.click(await row('Wolf'))
     await confirm()
     expect(active().classChoiceSelections?.[0].selected[0].slotLevel).toBe(3)
+
+    fireEvent.click(screen.getByRole('button', { name: "Change Ranger's Companion" }))
+    fireEvent.click(await row('Panther'))
+    await confirm()
+    expect(active().classChoiceSelections?.[0].selected).toMatchObject([
+      { name: 'Panther', source: 'MM', slotLevel: 3 },
+    ])
+    fireEvent.click(screen.getByRole('button', { name: "Change Ranger's Companion" }))
+    fireEvent.click(footer('Clear saved choice'))
+    expect(
+      active().classChoiceSelections?.some(({ label }) => label === "Ranger's Companion"),
+    ).toBe(false)
+    expect(active().features).toEqual(character.features)
   },
 )
 

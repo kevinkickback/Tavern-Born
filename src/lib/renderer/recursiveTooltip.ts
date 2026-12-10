@@ -1,8 +1,13 @@
+import {
+  getClassFeatureIdentity,
+  getSubclassFeatureIdentity,
+} from '@/lib/5etools/classFeatureIdentity'
 import { getItemRulesEntries, type ItemTextContext } from '@/lib/5etools/itemTypeEntries'
 import { buildItemPropertyLookup } from '@/lib/5etools/lookups'
 import { getPsionicEntries } from '@/lib/5etools/psionicEntries'
 import { resolvePsionic } from '@/lib/5etools/psionics'
 import { itemGroupMemberReference } from '@/lib/5etools/startingEquipmentIdentity'
+import { collectLayerSubclassFeatures } from '@/lib/5etools/subclassFeatureCatalog'
 import {
   buildWeaponPreviewPropertyLookup,
   matchesWeaponPreviewProperties,
@@ -16,13 +21,22 @@ import {
 import { toTitleCase } from '@/lib/calculations/raceUtils'
 import { buildCatalogItemDetailFields } from '@/lib/itemDetailFields'
 import { ITEM_TAG_DEFAULT_SOURCE, renderEntry } from '@/lib/renderer'
-import type { Creature5e, Item5e, ItemProperty5e, Psionic5e, Spell5e } from '@/types/5etools'
+import type {
+  Class5e,
+  Creature5e,
+  Item5e,
+  ItemProperty5e,
+  Psionic5e,
+  Spell5e,
+} from '@/types/5etools'
 
 interface TooltipEntityLike {
   name?: string
   shortName?: string
   source?: string
   page?: number
+  level?: number
+  sourceIdentityConflict?: boolean
   _sourceType?: string
   entries?: unknown[]
   className?: string
@@ -39,6 +53,7 @@ export interface RecursiveReference {
   classSource?: string
   subclassName?: string
   subclassSource?: string
+  level?: number | null
 }
 
 export interface RecursiveTooltipData {
@@ -53,6 +68,7 @@ export interface RecursiveLookup {
   itemPropertyByAbbr?: Record<string, string>
   weaponPreviewPropertyLookup?: Record<string, string | undefined>
   spells: Map<string, Spell5e>
+  getLoadedReferences?: () => RecursiveLookup
   items: Map<string, TooltipEntityLike>
   baseItems?: readonly Item5e[]
   feats: Map<string, TooltipEntityLike>
@@ -104,7 +120,7 @@ export interface RecursiveTooltipCollections {
 }
 
 function getEntityKey(name: string, source?: string): string {
-  return `${name}|${source ?? ''}`.toLowerCase()
+  return `${name.trim()}|${source?.trim() ?? ''}`.toLowerCase()
 }
 
 export function resolveRecursiveEntity<T>(
@@ -115,13 +131,42 @@ export function resolveRecursiveEntity<T>(
   return entities.get(getEntityKey(name, source))
 }
 
+export function resolveRecursiveSpell(
+  lookup: RecursiveLookup,
+  { name, source }: RecursiveReference,
+): Spell5e | undefined {
+  return resolvePreviewRecord(
+    lookup,
+    (catalog) => catalog.spells,
+    getEntityKey(name, source),
+    !!source?.trim(),
+    (spell) =>
+      spell.sourceIdentityConflict === true ||
+      !!spell.classSpellRouteDiagnostics?.some(({ code }) => code === 'ambiguous-target'),
+  )
+}
+
+function resolvePreviewRecord<T extends TooltipEntityLike>(
+  lookup: RecursiveLookup,
+  collection: (catalog: RecursiveLookup) => ReadonlyMap<string, T> | undefined,
+  key: string,
+  exact: boolean,
+  conflicts: (record: T) => boolean = (record) => record.sourceIdentityConflict === true,
+) {
+  const scoped = collection(lookup)?.get(key)
+  const loaded = exact ? lookup.getLoadedReferences?.() : undefined
+  const entity = loaded && collection(loaded)?.get(key)
+  if ((scoped && conflicts(scoped)) || (entity && conflicts(entity))) return undefined
+  return scoped ?? entity
+}
+
 function getClassScopedKey(
   name: string,
   source?: string,
   className?: string,
   classSource?: string,
 ): string {
-  return `${getEntityKey(name, source)}|${className ?? ''}|${classSource ?? ''}`.toLowerCase()
+  return `${getEntityKey(name, source)}|${className?.trim() ?? ''}|${classSource?.trim() ?? ''}`.toLowerCase()
 }
 
 function getSubclassScopedKey(
@@ -132,7 +177,7 @@ function getSubclassScopedKey(
   subclassName?: string,
   subclassSource?: string,
 ): string {
-  return `${getClassScopedKey(name, source, className, classSource)}|${subclassName ?? ''}|${subclassSource ?? ''}`.toLowerCase()
+  return `${getClassScopedKey(name, source, className, classSource)}|${subclassName?.trim() ?? ''}|${subclassSource?.trim() ?? ''}`.toLowerCase()
 }
 
 function buildNameMap<T extends TooltipEntityLike>(items: readonly T[] = []): Map<string, T> {
@@ -188,6 +233,14 @@ function buildScopedFeatureMap(
         )
       : getClassScopedKey(item.name, item.source, item.className, item.classSource)
     if (!map.has(key)) map.set(key, item)
+    const exact = includeSubclass ? getSubclassFeatureIdentity(item) : getClassFeatureIdentity(item)
+    if (exact && (item.entries?.length || item.sourceIdentityConflict)) {
+      const previous = map.get(exact)
+      if (!previous) map.set(exact, item)
+      else if (previous !== item && previous.entries !== item.entries) {
+        map.set(exact, { ...previous, sourceIdentityConflict: true })
+      }
+    }
   }
   return map
 }
@@ -225,7 +278,7 @@ function getNestedClassEntities(classes: readonly TooltipEntityLike[]): {
       if (!value || typeof value !== 'object') continue
       const subclass = value as TooltipEntityLike & {
         shortName?: string
-        levelFeatures?: Array<{ features?: unknown[] }>
+        levelFeatures?: Array<{ level?: number; features?: unknown[] }>
         subclassFeatures?: unknown[]
       }
       const normalizedSubclass: TooltipEntityLike = {
@@ -235,15 +288,18 @@ function getNestedClassEntities(classes: readonly TooltipEntityLike[]): {
       }
       subclasses.push(normalizedSubclass)
 
-      const candidates = [
-        ...(subclass.subclassFeatures ?? []),
-        ...(subclass.levelFeatures ?? []).flatMap((group) => group.features ?? []),
-      ]
-      for (const candidate of candidates) {
+      const candidates = new Map<unknown, number | undefined>(
+        (subclass.subclassFeatures ?? []).map((entry) => [entry, undefined]),
+      )
+      for (const { level, features } of subclass.levelFeatures ?? []) {
+        for (const feature of features ?? []) candidates.set(feature, level)
+      }
+      for (const [candidate, level] of candidates) {
         if (!candidate || typeof candidate !== 'object') continue
         const feature = candidate as TooltipEntityLike
         subclassFeatures.push({
           ...feature,
+          level: feature.level ?? level,
           className: feature.className ?? normalizedSubclass.className,
           classSource: feature.classSource ?? normalizedSubclass.classSource,
           subclassShortName:
@@ -263,6 +319,13 @@ export function buildRecursiveLookup(
 ): RecursiveLookup {
   const classes = asTooltipEntities(collections.classes)
   const nestedClassEntities = getNestedClassEntities(classes)
+  const subclassFeatures = buildScopedFeatureMap(nestedClassEntities.subclassFeatures, true)
+  // Authored links can target features attached through a nested subclass reference.
+  for (const [identity, feature] of collectLayerSubclassFeatures([
+    { classes: classes as Class5e[] },
+  ])) {
+    if (!subclassFeatures.has(identity)) subclassFeatures.set(identity, feature)
+  }
   const conditions = asTooltipEntities(collections.conditions)
   const trapHazards = asTooltipEntities(collections.trapHazards)
   return {
@@ -300,7 +363,7 @@ export function buildRecursiveLookup(
     creatures: buildNameMap(asTooltipEntities(collections.creatures) as Creature5e[]),
     classFeatures: buildScopedFeatureMap(asTooltipEntities(collections.classFeatures), false),
     subclasses: buildSubclassMap(nestedClassEntities.subclasses),
-    subclassFeatures: buildScopedFeatureMap(nestedClassEntities.subclassFeatures, true),
+    subclassFeatures,
   }
 }
 
@@ -314,8 +377,10 @@ export function parseRecursiveReference(
   hoverClassSource?: string,
   hoverSubclassName?: string,
   hoverSubclassSource?: string,
+  hoverFeatureLevel?: string,
 ): RecursiveReference {
   if (hoverName?.trim()) {
+    const level = Number(hoverFeatureLevel)
     return {
       kind: hoverType?.trim().toLowerCase() || 'note',
       name: hoverName.trim(),
@@ -324,6 +389,9 @@ export function parseRecursiveReference(
       classSource: hoverClassSource?.trim() || undefined,
       subclassName: hoverSubclassName?.trim() || undefined,
       subclassSource: hoverSubclassSource?.trim() || undefined,
+      ...(hoverFeatureLevel !== undefined && {
+        level: Number.isInteger(level) && level > 0 ? level : null,
+      }),
     }
   }
 
@@ -381,13 +449,30 @@ function getPreviewHtml(
   return entries.slice(0, 2).map(formatter).join('')
 }
 
-function getCreaturePreviewEntries(creature: Creature5e): unknown[] {
+type CreaturePreviewSource = Pick<Creature5e, 'name'> &
+  Partial<Pick<Creature5e, 'source' | 'page' | 'entries' | 'trait' | 'action'>>
+
+function getCreaturePreviewEntries(creature: CreaturePreviewSource): unknown[] {
   const namedEntries = [...(creature.trait ?? []), ...(creature.action ?? [])].map((entry) => ({
     type: 'item',
     name: entry.name,
     entries: entry.entries ?? [],
   }))
   return [...(creature.entries ?? []), ...namedEntries]
+}
+
+export function getCreatureTooltipData(
+  creature: CreaturePreviewSource,
+  entries?: readonly unknown[],
+): RecursiveTooltipData {
+  const prose = entries ?? getCreaturePreviewEntries(creature).slice(0, 2)
+  return {
+    title: creature.name,
+    subtitle: `Creature${creature.source ? ` • ${creature.source}` : ''}${creature.page ? ` p. ${creature.page}` : ''}`,
+    html: prose.length
+      ? prose.map((entry) => `<div>${getEntryWithHoverTitles(entry)}</div>`).join('')
+      : undefined,
+  }
 }
 
 const proficiencyPreviews = new WeakMap<RecursiveLookup, Map<string, RecursiveTooltipData>>()
@@ -464,6 +549,66 @@ function getProficiencyPreview(
   return preview
 }
 
+const previewKindLabels = {
+  items: 'Item',
+  feats: 'Feat',
+  races: 'Race',
+  classes: 'Class',
+  backgrounds: 'Background',
+  optionalfeatures: 'Optional Feature',
+  psionics: 'Psionic',
+  actions: 'Action',
+  conditions: 'Condition',
+  diseases: 'Disease',
+  statuses: 'Status',
+  deities: 'Deity',
+  skills: 'Skill',
+  senses: 'Sense',
+  variantrules: 'Variant Rule',
+  languages: 'Language',
+  traps: 'Trap',
+  hazards: 'Hazard',
+  rewards: 'Reward',
+  creatures: 'Creature',
+} satisfies Partial<Record<keyof RecursiveLookup, string>>
+const previewKinds = new Set(Object.keys(previewKindLabels))
+
+const ownedPreviewLabels = {
+  classFeatures: 'Class Feature',
+  subclassFeatures: 'Subclass Feature',
+  subclasses: 'Subclass',
+} as const
+
+function resolveOwnedPreview(
+  lookup: RecursiveLookup,
+  kind: keyof typeof ownedPreviewLabels,
+  reference: RecursiveReference,
+) {
+  const select = (catalog: RecursiveLookup) => catalog[kind]
+  const { name, source, className, classSource, subclassName, subclassSource, level } = reference
+  const hasExactOwner = !!(source && className && classSource)
+
+  if (kind !== 'subclasses' && level !== undefined) {
+    if (!hasExactOwner) return undefined
+    const key =
+      kind === 'classFeatures'
+        ? getClassFeatureIdentity(reference)
+        : subclassName && subclassSource
+          ? getSubclassFeatureIdentity({ ...reference, subclassShortName: subclassName })
+          : undefined
+    return key ? resolvePreviewRecord(lookup, select, key, true) : undefined
+  }
+
+  if (!className && !classSource && !subclassName && !subclassSource) {
+    return resolvePreviewRecord(lookup, select, getEntityKey(name, source), false)
+  }
+  const key =
+    kind === 'subclassFeatures'
+      ? getSubclassScopedKey(name, source, className, classSource, subclassName, subclassSource)
+      : getClassScopedKey(name, source, className, classSource)
+  return resolvePreviewRecord(lookup, select, key, kind === 'subclasses' && hasExactOwner)
+}
+
 export function getRecursiveTooltipData(
   reference: RecursiveReference,
   lookup: RecursiveLookup,
@@ -481,8 +626,9 @@ export function getRecursiveTooltipData(
   if (reference.kind === 'proficiency')
     return getProficiencyPreview(lookup, reference) ?? simpleFallback
 
-  if (normalizeKind(reference.kind) === 'spell') {
-    const spell = resolveRecursiveEntity(lookup.spells, reference.name, reference.source)
+  const normalizedKind = normalizeKind(reference.kind)
+  if (normalizedKind === 'spell') {
+    const spell = resolveRecursiveSpell(lookup, reference)
     if (!spell) return simpleFallback
 
     const levelStr = formatSpellLevel ? formatSpellLevel(spell.level) : `Level ${spell.level}`
@@ -495,109 +641,38 @@ export function getRecursiveTooltipData(
     }
   }
 
-  const normalizedKind = normalizeKind(reference.kind)
   if (
     normalizedKind === 'classFeatures' ||
     normalizedKind === 'subclasses' ||
     normalizedKind === 'subclassFeatures'
   ) {
-    const entityMap = lookup[normalizedKind]
-    const scopedKey =
-      normalizedKind === 'subclassFeatures'
-        ? getSubclassScopedKey(
-            reference.name,
-            reference.source,
-            reference.className,
-            reference.classSource,
-            reference.subclassName,
-            reference.subclassSource,
-          )
-        : getClassScopedKey(
-            reference.name,
-            reference.source,
-            reference.className,
-            reference.classSource,
-          )
-    const entity =
-      entityMap.get(scopedKey) ??
-      resolveRecursiveEntity(entityMap, reference.name, reference.source)
+    const entity = resolveOwnedPreview(lookup, normalizedKind, reference)
     if (!entity) return simpleFallback
 
-    const label =
-      normalizedKind === 'classFeatures'
-        ? 'Class Feature'
-        : normalizedKind === 'subclassFeatures'
-          ? 'Subclass Feature'
-          : 'Subclass'
     return {
       title: entity.name ?? reference.name,
-      subtitle: `${label}${entity.source ? ` • ${entity.source}` : ''}${entity.page ? ` p. ${entity.page}` : ''}`,
+      subtitle: `${ownedPreviewLabels[normalizedKind]}${entity.source ? ` • ${entity.source}` : ''}${entity.page ? ` p. ${entity.page}` : ''}`,
       html: getPreviewHtml(entity.entries),
     }
   }
 
-  const mapByKind: Record<string, Map<string, TooltipEntityLike> | undefined> = {
-    items: lookup.items,
-    feats: lookup.feats,
-    races: lookup.races,
-    classes: lookup.classes,
-    backgrounds: lookup.backgrounds,
-    optionalfeatures: lookup.optionalfeatures,
-    psionics: lookup.psionics,
-    actions: lookup.actions,
-    conditions: lookup.conditions,
-    diseases: lookup.diseases,
-    statuses: lookup.statuses,
-    deities: lookup.deities,
-    skills: lookup.skills,
-    senses: lookup.senses,
-    variantrules: lookup.variantrules,
-    languages: lookup.languages,
-    traps: lookup.traps,
-    hazards: lookup.hazards,
-    rewards: lookup.rewards,
-    creatures: lookup.creatures,
-  }
-
-  const entityMap = mapByKind[normalizedKind]
-  const entity = entityMap
-    ? resolveRecursiveEntity(entityMap, reference.name, reference.source)
-    : undefined
+  if (!previewKinds.has(normalizedKind)) return simpleFallback
+  const kind = normalizedKind as keyof typeof previewKindLabels
+  const entity = resolvePreviewRecord<TooltipEntityLike>(
+    lookup,
+    (catalog) => catalog[kind],
+    getEntityKey(reference.name, reference.source),
+    !!reference.source?.trim(),
+  )
   if (!entity) return simpleFallback
+  if (normalizedKind === 'creatures') return getCreatureTooltipData(entity as Creature5e)
 
   const previewEntries =
-    normalizedKind === 'creatures'
-      ? getCreaturePreviewEntries(entity as Creature5e)
-      : normalizedKind === 'items'
-        ? getItemPreviewEntries(entity as Item5e, lookup)
-        : entity.entries
-
-  const kindLabels: Record<string, string> = {
-    items: 'Item',
-    feats: 'Feat',
-    races: 'Race',
-    classes: 'Class',
-    backgrounds: 'Background',
-    optionalfeatures: 'Optional Feature',
-    psionics: 'Psionic',
-    actions: 'Action',
-    conditions: 'Condition',
-    diseases: 'Disease',
-    statuses: 'Status',
-    deities: 'Deity',
-    skills: 'Skill',
-    senses: 'Sense',
-    variantrules: 'Variant Rule',
-    languages: 'Language',
-    traps: 'Trap',
-    hazards: 'Hazard',
-    rewards: 'Reward',
-    creatures: 'Creature',
-  }
+    normalizedKind === 'items' ? getItemPreviewEntries(entity as Item5e, lookup) : entity.entries
 
   return {
     title: entity.name ?? reference.name,
-    subtitle: `${kindLabels[normalizedKind] ?? normalizedKind}${entity.source ? ` • ${entity.source}` : ''}${entity.page ? ` p. ${entity.page}` : ''}`,
+    subtitle: `${previewKindLabels[kind]}${entity.source ? ` • ${entity.source}` : ''}${entity.page ? ` p. ${entity.page}` : ''}`,
     html:
       (normalizedKind === 'items' || normalizedKind === 'psionics') && previewEntries?.length
         ? previewEntries.map(getEntryWithHoverTitles).join('')

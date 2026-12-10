@@ -1,7 +1,13 @@
 import { getOptionalCharacterSheetPages } from './characterSheetPages'
 import { getCharacterSheetTemplate, resolveSpellSheetStyle } from './characterSheetTemplates'
 import type { CharacterSheetViewModel } from './characterSheetViewModel'
-import type { CharacterSheetPageOptions, CharacterSheetTemplateId, SpellSheetStyle } from './types'
+import { COMPANION_CONTENT_GROUP, selectCompanionSheets } from './companionExportSelection'
+import type {
+  CharacterSheetPageOptions,
+  CharacterSheetTemplateId,
+  SheetContentChoices,
+  SpellSheetStyle,
+} from './types'
 
 export const PDF_PAGE_ASSETS = {
   spells: 'pdf/official-2014-spells.pdf',
@@ -21,6 +27,7 @@ export function getCharacterSheetAssetPlan(
   id: CharacterSheetTemplateId,
   choices: CharacterSheetPageOptions = {},
   spellSheetStyle?: SpellSheetStyle,
+  content: SheetContentChoices = {},
 ) {
   const template = getCharacterSheetTemplate(id)
   const included = new Set(
@@ -28,9 +35,13 @@ export function getCharacterSheetAssetPlan(
       .filter((page) => page.included)
       .map((page) => page.id),
   )
+  const selected = content[COMPANION_CONTENT_GROUP]
+  const companionRows = selectCompanionSheets(vm.companions, choices, selected)
+  const companionPage =
+    companionRows.length > 0 || (selected === undefined && included.has('companion'))
   return [
     { id: 'main' as const, path: template.assetPath },
-    ...(included.has('companion')
+    ...(companionPage
       ? [
           {
             id: 'companion' as const,

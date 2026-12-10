@@ -19,6 +19,8 @@ import { CharacterDraftPrompt } from './CharacterDraftPrompt'
 
 const useCreatorWizard = createProgressiveChunk(() => import('./wizard/CharacterCreationWizard'))
 
+export const preloadCharacterCreator = useCreatorWizard.preload
+
 type CreatorStage = { kind: 'draft'; editSession: symbol } | { kind: 'creator' }
 
 interface LibraryCreatorState {

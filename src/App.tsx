@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { HashRouter, Link, Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { preloadCharacterCreator } from '@/components/character/CharacterCreatorProvider'
 import { reportCharacterSaveError } from '@/components/character/characterSaveFeedback'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { AppLayout } from '@/components/layout/AppLayout'
@@ -23,6 +24,7 @@ import { useAsyncAction } from '@/hooks/ui/useAsyncAction'
 import { useAppUpdatePreference } from '@/hooks/useAppUpdatePreference'
 import { useInstallAppUpdate } from '@/hooks/useInstallAppUpdate'
 import { BUILD_CHOICES_PATH } from '@/lib/character/buildChoices'
+import { COMPANIONS_PATH } from '@/lib/navigation/companionNavigation'
 import { setAccentTheme, setAppearanceTheme } from '@/lib/themeManager'
 import { OverviewRoute } from '@/pages/build/overview/OverviewRoute'
 import { CompendiumRoute, preloadCompendium } from '@/pages/compendium/CompendiumRoute'
@@ -94,6 +96,11 @@ const PortraitPage = lazy(() =>
 )
 const EquipmentPage = lazy(() =>
   import('@/pages/equipment/EquipmentPage').then((module) => ({ default: module.EquipmentPage })),
+)
+const CompanionsPage = lazy(() =>
+  import('@/pages/companions/CompanionsPage').then((module) => ({
+    default: module.CompanionsPage,
+  })),
 )
 const FeatsPage = lazy(() =>
   import('@/pages/feats/FeatsPage').then((module) => ({ default: module.FeatsPage })),
@@ -228,6 +235,12 @@ function App() {
   }, [progressOpen])
   const [initialRouteReady, setInitialRouteReady] = useState(false)
   const [startupComplete, setStartupComplete] = useState(false)
+  const [creatorPrepared, setCreatorPrepared] = useState(false)
+  useEffect(() => {
+    // Load the Creator alongside the initial route so New Character can open directly to Basics.
+    const finish = () => setCreatorPrepared(true)
+    void preloadCharacterCreator().then(finish, finish)
+  }, [])
   const workspaceRoute = (
     <Suspense fallback={initialRouteReady ? <RouteLoadingFallback /> : null}>
       <WorkspaceRoute onReady={setInitialRouteReady} />
@@ -405,6 +418,7 @@ function App() {
                   <Route path="/feats" element={<FeatsPage />} />
                   <Route path="/spells" element={<SpellsPage />} />
                   <Route path="/equipment" element={<EquipmentPage />} />
+                  <Route path={COMPANIONS_PATH} element={<CompanionsPage />} />
                   <Route path="/rules" element={<RulesPage />} />
                   <Route path="/details/portrait" element={<PortraitPage />} />
                   <Route path="/details/characteristics" element={<CharacteristicsPage />} />
@@ -440,7 +454,7 @@ function App() {
           <AppToaster />
           {(canOpenStartupDialogs || choosingRecoverySource) && <DataSourceStartupModal />}
           <AppLoadingOverlay
-            initialRoutePending={!initialRouteReady}
+            initialRoutePending={!initialRouteReady || !creatorPrepared}
             onStartupComplete={startupComplete ? undefined : finishStartup}
           />
           <CloseConfirmDialog />

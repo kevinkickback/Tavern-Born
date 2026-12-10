@@ -6,6 +6,7 @@ import {
   Heartbeat,
   type Icon,
   MagicWand,
+  PawPrint,
   Sparkle,
   Star,
   Sword,
@@ -13,6 +14,7 @@ import {
 } from '@phosphor-icons/react'
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useStore } from 'zustand'
+import { getCompanionOrigin, getCompanionOriginIcon } from '@/components/character/companionOrigin'
 import { PactWeaponControls } from '@/components/character/PactWeaponControls'
 import { GameContent } from '@/components/editor/GameContent'
 import { RulesPreviewButton } from '@/components/editor/RulesPreviewButton'
@@ -20,6 +22,7 @@ import { getSpellPreviewDescriptor } from '@/components/editor/rulesPreviewRefer
 import { SourcesAccordion } from '@/components/provenance/SourcesAccordion'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ScrollableTabStrip } from '@/components/ui/ScrollableTabStrip'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useCharacterActions } from '@/hooks/character/useCharacterActions'
 import { useClassResources } from '@/hooks/character/useClassResources'
@@ -57,6 +60,8 @@ import { getInvocationCantripLabel } from '@/lib/character/classChoiceIdentity'
 import { effectiveDeclaredEntries } from '@/lib/character/classFeatureActivityView'
 import { removeManualExpertiseCommand } from '@/lib/character/commands/expertiseCommands'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
+import type { RosterCompanion } from '@/lib/character/companionDetails'
+import { getCharacterCompanionStats, getCompanionStatFacts } from '@/lib/character/companionStats'
 import { hasManualExpertise } from '@/lib/character/expertiseOwnership'
 import {
   createOptionalClassFeatureActivity,
@@ -66,15 +71,18 @@ import { capitalizeLabel, formatProficiencyLabel } from '@/lib/displayLabels'
 import { getAllProficiencyRows } from '@/lib/provenance'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import {
+  getCreatureTooltipData,
   getEntryWithHoverTitles,
   getItemPreviewEntries,
   type RecursiveLookup,
+  type RecursiveTooltipData,
 } from '@/lib/renderer/recursiveTooltip'
 import { cn } from '@/lib/utils'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import type { Spell5e } from '@/types/5etools'
 import type { CharacterAction } from '@/types/actions'
 import type { Feat, Feature } from '@/types/character'
+import '@/components/ui/underlineTabs.css'
 
 const ACTION_GROUPS: Array<{ kind: CharacterAction['kind']; label: string }> = [
   { kind: 'attack', label: 'Attacks' },
@@ -115,7 +123,10 @@ function OverviewRuleEntry({
   showSource,
   entry,
   spell,
+  preview,
   lookup,
+  dismissWithTrigger,
+  tag,
 }: {
   id: string
   name: string
@@ -124,9 +135,20 @@ function OverviewRuleEntry({
   showSource?: boolean
   entry?: unknown
   spell?: Spell5e
+  preview?: RecursiveTooltipData
   lookup: RecursiveLookup
+  dismissWithTrigger?: boolean
+  tag?: { icon: Icon; subtitle: string; description: string }
 }) {
   const subtitle = [source, status].filter(Boolean).join(' · ')
+  const TagIcon = tag?.icon
+  const rowSubtitle = tag
+    ? tag.subtitle === name
+      ? undefined
+      : tag.subtitle
+    : showSource
+      ? subtitle
+      : undefined
   const descriptor = useMemo(
     () =>
       spell
@@ -134,27 +156,43 @@ function OverviewRuleEntry({
         : {
             kind: 'generic' as const,
             key: id,
-            title: name,
-            subtitle,
-            html: (Array.isArray(entry) ? entry : [entry])
-              .filter((value) => value !== undefined && value !== null)
-              .map(getEntryWithHoverTitles)
-              .join(''),
+            ...(preview ?? {
+              title: name,
+              subtitle,
+              html: (Array.isArray(entry) ? entry : [entry])
+                .filter((value) => value !== undefined && value !== null)
+                .map(getEntryWithHoverTitles)
+                .join(''),
+            }),
             recursiveLookup: lookup,
           },
-    [entry, id, lookup, name, spell, subtitle],
+    [entry, id, lookup, name, preview, spell, subtitle],
   )
   return (
-    <li className="overview-detail-item">
+    <li className={cn('overview-detail-item wrap-anywhere', TagIcon && 'pl-0 before:hidden')}>
       <RulesPreviewButton
         descriptor={descriptor}
-        label={showSource && subtitle ? `${name}, ${subtitle}` : undefined}
-        className="overview-rules-preview"
+        dismissWithTrigger={dismissWithTrigger}
+        label={rowSubtitle ? `${name}, ${rowSubtitle}` : undefined}
+        description={tag?.description}
+        className={cn('overview-rules-preview', TagIcon && 'inline-flex items-start gap-1.5')}
       >
-        {name}
+        {TagIcon ? (
+          <>
+            <TagIcon className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+            <span className="min-w-0">{name}</span>
+          </>
+        ) : (
+          name
+        )}
       </RulesPreviewButton>
-      {showSource && subtitle && (
-        <span className="block text-xs text-muted-foreground">{subtitle}</span>
+      {rowSubtitle && (
+        <span
+          className={cn('block text-xs text-muted-foreground', TagIcon && 'pl-5')}
+          aria-hidden={tag ? true : undefined}
+        >
+          {rowSubtitle}
+        </span>
       )}
     </li>
   )
@@ -249,6 +287,7 @@ function OverviewDetails({
 }) {
   const panelsRef = useRef<HTMLDivElement>(null)
   const [tab, setTab] = useState<{ value: string; minBlockSize?: number }>({ value: 'skills' })
+  const active = tabs.some(({ id }) => id === tab.value) ? tab.value : 'skills'
 
   useEffect(() => {
     if (!tab.minBlockSize) return
@@ -293,15 +332,22 @@ function OverviewDetails({
       className="overview-section-surface min-w-0 rounded-xl border border-border"
     >
       <h2 className="text-lg font-semibold">Character Details</h2>
-      <Tabs value={tab.value} onValueChange={selectTab} className="mt-2 gap-0">
-        <TabsList aria-label="Character detail sections" className="overview-portrait-detail-tabs">
-          {tabs.map(({ id, label, icon: SectionIcon }) => (
-            <TabsTrigger key={id} value={id}>
-              <SectionIcon aria-hidden />
-              {label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+      <Tabs value={active} onValueChange={selectTab} className="mt-2 gap-0">
+        <ScrollableTabStrip
+          active={active}
+          label="character detail tabs"
+          className="overview-scroll-tabs"
+          stackNarrowControls
+        >
+          <TabsList aria-label="Character detail sections" variant="underline">
+            {tabs.map(({ id, label, icon: SectionIcon }) => (
+              <TabsTrigger key={id} value={id}>
+                <SectionIcon aria-hidden />
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </ScrollableTabStrip>
         <div ref={panelsRef} style={{ minBlockSize: tab.minBlockSize }}>
           {tabs.map(({ id, panel }) => (
             <TabsContent
@@ -1167,8 +1213,104 @@ function OverviewResourcesPanel({
   )
 }
 
+function OverviewCompanionsPanel({
+  calculation,
+  companions,
+}: {
+  calculation: CharacterCalculationContext
+  companions: readonly RosterCompanion[]
+}) {
+  const lookup = useRecursiveLookup()
+  const rows = useMemo(() => {
+    const tagCounts = new Map<string, number>()
+    const taggedCompanions = companions.map((companion) => {
+      const origin = getCompanionOrigin(companion)
+      const tagKey = JSON.stringify([normalizeKey(companion.name), normalizeKey(origin.label)])
+      tagCounts.set(tagKey, (tagCounts.get(tagKey) ?? 0) + 1)
+      return { companion, origin, tagKey }
+    })
+    return taggedCompanions.map(({ companion, origin, tagKey }) => {
+      const stats = getCharacterCompanionStats(companion, calculation)
+      const { stat } = stats
+      const { core, details } = getCompanionStatFacts(stats)
+      const abilities = stat?.abilities.filter(({ score }) => score != null) ?? []
+      const entries: unknown[] = []
+
+      if (stat?.subtitle) entries.push(stat.subtitle)
+      const scores = abilities
+        .map(({ label, score, modifier }) => `${label} ${score} (${modifier})`)
+        .join(', ')
+      for (const { label, value } of [
+        ...core,
+        { label: 'Ability Scores', value: scores },
+        ...details,
+      ]) {
+        if (!value) continue
+        entries.push(`{@b ${label}} ${value.replace(/\n/g, ', ')}`)
+      }
+      for (const { title, intro, entries: rules } of stat?.sections ?? []) {
+        entries.push({ type: 'item', name: title }, ...intro, ...rules)
+      }
+      if (!stat) entries.push('Restore the companion’s source to view its stats.')
+      if (companion.notes) {
+        const notes = companion.notes
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/\{/g, '&#123;')
+          .replace(/\r?\n/g, '<br>')
+        entries.push(`<p><strong>Notes.</strong> ${notes}</p>`)
+      }
+      const form = companion.baseName !== companion.name ? companion.baseName : undefined
+      const book =
+        companion.kind === 'manual'
+          ? (companion.custom.spellSetup?.spell.source ??
+            (companion.custom.preset || companion.custom.bestiary ? companion.source : undefined))
+          : companion.source
+      const source = [origin.label, book, form, stat?.subtitle].filter(Boolean).join(' · ')
+      const preview = getCreatureTooltipData(
+        {
+          name: companion.name,
+          source: book,
+          page: book === stats.creature?.source ? stats.creature?.page : undefined,
+        },
+        entries,
+      )
+      return {
+        id: JSON.stringify(['companion', calculation.character.id, companion.id]),
+        name: companion.name,
+        source,
+        tag: {
+          icon: getCompanionOriginIcon(origin.manuallyAdded),
+          subtitle: (tagCounts.get(tagKey) ?? 0) > 1 ? source : origin.label,
+          description: origin.description,
+        },
+        preview,
+      }
+    })
+  }, [calculation, companions])
+
+  return (
+    <ul className={DETAIL_GRID}>
+      {rows.map(({ id, name, source, tag, preview }) => (
+        <OverviewRuleEntry
+          key={id}
+          id={id}
+          name={name}
+          source={source}
+          tag={tag}
+          preview={preview}
+          lookup={lookup}
+          dismissWithTrigger
+        />
+      ))}
+    </ul>
+  )
+}
+
 export function CharacterOverviewDetails({
   calculation,
+  companions,
   hitDicePools,
   skillChecks,
   sources,
@@ -1177,6 +1319,7 @@ export function CharacterOverviewDetails({
   hitDicePools: HitPointsState['hitDicePools']
   skillChecks: SkillsState
   sources: readonly { id: string; name: string; unavailable: boolean }[]
+  companions: readonly RosterCompanion[]
 }) {
   const sourcesSection = (
     <>
@@ -1211,6 +1354,16 @@ export function CharacterOverviewDetails({
       icon: Backpack,
       panel: <OverviewEquipmentPanel calculation={calculation} />,
     },
+    ...(companions.length
+      ? [
+          {
+            id: 'companions',
+            label: 'Companions',
+            icon: PawPrint,
+            panel: <OverviewCompanionsPanel calculation={calculation} companions={companions} />,
+          },
+        ]
+      : []),
     {
       id: 'traits',
       label: 'Traits',
@@ -1244,5 +1397,5 @@ export function CharacterOverviewDetails({
     { id: 'sources', label: 'Sources', icon: Books, panel: sourcesSection },
   ]
 
-  return <OverviewDetails tabs={detailTabs} />
+  return <OverviewDetails key={calculation.character.id} tabs={detailTabs} />
 }

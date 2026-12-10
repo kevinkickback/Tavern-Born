@@ -537,6 +537,97 @@ describe('buildRecursiveLookup', () => {
     ).toBeUndefined()
   })
 
+  test('uses loaded feature references only for the exact owner and level', () => {
+    const arcaneWard = { name: 'Arcane Ward', source: 'PHB', entries: ['Level two ward.'] }
+    const wardEffect = {
+      name: 'Ward Effect',
+      source: 'PHB',
+      className: 'Wizard',
+      classSource: 'PHB',
+      subclassShortName: 'Abjuration',
+      subclassSource: 'PHB',
+      level: 6,
+      entries: ['Nested ward details.'],
+    }
+    const loaded = buildRecursiveLookup({
+      classes: [
+        {
+          name: 'Wizard',
+          source: 'PHB',
+          subclasses: [
+            {
+              name: 'School of Abjuration',
+              shortName: 'Abjuration',
+              source: 'PHB',
+              levelFeatures: [
+                { level: 2, features: [arcaneWard] },
+                {
+                  level: 6,
+                  features: [
+                    {
+                      ...arcaneWard,
+                      entries: [
+                        'Level six ward.',
+                        { type: 'refSubclassFeature', feature: wardEffect },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    const lookup = { ...buildRecursiveLookup({}), getLoadedReferences: () => loaded }
+    const reference = {
+      kind: 'subclassFeature',
+      name: 'Arcane Ward',
+      source: 'PHB',
+      className: 'Wizard',
+      classSource: 'PHB',
+      subclassName: 'Abjuration',
+      subclassSource: 'PHB',
+      level: 6,
+    }
+    expect(getRecursiveTooltipData(reference, lookup, 'Arcane Ward').html).toContain(
+      'Level six ward.',
+    )
+    expect(
+      getRecursiveTooltipData({ ...reference, name: 'Ward Effect' }, lookup, 'Ward Effect').html,
+    ).toContain('Nested ward details.')
+    expect(
+      getRecursiveTooltipData({ ...reference, level: 10 }, lookup, 'Arcane Ward').html,
+    ).toBeUndefined()
+    expect(
+      getRecursiveTooltipData({ ...reference, subclassSource: 'XPHB' }, lookup, 'Arcane Ward').html,
+    ).toBeUndefined()
+  })
+
+  test('does not substitute a different loaded printing or ignore an exact catalog conflict', () => {
+    const classic = { name: 'Light', source: 'PHB', level: 0, school: 'E', entries: ['Classic.'] }
+    const loaded = buildRecursiveLookup({
+      spells: [
+        { ...classic, classSpellRouteDiagnostics: [{ code: 'ambiguous-target', path: 'light' }] },
+        { ...classic, source: 'XPHB', entries: ['Revised.'] },
+      ],
+    })
+    const lookup = {
+      ...buildRecursiveLookup({ spells: [classic] }),
+      getLoadedReferences: () => loaded,
+    }
+    const reference = { kind: 'spell', name: 'Light' }
+    expect(
+      getRecursiveTooltipData({ ...reference, source: 'TCE' }, lookup, 'Light').html,
+    ).toBeUndefined()
+    expect(
+      getRecursiveTooltipData({ ...reference, source: 'PHB' }, lookup, 'Light').html,
+    ).toBeUndefined()
+    expect(
+      getRecursiveTooltipData({ ...reference, source: 'XPHB' }, lookup, 'Light').html,
+    ).toContain('Revised.')
+  })
+
   test('makes entity references keyboard reachable without changing title-only annotations', () => {
     const marked = markRecursiveTooltipReferences(
       '<span title="Condition: Prone" data-hover-type="condition" data-hover-name="Prone" data-hover-source="PHB">Prone</span><span title="Book">PHB</span>',

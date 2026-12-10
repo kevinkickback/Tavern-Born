@@ -31,7 +31,9 @@ import { applyAsiChoices } from '@/lib/provenance/applyAsiChoices'
 import { isRevisedHumanPrinting } from '@/lib/provenance/revisedHumanFeatIdentity'
 import {
   CURRENT_CHARACTER_SCHEMA_VERSION,
+  NEWER_CHARACTER_SCHEMA_VERSION_MESSAGE,
   UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE,
+  V1_0_CHARACTER_SCHEMA_VERSION,
 } from '@/lib/schema/characterSchemaVersion'
 import {
   CHARACTER_LIBRARY_KEY,
@@ -41,7 +43,7 @@ import {
 import { characterLibraryStorage } from '@/lib/storage/idb-storage'
 import type { Character } from '@/types/character'
 import type { PendingPlayerHistoryEntry } from '@/types/characterHistory'
-import { characterPersistenceSchema } from '@/types/characterSchema'
+import { readSavedCharacter } from '@/types/characterSchema'
 import { registerCatalogCharacterActivation } from './catalogCharacterActivation'
 import { useGameDataStore } from './gameDataStore'
 
@@ -270,12 +272,21 @@ function parseCharacterData(character: unknown): {
     isRecord(character) &&
     typeof character.id === 'string' &&
     typeof character.name === 'string' &&
-    character.schemaVersion !== CURRENT_CHARACTER_SCHEMA_VERSION
+    character.schemaVersion !== CURRENT_CHARACTER_SCHEMA_VERSION &&
+    character.schemaVersion !== V1_0_CHARACTER_SCHEMA_VERSION
   ) {
-    return { data: null, error: UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE }
+    const newer =
+      typeof character.schemaVersion === 'number' &&
+      character.schemaVersion > CURRENT_CHARACTER_SCHEMA_VERSION
+    return {
+      data: null,
+      error: newer
+        ? NEWER_CHARACTER_SCHEMA_VERSION_MESSAGE
+        : UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE,
+    }
   }
 
-  const result = characterPersistenceSchema.safeParse(character)
+  const result = readSavedCharacter(character)
   if (!result.success) {
     return {
       data: null,

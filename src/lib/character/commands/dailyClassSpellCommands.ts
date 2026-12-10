@@ -14,6 +14,9 @@ import { getDailyClassSpellAccess, getDailyClassSpellEntry } from '../dailyClass
 import { dailySpellPreparationChange } from '../independentSpellHistory'
 import { isPlainSpellIdentityPart } from '../managedClassSpellIdentity'
 import { type ManagedClassSpellContext, projectManagedClassSpellState } from '../managedClassSpells'
+
+import { canRetainSpellbookInscription } from '../necromancerFamiliarIdentity'
+import { getSpellbookInscriptions } from '../spellbookInscriptions'
 import type { SpellCommandResult } from './spellCommands'
 
 /** Desired exact daily intent; withdrawal is source-free, a new benefit requires current authority. */
@@ -43,9 +46,25 @@ export function setDailyClassSpellPreparedCommand(
     spellsKnown: [],
     preparedSpells: [],
   }
-  const savedEntry = getDailyClassSpellEntry(character, profile)
+  const inscription = canRetainSpellbookInscription(character, profileId, reference)
+  const grantsInscription =
+    inscription &&
+    getSpellbookInscriptions(character, context?.catalogs).some(
+      ({ inscribedProfileId, reference: granted }) =>
+        inscribedProfileId === profileId &&
+        getSpellReferenceKey(granted) === getSpellReferenceKey(reference),
+    )
+  const savedEntry = getDailyClassSpellEntry(
+    character,
+    profile,
+    undefined,
+    inscription && !prepared,
+  )
   const castingSources = context?.catalogs?.classCastingSources
-  if (!savedEntry && !getDailyClassSpellEntry(character, profile, castingSources))
+  if (
+    !savedEntry &&
+    !getDailyClassSpellEntry(character, profile, castingSources, grantsInscription)
+  )
     throw new RangeError('Learned spell preparation must address its class spell choice.')
   if (
     profiles.some(
@@ -60,7 +79,9 @@ export function setDailyClassSpellPreparedCommand(
   const key = getSpellReferenceKey(reference)
   const selected = profile.preparedSpells.some((row) => getSpellReferenceKey(row) === key)
   if (selected === prepared) return unchanged
-  const access = prepared ? getDailyClassSpellAccess(character, profile, context) : undefined
+  const access = prepared
+    ? getDailyClassSpellAccess(character, profile, context, grantsInscription)
+    : undefined
   if (prepared && !access)
     throw new RangeError('Restore the current source for this class and its casting feature.')
   const { dailyCastingTarget, ...profileMetadata } = profile

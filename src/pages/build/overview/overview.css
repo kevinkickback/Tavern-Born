@@ -25,6 +25,28 @@
     @apply mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-sm @min-[64rem]:grid-cols-3;
   }
 
+  .overview-scroll-tabs {
+    @apply h-auto flex-none border-b border-border;
+
+    .tabs-list-underline {
+      @apply min-w-max flex-nowrap border-b-0;
+    }
+  }
+
+  @container tab-strip (width < 14rem) {
+    .overview-scroll-tabs .tabs-list-underline {
+      > button {
+        max-width: 100cqw;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+
+      > button > svg {
+        display: none;
+      }
+    }
+  }
+
   .overview-detail-grid {
     @apply grid gap-1;
     grid-template-columns: repeat(
@@ -145,6 +167,7 @@
 
   .overview-portrait-dashboard {
     @apply grid min-w-0 gap-4 pb-4;
+    grid-template-columns: minmax(0, 1fr);
 
     .overview-portrait-summary {
       @apply min-w-0 overflow-hidden bg-workspace-detail;
@@ -196,18 +219,6 @@
             @apply max-w-[11.5ch] text-balance;
           }
         }
-      }
-    }
-
-    .overview-portrait-detail-tabs {
-      @apply h-auto w-full flex-wrap justify-start gap-x-1 gap-y-1 rounded-none border-0 border-b border-border bg-transparent p-0;
-
-      > button {
-        @apply h-auto flex-none rounded-none border-x-0 border-t-0 border-b-2 px-2.5 py-2;
-      }
-
-      > [data-state="active"] {
-        @apply border-b-primary bg-primary/8 text-foreground shadow-none;
       }
     }
 
@@ -310,12 +321,6 @@
         > :nth-child(2) {
           @apply border-s border-t-0 ps-5 pt-0;
         }
-      }
-    }
-
-    @container (min-width: 59rem) {
-      .overview-portrait-detail-tabs > button {
-        flex: 1 0 auto;
       }
     }
 

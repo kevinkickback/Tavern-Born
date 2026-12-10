@@ -57,6 +57,7 @@ const PINNED_PREVIEW_ID = 'rules-preview-pinned'
 
 interface RulesPreviewContextValue {
   cancelClose: () => void
+  dismissPreview: (descriptor: RulesPreviewDescriptor) => void
   openPreview: (descriptor: RulesPreviewDescriptor, sourceElement: HTMLElement) => void
   pinPreview: (
     descriptor: RulesPreviewDescriptor,
@@ -70,6 +71,7 @@ interface RulesPreviewContextValue {
 const noOp = () => undefined
 const fallbackContext: RulesPreviewContextValue = {
   cancelClose: noOp,
+  dismissPreview: noOp,
   openPreview: noOp,
   pinPreview: noOp,
   scheduleClose: noOp,
@@ -195,9 +197,13 @@ function PreviewContents({
       <div className="border-b border-border px-3 py-2">
         <div className="flex items-start justify-between gap-2">
           <div {...dragHandleProps} className={titleClassName}>
-            <div className="font-semibold text-base leading-tight">{descriptor.title}</div>
+            <div className="wrap-anywhere font-semibold text-base leading-tight">
+              {descriptor.title}
+            </div>
             {descriptor.subtitle ? (
-              <div className="mt-0.5 text-sm text-muted-foreground">{descriptor.subtitle}</div>
+              <div className="mt-0.5 wrap-anywhere text-sm text-muted-foreground">
+                {descriptor.subtitle}
+              </div>
             ) : null}
           </div>
           <PreviewPinButton pinned={pinned} onPinToggle={onPinToggle} />
@@ -205,7 +211,7 @@ function PreviewContents({
       </div>
       <div
         data-rules-preview-scroll
-        className="max-h-[220px] overflow-y-auto px-3 pb-3 pt-2 text-sm leading-relaxed"
+        className="max-h-[220px] overflow-y-auto wrap-anywhere px-3 pb-3 pt-2 text-sm leading-relaxed"
       >
         {descriptor.html ? (
           <RenderedHtml
@@ -924,15 +930,20 @@ export function RulesPreviewManager({ children }: { children: ReactNode }) {
     [pinPreview],
   )
 
+  const dismissPreview = useCallback((descriptor: RulesPreviewDescriptor) => {
+    dispatch({ type: 'dismiss-descriptor', descriptor })
+  }, [])
+
   const context = useMemo<RulesPreviewContextValue>(
     () => ({
       cancelClose,
+      dismissPreview,
       openPreview,
       pinPreview,
       scheduleClose,
       setPortalHost,
     }),
-    [cancelClose, openPreview, pinPreview, scheduleClose, setPortalHost],
+    [cancelClose, dismissPreview, openPreview, pinPreview, scheduleClose, setPortalHost],
   )
   const dialogPortal = useMemo(
     () => ({

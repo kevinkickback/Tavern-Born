@@ -24,8 +24,11 @@ import {
   resolveFeatChoiceCommand,
 } from '@/lib/character/commands/featCommands'
 import { setOptionalClassAdoptionCommand } from '@/lib/character/commands/optionalClassFeatureCommands'
+import { getCompanionRows, updateCompanionDetails } from '@/lib/character/companionDetails'
+import { getCompanionPreset } from '@/lib/character/companionPresets'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
+import { renderEntriesToText } from '@/lib/entryText'
 import { OFFICIAL_2014_SPELL_FIELDS_BY_LEVEL } from '@/lib/pdf/characterSheetMapping2014Official'
 import {
   type CharacterSheetTemplateId,
@@ -97,6 +100,15 @@ function buildCharacterSheetFieldMap(
 }
 
 describe('characterSheetPdf', () => {
+  test('prints combined spear attack labels from both editions of the Guard preset', () => {
+    expect(
+      renderEntriesToText(getCompanionPreset('2014:guard').creature.action?.[0]?.entries),
+    ).toContain('Melee or Ranged Weapon Attack:')
+    expect(
+      renderEntriesToText(getCompanionPreset('2024:guard').creature.action?.[0]?.entries),
+    ).toContain('Melee or Ranged Attack Roll:')
+  })
+
   test.each([
     '2024-official',
     '2024-custom',
@@ -978,6 +990,15 @@ describe('characterSheetPdf', () => {
       })
     }
     choose("Ranger's Companion", 'Wolf')
+    const wolfChoice = getCompanionRows(character, data.classes, currentCatalogs)[0]!
+    expect(wolfChoice.featureName).toBe("Ranger's Companion")
+    character = characterPersistenceSchema.parse({
+      ...character,
+      companionDetails: updateCompanionDetails(character.companionDetails, wolfChoice.id, {
+        name: 'Rowan',
+        notes: 'Never strays far from the trail.',
+      }),
+    })
     const inputs = {
       classesByKey: buildClassLookup(data.classes),
       classChoiceClasses: data.classes,
@@ -1000,6 +1021,9 @@ describe('characterSheetPdf', () => {
     const high = classic(20)
     expect(low.companions[0]?.classicRangerLevel).toBe(3)
     expect(buildCompanionSheetData(low, low.companions[0])).toMatchObject({
+      name: 'Rowan',
+      creature: 'Wolf',
+      notes: 'Never strays far from the trail.',
       armorClass: '15',
       maxHp: '12',
       hitDice: '2d8 + 2',
@@ -1011,6 +1035,27 @@ describe('characterSheetPdf', () => {
       maxHp: '12',
       actions: [{ name: 'Bite', bonus: '+7', damage: '2d4 + 5 piercing' }],
     })
+    const modified = buildCompanionSheetData(mixed, {
+      ...mixed.companions[0],
+      overrides: {
+        rules: {
+          actions: {
+            edits: [
+              {
+                originalName: 'Bite',
+                replacement: { description: `${wolf.action?.[0]?.entries?.[0]} Rowan barks.` },
+              },
+            ],
+            added: [{ name: 'Pounce', description: '{@atk mw} {@hit 4} to hit.' }],
+          },
+        },
+      },
+    })
+    expect(modified.actions).toMatchObject([
+      { name: 'Bite', bonus: '+7', damage: '2d4 + 5 piercing' },
+      { name: 'Pounce', bonus: '+4' },
+    ])
+    expect(modified.attacks).toContain('Rowan barks.')
     const highStats = buildCompanionSheetData(high, high.companions[0])
     expect(highStats.abilities.find((ability) => ability.key === 'str')?.save).toBe('+1')
     expect(highStats.skills.find((skill) => skill.name === 'perception')?.modifier).toBe('+9')
@@ -1108,6 +1153,36 @@ describe('characterSheetPdf', () => {
     ).toBe(true)
     const viewModel = createCurrentCharacterSheetViewModel(character, inputs)
     expect(viewModel.companions[0]?.classicRangerLevel).toBeUndefined()
+    expect(viewModel.companions[0]?.name).toBe('Beast of the Land')
+    expect(viewModel.companions[0]?.notes).toBeUndefined()
+    const landChoice = getCompanionRows(character, data.classes, currentCatalogs)[0]!
+    const named = characterPersistenceSchema.parse({
+      ...character,
+      companionDetails: updateCompanionDetails(character.companionDetails, landChoice.id, {
+        name: 'Sable',
+      }),
+    })
+    const unavailableCatalog = { ...currentCatalogs, optionalClassFeatureSources: [] }
+    const earlierLabel = characterPersistenceSchema.parse({
+      ...named,
+      classChoiceSelections: named.classChoiceSelections?.map((selection) =>
+        selection.choiceId === landChoice.selection.choiceId
+          ? { ...selection, label: 'Beast Master · TCE' }
+          : selection,
+      ),
+    })
+    expect(
+      getCompanionRows(earlierLabel, data.classes, unavailableCatalog, {
+        includeUnavailableAdoptions: true,
+      }),
+    ).toMatchObject([
+      { id: landChoice.id, name: 'Sable', featureName: 'Primal Companion', creature: undefined },
+    ])
+    expect(getCompanionRows(named, data.classes, currentCatalogs)[0]).toMatchObject({
+      id: landChoice.id,
+      name: 'Sable',
+      creature: { name: 'Beast of the Land' },
+    })
     const suspended = createCurrentCharacterSheetViewModel(character, {
       ...inputs,
       classChoiceFeatureCatalogs: { ...currentCatalogs, optionalClassFeatureSources: [] },
@@ -1154,6 +1229,97 @@ describe('characterSheetPdf', () => {
     expect(form.getTextField('P4.AScomp.Comp.Desc.Name').getText()).toBe('Beast of the Land')
     expect(form.getTextField('P4.AScomp.Comp.Use.Ability.Str.Score').getText()).toBe('14')
   }, 90_000)
+
+  test.each([
+    '2014-official',
+    '2014-custom',
+  ] as const)('%s keeps long companion text in a small number of Notes pages by default', async (template) => {
+    const notes = `Follows the trail. ${'x'.repeat(1800)} Meet by the ford.`
+    const name = `${'W'.repeat(77)}END`
+    const vm = createCurrentCharacterSheetViewModel(makeCharacterFixture(), {})
+    vm.companions = [
+      {
+        name,
+        baseName: 'Wolf',
+        source: 'MM',
+        creature: { name: 'Wolf', source: 'MM', ac: [13], hp: { average: 11 } },
+        notes,
+      },
+    ]
+    const onReport = vi.fn<(report: SheetExportReport) => void>()
+    const form = (
+      await PDFDocument.load(await generateTestCharacterSheet(vm, template, { onReport }))
+    ).getForm()
+    const noteColumns = ['P5.ASnotes.Notes.Left', 'P5.ASnotes.Notes.Right']
+    expect(noteColumns.map((field) => form.getTextField(field).getText()).join('\n')).toContain(
+      'Meet by the ford.',
+    )
+    const report = onReport.mock.calls[0][0]
+    expect(report.notesPageCount).toBeLessThanOrEqual(2)
+    expect(report.preserved).toContainEqual(
+      expect.objectContaining({ title: `${name}: Companion name`, text: name }),
+    )
+    expect(report.preserved).toContainEqual(
+      expect.objectContaining({
+        title: `${name}: Companion notes`,
+        text: expect.stringContaining(notes),
+      }),
+    )
+  })
+
+  test('keeps Unicode companion names and notes in editable unified PDF fields', async () => {
+    const vm = createCurrentCharacterSheetViewModel(makeCharacterFixture(), {})
+    vm.companions = [{ name: 'Sable 雪', baseName: 'Wolf', notes: 'Waits at the ford. 雪' }]
+    const doc = await PDFDocument.load(await generateTestCharacterSheet(vm, '2014-official'))
+    const form = doc.getForm()
+    expect(form.getTextField('Companion1__companion name').getText()).toBe('Sable 雪')
+    expect(form.getTextField('Companion1__personality').getText()).toBe('Waits at the ford. 雪')
+  })
+
+  test('2014 custom companion continuation uses the effective actions', async () => {
+    const viewModel = createCurrentCharacterSheetViewModel(makeCharacterFixture(), {})
+    viewModel.companions = [
+      {
+        name: 'Bramble',
+        source: 'MM',
+        baseName: 'Wolf',
+        creature: {
+          name: 'Wolf',
+          source: 'MM',
+          action: [{ name: 'Bite', entries: ['{@atk mw} {@hit 4} to hit.'] }],
+        },
+        overrides: {
+          rules: {
+            actions: {
+              added: [
+                { name: 'Trip', description: 'Trips a target.' },
+                { name: 'Bark', description: 'Alerts its owner.' },
+                { name: 'Guard', description: 'Guards the approach.' },
+              ],
+            },
+          },
+        },
+      },
+    ]
+    const onReport = vi.fn<(report: SheetExportReport) => void>()
+    const bytes = await generateTestCharacterSheet(viewModel, '2014-custom', {
+      pages: { companion: true },
+      text: { overflow: 'notes' },
+      onReport,
+    })
+    const form = (await PDFDocument.load(bytes)).getForm()
+    expect(form.getTextField('P4.AScomp.Comp.Use.Attack.3.Description').getText()).toBe(
+      'Alerts its owner.',
+    )
+    expect(form.getTextField('P5.ASnotes.Notes.Left').getText()).toContain(
+      'Guard: Guards the approach.',
+    )
+    expect(onReport.mock.calls[0][0].preserved).toContainEqual({
+      id: 'companion-attacks:0',
+      title: 'Bramble: attacks',
+      text: 'Guard: Guards the approach.',
+    })
+  })
 
   test('2014 Vision field from character visions', () => {
     const character = makeCharacterFixture({

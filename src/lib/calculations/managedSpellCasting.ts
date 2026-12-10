@@ -8,20 +8,29 @@ import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { SpellProfile } from '@/types/character'
 import { getSpellReferenceKey } from './spellIdentity'
 
+export function getActiveManagedClassSpellStatuses(
+  statuses: readonly ManagedClassSpellStatus[],
+  reference: string,
+  profile?: SpellProfile,
+) {
+  const key = getSpellReferenceKey(reference)
+  return statuses.filter(
+    ({ active, choice, supersededAt }) =>
+      active &&
+      supersededAt === undefined &&
+      (!profile || isManagedClassSpellProfile(choice.slot, profile)) &&
+      getSpellReferenceKey(choice.target.name, choice.target.source) === key,
+  )
+}
+
 /** Arcanum casts without ordinary preparation. Specialty notes alone do not grant preparation. */
 export function hasActiveMysticArcanum(
   statuses: readonly ManagedClassSpellStatus[],
   reference: string,
   profile: SpellProfile,
 ): boolean {
-  const key = getSpellReferenceKey(reference)
-  return statuses.some(
-    ({ active, choice, supersededAt }) =>
-      active &&
-      supersededAt === undefined &&
-      getManagedClassSpellDomain(choice.slot) === 'class-arcanum' &&
-      isManagedClassSpellProfile(choice.slot, profile) &&
-      getSpellReferenceKey(choice.target.name, choice.target.source) === key,
+  return getActiveManagedClassSpellStatuses(statuses, reference, profile).some(
+    ({ choice }) => getManagedClassSpellDomain(choice.slot) === 'class-arcanum',
   )
 }
 
@@ -31,17 +40,10 @@ export function getManagedSpellCastingNotes(
   reference: string,
   profile?: SpellProfile,
 ): string[] {
-  const key = getSpellReferenceKey(reference)
   return [
     ...new Set(
-      statuses.flatMap((status) =>
-        status.active &&
-        status.supersededAt === undefined &&
-        status.castingNote &&
-        (!profile || isManagedClassSpellProfile(status.choice.slot, profile)) &&
-        getSpellReferenceKey(status.choice.target.name, status.choice.target.source) === key
-          ? [status.castingNote]
-          : [],
+      getActiveManagedClassSpellStatuses(statuses, reference, profile).flatMap(({ castingNote }) =>
+        castingNote ? [castingNote] : [],
       ),
     ),
   ]

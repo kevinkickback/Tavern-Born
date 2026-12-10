@@ -1,6 +1,22 @@
 import DOMPurify from 'dompurify'
+import {
+  decodeClassFeatureReference,
+  decodeSubclassFeatureReference,
+} from '@/lib/5etools/classFeatureIdentity'
 
 export const ITEM_TAG_DEFAULT_SOURCE = 'DMG'
+
+const attackTagLabels = new Map([
+  ['mw,rw', 'Melee or Ranged Weapon'],
+  ['mw', 'Melee Weapon'],
+  ['rw', 'Ranged Weapon'],
+  ['ms', 'Melee Spell'],
+  ['rs', 'Ranged Spell'],
+  ['ms,rs', 'Melee or Ranged Spell'],
+  ['m', 'Melee'],
+  ['r', 'Ranged'],
+  ['m,r', 'Melee or Ranged'],
+])
 
 // Keep renderer styling classes flexible, while rejecting unrelated class names
 // from external content.
@@ -66,6 +82,7 @@ function sanitizeRenderedHtml(html: string): string {
       'data-hover-name',
       'data-hover-class-name',
       'data-hover-class-source',
+      'data-hover-feature-level',
       'data-hover-subclass-name',
       'data-hover-subclass-source',
       'data-hover-source',
@@ -239,7 +256,7 @@ function renderTags(text: string): string {
     return (input: string) =>
       input.replace(pattern, (_m, name: string, source?: string, display?: string) => {
         const safeName = toAttr(name)
-        const safeSource = toAttr(source || defaultSource)
+        const safeSource = toAttr(source?.trim() || defaultSource)
         const safeDisplay = pickDisplay(name, display)
         return `<span class="${cssClass}" title="${titlePrefix}: ${safeName}" data-hover-type="${hoverType}" data-hover-name="${safeName}" data-hover-source="${safeSource}">${safeDisplay}</span>`
       })
@@ -401,31 +418,19 @@ function renderTags(text: string): string {
 
   const renderClassFeatureTags = (input: string) =>
     input.replace(/\{@classFeature ([^}]+)}/g, (_match, content: string) => {
-      const [name = '', className = '', classSource = 'PHB', , featureSource, display] =
-        content.split('|')
-      const resolvedClassSource = classSource || 'PHB'
-      const resolvedFeatureSource = featureSource || resolvedClassSource
+      const { name, className, classSource, source, level } = decodeClassFeatureReference(content)
+      const display = content.split('|')[5]
       const safeName = toAttr(name)
-      return `<span class="text-accent font-medium italic cursor-help" title="Class Feature: ${safeName}" data-hover-type="classFeature" data-hover-name="${safeName}" data-hover-source="${toAttr(resolvedFeatureSource)}" data-hover-class-name="${toAttr(className)}" data-hover-class-source="${toAttr(resolvedClassSource)}">${pickDisplay(name, display)}</span>`
+      return `<span class="text-accent font-medium italic cursor-help" title="Class Feature: ${safeName}" data-hover-type="classFeature" data-hover-name="${safeName}" data-hover-source="${toAttr(source ?? '')}" data-hover-class-name="${toAttr(className)}" data-hover-class-source="${toAttr(classSource ?? '')}" data-hover-feature-level="${level ?? ''}">${pickDisplay(name, display)}</span>`
     })
 
   const renderSubclassFeatureTags = (input: string) =>
     input.replace(/\{@subclassFeature ([^}]+)}/g, (_match, content: string) => {
-      const [
-        name = '',
-        className = '',
-        classSource = 'PHB',
-        subclassName = '',
-        subclassSource = 'PHB',
-        ,
-        featureSource,
-        display,
-      ] = content.split('|')
-      const resolvedClassSource = classSource || 'PHB'
-      const resolvedSubclassSource = subclassSource || 'PHB'
-      const resolvedFeatureSource = featureSource || resolvedSubclassSource
+      const { name, className, classSource, subclassShortName, subclassSource, source, level } =
+        decodeSubclassFeatureReference(content)
+      const display = content.split('|')[7]
       const safeName = toAttr(name)
-      return `<span class="text-accent font-medium italic cursor-help" title="Subclass Feature: ${safeName}" data-hover-type="subclassFeature" data-hover-name="${safeName}" data-hover-source="${toAttr(resolvedFeatureSource)}" data-hover-class-name="${toAttr(className)}" data-hover-class-source="${toAttr(resolvedClassSource)}" data-hover-subclass-name="${toAttr(subclassName)}" data-hover-subclass-source="${toAttr(resolvedSubclassSource)}">${pickDisplay(name, display)}</span>`
+      return `<span class="text-accent font-medium italic cursor-help" title="Subclass Feature: ${safeName}" data-hover-type="subclassFeature" data-hover-name="${safeName}" data-hover-source="${toAttr(source ?? '')}" data-hover-class-name="${toAttr(className)}" data-hover-class-source="${toAttr(classSource ?? '')}" data-hover-subclass-name="${toAttr(subclassShortName)}" data-hover-subclass-source="${toAttr(subclassSource ?? '')}" data-hover-feature-level="${level ?? ''}">${pickDisplay(name, display)}</span>`
     })
 
   const renderSubclassTags = (input: string) =>
@@ -448,7 +453,16 @@ function renderTags(text: string): string {
   )
   result = result.replace(
     /{@hit ([^}]+)}/g,
-    '<span class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-mono bg-primary/20 text-foreground">+$1</span>',
+    (_, bonus: string) =>
+      `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-mono bg-primary/20 text-foreground">${/^[+-]/u.test(bonus) ? bonus : `+${bonus}`}</span>`,
+  )
+  result = result.replace(
+    /\{@hitYourSpellAttack(?: ([^}]+))?\}/gu,
+    (_, display?: string) => display || 'your spell attack modifier',
+  )
+  result = result.replace(
+    /\{@dcYourSpellSave(?: ([^}]+))?\}/gu,
+    (_, display?: string) => display || 'your spell save DC',
   )
   result = result.replace(
     /{@dc ([^}]+)}/g,
@@ -461,10 +475,12 @@ function renderTags(text: string): string {
   result = renderSubclassFeatureTags(result)
   result = renderSubclassTags(result)
 
-  result = result.replace(
-    /{@atk ([^}]+)}/g,
-    '<span class="text-primary font-medium italic">$1</span>',
-  )
+  // 5etools e5d0520 distinguishes an attack from an attack roll by the tag.
+  result = result.replace(/\{@(atk|atkr) ([^}]+)\}/gu, (_, tag: string, code: string) => {
+    const label = attackTagLabels.get(code)
+    const suffix = tag === 'atkr' ? 'Attack Roll' : 'Attack'
+    return `<span class="text-primary font-medium italic">${label ? `${label} ${suffix}:` : code}</span>`
+  })
 
   result = result.replace(/{@h}/g, '<em class="text-primary">Hit:</em>')
   result = result.replace(

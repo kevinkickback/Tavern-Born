@@ -1,6 +1,7 @@
 import { Clock, Crown, Sword, User } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
+import { CardArtworkFade } from '@/components/ui/CardArtworkFade'
 import { getOriginEditionLabel, getOriginSystemLabel } from '@/lib/calculations/originSystem'
 import { getPortraitCssTransform, resolvePortraitSrc } from '@/lib/portraitConstants'
 import { cn } from '@/lib/utils'
@@ -68,9 +69,7 @@ export function CharacterCardFrame({
         <div className="absolute inset-0 bg-gradient-to-br from-muted to-background" />
       )}
 
-      <div className="absolute inset-y-0 right-0 w-[84%] bg-gradient-to-l from-card/98 via-card/75 to-transparent" />
-      <div className="absolute inset-y-0 right-0 w-[64%] bg-gradient-to-l from-card/99 via-card/88 to-transparent" />
-      <div className="absolute inset-y-0 right-0 w-[30%] bg-gradient-to-l from-card via-card/99 to-transparent" />
+      <CardArtworkFade side="right" />
       <div className="absolute inset-x-0 top-0 h-[20%] bg-gradient-to-b from-background/60 via-background/15 to-transparent" />
       <div className="absolute inset-x-0 bottom-0 h-[30%] bg-gradient-to-t from-background/70 via-background/25 to-transparent" />
 

@@ -1,10 +1,29 @@
 import { Check } from '@phosphor-icons/react'
 import { useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
-import type { WizardStep } from './types'
+
+export function WizardStepStatus({
+  currentStep,
+  totalSteps,
+  label,
+  className,
+}: {
+  currentStep: number
+  totalSteps: number
+  label?: string
+  className?: string
+}) {
+  return (
+    <p role="status" aria-atomic="true" className={className}>
+      Step {currentStep} of {totalSteps}
+      {label && <span className="sr-only">. {label}</span>}
+    </p>
+  )
+}
 
 interface WizardNavigationProps {
-  steps: WizardStep[]
+  steps: readonly { id: string; label: string }[]
+  label?: string
   currentStep: number
   completedThrough: number
   onRevisit: (step: number) => void
@@ -13,6 +32,7 @@ interface WizardNavigationProps {
 
 export function WizardNavigation({
   steps,
+  label = 'Character creation progress',
   currentStep,
   completedThrough,
   onRevisit,
@@ -28,11 +48,7 @@ export function WizardNavigation({
   }, [currentStep])
 
   return (
-    <nav
-      ref={track}
-      aria-label="Character creation progress"
-      className="relative overflow-x-auto p-0.5"
-    >
+    <nav ref={track} aria-label={label} className="relative overflow-x-auto p-0.5">
       <ol className="flex w-max min-w-max items-center">
         {steps.map((step, index) => {
           const position = index + 1

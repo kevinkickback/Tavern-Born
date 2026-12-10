@@ -15,6 +15,7 @@ import {
   Image,
   MagicWand,
   Medal,
+  PawPrint,
   PersonSimple,
   SlidersHorizontal,
   Sparkle,
@@ -30,6 +31,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { desktopShortcutAriaKey, useDesktopShortcut } from '@/hooks/ui/useDesktopShortcut'
 import { getRaceDisplayName } from '@/lib/calculations/raceDisplay'
 import { BUILD_CHOICES_PATH } from '@/lib/character/buildChoices'
+import { COMPANIONS_PATH } from '@/lib/navigation/companionNavigation'
 import { isSettingsPath } from '@/lib/navigation/settingsNavigation'
 import { resolvePortraitSrc } from '@/lib/portraitConstants'
 import { useCharacterStore } from '@/store/characterStore'
@@ -50,6 +52,7 @@ const PAGE_DETAILS: Array<[prefix: string, title: string, icon: Icon]> = [
   ['/character-sheet', 'Character Sheet', FilePdf],
   ['/compendium', 'Compendium', Book],
   ['/equipment', 'Equipment', Backpack],
+  [COMPANIONS_PATH, 'Companions', PawPrint],
   ['/rules', 'Character Rules', SlidersHorizontal],
   ['/settings', 'Settings', Gear],
   ['/sources', 'Additional Content', Books],
