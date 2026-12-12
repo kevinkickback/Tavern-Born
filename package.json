@@ -48,6 +48,7 @@
     "test:journeys:standard": "vitest run --config config/vitest.standard-journeys.ts",
     "test:electron": "playwright test --config config/playwright.electron.ts",
     "package:windows-bridge": "node scripts/package-windows-bridge.mjs",
+    "package:electron-migration-source": "node scripts/package-windows-bridge.mjs --source-only",
     "stage:windows-setup-preflight": "node scripts/stage-windows-setup-preflight.mjs",
     "write:tauri-update-manifest": "node scripts/write-tauri-update-manifest.mjs",
     "dist": "npm run build && npm run check:bundle -- --require-srd && electron-builder"

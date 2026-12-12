@@ -6,13 +6,20 @@ on:
     branches: [main]
     paths:
       - .github/workflows/tauri-candidates.yml
+      - config/vite.config.ts
       - config/vite.tauri.ts
+      - electron/main.ts
+      - electron/legacySourceProfile.ts
+      - electron/profileHandoffPreview.ts
+      - electron/profileHandoffSnapshot.js
       - package.json
       - package-lock.json
       - scripts/embed-tauri-srd.mjs
       - scripts/package-tauri-candidate.mjs
       - scripts/run-tauri.mjs
       - scripts/ci/smoke-tauri-receiver.mjs
+      - scripts/ci/smoke-electron-source-bridge.mjs
+      - scripts/package-windows-bridge.mjs
       - src-tauri/**
       - src/tauri-main.ts
       - src/lib/storage/desktopLibraryHandoff.ts
@@ -129,6 +136,15 @@ jobs:
           sha256sum "${images[0]}" "${debs[0]}"
           xvfb-run -a dbus-run-session -- node scripts/ci/smoke-tauri-receiver.mjs "$deb_root/usr/bin/tavern-born"
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a dbus-run-session -- node scripts/ci/smoke-tauri-receiver.mjs "$image_path"
+      - if: runner.os == 'Linux'
+        name: Capture an Electron library from the packaged Linux source helper
+        shell: bash
+        run: |
+          npm run package:electron-migration-source
+          shopt -s nullglob
+          helpers=(.tmp/electron-source-bridge-*/package/linux-unpacked/tavern-born)
+          test "${#helpers[@]}" -eq 1
+          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-electron-source-bridge.mjs "${helpers[0]}"
       - name: Retain packages for CI review
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

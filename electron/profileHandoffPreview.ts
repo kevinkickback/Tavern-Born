@@ -46,6 +46,11 @@ import {
   PENDING_LOCAL_PREFERENCES_KEY,
   PLAYER_STATE_KEYS,
 } from '@/lib/storage/profileStorageKeys'
+import {
+  type LegacySourceProfile,
+  recheckLegacySourceProfile,
+  requireOwnedLegacyDirectory,
+} from './legacySourceProfile'
 import snapshotScript from './profileHandoffSnapshot.js?raw'
 import { isPathWithinRoot } from './security'
 
@@ -129,26 +134,39 @@ export async function validateHandoffPreviewTarget(
 async function privateDirectory(path: string): Promise<string> {
   await mkdir(path, { recursive: true, mode: 0o700 })
   const resolved = await realpath(path)
-  if (resolved.toLowerCase() !== path.toLowerCase()) {
+  if (!sameCanonicalPath(resolved, path)) {
     throw new Error('The migration directory must be local and must not be redirected.')
   }
   return resolved
 }
 
+function sameCanonicalPath(left: string, right: string) {
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
+}
+
 async function readBackup(path: string): Promise<Buffer | null> {
   let file: FileHandle
   try {
-    if ((await realpath(path)).toLowerCase() !== path.toLowerCase()) {
+    if (!sameCanonicalPath(await realpath(path), path)) {
       throw new Error('The preview backup must be inside the selected profile.')
     }
-    file = await open(path, 'r')
+    const flags =
+      process.platform === 'win32'
+        ? 'r'
+        : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+    file = await open(path, flags)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw error
   }
   try {
     const metadata = await file.stat()
-    if (!metadata.isFile() || metadata.size > MAX_PACKAGED_BACKUP_BYTES) {
+    const uid = process.getuid?.()
+    if (
+      !metadata.isFile() ||
+      metadata.size > MAX_PACKAGED_BACKUP_BYTES ||
+      (uid !== undefined && (metadata.uid !== uid || (metadata.mode & 0o022) !== 0))
+    ) {
       throw new Error('The preview backup is not a supported file.')
     }
     const bytes = Buffer.alloc(metadata.size + 1)
@@ -544,6 +562,43 @@ async function findStagedBackup(
     throw new Error('The staged Tauri library does not match a retained Electron backup.')
   }
   return { backup, path }
+}
+
+export async function capturePackagedSource(
+  source: LegacySourceProfile,
+  renderer: WebContents,
+  expectedUrl: string,
+) {
+  const { path: profile, uid } = source
+  recheckLegacySourceProfile(source)
+  const snapshot = await captureSource(renderer, expectedUrl)
+  if (!snapshot.libraryPresent && snapshot.playerState === null && snapshot.catalog === null) {
+    throw new Error('No saved character or player data was found in the legacy profile.')
+  }
+  const directory = await privateDirectory(join(profile, 'tauri-migration'))
+  requireOwnedLegacyDirectory(directory, uid)
+  const firstPath = join(directory, 'library-backup.json')
+  const first = await readSavedBackup(firstPath)
+  const { backup, path } =
+    first && backupMatchesSource(first, snapshot)
+      ? { backup: first, path: firstPath }
+      : await retainPackagedBackup(directory, firstPath, first !== null, snapshot)
+  if (!sameSource(snapshot, await captureSource(renderer, expectedUrl))) {
+    throw new Error('The Electron library changed during source capture.')
+  }
+  recheckLegacySourceProfile(source)
+  const bytes = Buffer.from(JSON.stringify(backup))
+  await verifyBackupFile(path, bytes)
+  return {
+    kind: 'tavern-born-electron-source-capture',
+    version: 1,
+    source: { profile, revision: snapshot.revision },
+    backup: {
+      file: basename(path),
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    },
+    transfer: { id: backup.payload.id, digest: backupDigest(backup) },
+  } as const
 }
 
 async function waitForBrowserExit(pid: number) {

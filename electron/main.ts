@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, fstatSync } from 'node:fs'
 import { mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -27,6 +27,11 @@ import {
   resolveBundledPackRoot,
 } from './bundledResources'
 import { createCatalogService } from './catalogService'
+import {
+  bindLegacySourceProfile,
+  type LegacySourceProfile,
+  recheckLegacySourceProfile,
+} from './legacySourceProfile'
 import { readLocalCatalogResource } from './localCatalogResource'
 import { isTrustedRendererUrl, rendererRootFileUrl } from './security'
 import {
@@ -53,6 +58,7 @@ import {
 } from './windowState'
 
 declare const __TAVERN_BORN_BRIDGE_SHA256__: string | null
+declare const __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__: boolean
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -889,6 +895,58 @@ async function startPackagedHandoff(): Promise<void> {
   }
 }
 
+function preparePackagedSourceCapture(): LegacySourceProfile | undefined {
+  try {
+    const control = fstatSync(0)
+    if (!app.isPackaged || isDev || (!control.isFIFO() && !control.isSocket())) {
+      throw new Error('The source bridge requires the packaged app and a redirected control pipe.')
+    }
+    if (app.commandLine.hasSwitch('user-data-dir')) {
+      throw new Error(
+        'The source bridge uses the app’s profile inside the standard config directory.',
+      )
+    }
+    const requested = app.commandLine.hasSwitch('legacy-profile-name')
+      ? app.commandLine.getSwitchValue('legacy-profile-name')
+      : undefined
+    const source = bindLegacySourceProfile(app.getPath('appData'), app.getName(), requested)
+    app.setPath('userData', source.path)
+    app.setPath('sessionData', source.path)
+    return source
+  } catch (error) {
+    console.warn('The packaged Electron source could not be selected.', error)
+    return undefined
+  }
+}
+
+async function startPackagedSourceCapture(profile: LegacySourceProfile): Promise<void> {
+  let exitCode = 1
+  try {
+    const [{ capturePackagedSource }, { waitForSetupRelease }] = await Promise.all([
+      import('./profileHandoffPreview'),
+      import('./setupBridgeControl'),
+    ])
+    recheckLegacySourceProfile(profile)
+    const { source, entry } = await createHandoffSource()
+    try {
+      const result = await capturePackagedSource(profile, source.webContents, entry)
+      const report = Buffer.from(`${JSON.stringify(result)}\n`)
+      if (report.byteLength > 32 * 1024) {
+        throw new Error('The source capture report exceeds its size limit.')
+      }
+      await pipeline([report], process.stdout)
+      await waitForSetupRelease(process.stdin)
+    } finally {
+      source.destroy()
+    }
+    exitCode = 0
+  } catch (error) {
+    console.warn('The packaged Electron source capture paused.', error)
+  } finally {
+    app.exit(exitCode)
+  }
+}
+
 function configureWebContents(contents: Electron.WebContents): void {
   if (!isDev) {
     contents.on('before-input-event', (event, input) => {
@@ -914,11 +972,18 @@ function configureWebContents(contents: Electron.WebContents): void {
 }
 
 const stagingTauri = app.commandLine.hasSwitch('stage-tauri-migration')
-if (app.requestSingleInstanceLock()) {
+const capturingSource =
+  __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ && app.commandLine.hasSwitch('capture-electron-profile')
+const captureProfile = capturingSource ? preparePackagedSourceCapture() : undefined
+if (__TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ && !captureProfile) {
+  app.exit(1)
+} else if (app.requestSingleInstanceLock()) {
   // Vite's immutable optimized chunks can outlive their renderer imports in Electron's disk cache.
   if (isDev) app.commandLine.appendSwitch('disable-http-cache')
 
-  if (stagingTauri) {
+  if (captureProfile) {
+    app.on('ready', () => void startPackagedSourceCapture(captureProfile))
+  } else if (stagingTauri) {
     app.on('ready', startPackagedHandoff)
   } else if (
     process.platform === 'win32' &&
@@ -947,7 +1012,7 @@ if (app.requestSingleInstanceLock()) {
   })
   app.on('window-all-closed', async () => {
     // The standalone bridge owns its exit code and flushes its result after closing its window.
-    if (stagingTauri) return
+    if (stagingTauri || capturingSource) return
     if (process.platform === 'darwin' || updateRestart) return
 
     desktopState = 'closing'
@@ -963,5 +1028,5 @@ if (app.requestSingleInstanceLock()) {
   })
   app.on('web-contents-created', (_event, contents) => configureWebContents(contents))
 } else {
-  app.exit(stagingTauri ? 1 : 0)
+  app.exit(stagingTauri || capturingSource ? 1 : 0)
 }
