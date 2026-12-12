@@ -5,7 +5,7 @@
   "bundle": {
     "active": true,
     "targets": ["dmg"],
-    "icon": ["../.tmp/tauri-package-icons/icon.icns"],
+    "icon": ["../.tmp/tauri-package-icons/icon.icns", "../build/icon-mac.png"],
     "macOS": {
       "signingIdentity": "-"
     }

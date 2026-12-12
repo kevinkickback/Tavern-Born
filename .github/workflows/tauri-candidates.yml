@@ -1,0 +1,140 @@
+name: Tauri candidate packages
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/tauri-candidates.yml
+      - config/vite.tauri.ts
+      - package.json
+      - package-lock.json
+      - scripts/embed-tauri-srd.mjs
+      - scripts/package-tauri-candidate.mjs
+      - scripts/run-tauri.mjs
+      - src-tauri/**
+      - src/tauri-main.ts
+      - src/lib/storage/desktopLibraryHandoff.ts
+      - src/hooks/useTauriAppUpdates.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tauri-candidates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: '1.100.1'
+
+jobs:
+  package:
+    name: Package ${{ matrix.platform }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - platform: macos-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - platform: linux-x64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - if: runner.os == 'Linux'
+        name: Install the WebKitGTK and packaging libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2
+      - name: Install the Rust target
+        run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --target ${{ matrix.target }}
+      - run: npm ci
+      - name: Test the native host
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --target ${{ matrix.target }}
+      - name: Build Tauri packages for review
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: npm run package:tauri:candidate
+      - if: runner.os == 'Windows'
+        name: Build and inspect the Windows no-install ZIP and Setup
+        shell: pwsh
+        run: |
+          npm run package:tauri:candidate -- --zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zip = @(Get-ChildItem -Path '.tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip')
+          $setup = @(Get-ChildItem -Path 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe')
+          if ($zip.Count -ne 1 -or $setup.Count -ne 1) { throw 'Expected one Setup and one no-install ZIP.' }
+          $entries = @(tar.exe -tf $zip[0].FullName)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Compare-Object @('LICENSE', 'Read me.txt', 'Tavern-Born.exe') ($entries | Sort-Object)) {
+            throw 'The Windows no-install ZIP contains unexpected files.'
+          }
+          $sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
+          $sevenZipPath = if ($sevenZip) { $sevenZip.Source } else { Join-Path $env:ProgramFiles '7-Zip/7z.exe' }
+          $inventory = & $sevenZipPath l -slt -tNsis $setup[0].FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ('Type = Nsis' -notin $inventory -or 'Path = Tavern-Born.exe' -notin $inventory) {
+            throw 'The Setup package does not contain the Tavern Born NSIS payload.'
+          }
+          Get-FileHash -LiteralPath $setup[0].FullName, $zip[0].FullName
+      - if: runner.os == 'macOS'
+        name: Inspect the Apple Silicon DMG
+        shell: bash
+        run: |
+          shopt -s nullglob
+          images=(src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg)
+          test "${#images[@]}" -eq 1
+          shasum -a 256 "${images[0]}"
+          mount="$RUNNER_TEMP/tavern-born-tauri-dmg"
+          mkdir -p "$mount"
+          hdiutil attach "${images[0]}" -mountpoint "$mount" -readonly -nobrowse
+          trap 'hdiutil detach "$mount"' EXIT
+          test "$(lipo -archs "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born")" = arm64
+          codesign --verify --deep --strict "$mount/Tavern-Born.app"
+      - if: runner.os == 'Linux'
+        name: Inspect the x64 AppImage and Debian package
+        shell: bash
+        run: |
+          shopt -s nullglob
+          images=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage)
+          debs=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb)
+          test "${#images[@]}" -eq 1
+          test "${#debs[@]}" -eq 1
+          test "$(dpkg-deb -f "${debs[0]}" Architecture)" = amd64
+          deb_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-deb.XXXXXX")"
+          dpkg-deb --extract "${debs[0]}" "$deb_root"
+          file "$deb_root/usr/bin/tavern-born" | grep -E 'ELF 64-bit.*x86-64'
+          image_path="$(realpath "${images[0]}")"
+          image_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-appimage.XXXXXX")"
+          (
+            cd "$image_root"
+            "$image_path" --appimage-extract > /dev/null
+            file 'squashfs-root/usr/bin/tavern-born' | grep -E 'ELF 64-bit.*x86-64'
+          )
+          sha256sum "${images[0]}" "${debs[0]}"
+      - name: Retain packages for CI review
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tauri-candidates-${{ matrix.platform }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
+            src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+            .tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: true
