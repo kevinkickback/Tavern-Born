@@ -10,7 +10,7 @@ export function registerBundledManifestReader(reader: () => Promise<BundledSrdMa
 }
 
 export function getBundledManifestReader() {
-  return nativeReader ?? window.electronAPI?.getBundledManifest
+  return import.meta.env.TAURI_DESKTOP ? nativeReader : window.electronAPI?.getBundledManifest
 }
 
 export async function resolveDefaultBundledSource(): Promise<BundledDataSourceConfig | null> {

@@ -17,7 +17,7 @@ export function registerLocalCatalogAccess(access: LocalCatalogAccess) {
 }
 
 export async function pickLocalCatalogFolder() {
-  if (nativeAccess) return nativeAccess.pick()
+  if (import.meta.env.TAURI_DESKTOP && nativeAccess) return nativeAccess.pick()
   const select = window.electronAPI?.selectFolder
   if (!select) throw new Error('Folder selection is only available in the desktop app.')
   const path = await select()
@@ -26,11 +26,11 @@ export async function pickLocalCatalogFolder() {
 
 export function discardLocalCatalogGrant(grant?: string) {
   if (!grant) return
-  if (nativeAccess) nativeAccess.discard(grant)
+  if (import.meta.env.TAURI_DESKTOP && nativeAccess) nativeAccess.discard(grant)
   else window.electronAPI?.discardLocalDataRoot?.(grant)
 }
 
 export async function approveLocalCatalogRoot(path: string, grant?: string, rootId?: string) {
-  if (nativeAccess) await nativeAccess.approve(path, grant, rootId)
+  if (import.meta.env.TAURI_DESKTOP && nativeAccess) await nativeAccess.approve(path, grant, rootId)
   else await window.electronAPI?.approveLocalDataRoot?.(path)
 }

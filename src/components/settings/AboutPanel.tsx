@@ -40,7 +40,6 @@ export function AboutPanel() {
   const location = useLocation()
   const [appVersion, setAppVersion] = useState('')
   const [srdManifest, setSrdManifest] = useState<BundledSrdManifestSummary | null>(null)
-  const isTauri = !window.electronAPI && Boolean(getBundledManifestReader())
 
   useEffect(() => {
     window.electronAPI
@@ -74,7 +73,9 @@ export function AboutPanel() {
     { label: 'License', value: 'GPL-3.0' },
     {
       label: 'Platform',
-      value: isTauri ? 'Tauri desktop application' : 'Electron desktop application',
+      value: import.meta.env.TAURI_DESKTOP
+        ? 'Tauri desktop application'
+        : 'Electron desktop application',
     },
   ]
 
