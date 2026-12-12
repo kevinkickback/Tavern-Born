@@ -39,10 +39,6 @@ async function readTransferState(store: IDBObjectStore) {
   }
 }
 
-export function readDesktopLibraryTransferState() {
-  return characterLibraryStore('readonly', readTransferState)
-}
-
 async function openExistingLibrary() {
   const open = indexedDB.open('keyval-store')
   let missing = false
@@ -58,14 +54,14 @@ async function openExistingLibrary() {
   }
 }
 
-export async function hasStagedDesktopLibrary() {
+export async function hasDesktopLibraryTransferReceipt() {
   const db = await openExistingLibrary()
   if (!db) return false
   try {
     const transaction = db.transaction('keyval', 'readonly')
-    const receipt = transaction.objectStore('keyval').get(HANDOFF_RECEIPT_KEY)
+    const receipt = transaction.objectStore('keyval').getKey(HANDOFF_RECEIPT_KEY)
     await promisifyRequest(transaction)
-    return (receipt.result as { staged?: unknown } | undefined)?.staged === true
+    return receipt.result !== undefined
   } finally {
     db.close()
   }

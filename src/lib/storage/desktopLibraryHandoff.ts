@@ -10,7 +10,6 @@ import { parseCharacterData } from '@/lib/character/savedCharacterAdmission'
 import type { Character } from '@/types/character'
 import {
   matchesStagedLibrary,
-  readDesktopLibraryTransferState,
   readExistingDesktopLibraryTransferState,
   receiveCharacterLibrary,
 } from './idb-storage'
@@ -25,8 +24,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
+function readTransferCharacters(entries: unknown[]): Character[] {
+  const characters: Character[] = []
+  const ids = new Set<string>()
+  for (const entry of entries) {
+    const { data } = parseCharacterData(entry)
+    if (!data) throw new Error('The character transfer includes an unsupported character.')
+    if (ids.has(data.id))
+      throw new Error('The character transfer includes duplicate character IDs.')
+    ids.add(data.id)
+    characters.push(data)
+  }
+  return characters
+}
+
 export async function inspectDesktopLibraryDestination() {
-  const { snapshot, revision, receipt } = await readDesktopLibraryTransferState()
+  const saved = await readExistingDesktopLibraryTransferState()
+  if (!saved) return 'empty'
+  const { snapshot, revision, receipt } = saved
   if (snapshot === undefined && revision === undefined && receipt === undefined) return 'empty'
   if (
     !isRecord(snapshot) ||
@@ -49,7 +64,14 @@ export async function inspectDesktopLibraryDestination() {
   ) {
     if (receipt.staged === true) return 'staged'
     // The receipt records the import revision. Normal saves may advance the library revision.
-    if (receipt.staged === undefined) return 'transferred'
+    if (receipt.staged === undefined) {
+      try {
+        readTransferCharacters(snapshot.state.characters)
+        return 'transferred'
+      } catch {
+        return 'uncertain'
+      }
+    }
   }
   return 'existing'
 }
@@ -70,16 +92,7 @@ function readTransfer(bytes: ArrayBuffer): unknown {
 
 async function admitTransfer(decoded: unknown, bytes: BufferSource) {
   const handoff = libraryHandoff.parse(decoded)
-  const characters: Character[] = []
-  const ids = new Set<string>()
-  for (const entry of handoff.characters) {
-    const { data } = parseCharacterData(entry)
-    if (!data) throw new Error('The character transfer includes an unsupported character.')
-    if (ids.has(data.id))
-      throw new Error('The character transfer includes duplicate character IDs.')
-    ids.add(data.id)
-    characters.push(data)
-  }
+  const characters = readTransferCharacters(handoff.characters)
 
   const checksum = await crypto.subtle.digest('SHA-256', bytes)
   const digest = Array.from(new Uint8Array(checksum), (byte) =>

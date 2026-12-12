@@ -31,24 +31,31 @@ function offerStartupAction(heading: string, instruction: string, label: string)
   })
 }
 
+async function inspectTransferDestination() {
+  const { inspectDesktopLibraryDestination } = await import('./lib/storage/desktopLibraryHandoff')
+  return inspectDesktopLibraryDestination().catch(() => 'uncertain' as const)
+}
+
 async function canOpenWithoutTransfer(): Promise<boolean> {
+  const { hasDesktopLibraryTransferReceipt } = await import('./lib/storage/idb-storage')
+  const hasReceipt = await hasDesktopLibraryTransferReceipt().catch(() => 'unreadable' as const)
+  const receiptedDestination = hasReceipt === true ? await inspectTransferDestination() : undefined
+  if (receiptedDestination === 'transferred') return true
+
   const legacy = await invoke('inspect_electron_profile').catch(() => 'uncertain')
-  if (legacy === 'unsupported') return true
-  if (legacy === 'absent') {
-    const { hasStagedDesktopLibrary } = await import('./lib/storage/idb-storage')
-    const staged = await hasStagedDesktopLibrary().catch(() => 'unreadable')
-    if (staged === false) return true
-    if (staged === 'unreadable') {
+  const noLegacySource = legacy === 'absent' || legacy === 'unsupported'
+  if (noLegacySource) {
+    if (hasReceipt === false) return true
+    if (hasReceipt === 'unreadable') {
       return offerStartupAction(
         'Tauri library could not be checked',
-        'Tauri could not check whether this library was staged for transfer. You can open it separately to review or back it up.',
+        'Tauri could not check the library transfer status. You can open the library separately to review or back it up.',
         'Open Tauri library',
       )
     }
   }
 
-  const { inspectDesktopLibraryDestination } = await import('./lib/storage/desktopLibraryHandoff')
-  const destination = await inspectDesktopLibraryDestination().catch(() => 'uncertain')
+  const destination = receiptedDestination ?? (await inspectTransferDestination())
   if (destination === 'transferred') return true
   if (destination === 'staged') {
     return offerStartupAction(
@@ -60,14 +67,18 @@ async function canOpenWithoutTransfer(): Promise<boolean> {
   if (destination === 'existing') {
     return offerStartupAction(
       'Tauri library already exists',
-      'Possible Electron data was found. Open this Tauri library separately to review or back it up before transferring.',
+      noLegacySource
+        ? 'Tauri could not verify the previous transfer. You can open this library separately to review or back it up.'
+        : 'Possible Electron data was found. Open this Tauri library separately to review or back it up before transferring.',
       'Open Tauri library',
     )
   }
-  if (destination === 'uncertain') {
+  if (destination === 'uncertain' || (hasReceipt === true && destination === 'empty')) {
     pauseStartup(
       'Tauri library needs attention',
-      'Keep both profiles. Use the Electron version to export a library backup before retrying the transfer.',
+      noLegacySource
+        ? 'Keep the Tauri profile and any backups. If you still have your Electron profile, open it in Electron to export a library backup.'
+        : 'Keep both profiles. Use the Electron version to export a library backup before retrying the transfer.',
     )
     return false
   }

@@ -11,7 +11,7 @@ import {
   stageDesktopLibraryHandoff,
   verifyDesktopLibraryHandoff,
 } from '@/lib/storage/desktopLibraryHandoff'
-import { characterLibraryStorage, hasStagedDesktopLibrary } from '@/lib/storage/idb-storage'
+import { characterLibraryStorage } from '@/lib/storage/idb-storage'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 vi.unmock('@/lib/storage/idb-storage')
@@ -64,7 +64,6 @@ test('preserves opaque identities and recovery originals across an exact replay'
   const bytes = transfer(characters, recovery, transferId)
   await importDesktopLibraryHandoff(bytes)
   expect(await inspectDesktopLibraryDestination()).toBe('transferred')
-  expect(await hasStagedDesktopLibrary()).toBe(false)
   const original = await getMany(libraryKeys)
   await importDesktopLibraryHandoff(bytes.slice(0))
 
@@ -110,7 +109,6 @@ test('cold verification rejects changed stored rows even when the receipt and re
   const request = encodeText(JSON.stringify({ revision: staged.revision, payload }))
   const initial = await getMany(libraryKeys)
 
-  expect(await hasStagedDesktopLibrary()).toBe(true)
   expect(await inspectDesktopLibraryDestination()).toBe('staged')
   await expect(importDesktopLibraryHandoff(bytes)).rejects.toThrow('already has')
   expect(await verifyDesktopLibraryHandoff(request)).toEqual(staged)
