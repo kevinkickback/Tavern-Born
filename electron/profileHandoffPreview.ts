@@ -20,11 +20,13 @@ import {
   LIBRARY_HANDOFF_KIND,
   LIBRARY_HANDOFF_VERSION,
   libraryHandoff,
+  MAX_PACKAGED_LIBRARY_BYTES,
+  MAX_RESTAGE_REQUEST_BYTES,
+  stagedLibraryReceipt,
 } from '@/lib/character/libraryHandoffProtocol'
 import snapshotScript from './profileHandoffSnapshot.js?raw'
 import { isPathWithinRoot } from './security'
 
-const MAX_PREVIEW_BYTES = 16 * 1024 * 1024
 const RECEIPT_TIMEOUT_MS = 60_000
 const SNAPSHOT_TIMEOUT_MS = 15_000
 const MAX_RECEIPT_BYTES = 256
@@ -39,6 +41,13 @@ interface HandoffPreviewTarget {
 
 const sourceSnapshot = z.strictObject({ revision: z.string().nullable(), records: z.string() })
 const backupSchema = z.strictObject({ revision: z.string().nullable(), payload: libraryHandoff })
+type SourceSnapshot = z.infer<typeof sourceSnapshot>
+type SavedBackup = z.infer<typeof backupSchema>
+type StagedReceipt = z.infer<typeof stagedLibraryReceipt>
+type TerminalMode =
+  | '--probe-electron-profile'
+  | '--stage-electron-profile'
+  | '--verify-electron-profile'
 
 export async function validateHandoffPreviewTarget(
   executable: string,
@@ -95,7 +104,7 @@ async function readBackup(path: string): Promise<Buffer | null> {
   }
   try {
     const metadata = await file.stat()
-    if (!metadata.isFile() || metadata.size > MAX_PREVIEW_BYTES + 1024) {
+    if (!metadata.isFile() || metadata.size > MAX_PACKAGED_LIBRARY_BYTES + 1024) {
       throw new Error('The preview backup is not a supported file.')
     }
     const bytes = Buffer.alloc(metadata.size + 1)
@@ -112,34 +121,49 @@ async function readBackup(path: string): Promise<Buffer | null> {
   }
 }
 
-async function saveBackup(directory: string, snapshot: z.infer<typeof sourceSnapshot>) {
-  const path = join(directory, 'library-backup.json')
-  const existing = await readBackup(path)
-  if (existing) {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(existing)
-    const backup = backupSchema.parse(JSON.parse(text))
-    if (!existing.equals(Buffer.from(JSON.stringify(backup)))) {
-      throw new Error('The existing preview backup is not in its original format.')
-    }
-    const records = JSON.stringify({
+async function readSavedBackup(path: string): Promise<SavedBackup | null> {
+  const bytes = await readBackup(path)
+  if (!bytes) return null
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  const backup = backupSchema.parse(JSON.parse(text))
+  if (!bytes.equals(Buffer.from(JSON.stringify(backup)))) {
+    throw new Error('The existing preview backup is not in its original format.')
+  }
+  return backup
+}
+
+function backupMatchesSource(backup: SavedBackup, snapshot: SourceSnapshot): boolean {
+  return (
+    backup.revision === snapshot.revision &&
+    JSON.stringify({
       characters: backup.payload.characters,
       unsupportedCharacters: backup.payload.unsupportedCharacters,
-    })
-    if (backup.revision !== snapshot.revision || records !== snapshot.records) {
-      throw new Error('The library changed since this preview backup was made.')
-    }
-    return backup.payload
-  }
+    }) === snapshot.records
+  )
+}
 
-  const records = JSON.parse(snapshot.records)
+function createBackup(snapshot: SourceSnapshot): SavedBackup {
   const payload = libraryHandoff.parse({
     kind: LIBRARY_HANDOFF_KIND,
     version: LIBRARY_HANDOFF_VERSION,
     id: randomUUID(),
-    ...records,
+    ...JSON.parse(snapshot.records),
   })
-  const expected = Buffer.from(JSON.stringify({ revision: snapshot.revision, payload }))
-  const stagedPath = join(directory, `backup-${randomUUID()}.pending`)
+  if (Buffer.byteLength(JSON.stringify(payload)) > MAX_PACKAGED_LIBRARY_BYTES) {
+    throw new Error('The library exceeds the bridge limit.')
+  }
+  return { revision: snapshot.revision, payload }
+}
+
+async function verifyBackupFile(path: string, expected: Buffer) {
+  if (!(await readBackup(path))?.equals(expected)) {
+    throw new Error('The local library backup could not be verified.')
+  }
+}
+
+async function publishBackup(path: string, backup: SavedBackup) {
+  const expected = Buffer.from(JSON.stringify(backup))
+  const stagedPath = `${path}.${randomUUID()}.pending`
   const staged = await open(stagedPath, 'wx', 0o600)
   try {
     try {
@@ -154,10 +178,21 @@ async function saveBackup(directory: string, snapshot: z.infer<typeof sourceSnap
     await unlink(stagedPath).catch(() => undefined)
   }
 
-  if (!(await readBackup(path))?.equals(expected)) {
-    throw new Error('The local library backup could not be verified.')
+  await verifyBackupFile(path, expected)
+}
+
+async function saveBackup(directory: string, snapshot: SourceSnapshot) {
+  const path = join(directory, 'library-backup.json')
+  const existing = await readSavedBackup(path)
+  if (existing) {
+    if (!backupMatchesSource(existing, snapshot)) {
+      throw new Error('The library changed since this preview backup was made.')
+    }
+    return existing.payload
   }
-  return payload
+  const backup = createBackup(snapshot)
+  await publishBackup(path, backup)
+  return backup.payload
 }
 
 async function captureSource(renderer: WebContents, expectedUrl: string) {
@@ -187,10 +222,7 @@ async function captureSource(renderer: WebContents, expectedUrl: string) {
   }
 }
 
-function sameSource(
-  original: z.infer<typeof sourceSnapshot>,
-  current: z.infer<typeof sourceSnapshot>,
-) {
+function sameSource(original: SourceSnapshot, current: SourceSnapshot) {
   return current.revision === original.revision && current.records === original.records
 }
 
@@ -225,7 +257,7 @@ function stopPreview(child: ChildProcess): Promise<boolean> {
 function spawnReceiver(
   executable: string,
   executableDirectory: string,
-  mode: '--receive-electron-profile' | '--stage-electron-profile' | '--verify-electron-profile',
+  mode: '--receive-electron-profile' | TerminalMode,
   destination?: string,
 ) {
   const env = Object.fromEntries(
@@ -303,12 +335,16 @@ function sendPreview(
 function runTerminalReceiver(
   executable: string,
   directory: string,
-  mode: '--stage-electron-profile' | '--verify-electron-profile',
+  mode: TerminalMode,
   payload: Buffer,
-  id: string,
-): Promise<{ revision: string; browserPid: number }> {
+  id?: string,
+): Promise<{ fields: string[]; browserPid: number }> {
   const child = spawnReceiver(executable, directory, mode)
-  const prefix = `TAVERN_BORN_HANDOFF_V2 ${id} ${createHash('sha256').update(payload).digest('hex')} `
+  const digest = createHash('sha256').update(payload).digest('hex')
+  const prefix =
+    mode === '--probe-electron-profile'
+      ? `TAVERN_BORN_HANDOFF_PROBE_V1 ${digest} `
+      : `TAVERN_BORN_HANDOFF_V2 ${id} ${digest} `
   return new Promise((resolve, reject) => {
     let received = Buffer.alloc(0)
     let settled = false
@@ -336,26 +372,98 @@ function runTerminalReceiver(
     child.once('close', (code, signal) => {
       if (settled) return
       const text = received.toString('utf8')
-      const [revision, processId] = text.slice(prefix.length, -1).split(' ')
-      const browserPid = Number(processId)
+      const fields = text.slice(prefix.length, -1).split(' ')
+      const browserPid = Number(fields.pop())
       if (
         code !== 0 ||
         signal ||
-        text !== `${prefix}${revision} ${browserPid}\n` ||
+        text !== `${prefix}${fields.join(' ')} ${browserPid}\n` ||
         !Number.isInteger(browserPid) ||
         browserPid < 1 ||
-        browserPid > 0x7fffffff ||
-        !z.uuid().safeParse(revision).success
+        browserPid > 0x7fffffff
       ) {
         fail('The packaged Tauri receiver did not verify the library.')
         return
       }
       settled = true
       clearTimeout(timer)
-      resolve({ revision, browserPid })
+      resolve({ fields, browserPid })
     })
     sendFrame(child, payload)
   })
+}
+
+function receiptRevision(fields: string[]): string {
+  if (fields.length !== 1 || !z.uuid().safeParse(fields[0]).success) {
+    throw new Error('The Tauri bridge did not return a destination revision.')
+  }
+  return fields[0]
+}
+
+function probeReceipt(fields: string[]): StagedReceipt | null {
+  if (fields.length === 1 && fields[0] === 'empty') return null
+  if (fields.length !== 3) throw new Error('The Tauri bridge returned an invalid staged receipt.')
+  const [id, digest, revision] = fields
+  return stagedLibraryReceipt.parse({ id, digest, revision })
+}
+
+function backupDigest(backup: SavedBackup): string {
+  return createHash('sha256').update(JSON.stringify(backup.payload)).digest('hex')
+}
+
+function generationPath(directory: string, digest: string): string {
+  return join(directory, `library-backup-${digest}.json`)
+}
+
+async function retainPackagedBackup(
+  directory: string,
+  firstPath: string,
+  hasHistory: boolean,
+  snapshot: SourceSnapshot,
+) {
+  if (!hasHistory) {
+    const backup = createBackup(snapshot)
+    await publishBackup(firstPath, backup)
+    return { backup, path: firstPath }
+  }
+
+  // Keep a stable name for an uncommitted snapshot. The digest name is a second
+  // hard link to the same bytes, so the receiver can identify it after a crash.
+  const sourceDigest = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')
+  const sourcePath = join(directory, `library-candidate-${sourceDigest}.json`)
+  let backup = await readSavedBackup(sourcePath)
+  if (!backup) {
+    backup = createBackup(snapshot)
+    await publishBackup(sourcePath, backup)
+  } else if (!backupMatchesSource(backup, snapshot)) {
+    throw new Error('The retained backup does not match this Electron library.')
+  }
+
+  const path = generationPath(directory, backupDigest(backup))
+  try {
+    await link(sourcePath, path)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
+  await verifyBackupFile(path, Buffer.from(JSON.stringify(backup)))
+  return { backup, path }
+}
+
+async function findStagedBackup(
+  directory: string,
+  firstPath: string,
+  first: SavedBackup | null,
+  receipt: StagedReceipt,
+) {
+  if (first?.payload.id === receipt.id && backupDigest(first) === receipt.digest) {
+    return { backup: first, path: firstPath }
+  }
+  const path = generationPath(directory, receipt.digest)
+  const backup = await readSavedBackup(path)
+  if (!backup || backup.payload.id !== receipt.id || backupDigest(backup) !== receipt.digest) {
+    throw new Error('The staged Tauri library does not match a retained Electron backup.')
+  }
+  return { backup, path }
 }
 
 async function waitForBrowserExit(pid: number) {
@@ -413,22 +521,62 @@ export async function stagePackagedHandoff(
   try {
     await copyFile(bundledExecutable, executable, constants.COPYFILE_EXCL)
     await verifyExecutable(executable, sha256)
-    const backup = await saveBackup(directory, snapshot)
-    const payload = Buffer.from(JSON.stringify(backup))
-    if (payload.length > MAX_PREVIEW_BYTES) throw new Error('The library exceeds the bridge limit.')
+    const probe = await runTerminalReceiver(
+      executable,
+      receiverDirectory,
+      '--probe-electron-profile',
+      Buffer.from('{}'),
+    )
+    const previous = probeReceipt(probe.fields)
+    await waitForBrowserExit(probe.browserPid)
+    checkSource?.()
+
+    const firstPath = join(directory, 'library-backup.json')
+    const first = await readSavedBackup(firstPath)
+    const owned = previous ? await findStagedBackup(directory, firstPath, first, previous) : null
+    const existing = owned ?? (first ? { backup: first, path: firstPath } : null)
+    const matches = existing && backupMatchesSource(existing.backup, snapshot)
+    const { backup, path } = matches
+      ? existing
+      : await retainPackagedBackup(directory, firstPath, !!existing, snapshot)
+    const payload = Buffer.from(JSON.stringify(backup.payload))
+    if (payload.length > MAX_PACKAGED_LIBRARY_BYTES) {
+      throw new Error('The library exceeds the bridge limit.')
+    }
     if (!sameSource(snapshot, await capture())) {
       throw new Error('The Electron library changed before staging.')
     }
 
-    const staged = await runTerminalReceiver(
-      executable,
-      receiverDirectory,
-      '--stage-electron-profile',
-      payload,
-      backup.id,
-    )
-    await waitForBrowserExit(staged.browserPid)
-    const request = Buffer.from(JSON.stringify({ revision: staged.revision, payload: backup }))
+    // A matching prior generation needs only a fresh read-only verification. A
+    // changed source carries the full old backup for the receiver's atomic check.
+    let revision = previous && matches ? previous.revision : null
+    if (!revision) {
+      const request =
+        previous && owned
+          ? Buffer.from(
+              JSON.stringify({
+                payload: backup.payload,
+                previous: { revision: previous.revision, payload: owned.backup.payload },
+              }),
+            )
+          : payload
+      if (request.length > MAX_RESTAGE_REQUEST_BYTES) {
+        throw new Error('The staged replacement exceeds the bridge size limit.')
+      }
+      await verifyExecutable(executable, sha256)
+      checkSource?.()
+      const staged = await runTerminalReceiver(
+        executable,
+        receiverDirectory,
+        '--stage-electron-profile',
+        request,
+        backup.payload.id,
+      )
+      revision = receiptRevision(staged.fields)
+      await waitForBrowserExit(staged.browserPid)
+    }
+
+    const request = Buffer.from(JSON.stringify({ revision, payload: backup.payload }))
     await verifyExecutable(executable, sha256)
     checkSource?.()
     const reopened = await runTerminalReceiver(
@@ -436,18 +584,14 @@ export async function stagePackagedHandoff(
       receiverDirectory,
       '--verify-electron-profile',
       request,
-      backup.id,
+      backup.payload.id,
     )
     await waitForBrowserExit(reopened.browserPid)
-    if (reopened.revision !== staged.revision || !sameSource(snapshot, await capture())) {
+    if (receiptRevision(reopened.fields) !== revision || !sameSource(snapshot, await capture())) {
       throw new Error('The source or destination library changed during verification.')
     }
-    const written = await readBackup(join(directory, 'library-backup.json'))
-    if (
-      !written?.equals(
-        Buffer.from(JSON.stringify({ revision: snapshot.revision, payload: backup })),
-      )
-    ) {
+    const written = await readBackup(path)
+    if (!written?.equals(Buffer.from(JSON.stringify(backup)))) {
       throw new Error('The retained Electron backup was changed.')
     }
   } finally {
@@ -477,7 +621,7 @@ export async function runHandoffPreview(
     await verifyExecutable(executable, target.sha256)
     const backup = await saveBackup(directory, snapshot)
     const payload = Buffer.from(JSON.stringify(backup))
-    if (payload.length > MAX_PREVIEW_BYTES) {
+    if (payload.length > MAX_PACKAGED_LIBRARY_BYTES) {
       throw new Error('The saved library exceeds the preview size limit.')
     }
     const unchanged = (current: z.infer<typeof sourceSnapshot>) => sameSource(snapshot, current)

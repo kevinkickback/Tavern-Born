@@ -7,6 +7,7 @@ import {
 import {
   importDesktopLibraryHandoff,
   inspectDesktopLibraryDestination,
+  probeStagedDesktopLibrary,
   stageDesktopLibraryHandoff,
   verifyDesktopLibraryHandoff,
 } from '@/lib/storage/desktopLibraryHandoff'
@@ -34,6 +35,16 @@ function transfer(
       id,
       characters,
       unsupportedCharacters,
+    }),
+  )
+}
+
+function restage(prior: ArrayBuffer, revision: string, next: ArrayBuffer) {
+  const decoder = new TextDecoder()
+  return encodeText(
+    JSON.stringify({
+      previous: { revision, payload: JSON.parse(decoder.decode(prior)) },
+      payload: JSON.parse(decoder.decode(next)),
     }),
   )
 }
@@ -92,7 +103,8 @@ test('refuses to replay a receipt after the library was removed', async () => {
 })
 
 test('cold verification rejects changed stored rows even when the receipt and revision still match', async () => {
-  const bytes = transfer([makeCharacterFixture({ id: 'verified' })], [{ original: 'keep intact' }])
+  const recovery = [{ original: 'keep intact' }, { original: 'keep intact' }]
+  const bytes = transfer([makeCharacterFixture({ id: 'verified' })], recovery)
   const staged = await stageDesktopLibraryHandoff(bytes)
   const payload = JSON.parse(new TextDecoder().decode(bytes))
   const request = encodeText(JSON.stringify({ revision: staged.revision, payload }))
@@ -111,6 +123,75 @@ test('cold verification rejects changed stored rows even when the receipt and re
   const changed = await getMany(libraryKeys)
   await expect(verifyDesktopLibraryHandoff(request)).rejects.toThrow('does not match')
   expect(await getMany(libraryKeys)).toEqual(changed)
+
+  // IndexedDB preserves shared references even when every JSON value appears unchanged.
+  const original = structuredClone(initial[0])
+  original.state.unsupportedCharacters[1] = original.state.unsupportedCharacters[0]
+  await set(CHARACTER_LIBRARY_KEY, original)
+  const replacement = restage(
+    bytes,
+    staged.revision,
+    transfer([makeCharacterFixture({ id: 'new' })]),
+  )
+  await expect(stageDesktopLibraryHandoff(replacement)).rejects.toThrow('already has')
+  expect(await getMany(libraryKeys)).toEqual([original, initial[1], initial[2]])
+})
+
+test('restages one competing generation and discovers the result after a lost receipt', async () => {
+  const probe = encodeText('{}')
+  expect(await probeStagedDesktopLibrary(probe)).toBeNull()
+  const prior = transfer([makeCharacterFixture({ id: 'current', name: 'Before retry' })])
+  const staged = await stageDesktopLibraryHandoff(prior)
+  const before = await probeStagedDesktopLibrary(probe)
+  expect(before).toMatchObject(staged)
+
+  const alternatives = ['Newer save A', 'Newer save B'].map((name) =>
+    transfer([makeCharacterFixture({ id: 'current', name })], [{ recoveryFor: name }]),
+  )
+  const requests = alternatives.map((bytes) => restage(prior, staged.revision, bytes))
+  const results = await Promise.allSettled(requests.map(stageDesktopLibraryHandoff))
+  const winner = results.findIndex(({ status }) => status === 'fulfilled')
+  expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1)
+  const after = await probeStagedDesktopLibrary(probe)
+  expect(after?.revision).not.toBe(staged.revision)
+  expect(after?.digest).not.toBe(before?.digest)
+  const payload = JSON.parse(new TextDecoder().decode(alternatives[winner]))
+  const verification = encodeText(JSON.stringify({ revision: after?.revision, payload }))
+  expect(await verifyDesktopLibraryHandoff(verification)).toEqual({
+    id: payload.id,
+    revision: after?.revision,
+  })
+
+  const saved = await getMany(libraryKeys)
+  expect(await stageDesktopLibraryHandoff(requests[winner])).toEqual({
+    id: payload.id,
+    revision: after?.revision,
+  })
+  expect(await getMany(libraryKeys)).toEqual(saved)
+  expect(await inspectDesktopLibraryDestination()).toBe('staged')
+})
+
+test.each([
+  'removed after probing',
+  'already finalized',
+  'receipt modified',
+])('refuses replacement when the prior stage is %s', async (conflict) => {
+  const prior = transfer([makeCharacterFixture()])
+  if (conflict === 'already finalized') await importDesktopLibraryHandoff(prior)
+  else await stageDesktopLibraryHandoff(prior)
+  const { revision } = await characterLibraryStorage.read()
+  if (!revision) throw new Error('Expected a committed destination revision.')
+  if (conflict === 'removed after probing') await clear()
+  if (conflict === 'receipt modified') {
+    const [receipt] = await getMany([receiptKey])
+    await set(receiptKey, { ...receipt, extra: true })
+  }
+  const before = await getMany(libraryKeys)
+
+  await expect(stageDesktopLibraryHandoff(restage(prior, revision, transfer([])))).rejects.toThrow(
+    'already has',
+  )
+  expect(await getMany(libraryKeys)).toEqual(before)
 })
 
 test('identifies an independent destination without marking it transferred or changing storage', async () => {
@@ -169,7 +250,16 @@ test('commits at most one of two competing imports', async () => {
   ).toEqual([characters[winner].id])
 })
 
-test('rolls back the library and revision if the receipt transaction aborts', async () => {
+test.each([
+  false,
+  true,
+])('rolls back the library and revision if the receipt transaction aborts (restage %s)', async (replacing) => {
+  const next = transfer([makeCharacterFixture({ name: 'Pending' })])
+  const prior = transfer([makeCharacterFixture({ name: 'Acknowledged' })])
+  const request = replacing
+    ? restage(prior, (await stageDesktopLibraryHandoff(prior)).revision, next)
+    : next
+  const saved = await getMany(libraryKeys)
   const put = IDBObjectStore.prototype.put
   const interceptor = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
     this: IDBObjectStore,
@@ -181,9 +271,10 @@ test('rolls back the library and revision if the receipt transaction aborts', as
     return request
   })
   try {
-    await expect(importDesktopLibraryHandoff(transfer([makeCharacterFixture()]))).rejects.toThrow()
+    const run = replacing ? stageDesktopLibraryHandoff : importDesktopLibraryHandoff
+    await expect(run(request)).rejects.toThrow()
   } finally {
     interceptor.mockRestore()
   }
-  expect(await getMany(libraryKeys)).toEqual([undefined, undefined, undefined])
+  expect(await getMany(libraryKeys)).toEqual(saved)
 })

@@ -20,10 +20,11 @@ struct ProfileLease {
 const MAX_PAYLOAD_BYTES: u32 = 250 * 1024 * 1024;
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HandoffMode {
     Open,
+    Probe,
     Stage,
     Verify,
 }
@@ -85,6 +86,7 @@ impl ProfileHandoff {
             .skip(1)
             .filter_map(|arg| match arg.to_str()? {
                 "--receive-electron-profile" => Some(HandoffMode::Open),
+                "--probe-electron-profile" => Some(HandoffMode::Probe),
                 "--stage-electron-profile" => Some(HandoffMode::Stage),
                 "--verify-electron-profile" => Some(HandoffMode::Verify),
                 _ => None,
@@ -120,6 +122,19 @@ impl ProfileHandoff {
             #[cfg(windows)]
             browser_pid: std::sync::atomic::AtomicU32::new(0),
         }
+    }
+
+    fn browser_pid(&self) -> Result<u32, &'static str> {
+        #[cfg(windows)]
+        {
+            let pid = self.browser_pid.load(std::sync::atomic::Ordering::Acquire);
+            if pid == 0 {
+                return Err("The WebView2 profile could not be verified.");
+            }
+            Ok(pid)
+        }
+        #[cfg(not(windows))]
+        Err("The packaged migration bridge requires Windows.")
     }
 }
 
@@ -243,6 +258,7 @@ pub fn finish_profile_handoff(
     state: State<'_, ProfileHandoff>,
     transfer_id: &str,
     revision: Option<&str>,
+    probe_digest: Option<&str>,
 ) -> Result<(), &'static str> {
     if window.label() != "main" {
         return Err("The character transfer is restricted to the main window.");
@@ -254,31 +270,44 @@ pub fn finish_profile_handoff(
     let Handoff::AwaitingReceipt(digest) = &*handoff else {
         return Err("There is no character transfer awaiting confirmation.");
     };
-    if transfer_id.len() != 36
-        || !transfer_id
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
-    {
-        return Err("The character transfer ID is invalid.");
-    }
-
     let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    let receipt = if state.mode.terminal() {
-        let revision = revision
-            .and_then(|value| Uuid::parse_str(value).ok())
-            .ok_or("The destination library revision is invalid.")?;
-        #[cfg(windows)]
-        {
-            let browser_pid = state.browser_pid.load(std::sync::atomic::Ordering::Acquire);
-            if browser_pid == 0 {
-                return Err("The WebView2 profile could not be verified.");
+    let receipt = if state.mode == HandoffMode::Probe {
+        let candidate = match (transfer_id, revision, probe_digest) {
+            ("empty", None, None) => String::from("empty"),
+            (id, Some(revision), Some(prior_digest)) => {
+                let id = Uuid::parse_str(id).map_err(|_| "The staged transfer ID is invalid.")?;
+                let revision = Uuid::parse_str(revision)
+                    .map_err(|_| "The staged library revision is invalid.")?;
+                if prior_digest.len() != 64
+                    || !prior_digest
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                {
+                    return Err("The staged library digest is invalid.");
+                }
+                format!("{id} {prior_digest} {revision}")
             }
-            format!("TAVERN_BORN_HANDOFF_V2 {transfer_id} {digest} {revision} {browser_pid}")
-        }
-        #[cfg(not(windows))]
-        return Err("The packaged migration bridge requires Windows.");
+            _ => return Err("The destination probe is invalid."),
+        };
+        let browser_pid = state.browser_pid()?;
+        format!("TAVERN_BORN_HANDOFF_PROBE_V1 {digest} {candidate} {browser_pid}")
     } else {
-        format!("TAVERN_BORN_HANDOFF_V1 {transfer_id} {digest}")
+        if transfer_id.len() != 36
+            || !transfer_id
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+        {
+            return Err("The character transfer ID is invalid.");
+        }
+        if state.mode.terminal() {
+            let revision = revision
+                .and_then(|value| Uuid::parse_str(value).ok())
+                .ok_or("The destination library revision is invalid.")?;
+            let browser_pid = state.browser_pid()?;
+            format!("TAVERN_BORN_HANDOFF_V2 {transfer_id} {digest} {revision} {browser_pid}")
+        } else {
+            format!("TAVERN_BORN_HANDOFF_V1 {transfer_id} {digest}")
+        }
     };
     {
         let mut stdout = io::stdout().lock();

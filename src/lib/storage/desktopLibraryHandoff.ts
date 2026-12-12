@@ -1,43 +1,28 @@
 import { z } from 'zod'
 import { MAX_LIBRARY_BACKUP_SIZE } from '@/lib/character/characterTransfer'
-import { libraryHandoff } from '@/lib/character/libraryHandoffProtocol'
+import {
+  libraryHandoff,
+  MAX_PACKAGED_LIBRARY_BYTES,
+  MAX_RESTAGE_REQUEST_BYTES,
+  stagedLibraryReceipt,
+} from '@/lib/character/libraryHandoffProtocol'
 import { parseCharacterData } from '@/lib/character/savedCharacterAdmission'
 import type { Character } from '@/types/character'
 import {
+  matchesStagedLibrary,
   readDesktopLibraryTransferState,
+  readExistingDesktopLibraryTransferState,
   receiveCharacterLibrary,
-  reopenDesktopLibraryTransferState,
 } from './idb-storage'
 
 const verificationRequest = z.strictObject({
   revision: z.uuid(),
   payload: z.unknown(),
 })
+const restageRequest = z.strictObject({ payload: z.unknown(), previous: verificationRequest })
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
-}
-
-function sameState(actual: unknown, expected: unknown): boolean {
-  if (Object.is(actual, expected)) return true
-  if (!actual || !expected || typeof actual !== 'object' || typeof expected !== 'object') {
-    return false
-  }
-  if (Object.getPrototypeOf(actual) !== Object.getPrototypeOf(expected)) return false
-  if (Array.isArray(actual) && Array.isArray(expected) && actual.length !== expected.length) {
-    return false
-  }
-  const keys = Object.keys(expected)
-  const saved = actual as Record<string, unknown>
-  const original = expected as Record<string, unknown>
-  return (
-    keys.length === Object.keys(saved).length &&
-    keys.every(
-      (key) =>
-        Object.getOwnPropertyDescriptor(saved, key)?.enumerable === true &&
-        sameState(saved[key], original[key]),
-    )
-  )
 }
 
 export async function inspectDesktopLibraryDestination() {
@@ -106,38 +91,71 @@ async function admitTransfer(decoded: unknown, bytes: BufferSource) {
   }
 }
 
-async function receiveDesktopLibraryHandoff(bytes: ArrayBuffer, staged: boolean) {
-  const { identity, library } = await admitTransfer(readTransfer(bytes), bytes)
-  const result = await receiveCharacterLibrary(identity, library, staged)
+function encodePayload(payload: unknown) {
+  return new TextEncoder().encode(JSON.stringify(payload))
+}
+
+async function saveTransfer(
+  transfer: Awaited<ReturnType<typeof admitTransfer>>,
+  staged: boolean,
+  previous?: Awaited<ReturnType<typeof admitTransfer>> & { revision: string },
+) {
+  const { identity, library } = transfer
+  const result = await receiveCharacterLibrary(identity, library, staged, previous)
   if (!result) {
     throw new Error('This Tauri profile already has a character library or a different transfer.')
   }
   return { id: identity.id, revision: result.revision }
 }
 
-export function stageDesktopLibraryHandoff(bytes: ArrayBuffer) {
-  return receiveDesktopLibraryHandoff(bytes, true)
+export async function stageDesktopLibraryHandoff(bytes: ArrayBuffer) {
+  const decoded = readTransfer(bytes)
+  if (!isRecord(decoded) || !('previous' in decoded)) {
+    return saveTransfer(await admitTransfer(decoded, bytes), true)
+  }
+
+  const request = restageRequest.parse(decoded)
+  const current = encodePayload(request.payload)
+  const prior = encodePayload(request.previous.payload)
+  if (
+    bytes.byteLength > MAX_RESTAGE_REQUEST_BYTES ||
+    current.byteLength > MAX_PACKAGED_LIBRARY_BYTES ||
+    prior.byteLength > MAX_PACKAGED_LIBRARY_BYTES
+  ) {
+    throw new Error('The staged replacement exceeds the bridge size limit.')
+  }
+  const previous = await admitTransfer(request.previous.payload, prior)
+  const next = await admitTransfer(request.payload, current)
+  if (previous.identity.id === next.identity.id) {
+    throw new Error('A staged replacement requires a new transfer ID.')
+  }
+  return saveTransfer(next, true, { ...previous, revision: request.previous.revision })
 }
 
 export async function importDesktopLibraryHandoff(bytes: ArrayBuffer) {
-  return (await receiveDesktopLibraryHandoff(bytes, false)).id
+  return (await saveTransfer(await admitTransfer(readTransfer(bytes), bytes), false)).id
 }
 
 export async function verifyDesktopLibraryHandoff(bytes: ArrayBuffer) {
   const request = verificationRequest.parse(readTransfer(bytes))
-  const originalBytes = new TextEncoder().encode(JSON.stringify(request.payload))
-  const { identity, library } = await admitTransfer(request.payload, originalBytes)
-  const { snapshot, receipt, revision } = await reopenDesktopLibraryTransferState()
-  if (
-    !isRecord(receipt) ||
-    receipt.staged !== true ||
-    receipt.id !== identity.id ||
-    receipt.digest !== identity.digest ||
-    receipt.revision !== request.revision ||
-    revision !== request.revision ||
-    !sameState(snapshot, { state: library, version: 0 })
-  ) {
+  const expected = await admitTransfer(request.payload, encodePayload(request.payload))
+  const saved = await readExistingDesktopLibraryTransferState()
+  if (!saved || !matchesStagedLibrary(saved, { ...expected, revision: request.revision })) {
     throw new Error('The reopened library does not match the verified transfer.')
   }
-  return { id: identity.id, revision }
+  return { id: expected.identity.id, revision: request.revision }
+}
+
+export async function probeStagedDesktopLibrary(bytes: ArrayBuffer) {
+  if (bytes.byteLength !== 2 || new TextDecoder().decode(bytes) !== '{}') {
+    throw new Error('The destination probe request is invalid.')
+  }
+  const saved = await readExistingDesktopLibraryTransferState()
+  if (!saved || Object.values(saved).every((value) => value === undefined)) return null
+
+  const { revision, receipt, snapshot } = saved
+  if (!isRecord(receipt) || receipt.staged !== true || revision !== receipt.revision || !snapshot) {
+    throw new Error('The destination does not have an untouched preliminary transfer.')
+  }
+  return stagedLibraryReceipt.parse({ id: receipt.id, digest: receipt.digest, revision })
 }

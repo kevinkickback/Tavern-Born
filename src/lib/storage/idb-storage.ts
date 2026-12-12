@@ -71,9 +71,9 @@ export async function hasStagedDesktopLibrary() {
   }
 }
 
-export async function reopenDesktopLibraryTransferState() {
+export async function readExistingDesktopLibraryTransferState() {
   const db = await openExistingLibrary()
-  if (!db) throw new Error('There is no staged Tauri library to verify.')
+  if (!db) return null
   try {
     return await readTransferState(db.transaction('keyval', 'readonly').objectStore('keyval'))
   } finally {
@@ -83,11 +83,57 @@ export async function reopenDesktopLibraryTransferState() {
 
 type LibraryHandoffIdentity = { id: string; digest: string }
 type LibraryHandoffResult = { revision: string } | null
+type TransferState = Awaited<ReturnType<typeof readTransferState>>
+type ExpectedStage = {
+  identity: LibraryHandoffIdentity
+  library: CharacterLibrary
+  revision: string
+}
+
+function sameState(
+  actual: unknown,
+  expected: unknown,
+  pairs = new WeakMap<object, object>(),
+  expectedObjects = new WeakSet<object>(),
+): boolean {
+  if (!actual || !expected || typeof actual !== 'object' || typeof expected !== 'object') {
+    return Object.is(actual, expected)
+  }
+  const paired = pairs.get(actual)
+  if (paired) return paired === expected
+  if (expectedObjects.has(expected)) return false
+  pairs.set(actual, expected)
+  expectedObjects.add(expected)
+  if (Object.getPrototypeOf(actual) !== Object.getPrototypeOf(expected)) return false
+  if (Array.isArray(actual) && Array.isArray(expected) && actual.length !== expected.length) {
+    return false
+  }
+  const keys = Object.keys(expected)
+  const saved = actual as Record<string, unknown>
+  const original = expected as Record<string, unknown>
+  return (
+    keys.length === Object.keys(saved).length &&
+    keys.every(
+      (key) =>
+        Object.getOwnPropertyDescriptor(saved, key)?.enumerable === true &&
+        sameState(saved[key], original[key], pairs, expectedObjects),
+    )
+  )
+}
+
+export function matchesStagedLibrary(saved: TransferState, expected: ExpectedStage): boolean {
+  return (
+    saved.revision === expected.revision &&
+    sameState(saved.receipt, { ...expected.identity, revision: expected.revision, staged: true }) &&
+    sameState(saved.snapshot, { state: expected.library, version: 0 })
+  )
+}
 
 export function receiveCharacterLibrary(
   identity: LibraryHandoffIdentity,
   library: CharacterLibrary,
   staged: boolean,
+  previous?: ExpectedStage,
 ): Promise<LibraryHandoffResult> {
   return characterLibraryStore('readonly', async (currentStore) => {
     const transaction = currentStore.transaction.db.transaction(currentStore.name, 'readwrite', {
@@ -95,6 +141,7 @@ export function receiveCharacterLibrary(
     })
     const store = transaction.objectStore(currentStore.name)
     const libraryKey = store.getKey(CHARACTER_LIBRARY_KEY)
+    const snapshot = staged ? store.get(CHARACTER_LIBRARY_KEY) : undefined
     const revisionKey = store.getKey(CHARACTER_LIBRARY_REVISION_KEY)
     const revision = store.get(CHARACTER_LIBRARY_REVISION_KEY)
     const receipt = store.get(HANDOFF_RECEIPT_KEY)
@@ -105,6 +152,7 @@ export function receiveCharacterLibrary(
       const value = receipt.result as
         | (LibraryHandoffIdentity & { revision: string; staged?: true })
         | undefined
+      const saved = { snapshot: snapshot?.result, revision: revision.result, receipt: value }
       if (
         libraryKey.result !== undefined &&
         value?.id === identity.id &&
@@ -112,11 +160,14 @@ export function receiveCharacterLibrary(
         value.staged === (staged ? true : undefined) &&
         typeof value.revision === 'string' &&
         value.revision !== '' &&
-        value.revision === revision.result
+        value.revision === revision.result &&
+        (!staged || matchesStagedLibrary(saved, { identity, library, revision: value.revision }))
       ) {
         result = { revision: value.revision }
       } else if (
-        [libraryKey, revisionKey, receiptKey].every((request) => request.result === undefined)
+        previous
+          ? staged && matchesStagedLibrary(saved, previous)
+          : [libraryKey, revisionKey, receiptKey].every((request) => request.result === undefined)
       ) {
         const newRevision = crypto.randomUUID()
         putCharacterLibrary(store, { state: library, version: 0 }, newRevision)
