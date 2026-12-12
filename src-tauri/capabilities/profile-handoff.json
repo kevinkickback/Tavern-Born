@@ -4,6 +4,8 @@
   "permissions": [
     "allow-read-profile-handoff",
     "allow-finish-profile-handoff",
+    "allow-profile-handoff-mode",
+    "allow-abort-profile-handoff",
     "allow-inspect-electron-profile"
   ]
 }

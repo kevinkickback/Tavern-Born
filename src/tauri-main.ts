@@ -33,11 +33,30 @@ function offerStartupAction(heading: string, instruction: string, label: string)
 
 async function canOpenWithoutTransfer(): Promise<boolean> {
   const legacy = await invoke('inspect_electron_profile').catch(() => 'uncertain')
-  if (legacy === 'absent') return true
+  if (legacy === 'unsupported') return true
+  if (legacy === 'absent') {
+    const { hasStagedDesktopLibrary } = await import('./lib/storage/idb-storage')
+    const staged = await hasStagedDesktopLibrary().catch(() => 'unreadable')
+    if (staged === false) return true
+    if (staged === 'unreadable') {
+      return offerStartupAction(
+        'Tauri library could not be checked',
+        'Tauri could not check whether this library was staged for transfer. You can open it separately to review or back it up.',
+        'Open Tauri library',
+      )
+    }
+  }
 
   const { inspectDesktopLibraryDestination } = await import('./lib/storage/desktopLibraryHandoff')
   const destination = await inspectDesktopLibraryDestination().catch(() => 'uncertain')
   if (destination === 'transferred') return true
+  if (destination === 'staged') {
+    return offerStartupAction(
+      'Tauri library staged for transfer',
+      'Keep the Electron version installed. You can open the staged Tauri library separately to review or back it up.',
+      'Open Tauri library',
+    )
+  }
   if (destination === 'existing') {
     return offerStartupAction(
       'Tauri library already exists',
@@ -65,13 +84,25 @@ async function startTauri() {
     if (!(bytes instanceof ArrayBuffer))
       throw new Error('The character transfer response is invalid.')
     if (bytes.byteLength) {
-      const { importDesktopLibraryHandoff } = await import('./lib/storage/desktopLibraryHandoff')
-      const transferId = await importDesktopLibraryHandoff(bytes)
-      await invoke('finish_profile_handoff', { transferId })
+      const mode = await invoke('profile_handoff_mode')
+      const library = await import('./lib/storage/desktopLibraryHandoff')
+      if (mode === 'open') {
+        const transferId = await library.importDesktopLibraryHandoff(bytes)
+        await invoke('finish_profile_handoff', { transferId })
+      } else {
+        if (mode !== 'stage' && mode !== 'verify') throw new Error('Unexpected transfer mode.')
+        const { id, revision } =
+          mode === 'verify'
+            ? await library.verifyDesktopLibraryHandoff(bytes)
+            : await library.stageDesktopLibraryHandoff(bytes)
+        await invoke('finish_profile_handoff', { transferId: id, revision })
+        return
+      }
     } else if (!(await canOpenWithoutTransfer())) {
       return
     }
   } catch {
+    void invoke('abort_profile_handoff').catch(() => undefined)
     pauseStartup(
       'Character transfer paused',
       'Close this window and retry the transfer from Electron.',

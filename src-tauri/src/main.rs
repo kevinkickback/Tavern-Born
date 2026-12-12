@@ -14,7 +14,10 @@ use local_catalog::{
     approve_local_catalog, begin_local_catalog, discard_local_catalog, end_local_catalog,
     pick_local_catalog, read_local_catalog, verify_local_catalog, LocalCatalog,
 };
-use profile_handoff::{finish_profile_handoff, read_profile_handoff, ProfileHandoff};
+use profile_handoff::{
+    abort_profile_handoff, finish_profile_handoff, profile_handoff_mode, read_profile_handoff,
+    ProfileHandoff,
+};
 use tauri::{
     webview::{NewWindowResponse, PageLoadEvent},
     Manager, Url, WebviewUrl, WebviewWindowBuilder,
@@ -30,6 +33,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             read_profile_handoff,
             finish_profile_handoff,
+            profile_handoff_mode,
+            abort_profile_handoff,
             inspect_electron_profile,
             included_srd_manifest,
             read_included_srd,
@@ -47,6 +52,8 @@ fn main() {
             resolve_window_close
         ])
         .setup(|app| {
+            #[cfg(windows)]
+            profile_handoff::reserve_default_profile(app.handle())?;
             app.manage(LocalCatalog::new(
                 app.path()
                     .app_local_data_dir()?
@@ -67,6 +74,7 @@ fn main() {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Tavern Born (Tauri Preview)")
                 .inner_size(1280.0, 800.0)
+                .visible(!app.state::<ProfileHandoff>().mode.terminal())
                 .on_navigation(move |url| {
                     url.scheme() == app_url.scheme()
                         && url.host_str() == app_url.host_str()

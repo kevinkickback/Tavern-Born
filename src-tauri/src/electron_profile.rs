@@ -4,29 +4,37 @@ use tauri::AppHandle;
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ElectronProfile {
+    #[cfg(windows)]
     Absent,
     #[cfg(windows)]
     Found,
     #[cfg(windows)]
     Uncertain,
+    #[cfg(not(windows))]
+    Unsupported,
 }
 
 #[tauri::command]
 pub async fn inspect_electron_profile(app: AppHandle) -> ElectronProfile {
     #[cfg(windows)]
-    if !tauri::is_dev() {
+    {
         use tauri::Manager;
-        return tauri::async_runtime::spawn_blocking(move || {
+        if tauri::is_dev() {
+            return ElectronProfile::Absent;
+        }
+        tauri::async_runtime::spawn_blocking(move || {
             app.path()
                 .data_dir()
                 .map_or(ElectronProfile::Uncertain, |path| windows::inspect(&path))
         })
         .await
-        .unwrap_or(ElectronProfile::Uncertain);
+        .unwrap_or(ElectronProfile::Uncertain)
     }
     #[cfg(not(windows))]
-    let _ = app;
-    ElectronProfile::Absent
+    {
+        let _ = app;
+        ElectronProfile::Unsupported
+    }
 }
 
 #[cfg(windows)]

@@ -12,7 +12,8 @@ import {
   rmdir,
   unlink,
 } from 'node:fs/promises'
-import { extname, isAbsolute, join } from 'node:path'
+import { extname, isAbsolute, join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { WebContents } from 'electron'
 import { z } from 'zod'
 import {
@@ -28,6 +29,7 @@ const RECEIPT_TIMEOUT_MS = 60_000
 const SNAPSHOT_TIMEOUT_MS = 15_000
 const MAX_RECEIPT_BYTES = 256
 const SNAPSHOT_WORLD = 1001
+export const BUNDLED_RECEIVER_FILENAME = 'tavern-born-tauri-preview.exe'
 
 interface HandoffPreviewTarget {
   executable: string
@@ -75,7 +77,7 @@ async function privateDirectory(path: string): Promise<string> {
   await mkdir(path, { recursive: true, mode: 0o700 })
   const resolved = await realpath(path)
   if (resolved.toLowerCase() !== path.toLowerCase()) {
-    throw new Error('The preview directory must be inside the selected profile.')
+    throw new Error('The migration directory must be local and must not be redirected.')
   }
   return resolved
 }
@@ -158,6 +160,51 @@ async function saveBackup(directory: string, snapshot: z.infer<typeof sourceSnap
   return payload
 }
 
+async function captureSource(renderer: WebContents, expectedUrl: string) {
+  const checkOrigin = () => {
+    if (renderer.isDestroyed()) throw new Error('The Electron source is unavailable.')
+    const current = new URL(renderer.mainFrame.url)
+    current.hash = ''
+    if (current.href !== expectedUrl) throw new Error('The transfer needs the bundled renderer.')
+  }
+  checkOrigin()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error('The Electron source could not be read in time.')),
+        SNAPSHOT_TIMEOUT_MS,
+      )
+    })
+    const snapshot: unknown = await Promise.race([
+      timeout,
+      renderer.executeJavaScriptInIsolatedWorld(SNAPSHOT_WORLD, [{ code: snapshotScript }]),
+    ])
+    checkOrigin()
+    return sourceSnapshot.parse(snapshot)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function sameSource(
+  original: z.infer<typeof sourceSnapshot>,
+  current: z.infer<typeof sourceSnapshot>,
+) {
+  return current.revision === original.revision && current.records === original.records
+}
+
+async function verifyExecutable(executable: string, sha256: string) {
+  if ((await realpath(executable)).toLowerCase() !== executable.toLowerCase()) {
+    throw new Error('The copied receiver path changed.')
+  }
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(executable)) hash.update(chunk)
+  if (hash.digest('hex') !== sha256) {
+    throw new Error('The copied Tauri executable did not match the expected SHA-256.')
+  }
+}
+
 function stopPreview(child: ChildProcess): Promise<boolean> {
   if (!child.pid || child.exitCode !== null || child.signalCode !== null)
     return Promise.resolve(true)
@@ -175,6 +222,31 @@ function stopPreview(child: ChildProcess): Promise<boolean> {
   })
 }
 
+function spawnReceiver(
+  executable: string,
+  executableDirectory: string,
+  mode: '--receive-electron-profile' | '--stage-electron-profile' | '--verify-electron-profile',
+  destination?: string,
+) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('WEBVIEW2_')),
+  )
+  return spawn(executable, [mode], {
+    cwd: executableDirectory,
+    env: destination ? { ...env, WEBVIEW2_USER_DATA_FOLDER: destination } : env,
+    stdio: ['pipe', 'pipe', 'ignore'],
+    windowsHide: true,
+    shell: false,
+  })
+}
+
+function sendFrame(child: ReturnType<typeof spawnReceiver>, payload: Buffer) {
+  const header = Buffer.alloc(4)
+  header.writeUInt32BE(payload.length)
+  child.stdin.write(header)
+  child.stdin.end(payload)
+}
+
 function sendPreview(
   executable: string,
   executableDirectory: string,
@@ -185,17 +257,12 @@ function sendPreview(
   const expected = Buffer.from(
     `TAVERN_BORN_HANDOFF_V1 ${id} ${createHash('sha256').update(payload).digest('hex')}\n`,
   )
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('WEBVIEW2_')),
+  const child = spawnReceiver(
+    executable,
+    executableDirectory,
+    '--receive-electron-profile',
+    destination,
   )
-  const child = spawn(executable, ['--receive-electron-profile'], {
-    cwd: executableDirectory,
-    env: { ...env, WEBVIEW2_USER_DATA_FOLDER: destination },
-    stdio: ['pipe', 'pipe', 'ignore'],
-    windowsHide: true,
-    shell: false,
-  })
-
   return new Promise((resolve, reject) => {
     let received = Buffer.alloc(0)
     let settled = false
@@ -229,11 +296,159 @@ function sendPreview(
       if (!received.includes(10)) return
       finish(received.equals(expected) ? undefined : 'The Tauri transfer receipt did not match.')
     })
-    const header = Buffer.alloc(4)
-    header.writeUInt32BE(payload.length)
-    child.stdin.write(header)
-    child.stdin.end(payload)
+    sendFrame(child, payload)
   })
+}
+
+function runTerminalReceiver(
+  executable: string,
+  directory: string,
+  mode: '--stage-electron-profile' | '--verify-electron-profile',
+  payload: Buffer,
+  id: string,
+): Promise<{ revision: string; browserPid: number }> {
+  const child = spawnReceiver(executable, directory, mode)
+  const prefix = `TAVERN_BORN_HANDOFF_V2 ${id} ${createHash('sha256').update(payload).digest('hex')} `
+  return new Promise((resolve, reject) => {
+    let received = Buffer.alloc(0)
+    let settled = false
+    const timer = setTimeout(
+      () => fail('The packaged Tauri receiver did not finish in time.'),
+      RECEIPT_TIMEOUT_MS,
+    )
+    function fail(message: string) {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      void stopPreview(child).then(() => reject(new Error(message)), reject)
+    }
+    child.on('error', () => fail('The packaged Tauri receiver could not be launched.'))
+    child.stdin.on('error', () => fail('The bridge could not send the transfer.'))
+    child.stdout.on('error', () => fail('The bridge could not read the receipt.'))
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (settled) return
+      if (received.length + chunk.length > MAX_RECEIPT_BYTES) {
+        fail('The bridge receipt exceeded its size limit.')
+        return
+      }
+      received = Buffer.concat([received, chunk])
+    })
+    child.once('close', (code, signal) => {
+      if (settled) return
+      const text = received.toString('utf8')
+      const [revision, processId] = text.slice(prefix.length, -1).split(' ')
+      const browserPid = Number(processId)
+      if (
+        code !== 0 ||
+        signal ||
+        text !== `${prefix}${revision} ${browserPid}\n` ||
+        !Number.isInteger(browserPid) ||
+        browserPid < 1 ||
+        browserPid > 0x7fffffff ||
+        !z.uuid().safeParse(revision).success
+      ) {
+        fail('The packaged Tauri receiver did not verify the library.')
+        return
+      }
+      settled = true
+      clearTimeout(timer)
+      resolve({ revision, browserPid })
+    })
+    sendFrame(child, payload)
+  })
+}
+
+async function waitForBrowserExit(pid: number) {
+  const deadline = Date.now() + 12_000
+  while (Date.now() < deadline) {
+    try {
+      // Signal zero only checks whether the stage's reported browser process still exists.
+      process.kill(pid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return
+      throw error
+    }
+    await delay(120)
+  }
+  throw new Error('Close other Tauri windows before retrying the library transfer.')
+}
+
+export async function stagePackagedHandoff(
+  bundledExecutable: string,
+  sha256: string,
+  sourceProfile: string,
+  userHome: string,
+  renderer: WebContents,
+  expectedUrl: string,
+): Promise<void> {
+  const [home, profile] = await Promise.all([realpath(userHome), realpath(sourceProfile)])
+  const homeKey = home.toLowerCase()
+  const profileKey = profile.toLowerCase()
+  if (
+    home.startsWith('\\') ||
+    homeKey !== resolve(userHome).toLowerCase() ||
+    !isAbsolute(sourceProfile) ||
+    profileKey !== resolve(sourceProfile).toLowerCase() ||
+    profileKey === homeKey ||
+    !isPathWithinRoot(homeKey, profileKey)
+  ) {
+    throw new Error('The Windows bridge requires a local Electron profile inside your user folder.')
+  }
+  // The copy inherits the current user's local application data permissions.
+  const local = join(home, 'AppData', 'Local')
+  if ((await realpath(local)).toLowerCase() !== local.toLowerCase()) {
+    throw new Error('The Windows bridge requires a local, non-redirected application data folder.')
+  }
+  const snapshot = await captureSource(renderer, expectedUrl)
+  const directory = await privateDirectory(join(profile, 'tauri-migration'))
+  const receiverDirectory = await mkdtemp(join(local, 'tavern-born-migration-'))
+  const executable = join(receiverDirectory, BUNDLED_RECEIVER_FILENAME)
+  try {
+    await copyFile(bundledExecutable, executable, constants.COPYFILE_EXCL)
+    await verifyExecutable(executable, sha256)
+    const backup = await saveBackup(directory, snapshot)
+    const payload = Buffer.from(JSON.stringify(backup))
+    if (payload.length > MAX_PREVIEW_BYTES) throw new Error('The library exceeds the bridge limit.')
+    if (!sameSource(snapshot, await captureSource(renderer, expectedUrl))) {
+      throw new Error('The Electron library changed before staging.')
+    }
+
+    const staged = await runTerminalReceiver(
+      executable,
+      receiverDirectory,
+      '--stage-electron-profile',
+      payload,
+      backup.id,
+    )
+    await waitForBrowserExit(staged.browserPid)
+    const request = Buffer.from(JSON.stringify({ revision: staged.revision, payload: backup }))
+    await verifyExecutable(executable, sha256)
+    const reopened = await runTerminalReceiver(
+      executable,
+      receiverDirectory,
+      '--verify-electron-profile',
+      request,
+      backup.id,
+    )
+    await waitForBrowserExit(reopened.browserPid)
+    if (
+      reopened.revision !== staged.revision ||
+      !sameSource(snapshot, await captureSource(renderer, expectedUrl))
+    ) {
+      throw new Error('The source or destination library changed during verification.')
+    }
+    const written = await readBackup(join(directory, 'library-backup.json'))
+    if (
+      !written?.equals(
+        Buffer.from(JSON.stringify({ revision: snapshot.revision, payload: backup })),
+      )
+    ) {
+      throw new Error('The retained Electron backup was changed.')
+    }
+  } finally {
+    await unlink(executable).catch(() => undefined)
+    await rmdir(receiverDirectory).catch(() => undefined)
+  }
 }
 
 export async function runHandoffPreview(
@@ -241,40 +456,12 @@ export async function runHandoffPreview(
   renderer: WebContents,
   expectedUrl: string,
 ): Promise<{ pid: number | undefined; closed: Promise<void> }> {
-  function assertSourceAvailable() {
-    if (renderer.isDestroyed()) {
-      throw new Error('The Electron source is unavailable.')
-    }
-    const current = new URL(renderer.mainFrame.url)
-    current.hash = ''
-    if (current.href !== expectedUrl) throw new Error('The preview needs the bundled renderer.')
-  }
-  async function capture() {
-    assertSourceAvailable()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    try {
-      const timeout = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(
-          () => reject(new Error('The Electron source could not be read in time.')),
-          SNAPSHOT_TIMEOUT_MS,
-        )
-      })
-      const snapshot: unknown = await Promise.race([
-        timeout,
-        renderer.executeJavaScriptInIsolatedWorld(SNAPSHOT_WORLD, [{ code: snapshotScript }]),
-      ])
-      assertSourceAvailable()
-      return sourceSnapshot.parse(snapshot)
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-
+  const capture = () => captureSource(renderer, expectedUrl)
   const snapshot = await capture()
   const directory = await privateDirectory(join(target.sourceProfile, 'tauri-handoff-preview'))
   const destination = await privateDirectory(join(directory, 'webview-profile'))
   const executableDirectory = await mkdtemp(join(directory, 'receiver-'))
-  const executable = join(executableDirectory, 'tavern-born-tauri-preview.exe')
+  const executable = join(executableDirectory, BUNDLED_RECEIVER_FILENAME)
   const cleanup = async () => {
     await unlink(executable).catch(() => undefined)
     await rmdir(executableDirectory).catch(() => undefined)
@@ -282,18 +469,13 @@ export async function runHandoffPreview(
   let child: ChildProcess | undefined
   try {
     await copyFile(target.executable, executable, constants.COPYFILE_EXCL)
-    const hash = createHash('sha256')
-    for await (const chunk of createReadStream(executable)) hash.update(chunk)
-    if (hash.digest('hex') !== target.sha256) {
-      throw new Error('The copied Tauri executable did not match the expected SHA-256.')
-    }
+    await verifyExecutable(executable, target.sha256)
     const backup = await saveBackup(directory, snapshot)
     const payload = Buffer.from(JSON.stringify(backup))
     if (payload.length > MAX_PREVIEW_BYTES) {
       throw new Error('The saved library exceeds the preview size limit.')
     }
-    const unchanged = (current: z.infer<typeof sourceSnapshot>) =>
-      current.revision === snapshot.revision && current.records === snapshot.records
+    const unchanged = (current: z.infer<typeof sourceSnapshot>) => sameSource(snapshot, current)
     if (!unchanged(await capture())) {
       throw new Error('The Electron library changed before launch. The backup was retained.')
     }

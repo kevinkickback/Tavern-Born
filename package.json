@@ -45,6 +45,7 @@
     "test:progression": "npm test -- tests/unit/characterProgressionMatrix.test.ts",
     "test:journeys:standard": "vitest run --config config/vitest.standard-journeys.ts",
     "test:electron": "playwright test --config config/playwright.electron.ts",
+    "package:windows-bridge": "node scripts/package-windows-bridge.mjs",
     "dist": "npm run build && npm run check:bundle -- --require-srd && electron-builder"
   },
   "dependencies": {

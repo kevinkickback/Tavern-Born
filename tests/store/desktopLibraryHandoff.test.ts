@@ -7,8 +7,10 @@ import {
 import {
   importDesktopLibraryHandoff,
   inspectDesktopLibraryDestination,
+  stageDesktopLibraryHandoff,
+  verifyDesktopLibraryHandoff,
 } from '@/lib/storage/desktopLibraryHandoff'
-import { characterLibraryStorage } from '@/lib/storage/idb-storage'
+import { characterLibraryStorage, hasStagedDesktopLibrary } from '@/lib/storage/idb-storage'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 vi.unmock('@/lib/storage/idb-storage')
@@ -51,6 +53,7 @@ test('preserves opaque identities and recovery originals across an exact replay'
   const bytes = transfer(characters, recovery, transferId)
   await importDesktopLibraryHandoff(bytes)
   expect(await inspectDesktopLibraryDestination()).toBe('transferred')
+  expect(await hasStagedDesktopLibrary()).toBe(false)
   const original = await getMany(libraryKeys)
   await importDesktopLibraryHandoff(bytes.slice(0))
 
@@ -86,6 +89,28 @@ test('refuses to replay a receipt after the library was removed', async () => {
   expect(await inspectDesktopLibraryDestination()).toBe('uncertain')
   await expect(importDesktopLibraryHandoff(bytes)).rejects.toThrow('already has')
   expect((await getMany(libraryKeys))[0]).toBeUndefined()
+})
+
+test('cold verification rejects changed stored rows even when the receipt and revision still match', async () => {
+  const bytes = transfer([makeCharacterFixture({ id: 'verified' })], [{ original: 'keep intact' }])
+  const staged = await stageDesktopLibraryHandoff(bytes)
+  const payload = JSON.parse(new TextDecoder().decode(bytes))
+  const request = encodeText(JSON.stringify({ revision: staged.revision, payload }))
+  const initial = await getMany(libraryKeys)
+
+  expect(await hasStagedDesktopLibrary()).toBe(true)
+  expect(await inspectDesktopLibraryDestination()).toBe('staged')
+  await expect(importDesktopLibraryHandoff(bytes)).rejects.toThrow('already has')
+  expect(await verifyDesktopLibraryHandoff(request)).toEqual(staged)
+  expect(await inspectDesktopLibraryDestination()).toBe('staged')
+  expect(await getMany(libraryKeys)).toEqual(initial)
+
+  const { snapshot } = await characterLibraryStorage.read()
+  Object.assign(snapshot?.state.unsupportedCharacters ?? [], { extra: 'unverified data' })
+  await set(CHARACTER_LIBRARY_KEY, snapshot)
+  const changed = await getMany(libraryKeys)
+  await expect(verifyDesktopLibraryHandoff(request)).rejects.toThrow('does not match')
+  expect(await getMany(libraryKeys)).toEqual(changed)
 })
 
 test('identifies an independent destination without marking it transferred or changing storage', async () => {

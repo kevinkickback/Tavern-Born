@@ -51,6 +51,8 @@ import {
   MIN_WIDTH,
 } from './windowState'
 
+declare const __TAVERN_BORN_BRIDGE_SHA256__: string | null
+
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 const RENDERER_ROOT_URL = rendererRootFileUrl(join(__dirname, '../dist') + sep)
@@ -668,6 +670,29 @@ async function initializeDesktop(): Promise<void> {
   if (!installing) await openDesktop()
 }
 
+async function createHandoffSource() {
+  // Open the bundled origin in the same profile without mounting the renderer or preload.
+  const source = new BrowserWindow({
+    show: false,
+    webPreferences: { sandbox: true, contextIsolation: true, devTools: false },
+  })
+  const renderer = source.webContents
+  const entry = rendererRootFileUrl(RENDERER_ENTRY)
+  renderer.session.webRequest.onBeforeRequest((request, respond) => {
+    respond({ cancel: request.resourceType !== 'mainFrame' || request.url !== entry })
+  })
+  renderer.session.webRequest.onHeadersReceived((request, respond) => {
+    respond({
+      responseHeaders: {
+        ...request.responseHeaders,
+        'Content-Security-Policy': ["default-src 'none'"],
+      },
+    })
+  })
+  await source.loadFile(RENDERER_ENTRY)
+  return { source, entry }
+}
+
 async function startHandoffPreview(): Promise<void> {
   let exitCode = 1
   try {
@@ -681,31 +706,48 @@ async function startHandoffPreview(): Promise<void> {
       app.getPath('userData'),
       app.getPath('appData'),
     )
-    // Open the regular file origin in the same session without booting the application or preload.
-    const source = new BrowserWindow({
-      show: false,
-      webPreferences: { sandbox: true, contextIsolation: true, devTools: false },
-    })
-    const renderer = source.webContents
-    const entry = rendererRootFileUrl(RENDERER_ENTRY)
-    renderer.session.webRequest.onBeforeRequest((request, respond) => {
-      respond({ cancel: request.resourceType !== 'mainFrame' || request.url !== entry })
-    })
-    renderer.session.webRequest.onHeadersReceived((request, respond) => {
-      respond({
-        responseHeaders: {
-          ...request.responseHeaders,
-          'Content-Security-Policy': ["default-src 'none'"],
-        },
-      })
-    })
-    await source.loadFile(RENDERER_ENTRY)
-    const preview = await runHandoffPreview(target, renderer, entry)
-    console.info('Tavern Born handoff preview confirmed. Receiver process:', preview.pid)
-    await preview.closed
+    const { source, entry } = await createHandoffSource()
+    try {
+      const preview = await runHandoffPreview(target, source.webContents, entry)
+      console.info('Tavern Born handoff preview confirmed. Receiver process:', preview.pid)
+      await preview.closed
+    } finally {
+      source.destroy()
+    }
     exitCode = 0
   } catch (error) {
     console.warn('Tavern Born handoff preview paused.', error)
+  } finally {
+    app.exit(exitCode)
+  }
+}
+
+async function startPackagedHandoff(): Promise<void> {
+  let exitCode = 1
+  try {
+    if (!app.isPackaged || process.platform !== 'win32' || !__TAVERN_BORN_BRIDGE_SHA256__) {
+      throw new Error('This build does not include the Windows migration bridge.')
+    }
+    const { BUNDLED_RECEIVER_FILENAME, stagePackagedHandoff } = await import(
+      './profileHandoffPreview'
+    )
+    const { source, entry } = await createHandoffSource()
+    try {
+      await stagePackagedHandoff(
+        join(process.resourcesPath, 'tauri-migration', BUNDLED_RECEIVER_FILENAME),
+        __TAVERN_BORN_BRIDGE_SHA256__,
+        app.getPath('userData'),
+        app.getPath('home'),
+        source.webContents,
+        entry,
+      )
+    } finally {
+      source.destroy()
+    }
+    console.info('The packaged bridge staged and verified the library.')
+    exitCode = 0
+  } catch (error) {
+    console.warn('The packaged migration bridge paused.', error)
   } finally {
     app.exit(exitCode)
   }
@@ -735,11 +777,14 @@ function configureWebContents(contents: Electron.WebContents): void {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
 }
 
+const stagingTauri = app.commandLine.hasSwitch('stage-tauri-migration')
 if (app.requestSingleInstanceLock()) {
   // Vite's immutable optimized chunks can outlive their renderer imports in Electron's disk cache.
   if (isDev) app.commandLine.appendSwitch('disable-http-cache')
 
-  if (
+  if (stagingTauri) {
+    app.on('ready', startPackagedHandoff)
+  } else if (
     process.platform === 'win32' &&
     !app.isPackaged &&
     !isDev &&
@@ -779,5 +824,5 @@ if (app.requestSingleInstanceLock()) {
   })
   app.on('web-contents-created', (_event, contents) => configureWebContents(contents))
 } else {
-  app.exit(0)
+  app.exit(stagingTauri ? 1 : 0)
 }

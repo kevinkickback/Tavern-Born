@@ -6,13 +6,33 @@ use std::{
     time::Duration,
 };
 
+use serde::Serialize;
 use sha2::{Digest, Sha256};
-use tauri::{ipc::Response, State, WebviewWindow};
+use tauri::{ipc::Response, Manager, State, WebviewWindow};
+use uuid::Uuid;
 
-const RECEIVE_FLAG: &str = "--receive-electron-profile";
+#[cfg(windows)]
+struct ProfileLease {
+    _file: std::fs::File,
+}
+
 // Keep this frame limit in step with the existing library backup/import limit.
 const MAX_PAYLOAD_BYTES: u32 = 250 * 1024 * 1024;
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HandoffMode {
+    Open,
+    Stage,
+    Verify,
+}
+
+impl HandoffMode {
+    pub fn terminal(self) -> bool {
+        !matches!(self, Self::Open)
+    }
+}
 
 enum Handoff {
     Idle,
@@ -21,12 +41,59 @@ enum Handoff {
     Failed(&'static str),
 }
 
-pub struct ProfileHandoff(Mutex<Handoff>);
+pub struct ProfileHandoff {
+    pub mode: HandoffMode,
+    handoff: Mutex<Handoff>,
+    #[cfg(windows)]
+    browser_pid: std::sync::atomic::AtomicU32,
+}
+
+#[cfg(windows)]
+fn uses_separate_browser_profile(profile: &std::path::Path) -> bool {
+    std::env::var_os("WEBVIEW2_USER_DATA_FOLDER")
+        .filter(|path| std::path::Path::new(path).is_absolute())
+        .and_then(|path| dunce::canonicalize(path).ok())
+        .is_some_and(|overridden| {
+            let expected = dunce::canonicalize(profile).unwrap_or_else(|_| profile.to_path_buf());
+            !expected
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&overridden.to_string_lossy())
+        })
+}
+
+#[cfg(windows)]
+pub fn reserve_default_profile(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let profile = app.path().app_local_data_dir()?;
+    if !app.state::<ProfileHandoff>().mode.terminal() && uses_separate_browser_profile(&profile) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&profile)?;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(profile.join(".tavern-born-profile.lock"))?;
+    file.try_lock().map_err(std::io::Error::from)?;
+    app.manage(ProfileLease { _file: file });
+    Ok(())
+}
 
 impl ProfileHandoff {
     pub fn from_launch() -> Self {
-        let requested = std::env::args_os().skip(1).any(|arg| arg == RECEIVE_FLAG);
-        let handoff = if !requested {
+        let mut request = std::env::args_os()
+            .skip(1)
+            .filter_map(|arg| match arg.to_str()? {
+                "--receive-electron-profile" => Some(HandoffMode::Open),
+                "--stage-electron-profile" => Some(HandoffMode::Stage),
+                "--verify-electron-profile" => Some(HandoffMode::Verify),
+                _ => None,
+            });
+        let requested = request.next();
+        let mode = requested.unwrap_or(HandoffMode::Open);
+        let handoff = if request.next().is_some() {
+            Handoff::Failed("Pass only one character transfer mode.")
+        } else if requested.is_none() {
             Handoff::Idle
         } else if tauri::is_dev() {
             Handoff::Failed("A character transfer requires the embedded Tauri app.")
@@ -47,7 +114,12 @@ impl ProfileHandoff {
                 Err(_) => Handoff::Failed("The character transfer did not arrive in time."),
             }
         };
-        Self(Mutex::new(handoff))
+        Self {
+            mode,
+            handoff: Mutex::new(handoff),
+            #[cfg(windows)]
+            browser_pid: std::sync::atomic::AtomicU32::new(0),
+        }
     }
 }
 
@@ -73,16 +145,72 @@ fn read_frame(mut input: impl Read) -> Result<Vec<u8>, &'static str> {
     Ok(bytes)
 }
 
+#[cfg(windows)]
+async fn verify_browser_profile(window: &WebviewWindow) -> Result<u32, &'static str> {
+    use webview2_com::{take_pwstr, Microsoft::Web::WebView2::Win32::ICoreWebView2Environment7};
+    use windows_core::{Interface, PWSTR};
+
+    const CHECK_FAILED: &str = "The WebView2 profile could not be verified.";
+    let expected = window
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| CHECK_FAILED)?;
+    let (send, receive) = mpsc::sync_channel(1);
+    window
+        .with_webview(move |webview| {
+            // The WebView2 COM interfaces must be queried on the webview thread.
+            let profile = unsafe {
+                (|| {
+                    let environment = webview.environment().cast::<ICoreWebView2Environment7>()?;
+                    let mut folder = PWSTR::null();
+                    environment.UserDataFolder(&mut folder)?;
+                    let folder = take_pwstr(folder);
+                    let mut pid = 0;
+                    webview
+                        .controller()
+                        .CoreWebView2()?
+                        .BrowserProcessId(&mut pid)?;
+                    Ok::<_, windows_core::Error>((folder, pid))
+                })()
+            };
+            let _ = send.send(profile);
+        })
+        .map_err(|_| CHECK_FAILED)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (folder, pid) = receive
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|_| CHECK_FAILED)?
+            .map_err(|_| CHECK_FAILED)?;
+        let folder = dunce::canonicalize(folder).map_err(|_| CHECK_FAILED)?;
+        let expected = dunce::canonicalize(expected).map_err(|_| CHECK_FAILED)?;
+        if folder != expected || pid == 0 {
+            return Err("The receiver is using a different WebView2 profile.");
+        }
+        Ok(pid)
+    })
+    .await
+    .map_err(|_| CHECK_FAILED)?
+}
+
 #[tauri::command]
-pub fn read_profile_handoff(
+pub async fn read_profile_handoff(
     window: WebviewWindow,
     state: State<'_, ProfileHandoff>,
 ) -> Result<Response, &'static str> {
     if window.label() != "main" {
         return Err("The character transfer is restricted to the main window.");
     }
+    if state.mode.terminal() {
+        #[cfg(windows)]
+        state.browser_pid.store(
+            verify_browser_profile(&window).await?,
+            std::sync::atomic::Ordering::Release,
+        );
+        #[cfg(not(windows))]
+        return Err("The packaged migration bridge requires Windows.");
+    }
     let mut handoff = state
-        .0
+        .handoff
         .lock()
         .map_err(|_| "The character transfer is unavailable.")?;
     match &mut *handoff {
@@ -98,16 +226,29 @@ pub fn read_profile_handoff(
 }
 
 #[tauri::command]
+pub fn profile_handoff_mode(state: State<'_, ProfileHandoff>) -> HandoffMode {
+    state.mode
+}
+
+#[tauri::command]
+pub fn abort_profile_handoff(window: WebviewWindow, state: State<'_, ProfileHandoff>) {
+    if window.label() == "main" && state.mode.terminal() {
+        window.app_handle().exit(1);
+    }
+}
+
+#[tauri::command]
 pub fn finish_profile_handoff(
     window: WebviewWindow,
     state: State<'_, ProfileHandoff>,
     transfer_id: &str,
+    revision: Option<&str>,
 ) -> Result<(), &'static str> {
     if window.label() != "main" {
         return Err("The character transfer is restricted to the main window.");
     }
     let mut handoff = state
-        .0
+        .handoff
         .lock()
         .map_err(|_| "The character transfer is unavailable.")?;
     let Handoff::AwaitingReceipt(digest) = &*handoff else {
@@ -122,10 +263,33 @@ pub fn finish_profile_handoff(
     }
 
     let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    let mut stdout = io::stdout().lock();
-    writeln!(stdout, "TAVERN_BORN_HANDOFF_V1 {transfer_id} {digest}")
-        .and_then(|_| stdout.flush())
-        .map_err(|_| "The character transfer receipt could not be sent.")?;
+    let receipt = if state.mode.terminal() {
+        let revision = revision
+            .and_then(|value| Uuid::parse_str(value).ok())
+            .ok_or("The destination library revision is invalid.")?;
+        #[cfg(windows)]
+        {
+            let browser_pid = state.browser_pid.load(std::sync::atomic::Ordering::Acquire);
+            if browser_pid == 0 {
+                return Err("The WebView2 profile could not be verified.");
+            }
+            format!("TAVERN_BORN_HANDOFF_V2 {transfer_id} {digest} {revision} {browser_pid}")
+        }
+        #[cfg(not(windows))]
+        return Err("The packaged migration bridge requires Windows.");
+    } else {
+        format!("TAVERN_BORN_HANDOFF_V1 {transfer_id} {digest}")
+    };
+    {
+        let mut stdout = io::stdout().lock();
+        writeln!(stdout, "{receipt}")
+            .and_then(|_| stdout.flush())
+            .map_err(|_| "The character transfer receipt could not be sent.")?;
+    }
     *handoff = Handoff::Idle;
+    drop(handoff);
+    if state.mode.terminal() {
+        window.app_handle().exit(0);
+    }
     Ok(())
 }
