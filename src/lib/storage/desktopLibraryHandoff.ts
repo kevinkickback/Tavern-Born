@@ -1,16 +1,8 @@
-import { z } from 'zod'
 import { MAX_LIBRARY_BACKUP_SIZE } from '@/lib/character/characterTransfer'
+import { libraryHandoff } from '@/lib/character/libraryHandoffProtocol'
 import { parseCharacterData } from '@/lib/character/savedCharacterAdmission'
 import type { Character } from '@/types/character'
 import { receiveCharacterLibrary } from './idb-storage'
-
-const libraryHandoff = z.strictObject({
-  kind: z.literal('tavern-born-library-handoff'),
-  version: z.literal(1),
-  id: z.uuid(),
-  characters: z.array(z.unknown()),
-  unsupportedCharacters: z.array(z.unknown()),
-})
 
 export async function importDesktopLibraryHandoff(bytes: ArrayBuffer) {
   if (!bytes.byteLength || bytes.byteLength > MAX_LIBRARY_BACKUP_SIZE) {
@@ -47,4 +39,5 @@ export async function importDesktopLibraryHandoff(bytes: ArrayBuffer) {
   if (result === 'occupied') {
     throw new Error('This Tauri profile already has a character library or a different transfer.')
   }
+  return handoff.id
 }

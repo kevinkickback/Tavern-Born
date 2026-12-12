@@ -54,6 +54,7 @@ import {
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 const RENDERER_ROOT_URL = rendererRootFileUrl(join(__dirname, '../dist') + sep)
+const RENDERER_ENTRY = join(__dirname, '../dist/index.html')
 const WINDOWS_TITLE_BAR_BACKGROUND = '#00000000'
 
 let mainWindow: BrowserWindow | null = null
@@ -272,7 +273,7 @@ async function createWindow(): Promise<void> {
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
   } else {
-    mainWindow.loadFile(join(__dirname, '../dist/index.html'))
+    mainWindow.loadFile(RENDERER_ENTRY)
   }
 
   mainWindow.on('closed', () => {
@@ -667,6 +668,49 @@ async function initializeDesktop(): Promise<void> {
   if (!installing) await openDesktop()
 }
 
+async function startHandoffPreview(): Promise<void> {
+  let exitCode = 1
+  try {
+    const { runHandoffPreview, validateHandoffPreviewTarget } = await import(
+      './profileHandoffPreview'
+    )
+    const target = await validateHandoffPreviewTarget(
+      app.commandLine.getSwitchValue('tauri-handoff-preview'),
+      app.commandLine.getSwitchValue('tauri-handoff-sha256'),
+      app.commandLine.getSwitchValue('user-data-dir'),
+      app.getPath('userData'),
+      app.getPath('appData'),
+    )
+    // Open the regular file origin in the same session without booting the application or preload.
+    const source = new BrowserWindow({
+      show: false,
+      webPreferences: { sandbox: true, contextIsolation: true, devTools: false },
+    })
+    const renderer = source.webContents
+    const entry = rendererRootFileUrl(RENDERER_ENTRY)
+    renderer.session.webRequest.onBeforeRequest((request, respond) => {
+      respond({ cancel: request.resourceType !== 'mainFrame' || request.url !== entry })
+    })
+    renderer.session.webRequest.onHeadersReceived((request, respond) => {
+      respond({
+        responseHeaders: {
+          ...request.responseHeaders,
+          'Content-Security-Policy': ["default-src 'none'"],
+        },
+      })
+    })
+    await source.loadFile(RENDERER_ENTRY)
+    const preview = await runHandoffPreview(target, renderer, entry)
+    console.info('Tavern Born handoff preview confirmed. Receiver process:', preview.pid)
+    await preview.closed
+    exitCode = 0
+  } catch (error) {
+    console.warn('Tavern Born handoff preview paused.', error)
+  } finally {
+    app.exit(exitCode)
+  }
+}
+
 function configureWebContents(contents: Electron.WebContents): void {
   if (!isDev) {
     contents.on('before-input-event', (event, input) => {
@@ -695,13 +739,22 @@ if (app.requestSingleInstanceLock()) {
   // Vite's immutable optimized chunks can outlive their renderer imports in Electron's disk cache.
   if (isDev) app.commandLine.appendSwitch('disable-http-cache')
 
-  app.on('ready', initializeDesktop)
-  app.on('second-instance', () => {
-    void activateMainWindow()
-  })
-  app.on('activate', () => {
-    void activateMainWindow()
-  })
+  if (
+    process.platform === 'win32' &&
+    !app.isPackaged &&
+    !isDev &&
+    app.commandLine.hasSwitch('tauri-handoff-preview')
+  ) {
+    app.on('ready', startHandoffPreview)
+  } else {
+    app.on('ready', initializeDesktop)
+    app.on('second-instance', () => {
+      void activateMainWindow()
+    })
+    app.on('activate', () => {
+      void activateMainWindow()
+    })
+  }
   app.on('before-quit', (event) => {
     if (process.platform === 'darwin') macQuitEvent = event
   })

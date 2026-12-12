@@ -1,11 +1,12 @@
 use std::{
-    io::{self, IsTerminal, Read},
+    io::{self, IsTerminal, Read, Write},
     mem,
     sync::{mpsc, Mutex},
     thread,
     time::Duration,
 };
 
+use sha2::{Digest, Sha256};
 use tauri::{ipc::Response, State, WebviewWindow};
 
 const RECEIVE_FLAG: &str = "--receive-electron-profile";
@@ -16,7 +17,7 @@ const RECEIVE_TIMEOUT: Duration = Duration::from_secs(30);
 enum Handoff {
     Idle,
     Unread(Vec<u8>),
-    AwaitingReceipt,
+    AwaitingReceipt([u8; 32]),
     Failed(&'static str),
 }
 
@@ -88,10 +89,10 @@ pub fn read_profile_handoff(
         Handoff::Idle => Ok(Response::new(Vec::new())),
         Handoff::Unread(bytes) => {
             let delivered = mem::take(bytes);
-            *handoff = Handoff::AwaitingReceipt;
+            *handoff = Handoff::AwaitingReceipt(Sha256::digest(&delivered).into());
             Ok(Response::new(delivered))
         }
-        Handoff::AwaitingReceipt => Err("Restart the app from Electron to retry the transfer."),
+        Handoff::AwaitingReceipt(_) => Err("Restart the app from Electron to retry the transfer."),
         Handoff::Failed(message) => Err(*message),
     }
 }
@@ -100,6 +101,7 @@ pub fn read_profile_handoff(
 pub fn finish_profile_handoff(
     window: WebviewWindow,
     state: State<'_, ProfileHandoff>,
+    transfer_id: &str,
 ) -> Result<(), &'static str> {
     if window.label() != "main" {
         return Err("The character transfer is restricted to the main window.");
@@ -108,9 +110,22 @@ pub fn finish_profile_handoff(
         .0
         .lock()
         .map_err(|_| "The character transfer is unavailable.")?;
-    if !matches!(*handoff, Handoff::AwaitingReceipt) {
+    let Handoff::AwaitingReceipt(digest) = &*handoff else {
         return Err("There is no character transfer awaiting confirmation.");
+    };
+    if transfer_id.len() != 36
+        || !transfer_id
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+    {
+        return Err("The character transfer ID is invalid.");
     }
+
+    let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let mut stdout = io::stdout().lock();
+    writeln!(stdout, "TAVERN_BORN_HANDOFF_V1 {transfer_id} {digest}")
+        .and_then(|_| stdout.flush())
+        .map_err(|_| "The character transfer receipt could not be sent.")?;
     *handoff = Handoff::Idle;
     Ok(())
 }

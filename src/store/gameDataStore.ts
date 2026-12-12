@@ -5,6 +5,7 @@ import { CatalogCheckError, catalogWarningsForDisplay } from '@/lib/5etools/cata
 import {
   compareCatalogCandidate,
   hasCatalogWorker,
+  hasWebCatalogWorker,
   loadBundledCatalog,
   materializeCatalogCandidate,
   prepareCatalogCandidate,
@@ -392,14 +393,25 @@ export const useGameDataStore = create<GameDataState>()(
                 data,
                 contentFingerprint?.length === 64 ? contentFingerprint : undefined,
                 repairController.signal,
-              )
-              const entry = await enqueueCacheMutation(() =>
-                persistCatalogRepair(availableCache, repaired, repairController.signal),
-              )
-              if (!entry || repairController.signal.aborted) return false
-              data = entry.data
-              contentFingerprint = entry.contentFingerprint
-              set({ cacheExpectation: cacheMetadata(entry) })
+              ).catch((error: unknown) => {
+                if (!hasWebCatalogWorker()) throw error
+                // A failed Web Worker can still leave a usable, matching cache for this session.
+                return undefined
+              })
+              if (repaired) {
+                const entry = await enqueueCacheMutation(() =>
+                  persistCatalogRepair(availableCache, repaired, repairController.signal),
+                )
+                if (!entry || repairController.signal.aborted) return false
+                data = entry.data
+                contentFingerprint = entry.contentFingerprint
+                set({ cacheExpectation: cacheMetadata(entry) })
+              } else if (
+                remoteStartupPreparation !== repairController ||
+                startupRequestId !== activeLoadRequestId
+              ) {
+                return false
+              }
             } catch {
               return false
             } finally {

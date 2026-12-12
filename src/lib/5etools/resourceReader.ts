@@ -127,7 +127,8 @@ export async function readRemoteResourceBytes(response: Response): Promise<Array
     buffer.resize(offset + chunk.byteLength)
     bytes.set(chunk, offset)
   })
-  return buffer
+  // The Web Worker receives a transferable buffer that TextDecoder can consume.
+  return buffer.transferToFixedLength?.() ?? buffer.slice(0)
 }
 
 async function parseRemoteResponse(response: Response, url: string): Promise<unknown> {

@@ -40,7 +40,7 @@ describe('5etools resource readers', () => {
     )
   })
 
-  test('preserves the complete response at the 50 MiB limit', async () => {
+  test('preserves the complete response in a fixed-length buffer at the 50 MiB limit', async () => {
     const chunk = new Uint8Array(1024 * 1024)
     chunk[0] = 17
     chunk[chunk.length - 1] = 23
@@ -53,7 +53,9 @@ describe('5etools resource readers', () => {
         },
       }),
     )
-    const bytes = new Uint8Array(await readRemoteResourceBytes(response))
+    const buffer = await readRemoteResourceBytes(response)
+    expect(buffer.resizable).toBe(false)
+    const bytes = new Uint8Array(buffer)
     expect(bytes.byteLength).toBe(50 * 1024 * 1024)
     expect(bytes[0]).toBe(17)
     expect(bytes[bytes.length - 1]).toBe(23)

@@ -7,8 +7,8 @@ async function startTauri() {
       throw new Error('The character transfer response is invalid.')
     if (bytes.byteLength) {
       const { importDesktopLibraryHandoff } = await import('./lib/storage/desktopLibraryHandoff')
-      await importDesktopLibraryHandoff(bytes)
-      await invoke('finish_profile_handoff')
+      const transferId = await importDesktopLibraryHandoff(bytes)
+      await invoke('finish_profile_handoff', { transferId })
     }
   } catch {
     const overlay = document.getElementById('tb-pre-loader')
@@ -21,6 +21,8 @@ async function startTauri() {
     return
   }
 
+  const { installWebCatalogWorker } = await import('./lib/5etools/catalogWebTransport')
+  installWebCatalogWorker()
   // Importing the renderer starts the character store's hydration.
   await import('./main')
 }
