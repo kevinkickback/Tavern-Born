@@ -1,47 +1,35 @@
-use crate::electron_profile::{windows as profile, ElectronProfile};
-use cap_std::{ambient_authority, fs::Dir};
+use crate::{
+    electron_profile::{windows as profile, ElectronProfile},
+    windows_paths::{
+        child_dir, current_token, known_folder, metadata, open_local_dir, open_token, wide,
+        ShellApartment,
+    },
+};
 use serde::Serialize;
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     io::{self, Write},
     mem::size_of_val,
-    os::windows::{
-        ffi::{OsStrExt, OsStringExt},
-        io::{AsRawHandle, FromRawHandle, OwnedHandle},
-    },
-    path::{Component, Path, PathBuf, Prefix},
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    path::{Path, PathBuf},
     ptr::{null, null_mut},
 };
-use windows_sys::{
-    core::GUID,
-    Win32::{
-        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, HANDLE},
-        Security::{
-            GetTokenInformation, TokenElevation, TokenStatistics, TOKEN_ACCESS_MASK,
-            TOKEN_DUPLICATE, TOKEN_ELEVATION, TOKEN_IMPERSONATE, TOKEN_QUERY, TOKEN_STATISTICS,
+use windows_sys::Win32::{
+    Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS},
+    Security::{
+        GetTokenInformation, TokenElevation, TokenStatistics, TOKEN_ELEVATION, TOKEN_QUERY,
+        TOKEN_STATISTICS,
+    },
+    System::{
+        Registry::{
+            RegCloseKey, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
+            KEY_QUERY_VALUE, KEY_WOW64_64KEY, REG_OPTION_OPEN_LINK, RRF_NOEXPAND, RRF_RT_REG_SZ,
         },
-        Storage::FileSystem::{
-            GetDriveTypeW, GetFinalPathNameByHandleW, QueryDosDeviceW, VOLUME_NAME_GUID,
-        },
-        System::{
-            Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED},
-            Registry::{
-                RegCloseKey, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER,
-                HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_WOW64_64KEY, REG_OPTION_OPEN_LINK,
-                RRF_NOEXPAND, RRF_RT_REG_SZ,
-            },
-            Threading::{
-                GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
-            },
-            WindowsProgramming::DRIVE_FIXED,
-        },
-        UI::{
-            Shell::{
-                FOLDERID_RoamingAppData, SHGetKnownFolderPath, KF_FLAG_DEFAULT_PATH,
-                KF_FLAG_DONT_VERIFY,
-            },
-            WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId},
-        },
+        Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    },
+    UI::{
+        Shell::{FOLDERID_RoamingAppData, KF_FLAG_DEFAULT_PATH, KF_FLAG_DONT_VERIFY},
+        WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId},
     },
 };
 
@@ -148,10 +136,6 @@ fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
 
-fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
-    value.as_ref().encode_wide().chain([0]).collect()
-}
-
 struct RegistryKey(HKEY);
 
 impl RegistryKey {
@@ -239,99 +223,17 @@ fn validate_install(path: &Path, scope: &Scope, version: &str, command: &str) ->
         return Err(invalid());
     }
     let dir = open_local_dir(path)?;
-    let resources = profile::child_dir(&dir, "resources")?.ok_or_else(invalid)?;
+    let resources = child_dir(&dir, "resources")?.ok_or_else(invalid)?;
     for (parent, name) in [
         (&dir, "Tavern-Born.exe"),
         (&dir, UNINSTALLER),
         (&resources, "app.asar"),
     ] {
-        if !profile::metadata(parent, name)?.is_some_and(|item| item.is_file() && item.len() != 0) {
+        if !metadata(parent, name)?.is_some_and(|item| item.is_file() && item.len() != 0) {
             return Err(invalid());
         }
     }
     Ok(())
-}
-
-fn local_components(path: &Path) -> io::Result<(PathBuf, Vec<&OsStr>)> {
-    let mut components = path.components();
-    let (Some(Component::Prefix(prefix)), Some(Component::RootDir)) =
-        (components.next(), components.next())
-    else {
-        return Err(invalid());
-    };
-    let Prefix::Disk(_) = prefix.kind() else {
-        return Err(invalid());
-    };
-    let mut root = prefix.as_os_str().to_owned();
-    root.push("\\");
-    let root = PathBuf::from(root);
-    let mut rebuilt = root.clone();
-    let mut names = Vec::new();
-    for component in components {
-        let Component::Normal(name) = component else {
-            return Err(invalid());
-        };
-        let text = name.to_str().ok_or_else(invalid)?;
-        if text.ends_with(['.', ' ']) || text.chars().any(|ch| ch < ' ' || "<>:\"/|?*".contains(ch))
-        {
-            return Err(invalid());
-        }
-        rebuilt.push(name);
-        names.push(name);
-    }
-    // Reject separators or dot segments normalized away by Components.
-    if names.is_empty() || path.as_os_str() != rebuilt.as_os_str() {
-        return Err(invalid());
-    }
-    Ok((root, names))
-}
-
-fn open_local_dir(path: &Path) -> io::Result<Dir> {
-    let (root, names) = local_components(path)?;
-    let drive = wide(&root);
-    let letter = [drive[0], drive[1], 0];
-    let mut mapping = [0u16; 512];
-    if unsafe { QueryDosDeviceW(letter.as_ptr(), mapping.as_mut_ptr(), mapping.len() as u32) } == 0
-    {
-        return Err(io::Error::last_os_error());
-    }
-    let current_mapping = mapping
-        .split(|unit| *unit == 0)
-        .next()
-        .ok_or_else(invalid)?;
-    let device = String::from_utf16(current_mapping).map_err(|_| invalid())?;
-    // A DOS alias can name a subdirectory, hiding ancestors that we never walked.
-    if !device
-        .strip_prefix(r"\Device\")
-        .is_some_and(|name| !name.is_empty() && !name.contains('\\'))
-        || unsafe { GetDriveTypeW(drive.as_ptr()) } != DRIVE_FIXED
-    {
-        return Err(invalid());
-    }
-    // An ambient open is used only for the validated drive root. Walk each
-    // remaining component relative to an opened parent without following links.
-    let mut opened = Dir::open_ambient_dir(root, ambient_authority())?;
-    let mut resolved = [0u16; 50]; // \\?\Volume{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}\ plus NUL
-    let len = unsafe {
-        GetFinalPathNameByHandleW(
-            opened.as_raw_handle(),
-            resolved.as_mut_ptr(),
-            resolved.len() as u32,
-            VOLUME_NAME_GUID,
-        )
-    } as usize;
-    let name =
-        String::from_utf16(resolved.get(..len).ok_or_else(invalid)?).map_err(|_| invalid())?;
-    let guid = name
-        .strip_prefix(r"\\?\Volume{")
-        .and_then(|path| path.strip_suffix("}\\"));
-    if !guid.is_some_and(|guid| uuid::Uuid::parse_str(guid).is_ok()) {
-        return Err(invalid());
-    }
-    for name in names {
-        opened = profile::child_dir(&opened, name)?.ok_or_else(invalid)?;
-    }
-    Ok(opened)
 }
 
 fn inspect_profile(token: &OwnedHandle) -> io::Result<(PathBuf, ElectronProfile)> {
@@ -348,62 +250,6 @@ fn inspect_profile(token: &OwnedHandle) -> io::Result<(PathBuf, ElectronProfile)
     let opened = open_local_dir(&roaming)?;
     let library = profile::inspect_roaming(&opened)?;
     Ok((roaming.join(profile::ELECTRON_PROFILE), library))
-}
-
-struct ShellApartment;
-
-impl ShellApartment {
-    fn enter() -> io::Result<Self> {
-        let status = unsafe { CoInitializeEx(null_mut(), COINIT_APARTMENTTHREADED as u32) };
-        if status < 0 {
-            return Err(invalid());
-        }
-        Ok(Self)
-    }
-}
-
-impl Drop for ShellApartment {
-    fn drop(&mut self) {
-        // Both S_OK and S_FALSE must be paired with CoUninitialize on this thread.
-        unsafe { CoUninitialize() };
-    }
-}
-
-fn known_folder(token: &OwnedHandle, id: &GUID, flags: i32) -> io::Result<PathBuf> {
-    let mut value = null_mut();
-    let status =
-        unsafe { SHGetKnownFolderPath(id, flags as u32, token.as_raw_handle(), &mut value) };
-    let result = if status < 0 || value.is_null() {
-        Err(invalid())
-    } else {
-        // The API supplies a null-terminated, CoTaskMem-allocated UTF-16 string.
-        let len = (0..MAX_PATH_UNITS).find(|&index| unsafe { *value.add(index) == 0 });
-        len.filter(|&len| len != 0).map_or_else(
-            || Err(invalid()),
-            |len| {
-                let units = unsafe { std::slice::from_raw_parts(value, len) };
-                Ok(PathBuf::from(OsString::from_wide(units)))
-            },
-        )
-    };
-    unsafe { CoTaskMemFree(value.cast()) };
-    result
-}
-
-fn open_token(process: HANDLE, rights: TOKEN_ACCESS_MASK) -> io::Result<OwnedHandle> {
-    let mut token = null_mut();
-    if unsafe { OpenProcessToken(process, rights, &mut token) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(unsafe { OwnedHandle::from_raw_handle(token) })
-}
-
-fn current_token() -> io::Result<OwnedHandle> {
-    // The Known Folder API needs an impersonatable token for explicit user lookup.
-    open_token(
-        unsafe { GetCurrentProcess() },
-        TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_DUPLICATE,
-    )
 }
 
 fn desktop_user_token() -> io::Result<Option<OwnedHandle>> {

@@ -14,6 +14,8 @@ use uuid::Uuid;
 #[cfg(windows)]
 struct ProfileLease {
     _file: std::fs::File,
+    path: std::path::PathBuf,
+    cutover_root: Option<std::path::PathBuf>,
 }
 
 // Keep this frame limit in step with the existing library backup/import limit.
@@ -63,21 +65,41 @@ fn uses_separate_browser_profile(profile: &std::path::Path) -> bool {
 }
 
 #[cfg(windows)]
-pub fn reserve_default_profile(app: &tauri::AppHandle) -> tauri::Result<()> {
+pub fn reserve_default_profile(
+    app: &tauri::AppHandle,
+) -> tauri::Result<Option<std::path::PathBuf>> {
+    use crate::windows_destination;
+
     let profile = app.path().app_local_data_dir()?;
-    if !app.state::<ProfileHandoff>().mode.terminal() && uses_separate_browser_profile(&profile) {
-        return Ok(());
-    }
-    std::fs::create_dir_all(&profile)?;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(profile.join(".tavern-born-profile.lock"))?;
+    let cutover = windows_destination::is_cutover(app);
+    let file = if cutover {
+        windows_destination::open(app, &profile)?
+    } else {
+        if !app.state::<ProfileHandoff>().mode.terminal() && uses_separate_browser_profile(&profile)
+        {
+            return Ok(None);
+        }
+        std::fs::create_dir_all(&profile)?;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(profile.join(windows_destination::LEASE_NAME))?
+    };
     file.try_lock().map_err(std::io::Error::from)?;
-    app.manage(ProfileLease { _file: file });
-    Ok(())
+    // Capture the candidate's resolved identity before WebView2 is started.
+    let cutover_root = if cutover {
+        Some(dunce::canonicalize(&profile)?)
+    } else {
+        None
+    };
+    app.manage(ProfileLease {
+        _file: file,
+        path: profile.clone(),
+        cutover_root,
+    });
+    Ok(cutover.then_some(profile))
 }
 
 impl ProfileHandoff {
@@ -161,15 +183,21 @@ fn read_frame(mut input: impl Read) -> Result<Vec<u8>, &'static str> {
 }
 
 #[cfg(windows)]
-async fn verify_browser_profile(window: &WebviewWindow) -> Result<u32, &'static str> {
-    use webview2_com::{take_pwstr, Microsoft::Web::WebView2::Win32::ICoreWebView2Environment7};
-    use windows_core::{Interface, PWSTR};
+async fn verify_browser_profile(
+    window: &WebviewWindow,
+    cutover: bool,
+) -> Result<u32, &'static str> {
+    use crate::windows_destination;
+    use webview2_com::{
+        take_pwstr,
+        Microsoft::Web::WebView2::Win32::{ICoreWebView2Environment7, ICoreWebView2_13},
+    };
+    use windows_core::{Interface, BOOL, PWSTR};
 
     const CHECK_FAILED: &str = "The WebView2 profile could not be verified.";
-    let expected = window
-        .path()
-        .app_local_data_dir()
-        .map_err(|_| CHECK_FAILED)?;
+    let lease = window.try_state::<ProfileLease>().ok_or(CHECK_FAILED)?;
+    let expected = lease.path.clone();
+    let cutover_root = lease.cutover_root.clone();
     let (send, receive) = mpsc::sync_channel(1);
     window
         .with_webview(move |webview| {
@@ -180,26 +208,45 @@ async fn verify_browser_profile(window: &WebviewWindow) -> Result<u32, &'static 
                     let mut folder = PWSTR::null();
                     environment.UserDataFolder(&mut folder)?;
                     let folder = take_pwstr(folder);
+                    let browser = webview.controller().CoreWebView2()?;
                     let mut pid = 0;
-                    webview
-                        .controller()
-                        .CoreWebView2()?
-                        .BrowserProcessId(&mut pid)?;
-                    Ok::<_, windows_core::Error>((folder, pid))
+                    browser.BrowserProcessId(&mut pid)?;
+                    let subprofile = if cutover {
+                        let profile = browser.cast::<ICoreWebView2_13>()?.Profile()?;
+                        let mut private = BOOL::default();
+                        profile.IsInPrivateModeEnabled(&mut private)?;
+                        let mut path = PWSTR::null();
+                        profile.ProfilePath(&mut path)?;
+                        Some((
+                            std::path::PathBuf::from(take_pwstr(path)),
+                            private.as_bool(),
+                        ))
+                    } else {
+                        None
+                    };
+                    Ok::<_, windows_core::Error>((folder, pid, subprofile))
                 })()
             };
             let _ = send.send(profile);
         })
         .map_err(|_| CHECK_FAILED)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let (folder, pid) = receive
+        let (folder, pid, subprofile) = receive
             .recv_timeout(Duration::from_secs(5))
             .map_err(|_| CHECK_FAILED)?
             .map_err(|_| CHECK_FAILED)?;
         let folder = dunce::canonicalize(folder).map_err(|_| CHECK_FAILED)?;
-        let expected = dunce::canonicalize(expected).map_err(|_| CHECK_FAILED)?;
-        if folder != expected || pid == 0 {
+        let expected_root = match cutover_root {
+            Some(root) => root,
+            None => dunce::canonicalize(&expected).map_err(|_| CHECK_FAILED)?,
+        };
+        if folder != expected_root || pid == 0 {
             return Err("The receiver is using a different WebView2 profile.");
+        }
+        if let Some((path, private)) = subprofile {
+            if private || windows_destination::verify_default_subprofile(&expected, path).is_err() {
+                return Err("Tavern Born requires its persistent Windows browser profile.");
+            }
         }
         Ok(pid)
     })
@@ -215,13 +262,18 @@ pub async fn read_profile_handoff(
     if window.label() != "main" {
         return Err("The character transfer is restricted to the main window.");
     }
+    #[cfg(windows)]
+    {
+        let cutover = crate::windows_destination::is_cutover(window.app_handle());
+        if cutover || state.mode.terminal() {
+            state.browser_pid.store(
+                verify_browser_profile(&window, cutover).await?,
+                std::sync::atomic::Ordering::Release,
+            );
+        }
+    }
+    #[cfg(not(windows))]
     if state.mode.terminal() {
-        #[cfg(windows)]
-        state.browser_pid.store(
-            verify_browser_profile(&window).await?,
-            std::sync::atomic::Ordering::Release,
-        );
-        #[cfg(not(windows))]
         return Err("The packaged migration bridge requires Windows.");
     }
     let mut handoff = state

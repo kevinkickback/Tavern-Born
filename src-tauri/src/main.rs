@@ -8,6 +8,10 @@ mod included_srd;
 mod local_catalog;
 mod profile_handoff;
 mod window_close;
+#[cfg(windows)]
+mod windows_destination;
+#[cfg(windows)]
+mod windows_paths;
 
 use electron_profile::inspect_electron_profile;
 use file_export::{begin_export, cancel_export, write_export_chunk, FileExports};
@@ -60,7 +64,7 @@ fn main() {
         ])
         .setup(|app| {
             #[cfg(windows)]
-            profile_handoff::reserve_default_profile(app.handle())?;
+            let cutover_profile = profile_handoff::reserve_default_profile(app.handle())?;
             app.manage(LocalCatalog::new(
                 app.path()
                     .app_local_data_dir()?
@@ -78,26 +82,35 @@ fn main() {
                 Url::parse("tauri://localhost")?
             };
 
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Tavern Born (Tauri Preview)")
-                .inner_size(1280.0, 800.0)
-                .visible(!app.state::<ProfileHandoff>().mode.terminal())
-                .on_navigation(move |url| {
-                    url.scheme() == app_url.scheme()
-                        && url.host_str() == app_url.host_str()
-                        && url.port_or_known_default() == app_url.port_or_known_default()
-                        && url.username().is_empty()
-                        && url.password().is_none()
-                })
-                .on_new_window(|_, _| NewWindowResponse::Deny)
-                .on_page_load(|window, event| {
-                    if event.event() == PageLoadEvent::Started {
-                        window.state::<LocalCatalog>().reset();
-                        window.state::<FileExports>().reset();
-                        window.state::<WindowClose>().reset();
-                    }
-                })
-                .build()?;
+            let window =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                    .title("Tavern Born (Tauri Preview)")
+                    .inner_size(1280.0, 800.0)
+                    .visible(!app.state::<ProfileHandoff>().mode.terminal())
+                    .on_navigation(move |url| {
+                        url.scheme() == app_url.scheme()
+                            && url.host_str() == app_url.host_str()
+                            && url.port_or_known_default() == app_url.port_or_known_default()
+                            && url.username().is_empty()
+                            && url.password().is_none()
+                    })
+                    .on_new_window(|_, _| NewWindowResponse::Deny)
+                    .on_page_load(|window, event| {
+                        if event.event() == PageLoadEvent::Started {
+                            window.state::<LocalCatalog>().reset();
+                            window.state::<FileExports>().reset();
+                            window.state::<WindowClose>().reset();
+                        }
+                    });
+            #[cfg(windows)]
+            let window = match cutover_profile {
+                Some(profile) => window
+                    .title("Tavern Born")
+                    .data_directory(profile)
+                    .use_https_scheme(false),
+                None => window,
+            };
+            window.build()?;
             Ok(())
         })
         .on_window_event(|window, event| {

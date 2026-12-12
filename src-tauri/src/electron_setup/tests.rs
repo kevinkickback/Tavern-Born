@@ -1,4 +1,5 @@
 use super::*;
+use crate::windows_paths::local_components;
 use std::{env, fs, process::Command, slice};
 use uuid::Uuid;
 use windows_sys::Win32::System::Registry::{

@@ -23,6 +23,7 @@
     "build": "tsc -b && vite build --config config/vite.config.ts",
     "dev:tauri": "node scripts/run-tauri.mjs dev",
     "build:tauri": "node scripts/run-tauri.mjs build --no-bundle -- --locked",
+    "build:tauri:windows-candidate": "node scripts/run-tauri.mjs build --config src-tauri/tauri.windows-candidate.conf.json --no-bundle -- --locked",
     "dev:tauri:renderer": "vite --config config/vite.tauri.ts",
     "build:tauri:renderer": "tsc -b && vite build --config config/vite.tauri.ts",
     "generate:test-fixtures": "node scripts/generate-full-coverage-character-fixtures.mjs",

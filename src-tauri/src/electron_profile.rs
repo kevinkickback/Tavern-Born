@@ -40,13 +40,9 @@ pub async fn inspect_electron_profile(app: AppHandle) -> ElectronProfile {
 #[cfg(windows)]
 pub(crate) mod windows {
     use super::ElectronProfile;
-    use cap_fs_ext::DirExt;
-    use cap_std::{
-        ambient_authority,
-        fs::{Dir, Metadata, MetadataExt},
-    };
+    use crate::windows_paths::{child_dir, metadata};
+    use cap_std::{ambient_authority, fs::Dir};
     use std::{io, path::Path};
-    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
     pub(crate) const ELECTRON_PROFILE: &str = "tavern-born";
     const FILE_ORIGIN: &str = "file__0.indexeddb.leveldb";
@@ -54,34 +50,6 @@ pub(crate) mod windows {
 
     pub fn inspect(roaming: &Path) -> ElectronProfile {
         inspect_known_layout(roaming).unwrap_or(ElectronProfile::Uncertain)
-    }
-
-    fn plain(metadata: &Metadata) -> bool {
-        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
-    }
-
-    pub(crate) fn metadata(parent: &Dir, name: impl AsRef<Path>) -> io::Result<Option<Metadata>> {
-        match parent.symlink_metadata(name) {
-            Ok(info) if plain(&info) => Ok(Some(info)),
-            Ok(_) => Err(io::ErrorKind::InvalidData.into()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
-        }
-    }
-
-    pub(crate) fn child_dir(parent: &Dir, name: impl AsRef<Path>) -> io::Result<Option<Dir>> {
-        let name = name.as_ref();
-        let Some(info) = metadata(parent, name)? else {
-            return Ok(None);
-        };
-        if !info.is_dir() {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let opened = parent.open_dir_nofollow(name)?;
-        if !plain(&opened.dir_metadata()?) {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok(Some(opened))
     }
 
     fn inspect_known_layout(roaming: &Path) -> io::Result<ElectronProfile> {
