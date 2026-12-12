@@ -4,6 +4,7 @@
     "electron/main.ts!",
     "electron/catalogWorker.ts!",
     "electron/preload.ts!",
+    "src/tauri-main.ts!",
     "public/theme-init.js!",
     "src/styles/accent-colors.css!",
     "scripts/**/*.{js,mjs,ts}",

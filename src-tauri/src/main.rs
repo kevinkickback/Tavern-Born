@@ -1,9 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod profile_handoff;
+
+use profile_handoff::{finish_profile_handoff, read_profile_handoff, ProfileHandoff};
 use tauri::{webview::NewWindowResponse, Url, WebviewUrl, WebviewWindowBuilder};
 
 fn main() {
     tauri::Builder::default()
+        .manage(ProfileHandoff::from_launch())
+        .invoke_handler(tauri::generate_handler![
+            read_profile_handoff,
+            finish_profile_handoff
+        ])
         .setup(|app| {
             let app_url = if tauri::is_dev() {
                 app.config()

@@ -25,6 +25,52 @@ export function createIdbStorage<T>(options?: { allowUnreadable: boolean }): Per
 }
 
 const characterLibraryStore = createStore('keyval-store', 'keyval')
+const HANDOFF_RECEIPT_KEY = 'character-library-handoff-receipt'
+
+type LibraryHandoffIdentity = { id: string; digest: string }
+type LibraryHandoffResult = 'imported' | 'already-imported' | 'occupied'
+
+export function receiveCharacterLibrary(
+  identity: LibraryHandoffIdentity,
+  library: CharacterLibrary,
+): Promise<LibraryHandoffResult> {
+  return characterLibraryStore('readonly', async (currentStore) => {
+    const transaction = currentStore.transaction.db.transaction(currentStore.name, 'readwrite', {
+      durability: 'strict',
+    })
+    const store = transaction.objectStore(currentStore.name)
+    const libraryKey = store.getKey(CHARACTER_LIBRARY_KEY)
+    const revisionKey = store.getKey(CHARACTER_LIBRARY_REVISION_KEY)
+    const revision = store.get(CHARACTER_LIBRARY_REVISION_KEY)
+    const receipt = store.get(HANDOFF_RECEIPT_KEY)
+    const receiptKey = store.getKey(HANDOFF_RECEIPT_KEY)
+    let result: LibraryHandoffResult = 'occupied'
+
+    receiptKey.onsuccess = () => {
+      const value = receipt.result as (LibraryHandoffIdentity & { revision: string }) | undefined
+      if (
+        libraryKey.result !== undefined &&
+        value?.id === identity.id &&
+        value.digest === identity.digest &&
+        typeof value.revision === 'string' &&
+        value.revision !== '' &&
+        value.revision === revision.result
+      ) {
+        result = 'already-imported'
+      } else if (
+        [libraryKey, revisionKey, receiptKey].every((request) => request.result === undefined)
+      ) {
+        const newRevision = crypto.randomUUID()
+        putCharacterLibrary(store, { state: library, version: 0 }, newRevision)
+        store.put({ ...identity, revision: newRevision }, HANDOFF_RECEIPT_KEY)
+        result = 'imported'
+      }
+    }
+
+    await promisifyRequest(transaction)
+    return result
+  })
+}
 
 export const characterLibraryStorage = {
   read: (): Promise<{

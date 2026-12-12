@@ -5,6 +5,20 @@ const renderer = createDesktopRendererConfig()
 
 export default defineConfig({
   ...renderer,
+  plugins: [
+    ...renderer.plugins,
+    {
+      name: 'tauri-entry',
+      transformIndexHtml: {
+        order: 'pre',
+        handler: (html) => {
+          const entry = 'src="/src/main.tsx"'
+          if (!html.includes(entry)) throw new Error('The shared renderer entry was not found.')
+          return html.replace(entry, 'src="/src/tauri-main.ts"')
+        },
+      },
+    },
+  ],
   server: {
     ...renderer.server,
     host: '127.0.0.1',

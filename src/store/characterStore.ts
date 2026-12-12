@@ -3,7 +3,6 @@ import { type PersistStorage, persist } from 'zustand/middleware'
 import { resolveRaceReference } from '@/lib/5etools/entityResolvers'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { settleOnAbort } from '@/lib/abortable'
-import { MAX_CHARACTER_SIZE, MAX_PORTRAIT_SIZE } from '@/lib/calculations/gameRules'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
 import {
   captureAbilityAssignment,
@@ -26,15 +25,10 @@ import { withOriginChoiceHistory } from '@/lib/character/originChoiceHistory'
 import { refreshRaceAbilityState } from '@/lib/character/raceAbilityState'
 import { refreshRacialDefenseState } from '@/lib/character/racialDefenseState'
 import { refreshRevisedHumanFeatState } from '@/lib/character/revisedHumanFeatState'
+import { parseCharacterData, validateCharacterSize } from '@/lib/character/savedCharacterAdmission'
 import { refreshSpecialSpellKinds } from '@/lib/character/specialSpellState'
 import { applyAsiChoices } from '@/lib/provenance/applyAsiChoices'
 import { isRevisedHumanPrinting } from '@/lib/provenance/revisedHumanFeatIdentity'
-import {
-  CURRENT_CHARACTER_SCHEMA_VERSION,
-  NEWER_CHARACTER_SCHEMA_VERSION_MESSAGE,
-  UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE,
-  V1_0_CHARACTER_SCHEMA_VERSION,
-} from '@/lib/schema/characterSchemaVersion'
 import {
   CHARACTER_LIBRARY_KEY,
   type CharacterLibrary,
@@ -43,7 +37,6 @@ import {
 import { characterLibraryStorage } from '@/lib/storage/idb-storage'
 import type { Character } from '@/types/character'
 import type { PendingPlayerHistoryEntry } from '@/types/characterHistory'
-import { readSavedCharacter } from '@/types/characterSchema'
 import { registerCatalogCharacterActivation } from './catalogCharacterActivation'
 import { useGameDataStore } from './gameDataStore'
 
@@ -57,10 +50,6 @@ export class CharacterSaveConflictError extends Error {
 }
 
 export class CharacterSaveValidationError extends Error {}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
-}
 
 function resolveActiveCharacter(
   characters: Character[],
@@ -229,85 +218,6 @@ const libraryStorage: PersistStorage<CharacterLibrary> = {
     void result.catch((error) => console.error('Character library persistence failed:', error))
     return result
   },
-}
-
-/**
- * Check if a character object exceeds the maximum allowed serialized size.
- * This prevents memory and storage issues from extremely large characters.
- */
-function validateCharacterSize(character: Character): string | null {
-  try {
-    // Estimate the serialized JSON size in bytes
-    const serialized = JSON.stringify(character)
-    const sizeInBytes = new Blob([serialized]).size
-
-    if (sizeInBytes > MAX_CHARACTER_SIZE) {
-      const sizeMB = (sizeInBytes / (1024 * 1024)).toFixed(2)
-      const maxMB = (MAX_CHARACTER_SIZE / (1024 * 1024)).toFixed(0)
-      return `Character size (${sizeMB}MB) exceeds maximum allowed (${maxMB}MB). Please reduce portrait size or remove unnecessary items/spells.`
-    }
-
-    // Also check portrait size specifically if present
-    if (character.portrait) {
-      const portraitSize = new Blob([character.portrait]).size
-      if (portraitSize > MAX_PORTRAIT_SIZE) {
-        const portraitMB = (portraitSize / (1024 * 1024)).toFixed(2)
-        const maxPortraitMB = (MAX_PORTRAIT_SIZE / (1024 * 1024)).toFixed(0)
-        return `Portrait size (${portraitMB}MB) exceeds maximum allowed (${maxPortraitMB}MB).`
-      }
-    }
-  } catch (err) {
-    console.error('Failed to validate character size:', err)
-    // Size check failure shouldn't block character loading, but log it
-  }
-
-  return null
-}
-
-function parseCharacterData(character: unknown): {
-  data: Character | null
-  error: string | null
-} {
-  if (
-    isRecord(character) &&
-    typeof character.id === 'string' &&
-    typeof character.name === 'string' &&
-    character.schemaVersion !== CURRENT_CHARACTER_SCHEMA_VERSION &&
-    character.schemaVersion !== V1_0_CHARACTER_SCHEMA_VERSION
-  ) {
-    const newer =
-      typeof character.schemaVersion === 'number' &&
-      character.schemaVersion > CURRENT_CHARACTER_SCHEMA_VERSION
-    return {
-      data: null,
-      error: newer
-        ? NEWER_CHARACTER_SCHEMA_VERSION_MESSAGE
-        : UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE,
-    }
-  }
-
-  const result = readSavedCharacter(character)
-  if (!result.success) {
-    return {
-      data: null,
-      error: result.error.issues.map((e) => `${e.path.join('.')}: ${e.message}`).join('; '),
-    }
-  }
-
-  const parsedCharacter = result.data as Character
-
-  const sizeError = validateCharacterSize(parsedCharacter)
-  if (sizeError) {
-    return {
-      data: null,
-      error: sizeError,
-    }
-  }
-
-  return {
-    data: parsedCharacter,
-    error: null,
-  }
 }
 
 export function validateCharacterData(character: unknown): string | null {
