@@ -117,11 +117,19 @@ fn read_preparation(mode: HandoffMode, version: &str) -> Result<ProfileHandoff, 
     let frame = read_launch_frame(REPORT_LIMIT, true)?;
     let source = registered_source()
         .ok_or("Setup could not confirm a supported Electron installation and source.")?;
-    let report = bind_installation(&frame, &source)?;
     if mode == HandoffMode::Promote {
         require_installed_receiver(&source, version)
             .map_err(|_| "Setup could not confirm the installed Tauri application.")?;
     }
+    let (backup, request, _) = verified_request(&frame, &source)?;
+    Ok(ProfileHandoff::setup_preparation(mode, request, backup))
+}
+
+fn verified_request<'a>(
+    frame: &'a [u8],
+    source: &RegisteredSetup,
+) -> Result<(File, Vec<u8>, Report<'a>), &'static str> {
+    let report = bind_installation(frame, source)?;
     let receiver = running_receiver_sha256()
         .map_err(|_| "Setup could not verify the receiving executable.")?;
     if report.receiver_sha256 != receiver {
@@ -130,7 +138,21 @@ fn read_preparation(mode: HandoffMode, version: &str) -> Result<ProfileHandoff, 
     let (backup, bytes) = open_retained_backup(&source.source_profile, &report)
         .map_err(|_| "Setup could not open the matching retained backup.")?;
     let request = verification_request(&bytes, &report)?;
-    Ok(ProfileHandoff::setup_preparation(mode, request, backup))
+    Ok((backup, request, report))
+}
+
+pub(crate) fn expected_verification_receipt(
+    frame: &[u8],
+    source: &RegisteredSetup,
+) -> Result<(File, String), &'static str> {
+    let (backup, verified, report) = verified_request(frame, source)?;
+    let destination = report.destination;
+    let digest = hex_digest(&Sha256::digest(&verified));
+    let prefix = format!(
+        "TAVERN_BORN_HANDOFF_V2 {} {digest} {} ",
+        destination.id, destination.revision
+    );
+    Ok((backup, prefix))
 }
 
 fn bind_installation<'a>(
@@ -180,11 +202,14 @@ fn parse_report(bytes: &[u8]) -> Result<Report<'_>, &'static str> {
 }
 
 fn running_receiver_sha256() -> io::Result<String> {
-    let mut executable = File::open(std::env::current_exe()?)?;
+    sha256_file(File::open(std::env::current_exe()?)?)
+}
+
+pub(crate) fn sha256_file(mut file: impl Read) -> io::Result<String> {
     let mut hasher = Sha256::new();
     let mut buffer = [0; 64 * 1024];
     loop {
-        let length = executable.read(&mut buffer)?;
+        let length = file.read(&mut buffer)?;
         if length == 0 {
             return Ok(hex_digest(&hasher.finalize()));
         }
@@ -192,7 +217,7 @@ fn running_receiver_sha256() -> io::Result<String> {
     }
 }
 
-fn hex_digest(digest: &[u8]) -> String {
+pub(crate) fn hex_digest(digest: &[u8]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 

@@ -8,6 +8,8 @@ mod included_srd;
 mod local_catalog;
 mod profile_handoff;
 #[cfg(windows)]
+mod setup_launcher;
+#[cfg(windows)]
 mod setup_preparation;
 mod window_close;
 #[cfg(windows)]
@@ -43,12 +45,21 @@ fn main() {
     if std::env::args_os().skip(1).any(|arg| {
         arg == profile_handoff::SETUP_VERIFICATION_FLAG
             || arg == profile_handoff::SETUP_PROMOTION_FLAG
+            || arg == profile_handoff::SETUP_PREPARATION_FLAG
     }) {
         eprintln!("Setup migration requires Windows.");
         std::process::exit(1);
     }
 
     let context = tauri::generate_context!();
+    #[cfg(windows)]
+    if let Some(result) = setup_launcher::from_launch(&context.config().identifier) {
+        if let Err(error) = result {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(windows)]
     let handoff = match setup_preparation::from_launch(
         &context.config().identifier,

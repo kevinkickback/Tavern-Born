@@ -1,0 +1,174 @@
+use super::*;
+use std::fs;
+
+struct BridgeLayout(PathBuf);
+
+impl BridgeLayout {
+    fn new() -> Self {
+        let root = std::env::temp_dir().join(format!("tb-setup-launch-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let user = format!(
+            "{}\\{}:(OI)(CI)F",
+            std::env::var("USERDOMAIN").unwrap(),
+            std::env::var("USERNAME").unwrap()
+        );
+        let access = Command::new("icacls.exe")
+            .arg(&root)
+            .args(["/grant:r", &user, "/inheritance:r"])
+            .output()
+            .unwrap();
+        assert!(
+            access.status.success(),
+            "{}",
+            String::from_utf8_lossy(&access.stderr)
+        );
+        Self(root)
+    }
+
+    fn write(&self) -> String {
+        let bridge = self.0.join(BRIDGE_DIR);
+        fs::create_dir_all(bridge.join("resources/tauri-migration")).unwrap();
+        fs::write(self.0.join(EXECUTABLE), b"tauri receiver").unwrap();
+        let mut catalog = serde_json::Map::new();
+        let files = [
+            (EXECUTABLE, &b"bridge executable"[..]),
+            (BRIDGE_RECEIVER, &b"tauri receiver"[..]),
+            (BRIDGE_RENDERER, &b"renderer resources"[..]),
+        ];
+        for (path, content) in files {
+            fs::write(bridge.join(path), content).unwrap();
+            catalog.insert(
+                path.to_owned(),
+                serde_json::json!({
+                    "bytes": content.len(), "sha256": hex_digest(&Sha256::digest(content)),
+                }),
+            );
+        }
+        let manifest =
+            serde_json::to_vec(&serde_json::json!({ "version": 1, "files": catalog })).unwrap();
+        fs::write(self.0.join(MANIFEST_FILE), &manifest).unwrap();
+        hex_digest(&Sha256::digest(&manifest))
+    }
+}
+
+impl Drop for BridgeLayout {
+    fn drop(&mut self) {
+        let root = &self.0;
+        let bridge = root.join(BRIDGE_DIR);
+        for path in [
+            root.join(EXECUTABLE),
+            root.join(MANIFEST_FILE),
+            root.join("unlisted.dll"),
+            bridge.join(EXECUTABLE),
+            bridge.join(BRIDGE_RENDERER),
+            bridge.join(BRIDGE_RECEIVER),
+            bridge.join("unlisted.dll"),
+        ] {
+            let _ = fs::remove_file(path);
+        }
+        for dir in [
+            bridge.join("resources/tauri-migration"),
+            bridge.join("resources"),
+            bridge,
+            root.clone(),
+        ] {
+            let _ = fs::remove_dir(dir);
+        }
+    }
+}
+
+#[test]
+fn pins_each_bridge_file_and_rejects_substitution_or_extra_files() {
+    let layout = BridgeLayout::new();
+    let digest = layout.write();
+    let dir = open_local_dir(&layout.0).unwrap();
+    let executable = layout.0.join(EXECUTABLE);
+    let bridge = layout.0.join(BRIDGE_DIR);
+    let renderer = bridge.join(BRIDGE_RENDERER);
+    let pinned = attest_bridge(&dir, &digest, &executable).unwrap();
+    assert!(fs::OpenOptions::new().write(true).open(&renderer).is_err());
+    drop(pinned);
+    assert!(attest_bridge(&dir, &"0".repeat(64), &executable).is_err());
+    fs::write(
+        layout.0.join("unlisted.dll"),
+        b"extra file next to verifier",
+    )
+    .unwrap();
+    assert!(attest_bridge(&dir, &digest, &executable).is_err());
+    fs::remove_file(layout.0.join("unlisted.dll")).unwrap();
+    fs::write(bridge.join("unlisted.dll"), b"extra file").unwrap();
+    assert!(attest_bridge(&dir, &digest, &executable).is_err());
+    fs::remove_file(bridge.join("unlisted.dll")).unwrap();
+    fs::write(&renderer, b"different content!").unwrap();
+    assert!(attest_bridge(&dir, &digest, &executable).is_err());
+    fs::write(&renderer, b"renderer resources").unwrap();
+    let broadened = Command::new("icacls.exe")
+        .arg(&bridge)
+        .args(["/grant:r", "*S-1-1-0:(OI)(CI)M"])
+        .output()
+        .unwrap();
+    assert!(broadened.status.success());
+    assert!(attest_bridge(&dir, &digest, &executable).is_err());
+}
+
+#[test]
+fn accepts_only_one_exact_verification_receipt_with_a_browser_pid() {
+    let prefix = "TAVERN_BORN_HANDOFF_V2 id digest revision ";
+    assert_eq!(
+        receipt_pid(format!("{prefix}123\n").as_bytes(), prefix),
+        Some(123)
+    );
+    for suffix in ["0\n", "+123\n", "123\nother output", "123", "123\n\n"] {
+        assert_eq!(
+            receipt_pid(format!("{prefix}{suffix}").as_bytes(), prefix),
+            None
+        );
+    }
+    assert_eq!(receipt_pid(b"wrong prefix 123\n", prefix), None);
+}
+
+#[test]
+fn job_supervisor_ends_descendants_when_the_supervisor_exits() {
+    const MODE: &str = "TB_TEST_SETUP_JOB_MODE";
+    const TEST: &str =
+        "setup_launcher::tests::job_supervisor_ends_descendants_when_the_supervisor_exits";
+    let this = std::env::current_exe().unwrap();
+    match std::env::var(MODE).as_deref() {
+        Ok("worker") => thread::sleep(Duration::from_secs(30)),
+        Ok("supervisor") => {
+            own_child_processes().unwrap();
+            let child = Command::new(this)
+                .args(["--exact", TEST])
+                .env(MODE, "worker")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut stdout = io::stdout().lock();
+            writeln!(stdout, "setup-worker {}", child.id()).unwrap();
+            stdout.flush().unwrap();
+            std::process::exit(0);
+        }
+        _ => {
+            let output = Command::new(this)
+                .args(["--exact", TEST, "--nocapture"])
+                .env(MODE, "supervisor")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let text = String::from_utf8(output.stdout).unwrap();
+            let pid = text
+                .lines()
+                .find_map(|line| line.strip_prefix("setup-worker "))
+                .unwrap()
+                .parse::<u32>()
+                .unwrap();
+            wait_for_browser_exit(pid).unwrap();
+        }
+    }
+}

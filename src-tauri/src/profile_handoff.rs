@@ -23,6 +23,7 @@ const MAX_PAYLOAD_BYTES: u32 = 250 * 1024 * 1024;
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const SETUP_VERIFICATION_FLAG: &str = "--verify-electron-setup-preparation";
 pub(crate) const SETUP_PROMOTION_FLAG: &str = "--commit-electron-setup-preparation";
+pub(crate) const SETUP_PREPARATION_FLAG: &str = "--prepare-electron-setup";
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]

@@ -720,7 +720,7 @@ async function initializeDesktop(): Promise<void> {
 
     operation.phase = 'running'
     try {
-      await runPackagedHandoff(digest, operation.contents, checkSource)
+      await runPackagedHandoff(digest, operation.contents, { checkSource })
       checkSource()
       return true
     } catch (error) {
@@ -837,7 +837,7 @@ function packagedMigrationDigest() {
 async function runPackagedHandoff(
   digest: string,
   renderer: Electron.WebContents,
-  checkSource?: () => void,
+  options?: { checkSource?: () => void; usePinnedReceiver?: boolean },
 ) {
   const { BUNDLED_RECEIVER_FILENAME, stagePackagedHandoff } = await import(
     './profileHandoffPreview'
@@ -849,7 +849,7 @@ async function runPackagedHandoff(
     app.getPath('home'),
     renderer,
     rendererRootFileUrl(RENDERER_ENTRY),
-    checkSource,
+    options,
   )
 }
 
@@ -859,9 +859,9 @@ async function startPackagedHandoff(): Promise<void> {
     const digest = packagedMigrationDigest()
     if (!digest) throw new Error('This build does not include the Windows migration bridge.')
     const { source } = await createHandoffSource()
-    const result = await runPackagedHandoff(digest, source.webContents).finally(() => {
-      source.destroy()
-    })
+    const result = await runPackagedHandoff(digest, source.webContents, {
+      usePinnedReceiver: app.commandLine.hasSwitch('use-pinned-tauri-receiver'),
+    }).finally(() => source.destroy())
     await pipeline([Buffer.from(`${JSON.stringify(result)}\n`)], process.stdout)
     exitCode = 0
   } catch (error) {

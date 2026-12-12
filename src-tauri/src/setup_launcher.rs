@@ -1,0 +1,432 @@
+use crate::{
+    electron_setup::{registered_source, RegisteredSetup, Scope},
+    profile_handoff::{read_launch_frame, SETUP_PREPARATION_FLAG, SETUP_VERIFICATION_FLAG},
+    setup_preparation::{expected_verification_receipt, hex_digest, sha256_file},
+    windows_destination::IDENTIFIER,
+    windows_paths::{child_dir, local_app_data, metadata, open_local_dir},
+};
+use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
+use cap_std::fs::{Dir, File, MetadataExt, OpenOptions, OpenOptionsExt};
+use serde::Deserialize;
+use serde_json::value::RawValue;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    ffi::OsStr,
+    io::{self, Read, Write},
+    os::windows::{
+        io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle},
+        process::CommandExt,
+    },
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+use windows_sys::Win32::{
+    Foundation::{ERROR_INVALID_PARAMETER, WAIT_OBJECT_0},
+    Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_SHARE_READ},
+    System::{
+        JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        },
+        Threading::{
+            GetCurrentProcess, OpenProcess, WaitForSingleObject, CREATE_NO_WINDOW,
+            PROCESS_SYNCHRONIZE,
+        },
+    },
+};
+
+mod payload_acl;
+
+const MANIFEST_FILE: &str = "bridge-manifest.json";
+const BRIDGE_DIR: &str = "electron-bridge";
+const SETUP_WORKSPACES: &str = "Tavern Born Setup";
+const EXECUTABLE: &str = "Tavern-Born.exe";
+const BRIDGE_RECEIVER: &str = "resources/tauri-migration/tavern-born-tauri-preview.exe";
+const BRIDGE_RENDERER: &str = "resources/app.asar";
+const MAX_REQUEST: u32 = 32 * 1024;
+const MAX_MANIFEST: u64 = 256 * 1024;
+const MAX_FILES: usize = 2048;
+const MAX_TREE_BYTES: u64 = 768 * 1024 * 1024;
+const MAX_DEPTH: usize = 16;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Request {
+    scope: Scope,
+    install_directory: PathBuf,
+    bridge_manifest_sha256: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    version: u32,
+    files: BTreeMap<String, Artifact>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Artifact {
+    bytes: u64,
+    sha256: String,
+}
+
+struct InspectionBudget {
+    entries: usize,
+    bytes: u64,
+}
+
+fn invalid() -> io::Error {
+    io::ErrorKind::InvalidData.into()
+}
+
+pub(crate) fn from_launch(identifier: &str) -> Option<Result<(), &'static str>> {
+    let flag = OsStr::new(SETUP_PREPARATION_FLAG);
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if !args.iter().any(|arg| arg == flag) {
+        return None;
+    }
+    if args.len() != 1 || tauri::is_dev() || identifier != IDENTIFIER {
+        return Some(Err(
+            "Setup preparation requires one mode and the embedded Windows application.",
+        ));
+    }
+    Some(prepare())
+}
+
+fn match_installed_source(request: &Request) -> Result<RegisteredSetup, &'static str> {
+    let source = registered_source()
+        .ok_or("Setup could not confirm a supported Electron installation and source.")?;
+    if request.scope != source.scope
+        || request.install_directory.as_os_str() != source.install_directory.as_os_str()
+    {
+        return Err("The registered Electron installation changed during preparation.");
+    }
+    Ok(source)
+}
+
+fn prepare() -> Result<(), &'static str> {
+    let request: Request = serde_json::from_slice(&read_launch_frame(MAX_REQUEST, true)?)
+        .map_err(|_| "Setup received an invalid preparation request.")?;
+    let source = match_installed_source(&request)?;
+    let current = std::env::current_exe().map_err(|_| "Setup could not locate its receiver.")?;
+    let parent = current
+        .parent()
+        .ok_or("Setup could not locate its receiver.")?;
+    validate_payload_path(parent)
+        .map_err(|_| "Setup requires a private local payload directory.")?;
+    let directory =
+        open_local_dir(parent).map_err(|_| "Setup could not confirm its payload directory.")?;
+    let _files = attest_bridge(&directory, &request.bridge_manifest_sha256, &current)
+        .map_err(|_| "Setup could not verify the migration bridge payload.")?;
+    own_child_processes().map_err(|_| "Setup could not reserve its migration processes.")?;
+    let bridge = parent.join(BRIDGE_DIR).join(EXECUTABLE);
+    let stdout = run_child(
+        &bridge,
+        &["--stage-tauri-migration", "--use-pinned-tauri-receiver"],
+        None,
+        Duration::from_secs(360),
+    )
+    .map_err(|_| "Setup could not prepare the Electron library.")?;
+    let report = serde_json::from_slice::<&RawValue>(&stdout)
+        .map_err(|_| "Setup received an invalid migration preparation result.")?;
+    let verification = serde_json::to_vec(&serde_json::json!({
+        "scope": source.scope,
+        "installDirectory": source.install_directory,
+        "report": report,
+    }))
+    .map_err(|_| "Setup could not bind the migration preparation result.")?;
+    let (_backup, expected) = expected_verification_receipt(&verification, &source)?;
+    let confirmed = run_child(
+        &current,
+        &[SETUP_VERIFICATION_FLAG],
+        Some(&verification),
+        Duration::from_secs(120),
+    )
+    .map_err(|_| "Setup could not reopen and verify the staged library.")?;
+    let browser_pid = receipt_pid(&confirmed, &expected)
+        .ok_or("Setup did not receive the exact staged library receipt.")?;
+    wait_for_browser_exit(browser_pid).map_err(|_| "The Tauri verifier is still running.")?;
+    if match_installed_source(&request)?.source_profile != source.source_profile {
+        return Err("Setup could not verify the staged library against the installation.");
+    }
+    let mut output = io::stdout().lock();
+    output
+        .write_all(&verification)
+        .and_then(|_| writeln!(output))
+        .and_then(|_| output.flush())
+        .map_err(|_| "Setup could not send the verified preparation result.")
+}
+
+fn validate_payload_path(directory: &Path) -> io::Result<()> {
+    let local = local_app_data()?;
+    let workspace = local.join(SETUP_WORKSPACES);
+    let leaf = directory
+        .file_name()
+        .and_then(OsStr::to_str)
+        .ok_or_else(invalid)?;
+    if directory.parent() != Some(workspace.as_path())
+        || !uuid::Uuid::parse_str(leaf).is_ok_and(|id| id.to_string() == leaf)
+    {
+        return Err(invalid());
+    }
+    payload_acl::require_private(&open_local_dir(&local)?)?;
+    payload_acl::require_private(&open_local_dir(&workspace)?)
+}
+
+fn own_child_processes() -> io::Result<()> {
+    let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+    if job.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let handle = unsafe { OwnedHandle::from_raw_handle(job) };
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if unsafe {
+        SetInformationJobObject(
+            handle.as_raw_handle(),
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&limits).cast(),
+            std::mem::size_of_val(&limits) as u32,
+        )
+    } == 0
+        || unsafe { AssignProcessToJobObject(handle.as_raw_handle(), GetCurrentProcess()) } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    // The preflight command exits after sending its proof. Keep the non-inherited
+    // handle until process exit so Windows closes the job even on forced termination.
+    let _ = handle.into_raw_handle();
+    Ok(())
+}
+
+fn open_shared_file(directory: &Dir, filename: impl AsRef<Path>) -> io::Result<File> {
+    let file = directory.open_with(
+        filename,
+        OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .follow(FollowSymlinks::No),
+    )?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(invalid());
+    }
+    Ok(file)
+}
+
+fn attest_bridge(directory: &Dir, digest: &str, receiver: &Path) -> io::Result<Vec<File>> {
+    payload_acl::require_private(directory)?;
+    if receiver.file_name() != Some(OsStr::new(EXECUTABLE)) {
+        return Err(invalid());
+    }
+    for entry in directory.entries()? {
+        let name = entry?.file_name();
+        if ![EXECUTABLE, MANIFEST_FILE, BRIDGE_DIR]
+            .iter()
+            .any(|allowed| name == OsStr::new(allowed))
+        {
+            return Err(invalid());
+        }
+    }
+    let mut manifest_file = open_shared_file(directory, MANIFEST_FILE)?;
+    let receiver_file = open_shared_file(directory, EXECUTABLE)?;
+    let mut bytes = Vec::new();
+    (&mut manifest_file)
+        .take(MAX_MANIFEST + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_MANIFEST || hex_digest(&Sha256::digest(&bytes)) != digest {
+        return Err(invalid());
+    }
+    let Manifest { version, mut files } = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    if version != 1
+        || files.len() > MAX_FILES
+        || !files.contains_key(EXECUTABLE)
+        || !files.contains_key(BRIDGE_RENDERER)
+    {
+        return Err(invalid());
+    }
+    let receiver_hash = sha256_file(&receiver_file)?;
+    if !files
+        .get(BRIDGE_RECEIVER)
+        .is_some_and(|receiver| receiver.sha256 == receiver_hash)
+    {
+        return Err(invalid());
+    }
+    let tree = child_dir(directory, BRIDGE_DIR)?.ok_or_else(invalid)?;
+    let mut pinned = vec![manifest_file, receiver_file];
+    let mut budget = InspectionBudget {
+        entries: MAX_FILES,
+        bytes: MAX_TREE_BYTES,
+    };
+    attest_tree(&tree, "", 0, &mut files, &mut pinned, &mut budget)?;
+    if !files.is_empty() {
+        return Err(invalid());
+    }
+    Ok(pinned)
+}
+
+fn attest_tree(
+    directory: &Dir,
+    prefix: &str,
+    depth: usize,
+    files: &mut BTreeMap<String, Artifact>,
+    pinned: &mut Vec<File>,
+    budget: &mut InspectionBudget,
+) -> io::Result<()> {
+    if depth > MAX_DEPTH {
+        return Err(invalid());
+    }
+    payload_acl::require_private(directory)?;
+    for entry in directory.entries()? {
+        budget.entries = budget.entries.checked_sub(1).ok_or_else(invalid)?;
+        let name = entry?.file_name().into_string().map_err(|_| invalid())?;
+        let relative = format!("{prefix}{name}");
+        let info = metadata(directory, &name)?.ok_or_else(invalid)?;
+        if info.is_dir() {
+            let subdir = child_dir(directory, &name)?.ok_or_else(invalid)?;
+            attest_tree(
+                &subdir,
+                &format!("{relative}/"),
+                depth + 1,
+                files,
+                pinned,
+                budget,
+            )?;
+            continue;
+        }
+        let artifact = files.remove(&relative).ok_or_else(invalid)?;
+        budget.bytes = budget
+            .bytes
+            .checked_sub(artifact.bytes)
+            .ok_or_else(invalid)?;
+        let file = open_shared_file(directory, &name)?;
+        if file.metadata()?.len() != artifact.bytes || sha256_file(&file)? != artifact.sha256 {
+            return Err(invalid());
+        }
+        pinned.push(file);
+    }
+    Ok(())
+}
+
+fn run_child(
+    executable: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+    timeout: Duration,
+) -> io::Result<Vec<u8>> {
+    let mut command = Command::new(executable);
+    command
+        .args(args)
+        .current_dir(executable.parent().ok_or_else(invalid)?)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for (key, _) in std::env::vars_os() {
+        let uppercase = key.to_string_lossy().to_ascii_uppercase();
+        if matches!(uppercase.as_str(), "PATH" | "VITE_DEV_SERVER_URL")
+            || ["ELECTRON_", "NODE_", "WEBVIEW2_"]
+                .iter()
+                .any(|prefix| uppercase.starts_with(prefix))
+        {
+            command.env_remove(key);
+        }
+    }
+    let mut child = command.spawn()?;
+    let stdout = child.stdout.take().ok_or_else(invalid)?;
+    let (send, recv) = std::sync::mpsc::sync_channel(1);
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = stdout
+            .take(u64::from(MAX_REQUEST) + 1)
+            .read_to_end(&mut bytes);
+        let _ = send.send(result.map(|_| bytes));
+    });
+    let result = (|| {
+        let input_finished = if let Some(bytes) = input {
+            let mut stdin = child.stdin.take().ok_or_else(invalid)?;
+            let length = u32::try_from(bytes.len()).map_err(|_| invalid())?;
+            if length > MAX_REQUEST {
+                return Err(invalid());
+            }
+            let data = bytes.to_vec();
+            let (send, recv) = std::sync::mpsc::sync_channel(1);
+            thread::spawn(move || {
+                let result = stdin
+                    .write_all(&length.to_be_bytes())
+                    .and_then(|_| stdin.write_all(&data));
+                drop(stdin);
+                let _ = send.send(result);
+            });
+            Some(recv)
+        } else {
+            None
+        };
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
+            if let Some(status) = child.try_wait()? {
+                if !status.success() {
+                    return Err(invalid());
+                }
+                if let Some(input_finished) = input_finished {
+                    input_finished
+                        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+                }
+                let bytes = recv
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+                return if bytes.len() <= MAX_REQUEST as usize {
+                    Ok(bytes)
+                } else {
+                    Err(invalid())
+                };
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        Err(io::ErrorKind::TimedOut.into())
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    result
+}
+
+fn receipt_pid(stdout: &[u8], expected: &str) -> Option<u32> {
+    let receipt = std::str::from_utf8(stdout).ok()?;
+    let line = receipt.strip_suffix('\n')?;
+    let token = line.strip_prefix(expected)?;
+    let pid = token.parse::<u32>().ok()?;
+    (pid != 0 && pid.to_string() == token).then_some(pid)
+}
+
+fn wait_for_browser_exit(pid: u32) -> io::Result<()> {
+    let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    if process.is_null() {
+        let error = io::Error::last_os_error();
+        return if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+            Ok(())
+        } else {
+            Err(error)
+        };
+    }
+    let handle = unsafe { OwnedHandle::from_raw_handle(process) };
+    if unsafe { WaitForSingleObject(handle.as_raw_handle(), 15_000) } == WAIT_OBJECT_0 {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::TimedOut.into())
+    }
+}
+
+#[cfg(test)]
+mod tests;

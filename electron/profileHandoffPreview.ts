@@ -12,7 +12,7 @@ import {
   rmdir,
   unlink,
 } from 'node:fs/promises'
-import { basename, extname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { WebContents } from 'electron'
 import { z } from 'zod'
@@ -568,8 +568,9 @@ export async function stagePackagedHandoff(
   userHome: string,
   renderer: WebContents,
   expectedUrl: string,
-  checkSource?: () => void,
+  options?: { checkSource?: () => void; usePinnedReceiver?: boolean },
 ) {
+  const { checkSource, usePinnedReceiver } = options ?? {}
   const capture = async () => {
     checkSource?.()
     const snapshot = await captureSource(renderer, expectedUrl)
@@ -594,12 +595,23 @@ export async function stagePackagedHandoff(
   if ((await realpath(local)).toLowerCase() !== local.toLowerCase()) {
     throw new Error('The Windows bridge requires a local, non-redirected application data folder.')
   }
+  if (usePinnedReceiver) {
+    const [root, workspace, ...entries] = relative(local, bundledExecutable).split(sep)
+    if (
+      root !== 'Tavern Born Setup' ||
+      !z.uuid().safeParse(workspace).success ||
+      entries.join('/') !== `electron-bridge/resources/tauri-migration/${BUNDLED_RECEIVER_FILENAME}`
+    ) {
+      throw new Error('The verified Setup receiver is outside its payload directory.')
+    }
+  }
   const snapshot = await capture()
   const directory = await privateDirectory(join(profile, 'tauri-migration'))
-  const receiverDirectory = await mkdtemp(join(local, 'tavern-born-migration-'))
-  const executable = join(receiverDirectory, BUNDLED_RECEIVER_FILENAME)
+  const scratch = usePinnedReceiver ? null : await mkdtemp(join(local, 'tavern-born-migration-'))
+  const receiverDirectory = scratch ?? dirname(bundledExecutable)
+  const executable = scratch ? join(scratch, BUNDLED_RECEIVER_FILENAME) : bundledExecutable
   try {
-    await copyFile(bundledExecutable, executable, constants.COPYFILE_EXCL)
+    if (scratch) await copyFile(bundledExecutable, executable, constants.COPYFILE_EXCL)
     await verifyExecutable(executable, sha256)
     const probe = await runTerminalReceiver(
       executable,
@@ -690,8 +702,10 @@ export async function stagePackagedHandoff(
       },
     } as const
   } finally {
-    await unlink(executable).catch(() => undefined)
-    await rmdir(receiverDirectory).catch(() => undefined)
+    if (scratch) {
+      await unlink(executable).catch(() => undefined)
+      await rmdir(scratch).catch(() => undefined)
+    }
   }
 }
 
