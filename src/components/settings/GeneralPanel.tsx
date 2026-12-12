@@ -16,7 +16,9 @@ import { resetAllHints, restoreDismissedConfirmations } from '@/lib/storage/hint
 import { useAppPreferencesHydrated, useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { toast } from '@/store/notificationToast'
 
-const TauriAppUpdates = lazy(() => import('./TauriAppUpdates'))
+const TauriAppUpdates = import.meta.env.TAURI_DESKTOP
+  ? lazy(() => import('./TauriAppUpdates'))
+  : undefined
 
 interface UpdateCheckStatus {
   status: 'available' | 'downloaded' | 'not-available' | 'error'
@@ -147,7 +149,7 @@ export function GeneralPanel({ pendingUpdate, deferredUpdateNotice }: GeneralPan
 
   return (
     <div>
-      {import.meta.env.TAURI_DESKTOP ? (
+      {TauriAppUpdates ? (
         <Suspense fallback={null}>
           <TauriAppUpdates />
         </Suspense>
