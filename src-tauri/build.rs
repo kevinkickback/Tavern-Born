@@ -35,6 +35,11 @@ fn main() {
             "cancel_export",
             "watch_window_close",
             "resolve_window_close",
+            "check_app_update",
+            "download_app_update",
+            "cancel_app_update",
+            "install_app_update",
+            "open_app_releases",
         ]),
     ))
     .expect("Tavern Born's Tauri application manifest could not be built");

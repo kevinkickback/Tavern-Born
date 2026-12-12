@@ -1,0 +1,92 @@
+import { beforeEach, expect, test, vi } from 'vitest'
+
+const { invoke, save, draftSaved } = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  save: vi.fn(),
+  draftSaved: vi.fn(),
+}))
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke,
+  Channel: class Channel {
+    constructor(readonly onmessage: (value: unknown) => void) {}
+  },
+}))
+
+vi.mock('@/hooks/saveDraftForExit', () => ({
+  saveDraftForExit: save,
+  isSavedDraftForExit: draftSaved,
+}))
+
+import {
+  cancelTauriAppUpdateDownload,
+  checkTauriAppUpdate,
+  downloadTauriAppUpdate,
+  installTauriAppUpdate,
+  openTauriReleaseDownloads,
+  useTauriAppUpdates,
+} from '@/hooks/useTauriAppUpdates'
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  useTauriAppUpdates.setState({ result: null, busy: null, error: null, progress: null })
+})
+
+test('exposes the existing release download path when the native package has no update feed', async () => {
+  invoke.mockResolvedValueOnce({ status: 'manual' }).mockResolvedValueOnce(undefined)
+  await checkTauriAppUpdate()
+  expect(useTauriAppUpdates.getState().result).toEqual({ status: 'manual' })
+  await downloadTauriAppUpdate()
+  await openTauriReleaseDownloads()
+  expect(invoke.mock.calls).toEqual([['check_app_update'], ['open_app_releases']])
+})
+
+test('keeps a verified update ready when a draft cannot be saved and installs only after a successful retry', async () => {
+  invoke.mockResolvedValueOnce({ status: 'available', version: '1.2.0' })
+  invoke.mockResolvedValueOnce({ status: 'ready', version: '1.2.0' })
+  invoke.mockRejectedValueOnce('The installer could not be launched.')
+  const session = Symbol('editable character')
+  save.mockResolvedValue(session)
+  draftSaved.mockReturnValueOnce(false).mockReturnValueOnce(true)
+
+  await checkTauriAppUpdate()
+  await downloadTauriAppUpdate()
+  await installTauriAppUpdate()
+  expect(draftSaved).toHaveBeenCalledWith(session)
+  expect(invoke).not.toHaveBeenCalledWith('install_app_update', expect.anything())
+  expect(useTauriAppUpdates.getState()).toMatchObject({
+    result: { status: 'ready', version: '1.2.0' },
+    busy: null,
+    error: 'Review your active character before restarting.',
+  })
+
+  await installTauriAppUpdate()
+  expect(invoke).toHaveBeenLastCalledWith('install_app_update', { version: '1.2.0' })
+  expect(useTauriAppUpdates.getState()).toMatchObject({
+    result: { status: 'ready', version: '1.2.0' },
+    busy: null,
+    error: 'The installer could not be launched.',
+  })
+})
+
+test('cancels an active download and leaves the same offer available to retry', async () => {
+  useTauriAppUpdates.setState({ result: { status: 'available', version: '1.2.0' } })
+  let stopDownload: () => void = () => undefined
+  const download = new Promise((_, reject) => {
+    stopDownload = () => reject('Download cancelled.')
+  })
+  invoke.mockReturnValueOnce(download).mockImplementationOnce(() => {
+    stopDownload()
+  })
+
+  const pending = downloadTauriAppUpdate()
+  expect(useTauriAppUpdates.getState().busy).toBe('downloading')
+  await cancelTauriAppUpdateDownload()
+  await pending
+  expect(invoke).toHaveBeenLastCalledWith('cancel_app_update')
+  expect(useTauriAppUpdates.getState()).toMatchObject({
+    result: { status: 'available', version: '1.2.0' },
+    busy: null,
+    error: null,
+  })
+})

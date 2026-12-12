@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_updates;
 mod electron_profile;
 #[cfg(windows)]
 mod electron_setup;
@@ -17,6 +18,10 @@ mod windows_destination;
 #[cfg(windows)]
 mod windows_paths;
 
+use app_updates::{
+    cancel_app_update, check_app_update, download_app_update, install_app_update,
+    open_app_releases, AppUpdates,
+};
 use electron_profile::inspect_electron_profile;
 use file_export::{begin_export, cancel_export, write_export_chunk, FileExports};
 use included_srd::{included_srd_manifest, read_included_srd};
@@ -77,9 +82,11 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(handoff)
         .manage(FileExports::default())
         .manage(WindowClose::default())
+        .manage(AppUpdates::default())
         .invoke_handler(tauri::generate_handler![
             read_profile_handoff,
             finish_profile_handoff,
@@ -99,7 +106,12 @@ fn main() {
             write_export_chunk,
             cancel_export,
             watch_window_close,
-            resolve_window_close
+            resolve_window_close,
+            check_app_update,
+            download_app_update,
+            cancel_app_update,
+            install_app_update,
+            open_app_releases
         ])
         .setup(|app| {
             #[cfg(windows)]
