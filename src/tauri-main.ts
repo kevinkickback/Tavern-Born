@@ -8,6 +8,55 @@ function pauseStartup(heading: string, instruction: string) {
   if (title) title.textContent = heading
   if (status) status.textContent = instruction
   document.getElementById('tb-pre-loader-bar')?.remove()
+  return status
+}
+
+function offerStartupAction(heading: string, instruction: string, label: string): Promise<boolean> {
+  const status = pauseStartup(heading, instruction)
+  if (!status) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    const overlay = document.getElementById('tb-pre-loader')
+    status.id = 'tb-pre-loader-instructions'
+    overlay?.setAttribute('role', 'alertdialog')
+    overlay?.setAttribute('aria-modal', 'true')
+    overlay?.setAttribute('aria-labelledby', 'tb-pre-loader-title')
+    overlay?.setAttribute('aria-describedby', status.id)
+    const open = document.createElement('button')
+    open.type = 'button'
+    open.className = 'startup-action'
+    open.textContent = label
+    open.addEventListener('click', () => resolve(true), { once: true })
+    status.after(open)
+    open.focus()
+  })
+}
+
+async function canOpenWithoutTransfer(): Promise<boolean> {
+  const legacy = await invoke('inspect_electron_profile').catch(() => 'uncertain')
+  if (legacy === 'absent') return true
+
+  const { inspectDesktopLibraryDestination } = await import('./lib/storage/desktopLibraryHandoff')
+  const destination = await inspectDesktopLibraryDestination().catch(() => 'uncertain')
+  if (destination === 'transferred') return true
+  if (destination === 'existing') {
+    return offerStartupAction(
+      'Tauri library already exists',
+      'Possible Electron data was found. Open this Tauri library separately to review or back it up before transferring.',
+      'Open Tauri library',
+    )
+  }
+  if (destination === 'uncertain') {
+    pauseStartup(
+      'Tauri library needs attention',
+      'Keep both profiles. Use the Electron version to export a library backup before retrying the transfer.',
+    )
+    return false
+  }
+  return offerStartupAction(
+    legacy === 'found' ? 'Electron data found' : 'Electron profile needs attention',
+    'Keep the Electron version installed for a verified transfer. For manual recovery, export a library backup from Characters in Electron, then import it from Characters in Tauri.',
+    'Open Tauri to import a backup',
+  )
 }
 
 async function startTauri() {
@@ -19,6 +68,8 @@ async function startTauri() {
       const { importDesktopLibraryHandoff } = await import('./lib/storage/desktopLibraryHandoff')
       const transferId = await importDesktopLibraryHandoff(bytes)
       await invoke('finish_profile_handoff', { transferId })
+    } else if (!(await canOpenWithoutTransfer())) {
+      return
     }
   } catch {
     pauseStartup(

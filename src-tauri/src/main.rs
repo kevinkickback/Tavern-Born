@@ -1,11 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod electron_profile;
 mod file_export;
 mod included_srd;
 mod local_catalog;
 mod profile_handoff;
 mod window_close;
 
+use electron_profile::inspect_electron_profile;
 use file_export::{begin_export, cancel_export, write_export_chunk, FileExports};
 use included_srd::{included_srd_manifest, read_included_srd};
 use local_catalog::{
@@ -28,6 +30,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             read_profile_handoff,
             finish_profile_handoff,
+            inspect_electron_profile,
             included_srd_manifest,
             read_included_srd,
             pick_local_catalog,

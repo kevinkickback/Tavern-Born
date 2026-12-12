@@ -4,7 +4,10 @@ import {
   CHARACTER_LIBRARY_KEY,
   CHARACTER_LIBRARY_REVISION_KEY,
 } from '@/lib/storage/characterLibrarySnapshot'
-import { importDesktopLibraryHandoff } from '@/lib/storage/desktopLibraryHandoff'
+import {
+  importDesktopLibraryHandoff,
+  inspectDesktopLibraryDestination,
+} from '@/lib/storage/desktopLibraryHandoff'
 import { characterLibraryStorage } from '@/lib/storage/idb-storage'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
@@ -47,6 +50,7 @@ test('preserves opaque identities and recovery originals across an exact replay'
   const transferId = crypto.randomUUID()
   const bytes = transfer(characters, recovery, transferId)
   await importDesktopLibraryHandoff(bytes)
+  expect(await inspectDesktopLibraryDestination()).toBe('transferred')
   const original = await getMany(libraryKeys)
   await importDesktopLibraryHandoff(bytes.slice(0))
 
@@ -65,8 +69,12 @@ test('preserves opaque identities and recovery originals across an exact replay'
     },
   })
 
-  const { snapshot, revision } = await characterLibraryStorage.read()
-  await characterLibraryStorage.write(revision, snapshot)
+  const { revision } = await characterLibraryStorage.read()
+  await characterLibraryStorage.write(revision, {
+    state: { characters: [], unsupportedCharacters: [] },
+    version: 0,
+  })
+  expect(await inspectDesktopLibraryDestination()).toBe('transferred')
   await expect(importDesktopLibraryHandoff(bytes)).rejects.toThrow('already has')
 })
 
@@ -75,8 +83,26 @@ test('refuses to replay a receipt after the library was removed', async () => {
   await importDesktopLibraryHandoff(bytes)
   await del(CHARACTER_LIBRARY_KEY)
 
+  expect(await inspectDesktopLibraryDestination()).toBe('uncertain')
   await expect(importDesktopLibraryHandoff(bytes)).rejects.toThrow('already has')
   expect((await getMany(libraryKeys))[0]).toBeUndefined()
+})
+
+test('identifies an independent destination without marking it transferred or changing storage', async () => {
+  expect(await inspectDesktopLibraryDestination()).toBe('empty')
+  await characterLibraryStorage.write(null, {
+    state: { characters: [makeCharacterFixture()], unsupportedCharacters: [] },
+    version: 0,
+  })
+  expect(await inspectDesktopLibraryDestination()).toBe('existing')
+  await set(receiptKey, {
+    id: crypto.randomUUID(),
+    digest: 'invalid',
+    revision: crypto.randomUUID(),
+  })
+  const before = await getMany(libraryKeys)
+  expect(await inspectDesktopLibraryDestination()).toBe('existing')
+  expect(await getMany(libraryKeys)).toEqual(before)
 })
 
 test.each(libraryKeys)('treats an existing null value at %s as occupied', async (key) => {

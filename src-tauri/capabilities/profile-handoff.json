@@ -1,5 +1,9 @@
 {
   "identifier": "profile-handoff",
   "webviews": ["main"],
-  "permissions": ["allow-read-profile-handoff", "allow-finish-profile-handoff"]
+  "permissions": [
+    "allow-read-profile-handoff",
+    "allow-finish-profile-handoff",
+    "allow-inspect-electron-profile"
+  ]
 }

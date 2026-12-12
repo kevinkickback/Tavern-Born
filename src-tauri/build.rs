@@ -18,6 +18,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "read_profile_handoff",
             "finish_profile_handoff",
+            "inspect_electron_profile",
             "included_srd_manifest",
             "read_included_srd",
             "pick_local_catalog",

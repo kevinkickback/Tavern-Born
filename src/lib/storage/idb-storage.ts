@@ -27,6 +27,20 @@ export function createIdbStorage<T>(options?: { allowUnreadable: boolean }): Per
 const characterLibraryStore = createStore('keyval-store', 'keyval')
 const HANDOFF_RECEIPT_KEY = 'character-library-handoff-receipt'
 
+export function readDesktopLibraryTransferState() {
+  return characterLibraryStore('readonly', async (store) => {
+    const snapshot = store.get(CHARACTER_LIBRARY_KEY)
+    const revision = store.get(CHARACTER_LIBRARY_REVISION_KEY)
+    const receipt = store.get(HANDOFF_RECEIPT_KEY)
+    await promisifyRequest(store.transaction)
+    return {
+      snapshot: snapshot.result as unknown,
+      revision: revision.result as unknown,
+      receipt: receipt.result as unknown,
+    }
+  })
+}
+
 type LibraryHandoffIdentity = { id: string; digest: string }
 type LibraryHandoffResult = 'imported' | 'already-imported' | 'occupied'
 
