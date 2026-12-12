@@ -347,7 +347,14 @@ pub fn profile_handoff_mode(state: State<'_, ProfileHandoff>) -> HandoffMode {
 
 #[tauri::command]
 pub fn abort_profile_handoff(window: WebviewWindow, state: State<'_, ProfileHandoff>) {
-    if window.label() == "main" && state.mode.terminal() {
+    if window.label() != "main" {
+        return;
+    }
+    let active_transfer = state
+        .handoff
+        .lock()
+        .map_or(true, |handoff| !matches!(*handoff, Handoff::Idle));
+    if state.mode.terminal() || active_transfer {
         window.app_handle().exit(1);
     }
 }
