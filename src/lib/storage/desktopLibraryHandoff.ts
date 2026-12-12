@@ -22,6 +22,7 @@ import {
   type AdmittedPlayerState,
   applyPendingLocalPreferences,
   matchesStagedLibrary,
+  promoteStagedLibrary,
   readExistingDesktopLibraryTransferState,
   receiveCharacterLibrary,
 } from './idb-storage'
@@ -205,22 +206,44 @@ export async function restorePendingDesktopLocalPreferences() {
   })
 }
 
-export async function verifyDesktopLibraryHandoff(bytes: ArrayBuffer) {
+async function readColdVerification(bytes: ArrayBuffer, requireDigest = false) {
   if (bytes.byteLength > MAX_PACKAGED_BACKUP_BYTES) {
     throw new Error('The verification request exceeds the bridge size limit.')
   }
   const request = coldVerificationRequest.parse(readTransfer(bytes))
-  const expected = await admitTransfer(request.payload, encodePayload(request.payload))
-  if (request.expectedDigest !== undefined && request.expectedDigest !== expected.identity.digest) {
+  const payload = encodePayload(request.payload)
+  if (payload.byteLength > packagedPayloadLimit(request.payload)) {
+    throw new Error('The reopened library exceeds the bridge size limit.')
+  }
+  const expected = await admitTransfer(request.payload, payload)
+  if (
+    (requireDigest || request.expectedDigest !== undefined) &&
+    request.expectedDigest !== expected.identity.digest
+  ) {
     throw new Error('The reopened library does not match the reported backup digest.')
   }
+  return { ...expected, revision: request.revision }
+}
+
+export async function verifyDesktopLibraryHandoff(bytes: ArrayBuffer) {
+  const expected = await readColdVerification(bytes)
   const saved = await readExistingDesktopLibraryTransferState(expected.playerState)
-  if (!saved || !matchesStagedLibrary(saved, { ...expected, revision: request.revision })) {
+  if (!saved || !matchesStagedLibrary(saved, expected)) {
     throw new Error('The reopened library does not match the verified transfer.')
   }
   const local = expected.playerState?.[PENDING_LOCAL_PREFERENCES_KEY]
   if (local) checkLocalPreferences(localStorage, local, local)
-  return { id: expected.identity.id, revision: request.revision }
+  return { id: expected.identity.id, revision: expected.revision }
+}
+
+export async function promoteDesktopLibraryHandoff(bytes: ArrayBuffer) {
+  const expected = await readColdVerification(bytes, true)
+  const local = expected.playerState?.[PENDING_LOCAL_PREFERENCES_KEY]
+  const beforeCommit = local ? () => checkLocalPreferences(localStorage, local, local) : undefined
+  if (!(await promoteStagedLibrary(expected, beforeCommit))) {
+    throw new Error('The reopened library no longer matches the verified transfer.')
+  }
+  return { id: expected.identity.id, revision: expected.revision }
 }
 
 export async function probeStagedDesktopLibrary(bytes: ArrayBuffer) {

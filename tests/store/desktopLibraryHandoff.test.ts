@@ -23,6 +23,8 @@ import {
   importDesktopLibraryHandoff,
   inspectDesktopLibraryDestination,
   probeStagedDesktopLibrary,
+  promoteDesktopLibraryHandoff,
+  restorePendingDesktopLocalPreferences,
   stageDesktopLibraryHandoff,
   verifyDesktopLibraryHandoff,
 } from '@/lib/storage/desktopLibraryHandoff'
@@ -135,6 +137,54 @@ const portraits = [{ id: 'portrait-1', src: 'data:image/png;base64,AAAA' }]
 
 beforeEach(async () => {
   await clear()
+})
+
+test('commits the verified receipt in place and restores pending local settings on normal launch', async () => {
+  const preferenceKey = 'tb:sheet-export-preferences:v1'
+  const localPreferences = JSON.stringify({ exported: { pages: { notes: true }, content: {} } })
+  localStorage.removeItem(preferenceKey)
+  const original = encodeText(
+    JSON.stringify({
+      kind: 'tavern-born-library-handoff',
+      version: 3,
+      id: crypto.randomUUID(),
+      characters: [makeCharacterFixture()],
+      unsupportedCharacters: [{ type: 'original recovery row' }],
+      playerState: {
+        'desktop-migration-local-preferences-v1': { [preferenceKey]: localPreferences },
+      },
+    }),
+  )
+  const { id, revision } = await stageDesktopLibraryHandoff(original)
+  const before = await characterLibraryStorage.read()
+  const digest = Array.from(
+    new Uint8Array(await crypto.subtle.digest('SHA-256', original)),
+    (byte) => byte.toString(16).padStart(2, '0'),
+  ).join('')
+  const cold = coldRequest(original, revision)
+  await expect(promoteDesktopLibraryHandoff(cold)).rejects.toThrow(/digest/i)
+  const request = encodeText(
+    JSON.stringify({ ...JSON.parse(new TextDecoder().decode(cold)), expectedDigest: digest }),
+  )
+  const expectPromoted = { id, revision }
+  await set(CHARACTER_LIBRARY_KEY, { ...before.snapshot, version: 1 })
+  await expect(promoteDesktopLibraryHandoff(request)).rejects.toThrow(/no longer matches/i)
+  await set(CHARACTER_LIBRARY_KEY, before.snapshot)
+  localStorage.setItem(preferenceKey, '{}')
+  await expect(promoteDesktopLibraryHandoff(request)).rejects.toThrow(/preferences/i)
+  expect(await inspectDesktopLibraryDestination()).toBe('staged')
+  localStorage.removeItem(preferenceKey)
+  await expect(promoteDesktopLibraryHandoff(request)).resolves.toEqual(expectPromoted)
+  await expect(promoteDesktopLibraryHandoff(request)).resolves.toEqual(expectPromoted)
+  expect(await characterLibraryStorage.read()).toEqual(before)
+  expect(await inspectDesktopLibraryDestination()).toBe('transferred')
+  expect(localStorage.getItem(preferenceKey)).toBeNull()
+  try {
+    await restorePendingDesktopLocalPreferences()
+    expect(localStorage.getItem(preferenceKey)).toBe(localPreferences)
+  } finally {
+    localStorage.removeItem(preferenceKey)
+  }
 })
 
 test('cold-verifies a coherent offline cache and never restages across an independent refresh', async () => {

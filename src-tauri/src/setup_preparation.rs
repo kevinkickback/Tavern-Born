@@ -1,6 +1,9 @@
 use crate::{
-    electron_setup::{registered_source, RegisteredSetup, Scope},
-    profile_handoff::{read_launch_frame, ProfileHandoff, SETUP_VERIFICATION_FLAG},
+    electron_setup::{registered_source, require_installed_receiver, RegisteredSetup, Scope},
+    profile_handoff::{
+        read_launch_frame, HandoffMode, ProfileHandoff, SETUP_PROMOTION_FLAG,
+        SETUP_VERIFICATION_FLAG,
+    },
     windows_destination::IDENTIFIER,
     windows_paths::{child_dir, open_local_dir},
 };
@@ -85,15 +88,19 @@ struct Payload<'a> {
     id: &'a str,
 }
 
-pub(crate) fn from_launch(identifier: &str) -> Option<Result<ProfileHandoff, &'static str>> {
-    let flag = OsStr::new(SETUP_VERIFICATION_FLAG);
+pub(crate) fn from_launch(
+    identifier: &str,
+    version: &str,
+) -> Option<Result<ProfileHandoff, &'static str>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if !args.iter().any(|arg| arg == flag) {
-        return None;
-    }
+    let mode = args.iter().find_map(|arg| match arg.to_str()? {
+        SETUP_VERIFICATION_FLAG => Some(HandoffMode::Verify),
+        SETUP_PROMOTION_FLAG => Some(HandoffMode::Promote),
+        _ => None,
+    })?;
     if args.len() != 1 || tauri::is_dev() || identifier != IDENTIFIER {
         return Some(Err(
-            "Setup verification requires the embedded Windows application and one mode.",
+            "Setup migration requires the embedded Windows application and one mode.",
         ));
     }
     if std::env::vars_os().any(|(name, _)| {
@@ -101,18 +108,20 @@ pub(crate) fn from_launch(identifier: &str) -> Option<Result<ProfileHandoff, &'s
             .to_ascii_uppercase()
             .starts_with("WEBVIEW2_")
     }) {
-        return Some(Err(
-            "Setup verification requires default WebView2 settings.",
-        ));
+        return Some(Err("Setup migration requires default WebView2 settings."));
     }
-    Some(verify_launch())
+    Some(read_preparation(mode, version))
 }
 
-fn verify_launch() -> Result<ProfileHandoff, &'static str> {
+fn read_preparation(mode: HandoffMode, version: &str) -> Result<ProfileHandoff, &'static str> {
     let frame = read_launch_frame(REPORT_LIMIT, true)?;
     let source = registered_source()
         .ok_or("Setup could not confirm a supported Electron installation and source.")?;
     let report = bind_installation(&frame, &source)?;
+    if mode == HandoffMode::Promote {
+        require_installed_receiver(&source, version)
+            .map_err(|_| "Setup could not confirm the installed Tauri application.")?;
+    }
     let receiver = running_receiver_sha256()
         .map_err(|_| "Setup could not verify the receiving executable.")?;
     if report.receiver_sha256 != receiver {
@@ -121,7 +130,7 @@ fn verify_launch() -> Result<ProfileHandoff, &'static str> {
     let (backup, bytes) = open_retained_backup(&source.source_profile, &report)
         .map_err(|_| "Setup could not open the matching retained backup.")?;
     let request = verification_request(&bytes, &report)?;
-    Ok(ProfileHandoff::verify_preparation(request, backup))
+    Ok(ProfileHandoff::setup_preparation(mode, request, backup))
 }
 
 fn bind_installation<'a>(

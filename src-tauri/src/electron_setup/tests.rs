@@ -108,6 +108,40 @@ impl Drop for DirectoryFixture {
 }
 
 #[test]
+fn authorizes_the_registered_new_binary_and_version_only_from_its_installed_path() {
+    let registry = RegistryFixture::new();
+    let install = DirectoryFixture::new();
+    install.write_program();
+    fs::write(install.0.join(TAURI_UNINSTALLER), b"new uninstaller").unwrap();
+    for (field, value) in [
+        ("MainBinaryName", TAURI_EXECUTABLE.to_owned()),
+        ("DisplayVersion", "1.1.0".to_owned()),
+        ("InstallLocation", format!("\"{}\"", install.0.display())),
+        (
+            "UninstallString",
+            format!("\"{}\"", install.0.join(TAURI_UNINSTALLER).display()),
+        ),
+    ] {
+        registry.set("Replacement", field, &value, REG_SZ);
+    }
+    let key = RegistryKey::read(HKEY_CURRENT_USER, &registry.path("Replacement"))
+        .unwrap()
+        .unwrap();
+    let executable = install.0.join(TAURI_EXECUTABLE);
+    assert!(verify_receiver_install(&key, &install.0, "1.1.0", &executable).is_ok());
+    assert!(verify_receiver_install(&key, &install.0, "1.1.1", &executable).is_err());
+    let stranger = DirectoryFixture::new();
+    stranger.write_program();
+    assert!(verify_receiver_install(
+        &key,
+        &install.0,
+        "1.1.0",
+        &stranger.0.join(TAURI_EXECUTABLE)
+    )
+    .is_err());
+}
+
+#[test]
 fn reads_the_producer_pair_for_a_custom_local_install_and_rejects_partial_or_nonliteral_values() {
     let registry = RegistryFixture::new();
     let install = DirectoryFixture::new();

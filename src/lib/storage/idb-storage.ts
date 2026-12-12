@@ -227,17 +227,75 @@ function sameState(
 }
 
 export function matchesStagedLibrary(saved: TransferState, expected: ExpectedStage): boolean {
+  return matchesTransferredLibrary(saved, expected, true)
+}
+
+function matchesTransferredLibrary(
+  saved: TransferState,
+  expected: ExpectedStage,
+  staged: boolean,
+): boolean {
   return (
     saved.revision === expected.revision &&
     sameState(saved.receipt, {
       ...expected.identity,
       revision: expected.revision,
-      staged: true,
+      ...(staged ? { staged: true } : {}),
       ...localPreferenceReceipt(expected.playerState),
     }) &&
     sameState(saved.snapshot, { state: expected.library, version: 0 }) &&
     matchesPlayerState(saved.playerState, expected.identity, expected.playerState)
   )
+}
+
+export async function promoteStagedLibrary(expected: ExpectedStage, beforeCommit?: () => void) {
+  const db = await openExistingLibrary()
+  if (!db) return false
+  try {
+    const transaction = db.transaction('keyval', 'readwrite', { durability: 'strict' })
+    const store = transaction.objectStore('keyval')
+    const snapshot = store.get(CHARACTER_LIBRARY_KEY)
+    const revision = store.get(CHARACTER_LIBRARY_REVISION_KEY)
+    const playerState = readPlayerState(store, transferredKeys(expected.playerState))
+    const receipt = store.get(HANDOFF_RECEIPT_KEY)
+    let promoted = false
+    let failure: unknown
+    receipt.onsuccess = () => {
+      const saved = {
+        snapshot: snapshot.result,
+        revision: revision.result,
+        receipt: receipt.result,
+        playerState: observedPlayerState(playerState),
+      }
+      const pending = matchesTransferredLibrary(saved, expected, true)
+      if (!pending && !matchesTransferredLibrary(saved, expected, false)) return
+      try {
+        beforeCommit?.()
+        if (pending) {
+          store.put(
+            {
+              ...expected.identity,
+              revision: expected.revision,
+              ...localPreferenceReceipt(expected.playerState),
+            },
+            HANDOFF_RECEIPT_KEY,
+          )
+        }
+        promoted = true
+      } catch (error) {
+        failure = error
+        transaction.abort()
+      }
+    }
+    try {
+      await promisifyRequest(transaction)
+    } catch (error) {
+      throw failure ?? error
+    }
+    return promoted
+  } finally {
+    db.close()
+  }
 }
 
 function localPreferenceReceipt(playerState?: PlayerStateHandoff) {

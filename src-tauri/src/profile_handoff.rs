@@ -22,6 +22,7 @@ struct ProfileLease {
 const MAX_PAYLOAD_BYTES: u32 = 250 * 1024 * 1024;
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const SETUP_VERIFICATION_FLAG: &str = "--verify-electron-setup-preparation";
+pub(crate) const SETUP_PROMOTION_FLAG: &str = "--commit-electron-setup-preparation";
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -30,6 +31,7 @@ pub enum HandoffMode {
     Probe,
     Stage,
     Verify,
+    Promote,
 }
 
 impl HandoffMode {
@@ -145,8 +147,12 @@ impl ProfileHandoff {
     }
 
     #[cfg(windows)]
-    pub(crate) fn verify_preparation(bytes: Vec<u8>, backup: std::fs::File) -> Self {
-        let mut state = Self::new(HandoffMode::Verify, Handoff::Unread(bytes));
+    pub(crate) fn setup_preparation(
+        mode: HandoffMode,
+        bytes: Vec<u8>,
+        backup: std::fs::File,
+    ) -> Self {
+        let mut state = Self::new(mode, Handoff::Unread(bytes));
         state._setup_backup = Some(backup);
         state
     }
@@ -397,7 +403,12 @@ pub fn finish_profile_handoff(
                 .and_then(|value| Uuid::parse_str(value).ok())
                 .ok_or("The destination library revision is invalid.")?;
             let browser_pid = state.browser_pid()?;
-            format!("TAVERN_BORN_HANDOFF_V2 {transfer_id} {digest} {revision} {browser_pid}")
+            let protocol = if state.mode == HandoffMode::Promote {
+                "TAVERN_BORN_HANDOFF_COMMIT_V1"
+            } else {
+                "TAVERN_BORN_HANDOFF_V2"
+            };
+            format!("{protocol} {transfer_id} {digest} {revision} {browser_pid}")
         } else {
             format!("TAVERN_BORN_HANDOFF_V1 {transfer_id} {digest}")
         }

@@ -40,17 +40,20 @@ fn main() {
         std::process::exit(status);
     }
     #[cfg(not(windows))]
-    if std::env::args_os()
-        .skip(1)
-        .any(|arg| arg == profile_handoff::SETUP_VERIFICATION_FLAG)
-    {
-        eprintln!("Setup verification requires Windows.");
+    if std::env::args_os().skip(1).any(|arg| {
+        arg == profile_handoff::SETUP_VERIFICATION_FLAG
+            || arg == profile_handoff::SETUP_PROMOTION_FLAG
+    }) {
+        eprintln!("Setup migration requires Windows.");
         std::process::exit(1);
     }
 
     let context = tauri::generate_context!();
     #[cfg(windows)]
-    let handoff = match setup_preparation::from_launch(&context.config().identifier) {
+    let handoff = match setup_preparation::from_launch(
+        &context.config().identifier,
+        &context.package_info().version.to_string(),
+    ) {
         Some(Ok(handoff)) => handoff,
         Some(Err(error)) => {
             eprintln!("{error}");

@@ -126,11 +126,15 @@ async function startTauri() {
         })
         return
       } else {
-        if (mode !== 'stage' && mode !== 'verify') throw new Error('Unexpected transfer mode.')
-        const { id, revision } =
-          mode === 'verify'
-            ? await library.verifyDesktopLibraryHandoff(bytes)
-            : await library.stageDesktopLibraryHandoff(bytes)
+        const finish = {
+          stage: library.stageDesktopLibraryHandoff,
+          verify: library.verifyDesktopLibraryHandoff,
+          promote: library.promoteDesktopLibraryHandoff,
+        }
+        if (mode !== 'stage' && mode !== 'verify' && mode !== 'promote') {
+          throw new Error('Unexpected transfer mode.')
+        }
+        const { id, revision } = await finish[mode](bytes)
         await invoke('finish_profile_handoff', { transferId: id, revision })
         return
       }

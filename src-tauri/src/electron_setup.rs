@@ -38,6 +38,10 @@ const INSTALL_KEY: &str = r"Software\df1921d0-4f60-5c4b-ba87-b02e97f2d204";
 const UNINSTALL_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall\df1921d0-4f60-5c4b-ba87-b02e97f2d204";
 const UNINSTALLER: &str = "Uninstall Tavern-Born.exe";
+const TAURI_UNINSTALL_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Tavern-Born";
+const TAURI_EXECUTABLE: &str = "Tavern-Born.exe";
+const TAURI_UNINSTALLER: &str = "uninstall.exe";
 const MAX_PATH_UNITS: usize = 32_768;
 
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -124,6 +128,45 @@ pub(crate) fn registered_source() -> Option<RegisteredSetup> {
         }),
         _ => None,
     }
+}
+
+pub(crate) fn require_installed_receiver(setup: &RegisteredSetup, version: &str) -> io::Result<()> {
+    let (selected, other) = match setup.scope {
+        Scope::CurrentUser => (HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE),
+        Scope::AllUsers => (HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER),
+    };
+    if RegistryKey::read(other, TAURI_UNINSTALL_KEY)?.is_some() {
+        return Err(invalid());
+    }
+    let register = RegistryKey::read(selected, TAURI_UNINSTALL_KEY)?.ok_or_else(invalid)?;
+    verify_receiver_install(
+        &register,
+        &setup.install_directory,
+        version,
+        &std::env::current_exe()?,
+    )
+}
+
+fn verify_receiver_install(
+    register: &RegistryKey,
+    directory: &Path,
+    version: &str,
+    running: &Path,
+) -> io::Result<()> {
+    let dir = open_local_dir(directory)?;
+    let expected = directory.join(TAURI_EXECUTABLE);
+    if register.string("MainBinaryName")? != TAURI_EXECUTABLE
+        || register.string("DisplayVersion")? != version
+        || register.string("InstallLocation")? != format!("\"{}\"", directory.display())
+        || register.string("UninstallString")?
+            != format!("\"{}\"", directory.join(TAURI_UNINSTALLER).display())
+        || !metadata(&dir, TAURI_EXECUTABLE)?.is_some_and(|file| file.is_file())
+        || !metadata(&dir, TAURI_UNINSTALLER)?.is_some_and(|file| file.is_file())
+        || dunce::canonicalize(running)? != dunce::canonicalize(expected)?
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 fn resolve(
