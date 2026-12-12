@@ -52,7 +52,10 @@ function runNpm(args, env = process.env) {
 }
 
 let sha256
-if (!sourceOnly) {
+if (sourceOnly) {
+  // Electron fetches its version-pinned runtime separately from npm ci.
+  await runNpm(['exec', '--no', '--', 'install-electron'])
+} else {
   const source = await realpath(resolve(argument))
   if (
     source.startsWith('\\') ||
