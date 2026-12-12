@@ -16,6 +16,9 @@ lerna-debug.log*
 # build output
 /dist
 /dist-electron
+/dist-tauri
+/src-tauri/gen
+/src-tauri/target
 /release
 
 # Editor directories and files

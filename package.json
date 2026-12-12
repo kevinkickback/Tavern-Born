@@ -21,6 +21,10 @@
     "version": "node scripts/update-readme-version.mjs",
     "dev": "vite --config config/vite.config.ts",
     "build": "tsc -b && vite build --config config/vite.config.ts",
+    "dev:tauri": "node scripts/run-tauri.mjs dev",
+    "build:tauri": "node scripts/run-tauri.mjs build --no-bundle -- --locked",
+    "dev:tauri:renderer": "vite --config config/vite.tauri.ts",
+    "build:tauri:renderer": "tsc -b && vite build --config config/vite.tauri.ts",
     "generate:test-fixtures": "node scripts/generate-full-coverage-character-fixtures.mjs",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "check:boundaries": "depcruise --config config/dependency-cruiser.cjs src electron",
@@ -92,6 +96,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.4.11",
     "@playwright/test": "^1.61.1",
+    "@tauri-apps/cli": "2.13.0",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
     "@types/react": "^19.0.10",

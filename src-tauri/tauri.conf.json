@@ -1,0 +1,21 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Tavern Born Tauri Preview",
+  "version": "../package.json",
+  "identifier": "com.tavernborn.tauri-preview",
+  "build": {
+    "beforeDevCommand": "npm run dev:tauri:renderer",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build:tauri:renderer",
+    "frontendDist": "../dist-tauri"
+  },
+  "app": {
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:; worker-src 'self' blob:; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["../build/icon.ico", "../build/icon.png"]
+  }
+}
