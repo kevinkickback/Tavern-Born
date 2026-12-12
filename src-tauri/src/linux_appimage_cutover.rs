@@ -128,7 +128,12 @@ fn copy_image(mut input: File, mut output: impl Write, expected: &str) -> io::Re
         hash.update(bytes);
         output.write_all(bytes)?;
     }
-    if input.limit() == 0 || format!("{:x}", hash.finalize()) != expected {
+    let digest: String = hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if input.limit() == 0 || digest != expected {
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(())

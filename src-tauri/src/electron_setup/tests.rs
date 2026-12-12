@@ -153,11 +153,16 @@ fn reads_the_producer_pair_for_a_custom_local_install_and_rejects_partial_or_non
     registry.set("Product", "InstallLocation", path, REG_SZ);
     assert!(registry.read(&Scope::CurrentUser).is_err());
     registry.set("Uninstall", "UninstallString", &command, REG_SZ);
-    registry.set("Uninstall", "DisplayVersion", "1.0.0", REG_SZ);
-    assert_eq!(
-        registry.read(&Scope::CurrentUser).unwrap(),
-        Some(install.0.clone())
-    );
+    for version in ["1.0.0", "1.1.0"] {
+        registry.set("Uninstall", "DisplayVersion", version, REG_SZ);
+        assert_eq!(
+            registry.read(&Scope::CurrentUser).unwrap(),
+            Some(install.0.clone())
+        );
+    }
+    registry.set("Uninstall", "DisplayVersion", "1.1.1", REG_SZ);
+    assert!(registry.read(&Scope::CurrentUser).is_err());
+    registry.set("Uninstall", "DisplayVersion", "1.1.0", REG_SZ);
     assert!(registry.read(&Scope::AllUsers).is_err());
     registry.set(
         "Uninstall",

@@ -33,7 +33,7 @@ use windows_sys::Win32::{
     },
 };
 
-// The GUID and these filenames come from the published v1.0.0 x64 NSIS package.
+// The published v1.0.0 and v1.1.0 x64 NSIS packages use this GUID and layout.
 const INSTALL_KEY: &str = r"Software\df1921d0-4f60-5c4b-ba87-b02e97f2d204";
 const UNINSTALL_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall\df1921d0-4f60-5c4b-ba87-b02e97f2d204";
@@ -284,7 +284,7 @@ fn validate_install(path: &Path, scope: &Scope, version: &str, command: &str) ->
     };
     // Verify the producer's literal command and never parse or execute it.
     let expected = format!("\"{}\" {argument}", path.join(UNINSTALLER).display());
-    if version != "1.0.0" || command != expected {
+    if !matches!(version, "1.0.0" | "1.1.0") || command != expected {
         return Err(invalid());
     }
     let dir = open_local_dir(path)?;
