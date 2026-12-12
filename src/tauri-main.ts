@@ -125,6 +125,10 @@ async function startTauri() {
           probeDigest: candidate?.digest,
         })
         return
+      } else if (mode === 'publish') {
+        const { id, revision } = await library.verifyDesktopLibraryHandoff(bytes, true)
+        await invoke('finish_profile_handoff', { transferId: id, revision })
+        return
       } else {
         const finish = {
           stage: library.stageDesktopLibraryHandoff,

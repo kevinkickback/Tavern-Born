@@ -10,6 +10,7 @@ import {
   readFile,
   realpath,
   rm,
+  unlink,
   writeFile,
 } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
@@ -40,18 +41,22 @@ const transfer = backupPath
 const { id } = transfer
 assert.match(id, /^[a-f0-9-]{36}$/)
 
-function runReceiver(bytes, env, mode, receipt) {
+function runReceiver(bytes, env, mode, receipt, application = executable) {
   const header = Buffer.alloc(4)
   header.writeUInt32BE(bytes.length)
   const digest = createHash('sha256').update(bytes).digest('hex')
   const isOpen = mode === 'receive'
   const openReceipt = `TAVERN_BORN_HANDOFF_V1 ${id} ${digest}\n`
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, [`--${mode}-electron-profile`], {
-      env,
-      detached: true,
-      stdio: ['pipe', 'pipe', 'inherit'],
-    })
+    const child = spawn(
+      application,
+      [mode === 'publish' ? '--publish-electron-appimage' : `--${mode}-electron-profile`],
+      {
+        env,
+        detached: true,
+        stdio: ['pipe', 'pipe', 'inherit'],
+      },
+    )
     let output = ''
     let failure
     function stop() {
@@ -187,13 +192,51 @@ try {
     'verify',
     new RegExp(`^TAVERN_BORN_POSIX_HANDOFF_VERIFY_V1 ${id} ${hash(verification)} ${revision}\\n$`),
   )
+  let completedApp = executable
+  if (process.platform === 'linux' && executable.endsWith('.AppImage')) {
+    const image = await readFile(executable)
+    const imageSha256 = hash(image)
+    const request = (appImageSha256, proof = JSON.parse(verification)) =>
+      Buffer.from(
+        JSON.stringify({
+          appImageSha256,
+          verification: proof,
+        }),
+      )
+    const installed = join(env.XDG_DATA_HOME, 'tavern-born', 'Tavern-Born.AppImage')
+    await runReceiver(request(imageSha256, { revision, payload: transfer }), env, 'publish')
+    await assert.rejects(access(installed), { code: 'ENOENT' })
+    await runReceiver(
+      request(imageSha256, { ...JSON.parse(verification), revision: randomUUID() }),
+      env,
+      'publish',
+    )
+    await assert.rejects(access(installed), { code: 'ENOENT' })
+    await runReceiver(request('0'.repeat(64)), env, 'publish')
+    await assert.rejects(access(installed), { code: 'ENOENT' })
+    const unrelatedImage = Buffer.concat([image.subarray(0, 11), Buffer.from('independent image')])
+    await writeFile(installed, unrelatedImage, { flag: 'wx', mode: 0o700 })
+    await runReceiver(request(imageSha256), env, 'publish')
+    await access(installed, constants.X_OK)
+    assert.deepEqual(await readFile(installed), unrelatedImage)
+    await unlink(installed)
+    const published = new RegExp(
+      `^TAVERN_BORN_LINUX_HANDOFF_PUBLISH_V1 ${id} ${hash(verification)} ${revision} ${imageSha256}\\n$`,
+    )
+    await runReceiver(request(imageSha256), env, 'publish', published)
+    await runReceiver(request(imageSha256), env, 'publish', published)
+    await access(installed, constants.X_OK)
+    assert.equal(hash(await readFile(installed)), imageSha256)
+    completedApp = installed
+  }
   await runReceiver(
     verification,
     env,
     'promote',
     new RegExp(`^TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1 ${id} ${hash(verification)} ${revision}\\n$`),
+    completedApp,
   )
-  await runReceiver(original, env, 'receive', true)
+  await runReceiver(original, env, 'receive', true, completedApp)
   console.log(
     'The packaged receiver staged the library, declined a conflicting transfer, verified a cold reopen, and opened the committed receipt.',
   )

@@ -6,6 +6,8 @@ mod electron_profile;
 mod electron_setup;
 mod file_export;
 mod included_srd;
+#[cfg(target_os = "linux")]
+mod linux_appimage_cutover;
 mod local_catalog;
 #[cfg(unix)]
 mod posix_destination;

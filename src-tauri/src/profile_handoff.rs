@@ -33,6 +33,8 @@ pub enum HandoffMode {
     Stage,
     Verify,
     Promote,
+    #[cfg(target_os = "linux")]
+    Publish,
 }
 
 impl HandoffMode {
@@ -51,6 +53,8 @@ enum Handoff {
 pub struct ProfileHandoff {
     pub mode: HandoffMode,
     handoff: Mutex<Handoff>,
+    #[cfg(target_os = "linux")]
+    appimage_sha256: Option<String>,
     #[cfg(windows)]
     browser_pid: std::sync::atomic::AtomicU32,
     #[cfg(windows)]
@@ -119,6 +123,8 @@ impl ProfileHandoff {
                 "--verify-electron-profile" => Some(HandoffMode::Verify),
                 #[cfg(unix)]
                 "--promote-electron-profile" => Some(HandoffMode::Promote),
+                #[cfg(target_os = "linux")]
+                "--publish-electron-appimage" => Some(HandoffMode::Publish),
                 _ => None,
             });
         let requested = request.next();
@@ -137,6 +143,18 @@ impl ProfileHandoff {
                 Err(message) => Handoff::Failed(message),
             }
         };
+        #[cfg(target_os = "linux")]
+        if mode == HandoffMode::Publish {
+            if let Handoff::Unread(request) = handoff {
+                return match crate::linux_appimage_cutover::read_request(&request) {
+                    Ok((bytes, sha256)) => Self {
+                        appimage_sha256: Some(sha256),
+                        ..Self::new(mode, Handoff::Unread(bytes))
+                    },
+                    Err(error) => Self::new(mode, Handoff::Failed(error)),
+                };
+            }
+        }
         Self::new(mode, handoff)
     }
 
@@ -144,6 +162,8 @@ impl ProfileHandoff {
         Self {
             mode,
             handoff: Mutex::new(handoff),
+            #[cfg(target_os = "linux")]
+            appimage_sha256: None,
             #[cfg(windows)]
             browser_pid: std::sync::atomic::AtomicU32::new(0),
             #[cfg(windows)]
@@ -432,14 +452,24 @@ pub fn finish_profile_handoff(
                 state.browser_pid()?
             );
             #[cfg(not(windows))]
-            let protocol = match state.mode {
-                HandoffMode::Stage => "TAVERN_BORN_POSIX_HANDOFF_STAGE_V1",
-                HandoffMode::Verify => "TAVERN_BORN_POSIX_HANDOFF_VERIFY_V1",
-                HandoffMode::Promote => "TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1",
-                _ => return Err("The terminal transfer mode is invalid."),
+            let receipt = {
+                let (protocol, suffix) = match state.mode {
+                    HandoffMode::Stage => ("TAVERN_BORN_POSIX_HANDOFF_STAGE_V1", String::new()),
+                    HandoffMode::Verify => ("TAVERN_BORN_POSIX_HANDOFF_VERIFY_V1", String::new()),
+                    HandoffMode::Promote => ("TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1", String::new()),
+                    #[cfg(target_os = "linux")]
+                    HandoffMode::Publish => {
+                        let hash = state
+                            .appimage_sha256
+                            .as_deref()
+                            .ok_or("The migration package digest is missing.")?;
+                        crate::linux_appimage_cutover::publish(window.app_handle(), hash)?;
+                        ("TAVERN_BORN_LINUX_HANDOFF_PUBLISH_V1", format!(" {hash}"))
+                    }
+                    _ => return Err("The terminal transfer mode is invalid."),
+                };
+                format!("{protocol} {transfer_id} {digest} {revision}{suffix}")
             };
-            #[cfg(not(windows))]
-            let receipt = format!("{protocol} {transfer_id} {digest} {revision}");
             receipt
         } else {
             format!("TAVERN_BORN_HANDOFF_V1 {transfer_id} {digest}")

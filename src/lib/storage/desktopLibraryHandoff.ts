@@ -225,8 +225,8 @@ async function readColdVerification(bytes: ArrayBuffer, requireDigest = false) {
   return { ...expected, revision: request.revision }
 }
 
-export async function verifyDesktopLibraryHandoff(bytes: ArrayBuffer) {
-  const expected = await readColdVerification(bytes)
+export async function verifyDesktopLibraryHandoff(bytes: ArrayBuffer, requireDigest = false) {
+  const expected = await readColdVerification(bytes, requireDigest)
   const saved = await readExistingDesktopLibraryTransferState(expected.playerState)
   if (!saved || !matchesStagedLibrary(saved, expected)) {
     throw new Error('The reopened library does not match the verified transfer.')
