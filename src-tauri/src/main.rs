@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod file_export;
 mod included_srd;
 mod local_catalog;
 mod profile_handoff;
 
+use file_export::{begin_export, cancel_export, write_export_chunk, FileExports};
 use included_srd::{included_srd_manifest, read_included_srd};
 use local_catalog::{
     approve_local_catalog, begin_local_catalog, discard_local_catalog, end_local_catalog,
@@ -19,6 +21,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(ProfileHandoff::from_launch())
+        .manage(FileExports::default())
         .invoke_handler(tauri::generate_handler![
             read_profile_handoff,
             finish_profile_handoff,
@@ -30,7 +33,10 @@ fn main() {
             begin_local_catalog,
             verify_local_catalog,
             end_local_catalog,
-            read_local_catalog
+            read_local_catalog,
+            begin_export,
+            write_export_chunk,
+            cancel_export
         ])
         .setup(|app| {
             app.manage(LocalCatalog::new(
@@ -64,6 +70,7 @@ fn main() {
                 .on_page_load(|window, event| {
                     if event.event() == PageLoadEvent::Started {
                         window.state::<LocalCatalog>().reset();
+                        window.state::<FileExports>().reset();
                     }
                 })
                 .build()?;

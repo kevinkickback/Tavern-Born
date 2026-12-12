@@ -5,6 +5,7 @@ const renderer = createDesktopRendererConfig()
 
 export default defineConfig({
   ...renderer,
+  define: { 'import.meta.env.TAURI_DESKTOP': 'true' },
   plugins: [
     ...renderer.plugins,
     {

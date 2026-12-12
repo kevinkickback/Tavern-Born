@@ -117,6 +117,11 @@ function downloadPreparedFile(file: PreparedCharacterDownload | PreparedLibraryR
 }
 
 function savePreparedCharacterFile(file: PreparedCharacterDownload): Promise<boolean> {
+  if (import.meta.env.TAURI_DESKTOP) {
+    return import('@/lib/storage/tauriFileExport').then(({ saveTauriExport }) =>
+      saveTauriExport(file.filename, file.text),
+    )
+  }
   if (window.electronAPI?.saveCharacterFile) {
     return window.electronAPI.saveCharacterFile(file.filename, file.text)
   }

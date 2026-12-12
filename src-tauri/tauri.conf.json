@@ -11,7 +11,7 @@
   },
   "app": {
     "security": {
-      "capabilities": ["profile-handoff", "included-srd", "local-catalog"],
+      "capabilities": ["profile-handoff", "included-srd", "local-catalog", "file-export"],
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https: ipc: http://ipc.localhost; worker-src 'self' blob:; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'"
     }
   },
