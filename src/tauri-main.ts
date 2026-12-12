@@ -59,7 +59,7 @@ async function canOpenWithoutTransfer(): Promise<boolean> {
   if (receiptedDestination === 'transferred') return restoreTransferPreferences()
 
   const legacy = await invoke('inspect_electron_profile').catch(() => 'uncertain')
-  const noLegacySource = legacy === 'absent' || legacy === 'unsupported'
+  const noLegacySource = legacy === 'absent'
   if (noLegacySource) {
     if (hasReceipt === false) return true
     if (hasReceipt === 'unreadable') {
