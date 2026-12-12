@@ -135,6 +135,25 @@ test('cold verification rejects changed stored rows even when the receipt and re
   expect(await getMany(libraryKeys)).toEqual([original, initial[1], initial[2]])
 })
 
+test('cold verification binds the Setup report to the persisted canonical payload digest', async () => {
+  const bytes = transfer([makeCharacterFixture()])
+  const { revision } = await stageDesktopLibraryHandoff(bytes)
+  const payload = JSON.parse(new TextDecoder().decode(bytes))
+  const hash = async (input: ArrayBuffer) =>
+    Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', input)), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('')
+  const expectedDigest = await hash(encodeText(JSON.stringify(payload, null, 2)))
+  const request = encodeText(JSON.stringify({ revision, payload, expectedDigest }))
+
+  await expect(verifyDesktopLibraryHandoff(request)).rejects.toThrow('reported backup digest')
+  await expect(
+    verifyDesktopLibraryHandoff(
+      encodeText(JSON.stringify({ revision, payload, expectedDigest: await hash(bytes) })),
+    ),
+  ).resolves.toMatchObject({ revision })
+})
+
 test('restages one competing generation and discovers the result after a lost receipt', async () => {
   const probe = encodeText('{}')
   expect(await probeStagedDesktopLibrary(probe)).toBeNull()

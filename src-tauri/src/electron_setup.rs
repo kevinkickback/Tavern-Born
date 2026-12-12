@@ -5,7 +5,7 @@ use crate::{
         ShellApartment,
     },
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsStr,
     io::{self, Write},
@@ -40,9 +40,9 @@ const UNINSTALL_KEY: &str =
 const UNINSTALLER: &str = "Uninstall Tavern-Born.exe";
 const MAX_PATH_UNITS: usize = 32_768;
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
-enum Scope {
+pub(crate) enum Scope {
     CurrentUser,
     AllUsers,
 }
@@ -102,6 +102,28 @@ fn probe() -> Probe {
         &Scope::AllUsers,
     );
     resolve(user, machine, || inspect_profile(&token))
+}
+
+pub(crate) struct RegisteredSetup {
+    pub(crate) scope: Scope,
+    pub(crate) install_directory: PathBuf,
+    pub(crate) source_profile: PathBuf,
+}
+
+pub(crate) fn registered_source() -> Option<RegisteredSetup> {
+    match probe() {
+        Probe::Candidate {
+            scope,
+            install_directory,
+            source_profile,
+            library: ElectronProfile::Found,
+        } => Some(RegisteredSetup {
+            scope,
+            install_directory,
+            source_profile,
+        }),
+        _ => None,
+    }
 }
 
 fn resolve(

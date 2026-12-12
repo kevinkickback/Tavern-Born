@@ -20,6 +20,7 @@ import {
   LIBRARY_HANDOFF_KIND,
   LIBRARY_HANDOFF_VERSION,
   libraryHandoff,
+  MAX_PACKAGED_BACKUP_BYTES,
   MAX_PACKAGED_LIBRARY_BYTES,
   MAX_RESTAGE_REQUEST_BYTES,
   stagedLibraryReceipt,
@@ -31,6 +32,10 @@ const RECEIPT_TIMEOUT_MS = 60_000
 const SNAPSHOT_TIMEOUT_MS = 15_000
 const MAX_RECEIPT_BYTES = 256
 const SNAPSHOT_WORLD = 1001
+const SNAPSHOT_SOURCE = snapshotScript.replace(
+  '0 /* snapshot byte limit */',
+  String(MAX_PACKAGED_LIBRARY_BYTES),
+)
 export const BUNDLED_RECEIVER_FILENAME = 'tavern-born-tauri-preview.exe'
 
 interface HandoffPreviewTarget {
@@ -39,7 +44,11 @@ interface HandoffPreviewTarget {
   sourceProfile: string
 }
 
-const sourceSnapshot = z.strictObject({ revision: z.string().nullable(), records: z.string() })
+const sourceSnapshot = z.strictObject({
+  revision: z.string().nullable(),
+  records: z.string(),
+  libraryPresent: z.boolean(),
+})
 const backupSchema = z.strictObject({ revision: z.string().nullable(), payload: libraryHandoff })
 type SourceSnapshot = z.infer<typeof sourceSnapshot>
 type SavedBackup = z.infer<typeof backupSchema>
@@ -104,7 +113,7 @@ async function readBackup(path: string): Promise<Buffer | null> {
   }
   try {
     const metadata = await file.stat()
-    if (!metadata.isFile() || metadata.size > MAX_PACKAGED_LIBRARY_BYTES + 1024) {
+    if (!metadata.isFile() || metadata.size > MAX_PACKAGED_BACKUP_BYTES) {
       throw new Error('The preview backup is not a supported file.')
     }
     const bytes = Buffer.alloc(metadata.size + 1)
@@ -213,7 +222,7 @@ async function captureSource(renderer: WebContents, expectedUrl: string) {
     })
     const snapshot: unknown = await Promise.race([
       timeout,
-      renderer.executeJavaScriptInIsolatedWorld(SNAPSHOT_WORLD, [{ code: snapshotScript }]),
+      renderer.executeJavaScriptInIsolatedWorld(SNAPSHOT_WORLD, [{ code: SNAPSHOT_SOURCE }]),
     ])
     checkOrigin()
     return sourceSnapshot.parse(snapshot)
@@ -223,7 +232,11 @@ async function captureSource(renderer: WebContents, expectedUrl: string) {
 }
 
 function sameSource(original: SourceSnapshot, current: SourceSnapshot) {
-  return current.revision === original.revision && current.records === original.records
+  return (
+    current.revision === original.revision &&
+    current.records === original.records &&
+    current.libraryPresent === original.libraryPresent
+  )
 }
 
 async function verifyExecutable(executable: string, sha256: string) {
@@ -429,7 +442,10 @@ async function retainPackagedBackup(
 
   // Keep a stable name for an uncommitted snapshot. The digest name is a second
   // hard link to the same bytes, so the receiver can identify it after a crash.
-  const sourceDigest = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')
+  const { revision, records } = snapshot
+  const sourceDigest = createHash('sha256')
+    .update(JSON.stringify({ revision, records }))
+    .digest('hex')
   const sourcePath = join(directory, `library-candidate-${sourceDigest}.json`)
   let backup = await readSavedBackup(sourcePath)
   if (!backup) {

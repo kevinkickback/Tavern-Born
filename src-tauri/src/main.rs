@@ -7,6 +7,8 @@ mod file_export;
 mod included_srd;
 mod local_catalog;
 mod profile_handoff;
+#[cfg(windows)]
+mod setup_preparation;
 mod window_close;
 #[cfg(windows)]
 mod windows_destination;
@@ -35,10 +37,31 @@ fn main() {
     if let Some(status) = electron_setup::probe_from_launch() {
         std::process::exit(status);
     }
+    #[cfg(not(windows))]
+    if std::env::args_os()
+        .skip(1)
+        .any(|arg| arg == profile_handoff::SETUP_VERIFICATION_FLAG)
+    {
+        eprintln!("Setup verification requires Windows.");
+        std::process::exit(1);
+    }
+
+    let context = tauri::generate_context!();
+    #[cfg(windows)]
+    let handoff = match setup_preparation::from_launch(&context.config().identifier) {
+        Some(Ok(handoff)) => handoff,
+        Some(Err(error)) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        None => ProfileHandoff::from_launch(),
+    };
+    #[cfg(not(windows))]
+    let handoff = ProfileHandoff::from_launch();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(ProfileHandoff::from_launch())
+        .manage(handoff)
         .manage(FileExports::default())
         .manage(WindowClose::default())
         .invoke_handler(tauri::generate_handler![
@@ -118,6 +141,6 @@ fn main() {
                 window.state::<WindowClose>().handle(event);
             }
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Tavern Born's Tauri preview could not start");
 }

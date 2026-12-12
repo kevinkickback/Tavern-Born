@@ -1,5 +1,5 @@
 // Executed as static code in an isolated world at the compiled renderer's file URL.
-;(async () => {
+;(async (maxBytes) => {
   const db = await new Promise((resolve, reject) => {
     const request = indexedDB.open('keyval-store')
     request.onupgradeneeded = () => request.transaction.abort()
@@ -56,14 +56,29 @@
   }
 
   try {
-    const { library, revision } = await new Promise((resolve, reject) => {
+    const { library, revision, libraryKey, revisionKey } = await new Promise((resolve, reject) => {
       const transaction = db.transaction('keyval', 'readonly')
       const store = transaction.objectStore('keyval')
       const library = store.get('character-storage')
       const revision = store.get('character-storage-revision')
-      transaction.oncomplete = () => resolve({ library: library.result, revision: revision.result })
+      const libraryKey = store.getKey('character-storage')
+      const revisionKey = store.getKey('character-storage-revision')
+      transaction.oncomplete = () =>
+        resolve({
+          library: library.result,
+          revision: revision.result,
+          libraryKey: libraryKey.result,
+          revisionKey: revisionKey.result,
+        })
       transaction.onabort = () => reject(transaction.error)
     })
+    if (libraryKey === undefined && revisionKey === undefined) {
+      return {
+        revision: null,
+        records: '{"characters":[],"unsupportedCharacters":[]}',
+        libraryPresent: false,
+      }
+    }
     const characters = library?.state?.characters
     const unsupported = library?.state?.unsupportedCharacters
     const originals = unsupported === undefined ? [] : unsupported
@@ -71,18 +86,19 @@
       (library?.version !== undefined && library.version !== 0) ||
       !Array.isArray(characters) ||
       !Array.isArray(originals) ||
-      (revision !== undefined && (typeof revision !== 'string' || revision.length > 128))
+      (revisionKey !== undefined && (typeof revision !== 'string' || revision.length > 128))
     ) {
       throw new Error('There is no supported saved library to copy.')
     }
-    const budget = { remaining: 16 * 1024 * 1024 - 128 }
+    const budget = { remaining: maxBytes - 128 }
     const live = serializeRows(characters, false, budget)
     const recovery = serializeRows(originals, true, budget)
     return {
       revision: revision ?? null,
       records: `{"characters":${live},"unsupportedCharacters":${recovery}}`,
+      libraryPresent: true,
     }
   } finally {
     db.close()
   }
-})()
+})(0 /* snapshot byte limit */)

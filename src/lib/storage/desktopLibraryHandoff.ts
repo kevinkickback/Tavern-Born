@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { MAX_LIBRARY_BACKUP_SIZE } from '@/lib/character/characterTransfer'
 import {
   libraryHandoff,
+  MAX_PACKAGED_BACKUP_BYTES,
   MAX_PACKAGED_LIBRARY_BYTES,
   MAX_RESTAGE_REQUEST_BYTES,
   stagedLibraryReceipt,
@@ -17,6 +18,9 @@ import {
 const verificationRequest = z.strictObject({
   revision: z.uuid(),
   payload: z.unknown(),
+})
+const coldVerificationRequest = verificationRequest.extend({
+  expectedDigest: stagedLibraryReceipt.shape.digest.optional(),
 })
 const restageRequest = z.strictObject({ payload: z.unknown(), previous: verificationRequest })
 
@@ -122,8 +126,14 @@ async function saveTransfer(
 }
 
 export async function stageDesktopLibraryHandoff(bytes: ArrayBuffer) {
+  if (bytes.byteLength > MAX_RESTAGE_REQUEST_BYTES) {
+    throw new Error('The staged replacement exceeds the bridge size limit.')
+  }
   const decoded = readTransfer(bytes)
   if (!isRecord(decoded) || !('previous' in decoded)) {
+    if (bytes.byteLength > MAX_PACKAGED_LIBRARY_BYTES) {
+      throw new Error('The staged library exceeds the bridge size limit.')
+    }
     return saveTransfer(await admitTransfer(decoded, bytes), true)
   }
 
@@ -131,7 +141,6 @@ export async function stageDesktopLibraryHandoff(bytes: ArrayBuffer) {
   const current = encodePayload(request.payload)
   const prior = encodePayload(request.previous.payload)
   if (
-    bytes.byteLength > MAX_RESTAGE_REQUEST_BYTES ||
     current.byteLength > MAX_PACKAGED_LIBRARY_BYTES ||
     prior.byteLength > MAX_PACKAGED_LIBRARY_BYTES
   ) {
@@ -150,8 +159,14 @@ export async function importDesktopLibraryHandoff(bytes: ArrayBuffer) {
 }
 
 export async function verifyDesktopLibraryHandoff(bytes: ArrayBuffer) {
-  const request = verificationRequest.parse(readTransfer(bytes))
+  if (bytes.byteLength > MAX_PACKAGED_BACKUP_BYTES) {
+    throw new Error('The verification request exceeds the bridge size limit.')
+  }
+  const request = coldVerificationRequest.parse(readTransfer(bytes))
   const expected = await admitTransfer(request.payload, encodePayload(request.payload))
+  if (request.expectedDigest !== undefined && request.expectedDigest !== expected.identity.digest) {
+    throw new Error('The reopened library does not match the reported backup digest.')
+  }
   const saved = await readExistingDesktopLibraryTransferState()
   if (!saved || !matchesStagedLibrary(saved, { ...expected, revision: request.revision })) {
     throw new Error('The reopened library does not match the verified transfer.')

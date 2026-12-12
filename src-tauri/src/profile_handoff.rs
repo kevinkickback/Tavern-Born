@@ -21,6 +21,7 @@ struct ProfileLease {
 // Keep this frame limit in step with the existing library backup/import limit.
 const MAX_PAYLOAD_BYTES: u32 = 250 * 1024 * 1024;
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const SETUP_VERIFICATION_FLAG: &str = "--verify-electron-setup-preparation";
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -49,6 +50,8 @@ pub struct ProfileHandoff {
     handoff: Mutex<Handoff>,
     #[cfg(windows)]
     browser_pid: std::sync::atomic::AtomicU32,
+    #[cfg(windows)]
+    _setup_backup: Option<std::fs::File>,
 }
 
 #[cfg(windows)]
@@ -122,28 +125,30 @@ impl ProfileHandoff {
         } else if tauri::is_dev() {
             Handoff::Failed("A character transfer requires the embedded Tauri app.")
         } else {
-            let (send, receive) = mpsc::sync_channel(1);
-            thread::spawn(move || {
-                let stdin = io::stdin();
-                let result = if stdin.is_terminal() {
-                    Err("The character transfer requires a redirected input stream.")
-                } else {
-                    read_frame(stdin.lock())
-                };
-                let _ = send.send(result);
-            });
-            match receive.recv_timeout(RECEIVE_TIMEOUT) {
-                Ok(Ok(bytes)) => Handoff::Unread(bytes),
-                Ok(Err(message)) => Handoff::Failed(message),
-                Err(_) => Handoff::Failed("The character transfer did not arrive in time."),
+            match read_launch_frame(MAX_PAYLOAD_BYTES, false) {
+                Ok(bytes) => Handoff::Unread(bytes),
+                Err(message) => Handoff::Failed(message),
             }
         };
+        Self::new(mode, handoff)
+    }
+
+    fn new(mode: HandoffMode, handoff: Handoff) -> Self {
         Self {
             mode,
             handoff: Mutex::new(handoff),
             #[cfg(windows)]
             browser_pid: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(windows)]
+            _setup_backup: None,
         }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn verify_preparation(bytes: Vec<u8>, backup: std::fs::File) -> Self {
+        let mut state = Self::new(HandoffMode::Verify, Handoff::Unread(bytes));
+        state._setup_backup = Some(backup);
+        state
     }
 
     fn browser_pid(&self) -> Result<u32, &'static str> {
@@ -160,26 +165,62 @@ impl ProfileHandoff {
     }
 }
 
-fn read_frame(mut input: impl Read) -> Result<Vec<u8>, &'static str> {
+pub(crate) fn read_launch_frame(limit: u32, require_eof: bool) -> Result<Vec<u8>, &'static str> {
+    let (send, receive) = mpsc::sync_channel(1);
+    thread::spawn(move || {
+        let stdin = io::stdin();
+        let result = if stdin.is_terminal() {
+            Err("The character transfer requires a redirected input stream.")
+        } else {
+            read_frame(stdin.lock(), limit, require_eof)
+        };
+        let _ = send.send(result);
+    });
+    receive
+        .recv_timeout(RECEIVE_TIMEOUT)
+        .map_err(|_| "The character transfer did not arrive in time.")?
+}
+
+fn read_frame(
+    mut input: impl Read,
+    limit: u32,
+    require_eof: bool,
+) -> Result<Vec<u8>, &'static str> {
     // One frame: a big-endian u32 byte count followed by that many UTF-8 bytes.
     let mut header = [0; 4];
     input
         .read_exact(&mut header)
         .map_err(|_| "The character transfer header is missing or incomplete.")?;
     let size = u32::from_be_bytes(header);
-    if size == 0 || size > MAX_PAYLOAD_BYTES {
+    if size == 0 || size > limit {
         return Err("The character transfer has an invalid size.");
     }
 
     let mut bytes = Vec::new();
-    input
+    (&mut input)
         .take(u64::from(size))
         .read_to_end(&mut bytes)
         .map_err(|_| "The character transfer could not be read.")?;
     if bytes.len() != size as usize {
         return Err("The character transfer was interrupted.");
     }
+    if require_eof && !matches!(input.read(&mut [0]), Ok(0)) {
+        return Err("Unexpected data after the transfer frame.");
+    }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_frame;
+
+    #[test]
+    fn setup_accepts_only_one_complete_bounded_input_frame() {
+        assert_eq!(read_frame(&b"\0\0\0\x02{}"[..], 2, true).unwrap(), b"{}");
+        assert!(read_frame(&b"\0\0\0\x02{}extra"[..], 2, true).is_err());
+        assert!(read_frame(&b"\0\0\0\x03{}"[..], 4, true).is_err());
+        assert!(read_frame(&b"\0\0\0\x02{}"[..], 1, true).is_err());
+    }
 }
 
 #[cfg(windows)]
