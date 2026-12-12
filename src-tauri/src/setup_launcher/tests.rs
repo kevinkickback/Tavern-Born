@@ -58,6 +58,7 @@ impl Drop for BridgeLayout {
         for path in [
             root.join(EXECUTABLE),
             root.join(MANIFEST_FILE),
+            root.join(INSTALLER),
             root.join("unlisted.dll"),
             bridge.join(EXECUTABLE),
             bridge.join(BRIDGE_RENDERER),
@@ -109,6 +110,34 @@ fn pins_each_bridge_file_and_rejects_substitution_or_extra_files() {
         .unwrap();
     assert!(broadened.status.success());
     assert!(attest_bridge(&dir, &digest, &executable).is_err());
+}
+
+#[test]
+fn pins_the_manifest_bound_inner_installer_until_preflight_finishes() {
+    let layout = BridgeLayout::new();
+    let bridge_only = layout.write();
+    let directory = open_local_dir(&layout.0).unwrap();
+    let executable = layout.0.join(EXECUTABLE);
+    let installer = layout.0.join(INSTALLER);
+    let contents = b"pinned installer fixture";
+    let manifest = layout.0.join(MANIFEST_FILE);
+    fs::write(&installer, contents).unwrap();
+    assert!(attest_bridge(&directory, &bridge_only, &executable).is_err());
+    let mut v2: serde_json::Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    v2["version"] = 2.into();
+    v2["installer"] = serde_json::json!({
+        "bytes": contents.len(),
+        "sha256": hex_digest(&Sha256::digest(contents))
+    });
+    let bytes = serde_json::to_vec(&v2).unwrap();
+    fs::write(manifest, &bytes).unwrap();
+    let digest = hex_digest(&Sha256::digest(bytes));
+    let pinned = attest_bridge(&directory, &digest, &executable).unwrap();
+    assert!(fs::OpenOptions::new().write(true).open(&installer).is_err());
+    assert!(fs::remove_file(&installer).is_err());
+    drop(pinned);
+    fs::write(&installer, b"other installer fixture!").unwrap();
+    assert!(attest_bridge(&directory, &digest, &executable).is_err());
 }
 
 #[test]

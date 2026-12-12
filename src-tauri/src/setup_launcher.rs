@@ -52,12 +52,14 @@ const MANIFEST_FILE: &str = "bridge-manifest.json";
 const BRIDGE_DIR: &str = "electron-bridge";
 const SETUP_WORKSPACES: &str = "Tavern Born Setup";
 const EXECUTABLE: &str = "Tavern-Born.exe";
+const INSTALLER: &str = "tauri-setup.exe";
 const BRIDGE_RECEIVER: &str = "resources/tauri-migration/tavern-born-tauri-preview.exe";
 const BRIDGE_RENDERER: &str = "resources/app.asar";
 const MAX_REQUEST: u32 = 32 * 1024;
 const MAX_MANIFEST: u64 = 256 * 1024;
 const MAX_FILES: usize = 2048;
 const MAX_TREE_BYTES: u64 = 768 * 1024 * 1024;
+const MAX_INSTALLER_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_DEPTH: usize = 16;
 const SOURCE_RELEASE: &[u8] = b"TAVERN_BORN_RELEASE_SOURCE_V1\n";
 
@@ -81,6 +83,7 @@ struct Request {
 struct Manifest {
     version: u32,
     files: BTreeMap<String, Artifact>,
+    installer: Option<Artifact>,
 }
 
 #[derive(Deserialize)]
@@ -245,15 +248,6 @@ fn attest_bridge(directory: &Dir, digest: &str, receiver: &Path) -> io::Result<V
     if receiver.file_name() != Some(OsStr::new(EXECUTABLE)) {
         return Err(invalid());
     }
-    for entry in directory.entries()? {
-        let name = entry?.file_name();
-        if ![EXECUTABLE, MANIFEST_FILE, BRIDGE_DIR]
-            .iter()
-            .any(|allowed| name == OsStr::new(allowed))
-        {
-            return Err(invalid());
-        }
-    }
     let mut manifest_file = open_shared_file(directory, MANIFEST_FILE)?;
     let receiver_file = open_shared_file(directory, EXECUTABLE)?;
     let mut bytes = Vec::new();
@@ -263,13 +257,26 @@ fn attest_bridge(directory: &Dir, digest: &str, receiver: &Path) -> io::Result<V
     if bytes.len() as u64 > MAX_MANIFEST || hex_digest(&Sha256::digest(&bytes)) != digest {
         return Err(invalid());
     }
-    let Manifest { version, mut files } = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    if version != 1
+    let Manifest {
+        version,
+        mut files,
+        installer,
+    } = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    if !matches!((version, &installer), (1, None) | (2, Some(_)))
         || files.len() > MAX_FILES
         || !files.contains_key(EXECUTABLE)
         || !files.contains_key(BRIDGE_RENDERER)
     {
         return Err(invalid());
+    }
+    for entry in directory.entries()? {
+        let name = entry?.file_name();
+        let expected = [EXECUTABLE, MANIFEST_FILE, BRIDGE_DIR]
+            .iter()
+            .any(|allowed| name == OsStr::new(allowed));
+        if !(expected || installer.is_some() && name == OsStr::new(INSTALLER)) {
+            return Err(invalid());
+        }
     }
     let receiver_hash = sha256_file(&receiver_file)?;
     if !files
@@ -280,6 +287,12 @@ fn attest_bridge(directory: &Dir, digest: &str, receiver: &Path) -> io::Result<V
     }
     let tree = child_dir(directory, BRIDGE_DIR)?.ok_or_else(invalid)?;
     let mut pinned = vec![manifest_file, receiver_file];
+    if let Some(installer) = installer {
+        if installer.bytes == 0 || installer.bytes > MAX_INSTALLER_BYTES {
+            return Err(invalid());
+        }
+        pinned.push(attest_artifact(directory, INSTALLER, &installer)?);
+    }
     let mut budget = InspectionBudget {
         entries: MAX_FILES,
         bytes: MAX_TREE_BYTES,
@@ -325,13 +338,17 @@ fn attest_tree(
             .bytes
             .checked_sub(artifact.bytes)
             .ok_or_else(invalid)?;
-        let file = open_shared_file(directory, &name)?;
-        if file.metadata()?.len() != artifact.bytes || sha256_file(&file)? != artifact.sha256 {
-            return Err(invalid());
-        }
-        pinned.push(file);
+        pinned.push(attest_artifact(directory, &name, &artifact)?);
     }
     Ok(())
+}
+
+fn attest_artifact(directory: &Dir, name: &str, artifact: &Artifact) -> io::Result<File> {
+    let file = open_shared_file(directory, name)?;
+    if file.metadata()?.len() != artifact.bytes || sha256_file(&file)? != artifact.sha256 {
+        return Err(invalid());
+    }
+    Ok(file)
 }
 
 fn spawn_child(executable: &Path, args: &[&str], piped_stdin: bool) -> io::Result<Child> {
