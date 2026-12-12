@@ -4,7 +4,9 @@ import {
   libraryHandoff,
   MAX_PACKAGED_BACKUP_BYTES,
   MAX_PACKAGED_LIBRARY_BYTES,
+  MAX_PACKAGED_PROFILE_BYTES,
   MAX_RESTAGE_REQUEST_BYTES,
+  PROFILE_HANDOFF_VERSION,
   stagedLibraryReceipt,
 } from '@/lib/character/libraryHandoffProtocol'
 import { parseCharacterData } from '@/lib/character/savedCharacterAdmission'
@@ -57,7 +59,7 @@ export async function inspectDesktopLibraryDestination() {
     return 'uncertain'
   }
 
-  const uuid = libraryHandoff.shape.id
+  const uuid = stagedLibraryReceipt.shape.id
   if (
     isRecord(receipt) &&
     uuid.safeParse(receipt.id).success &&
@@ -105,7 +107,14 @@ async function admitTransfer(decoded: unknown, bytes: BufferSource) {
   return {
     identity: { id: handoff.id, digest },
     library: { characters, unsupportedCharacters: handoff.unsupportedCharacters },
+    playerState: handoff.version === PROFILE_HANDOFF_VERSION ? handoff.playerState : undefined,
   }
+}
+
+function packagedPayloadLimit(payload: unknown) {
+  return isRecord(payload) && payload.version === PROFILE_HANDOFF_VERSION
+    ? MAX_PACKAGED_PROFILE_BYTES
+    : MAX_PACKAGED_LIBRARY_BYTES
 }
 
 function encodePayload(payload: unknown) {
@@ -117,8 +126,8 @@ async function saveTransfer(
   staged: boolean,
   previous?: Awaited<ReturnType<typeof admitTransfer>> & { revision: string },
 ) {
-  const { identity, library } = transfer
-  const result = await receiveCharacterLibrary(identity, library, staged, previous)
+  const { identity, library, playerState } = transfer
+  const result = await receiveCharacterLibrary(identity, library, staged, previous, playerState)
   if (!result) {
     throw new Error('This Tauri profile already has a character library or a different transfer.')
   }
@@ -131,7 +140,7 @@ export async function stageDesktopLibraryHandoff(bytes: ArrayBuffer) {
   }
   const decoded = readTransfer(bytes)
   if (!isRecord(decoded) || !('previous' in decoded)) {
-    if (bytes.byteLength > MAX_PACKAGED_LIBRARY_BYTES) {
+    if (bytes.byteLength > packagedPayloadLimit(decoded)) {
       throw new Error('The staged library exceeds the bridge size limit.')
     }
     return saveTransfer(await admitTransfer(decoded, bytes), true)
@@ -141,8 +150,8 @@ export async function stageDesktopLibraryHandoff(bytes: ArrayBuffer) {
   const current = encodePayload(request.payload)
   const prior = encodePayload(request.previous.payload)
   if (
-    current.byteLength > MAX_PACKAGED_LIBRARY_BYTES ||
-    prior.byteLength > MAX_PACKAGED_LIBRARY_BYTES
+    current.byteLength > packagedPayloadLimit(request.payload) ||
+    prior.byteLength > packagedPayloadLimit(request.previous.payload)
   ) {
     throw new Error('The staged replacement exceeds the bridge size limit.')
   }
@@ -167,7 +176,7 @@ export async function verifyDesktopLibraryHandoff(bytes: ArrayBuffer) {
   if (request.expectedDigest !== undefined && request.expectedDigest !== expected.identity.digest) {
     throw new Error('The reopened library does not match the reported backup digest.')
   }
-  const saved = await readExistingDesktopLibraryTransferState()
+  const saved = await readExistingDesktopLibraryTransferState(expected.playerState)
   if (!saved || !matchesStagedLibrary(saved, { ...expected, revision: request.revision })) {
     throw new Error('The reopened library does not match the verified transfer.')
   }
@@ -179,9 +188,10 @@ export async function probeStagedDesktopLibrary(bytes: ArrayBuffer) {
     throw new Error('The destination probe request is invalid.')
   }
   const saved = await readExistingDesktopLibraryTransferState()
-  if (!saved || Object.values(saved).every((value) => value === undefined)) return null
+  if (!saved) return null
 
   const { revision, receipt, snapshot } = saved
+  if (revision === undefined && receipt === undefined && snapshot === undefined) return null
   if (!isRecord(receipt) || receipt.staged !== true || revision !== receipt.revision || !snapshot) {
     throw new Error('The destination does not have an untouched preliminary transfer.')
   }

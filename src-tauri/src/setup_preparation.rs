@@ -19,8 +19,8 @@ use uuid::Uuid;
 use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_SHARE_READ};
 
 const REPORT_LIMIT: u32 = 32 * 1024;
-// Must match MAX_PACKAGED_LIBRARY_BYTES in libraryHandoffProtocol.ts.
-const PAYLOAD_LIMIT: usize = 64 * 1024 * 1024;
+// Must match MAX_PACKAGED_PROFILE_BYTES in libraryHandoffProtocol.ts.
+const PAYLOAD_LIMIT: usize = 112 * 1024 * 1024;
 const BACKUP_LIMIT: usize = PAYLOAD_LIMIT + 1024;
 
 #[derive(Deserialize)]
@@ -232,7 +232,7 @@ fn verification_request(bytes: &[u8], report: &Report<'_>) -> Result<Vec<u8>, &'
     let identity: Payload<'_> = serde_json::from_str(payload).map_err(|_| error)?;
     if identity.id != report.destination.id
         || identity.kind != "tavern-born-library-handoff"
-        || identity.version != 1
+        || !matches!(identity.version, 1 | 2)
     {
         return Err(error);
     }

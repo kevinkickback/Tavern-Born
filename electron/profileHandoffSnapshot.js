@@ -1,5 +1,5 @@
 // Executed as static code in an isolated world at the compiled renderer's file URL.
-;(async (maxBytes) => {
+;(async ({ MAX_PACKAGED_LIBRARY_BYTES, MAX_PACKAGED_PROFILE_BYTES, PLAYER_STATE_KEYS }) => {
   const db = await new Promise((resolve, reject) => {
     const request = indexedDB.open('keyval-store')
     request.onupgradeneeded = () => request.transaction.abort()
@@ -56,27 +56,44 @@
   }
 
   try {
-    const { library, revision, libraryKey, revisionKey } = await new Promise((resolve, reject) => {
-      const transaction = db.transaction('keyval', 'readonly')
-      const store = transaction.objectStore('keyval')
-      const library = store.get('character-storage')
-      const revision = store.get('character-storage-revision')
-      const libraryKey = store.getKey('character-storage')
-      const revisionKey = store.getKey('character-storage-revision')
-      transaction.oncomplete = () =>
-        resolve({
-          library: library.result,
-          revision: revision.result,
-          libraryKey: libraryKey.result,
-          revisionKey: revisionKey.result,
-        })
-      transaction.onabort = () => reject(transaction.error)
-    })
+    const { library, revision, libraryKey, revisionKey, storedState } = await new Promise(
+      (resolve, reject) => {
+        const transaction = db.transaction('keyval', 'readonly')
+        const store = transaction.objectStore('keyval')
+        const library = store.get('character-storage')
+        const revision = store.get('character-storage-revision')
+        const libraryKey = store.getKey('character-storage')
+        const revisionKey = store.getKey('character-storage-revision')
+        const playerState = PLAYER_STATE_KEYS.map((key) => ({
+          key,
+          marker: store.getKey(key),
+          value: store.get(key),
+        }))
+        transaction.oncomplete = () =>
+          resolve({
+            library: library.result,
+            revision: revision.result,
+            libraryKey: libraryKey.result,
+            revisionKey: revisionKey.result,
+            storedState: playerState
+              .filter(({ marker }) => marker.result !== undefined)
+              .map(({ key, value }) => [key, value.result]),
+          })
+        transaction.onabort = () => reject(transaction.error)
+      },
+    )
+    const profileBudget = { remaining: MAX_PACKAGED_PROFILE_BYTES - 256 }
+    const stateEntries = storedState.map(
+      ([key, value]) =>
+        `${JSON.stringify(key)}:${serializeRows([value], true, profileBudget).slice(1, -1)}`,
+    )
+    const playerState = stateEntries.length ? `{${stateEntries.join(',')}}` : null
     if (libraryKey === undefined && revisionKey === undefined) {
       return {
         revision: null,
         records: '{"characters":[],"unsupportedCharacters":[]}',
         libraryPresent: false,
+        playerState,
       }
     }
     const characters = library?.state?.characters
@@ -90,15 +107,18 @@
     ) {
       throw new Error('There is no supported saved library to copy.')
     }
-    const budget = { remaining: maxBytes - 128 }
+    const budget = {
+      remaining: Math.min(MAX_PACKAGED_LIBRARY_BYTES - 128, profileBudget.remaining),
+    }
     const live = serializeRows(characters, false, budget)
     const recovery = serializeRows(originals, true, budget)
     return {
       revision: revision ?? null,
       records: `{"characters":${live},"unsupportedCharacters":${recovery}}`,
       libraryPresent: true,
+      playerState,
     }
   } finally {
     db.close()
   }
-})(0 /* snapshot byte limit */)
+})({} /* snapshot limits */)

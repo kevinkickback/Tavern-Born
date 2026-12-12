@@ -1,14 +1,16 @@
 import { get, set } from 'idb-keyval'
 import { MAX_PORTRAIT_SIZE } from '@/lib/calculations/gameRules'
+import { PORTRAIT_LIBRARY_STORAGE_KEY } from '@/lib/storage/profileStorageKeys'
+
+export { PORTRAIT_LIBRARY_STORAGE_KEY }
 
 export interface SavedPortrait {
   id: string
   src: string
 }
 
-export const PORTRAIT_LIBRARY_STORAGE_KEY = 'tavern-born-saved-portraits-v1'
 export const MAX_SAVED_PORTRAITS = 20
-const MAX_PORTRAIT_LIBRARY_SIZE = 40 * 1024 * 1024
+export const MAX_PORTRAIT_LIBRARY_SIZE = 40 * 1024 * 1024
 
 const imageDataUrl = /^data:image\/[\w.+-]+;base64,/
 let pendingWrite: Promise<unknown> = Promise.resolve()

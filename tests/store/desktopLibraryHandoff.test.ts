@@ -12,6 +12,10 @@ import {
   verifyDesktopLibraryHandoff,
 } from '@/lib/storage/desktopLibraryHandoff'
 import { characterLibraryStorage } from '@/lib/storage/idb-storage'
+import {
+  APP_PREFERENCES_STORAGE_KEY,
+  PORTRAIT_LIBRARY_STORAGE_KEY,
+} from '@/lib/storage/profileStorageKeys'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 vi.unmock('@/lib/storage/idb-storage')
@@ -48,6 +52,28 @@ function restage(prior: ArrayBuffer, revision: string, next: ArrayBuffer) {
     }),
   )
 }
+
+function profileTransfer(playerState: object, characters = [makeCharacterFixture()]) {
+  return encodeText(
+    JSON.stringify({
+      kind: 'tavern-born-library-handoff',
+      version: 2,
+      id: crypto.randomUUID(),
+      characters,
+      unsupportedCharacters: [],
+      playerState,
+    }),
+  )
+}
+
+function coldRequest(bytes: ArrayBuffer, revision: string) {
+  return encodeText(
+    JSON.stringify({ revision, payload: JSON.parse(new TextDecoder().decode(bytes)) }),
+  )
+}
+
+const preferred = { state: { autoUpdate: false, characterViewMode: 'list' }, version: 0 }
+const portraits = [{ id: 'portrait-1', src: 'data:image/png;base64,AAAA' }]
 
 beforeEach(async () => {
   await clear()
@@ -152,6 +178,82 @@ test('cold verification binds the Setup report to the persisted canonical payloa
       encodeText(JSON.stringify({ revision, payload, expectedDigest: await hash(bytes) })),
     ),
   ).resolves.toMatchObject({ revision })
+})
+
+test('stages and replaces owned preferences and portraits with the same library', async () => {
+  const characters = [makeCharacterFixture()]
+  const before = profileTransfer(
+    {
+      [APP_PREFERENCES_STORAGE_KEY]: preferred,
+      [PORTRAIT_LIBRARY_STORAGE_KEY]: portraits,
+    },
+    characters,
+  )
+  const staged = await stageDesktopLibraryHandoff(before)
+  await expect(verifyDesktopLibraryHandoff(coldRequest(before, staged.revision))).resolves.toEqual(
+    staged,
+  )
+  expect(await getMany([APP_PREFERENCES_STORAGE_KEY, PORTRAIT_LIBRARY_STORAGE_KEY])).toEqual([
+    preferred,
+    portraits,
+  ])
+
+  const modified = { state: { autoUpdate: true }, version: 0 }
+  const next = profileTransfer({ [APP_PREFERENCES_STORAGE_KEY]: modified }, characters)
+  const replaced = await stageDesktopLibraryHandoff(restage(before, staged.revision, next))
+  expect(replaced.revision).not.toBe(staged.revision)
+  await expect(verifyDesktopLibraryHandoff(coldRequest(next, replaced.revision))).resolves.toEqual(
+    replaced,
+  )
+  expect(await getMany([APP_PREFERENCES_STORAGE_KEY, PORTRAIT_LIBRARY_STORAGE_KEY])).toEqual([
+    modified,
+    undefined,
+  ])
+  expect((await characterLibraryStorage.read()).snapshot?.state.characters).toMatchObject(
+    characters.map(({ id }) => ({ id })),
+  )
+})
+
+test('refuses to claim preferences already present in a version-one destination', async () => {
+  const before = transfer([makeCharacterFixture()])
+  const staged = await stageDesktopLibraryHandoff(before)
+  await set(APP_PREFERENCES_STORAGE_KEY, preferred)
+  const owned = await getMany(libraryKeys)
+
+  const next = profileTransfer({ [APP_PREFERENCES_STORAGE_KEY]: preferred })
+  await expect(stageDesktopLibraryHandoff(restage(before, staged.revision, next))).rejects.toThrow(
+    'already has',
+  )
+  expect(await getMany([...libraryKeys, APP_PREFERENCES_STORAGE_KEY])).toEqual([
+    ...owned,
+    preferred,
+  ])
+})
+
+test('rejects an independently reset portrait library without changing the staged records', async () => {
+  const before = profileTransfer({ [PORTRAIT_LIBRARY_STORAGE_KEY]: portraits })
+  const staged = await stageDesktopLibraryHandoff(before)
+  await set(PORTRAIT_LIBRARY_STORAGE_KEY, [])
+  const saved = await getMany(libraryKeys)
+
+  await expect(verifyDesktopLibraryHandoff(coldRequest(before, staged.revision))).rejects.toThrow(
+    'does not match',
+  )
+  const next = profileTransfer({ [APP_PREFERENCES_STORAGE_KEY]: preferred })
+  await expect(stageDesktopLibraryHandoff(restage(before, staged.revision, next))).rejects.toThrow(
+    'already has',
+  )
+  expect(await getMany([...libraryKeys, PORTRAIT_LIBRARY_STORAGE_KEY])).toEqual([...saved, []])
+})
+
+test('refuses unknown preference fields before opening the migrated library', async () => {
+  const bytes = profileTransfer({
+    [APP_PREFERENCES_STORAGE_KEY]: { state: { setAutoUpdate: 'invalid' }, version: 0 },
+  })
+  await expect(importDesktopLibraryHandoff(bytes)).rejects.toThrow()
+  expect(await getMany([...libraryKeys, APP_PREFERENCES_STORAGE_KEY])).toEqual(
+    Array(libraryKeys.length + 1).fill(undefined),
+  )
 })
 
 test('restages one competing generation and discovers the result after a lost receipt', async () => {

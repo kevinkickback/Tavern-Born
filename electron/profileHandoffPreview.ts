@@ -22,9 +22,13 @@ import {
   libraryHandoff,
   MAX_PACKAGED_BACKUP_BYTES,
   MAX_PACKAGED_LIBRARY_BYTES,
+  MAX_PACKAGED_PROFILE_BYTES,
   MAX_RESTAGE_REQUEST_BYTES,
+  PROFILE_HANDOFF_VERSION,
   stagedLibraryReceipt,
 } from '@/lib/character/libraryHandoffProtocol'
+import { playerStateHandoff } from '@/lib/character/playerStateHandoff'
+import { PLAYER_STATE_KEYS } from '@/lib/storage/profileStorageKeys'
 import snapshotScript from './profileHandoffSnapshot.js?raw'
 import { isPathWithinRoot } from './security'
 
@@ -33,8 +37,8 @@ const SNAPSHOT_TIMEOUT_MS = 15_000
 const MAX_RECEIPT_BYTES = 256
 const SNAPSHOT_WORLD = 1001
 const SNAPSHOT_SOURCE = snapshotScript.replace(
-  '0 /* snapshot byte limit */',
-  String(MAX_PACKAGED_LIBRARY_BYTES),
+  '{} /* snapshot limits */',
+  JSON.stringify({ MAX_PACKAGED_LIBRARY_BYTES, MAX_PACKAGED_PROFILE_BYTES, PLAYER_STATE_KEYS }),
 )
 export const BUNDLED_RECEIVER_FILENAME = 'tavern-born-tauri-preview.exe'
 
@@ -48,6 +52,7 @@ const sourceSnapshot = z.strictObject({
   revision: z.string().nullable(),
   records: z.string(),
   libraryPresent: z.boolean(),
+  playerState: z.string().nullable(),
 })
 const backupSchema = z.strictObject({ revision: z.string().nullable(), payload: libraryHandoff })
 type SourceSnapshot = z.infer<typeof sourceSnapshot>
@@ -144,6 +149,9 @@ async function readSavedBackup(path: string): Promise<SavedBackup | null> {
 function backupMatchesSource(backup: SavedBackup, snapshot: SourceSnapshot): boolean {
   return (
     backup.revision === snapshot.revision &&
+    (backup.payload.version === PROFILE_HANDOFF_VERSION
+      ? JSON.stringify(backup.payload.playerState)
+      : null) === snapshot.playerState &&
     JSON.stringify({
       characters: backup.payload.characters,
       unsupportedCharacters: backup.payload.unsupportedCharacters,
@@ -151,14 +159,21 @@ function backupMatchesSource(backup: SavedBackup, snapshot: SourceSnapshot): boo
   )
 }
 
+function packagedPayloadLimit(payload: SavedBackup['payload']) {
+  return payload.version === PROFILE_HANDOFF_VERSION
+    ? MAX_PACKAGED_PROFILE_BYTES
+    : MAX_PACKAGED_LIBRARY_BYTES
+}
+
 function createBackup(snapshot: SourceSnapshot): SavedBackup {
   const payload = libraryHandoff.parse({
     kind: LIBRARY_HANDOFF_KIND,
-    version: LIBRARY_HANDOFF_VERSION,
+    version: snapshot.playerState === null ? LIBRARY_HANDOFF_VERSION : PROFILE_HANDOFF_VERSION,
     id: randomUUID(),
     ...JSON.parse(snapshot.records),
+    ...(snapshot.playerState !== null && { playerState: JSON.parse(snapshot.playerState) }),
   })
-  if (Buffer.byteLength(JSON.stringify(payload)) > MAX_PACKAGED_LIBRARY_BYTES) {
+  if (Buffer.byteLength(JSON.stringify(payload)) > packagedPayloadLimit(payload)) {
     throw new Error('The library exceeds the bridge limit.')
   }
   return { revision: snapshot.revision, payload }
@@ -225,7 +240,13 @@ async function captureSource(renderer: WebContents, expectedUrl: string) {
       renderer.executeJavaScriptInIsolatedWorld(SNAPSHOT_WORLD, [{ code: SNAPSHOT_SOURCE }]),
     ])
     checkOrigin()
-    return sourceSnapshot.parse(snapshot)
+    const captured = sourceSnapshot.parse(snapshot)
+    if (captured.playerState !== null) {
+      captured.playerState = JSON.stringify(
+        playerStateHandoff.parse(JSON.parse(captured.playerState)),
+      )
+    }
+    return captured
   } finally {
     clearTimeout(timer)
   }
@@ -235,7 +256,8 @@ function sameSource(original: SourceSnapshot, current: SourceSnapshot) {
   return (
     current.revision === original.revision &&
     current.records === original.records &&
-    current.libraryPresent === original.libraryPresent
+    current.libraryPresent === original.libraryPresent &&
+    current.playerState === original.playerState
   )
 }
 
@@ -442,9 +464,9 @@ async function retainPackagedBackup(
 
   // Keep a stable name for an uncommitted snapshot. The digest name is a second
   // hard link to the same bytes, so the receiver can identify it after a crash.
-  const { revision, records } = snapshot
+  const { revision, records, playerState } = snapshot
   const sourceDigest = createHash('sha256')
-    .update(JSON.stringify({ revision, records }))
+    .update(JSON.stringify({ revision, records, ...(playerState !== null && { playerState }) }))
     .digest('hex')
   const sourcePath = join(directory, `library-candidate-${sourceDigest}.json`)
   let backup = await readSavedBackup(sourcePath)
@@ -556,7 +578,7 @@ export async function stagePackagedHandoff(
       ? existing
       : await retainPackagedBackup(directory, firstPath, !!existing, snapshot)
     const payload = Buffer.from(JSON.stringify(backup.payload))
-    if (payload.length > MAX_PACKAGED_LIBRARY_BYTES) {
+    if (payload.length > packagedPayloadLimit(backup.payload)) {
       throw new Error('The library exceeds the bridge limit.')
     }
     if (!sameSource(snapshot, await capture())) {
@@ -652,7 +674,7 @@ export async function runHandoffPreview(
     await verifyExecutable(executable, target.sha256)
     const backup = await saveBackup(directory, snapshot)
     const payload = Buffer.from(JSON.stringify(backup))
-    if (payload.length > MAX_PACKAGED_LIBRARY_BYTES) {
+    if (payload.length > packagedPayloadLimit(backup)) {
       throw new Error('The saved library exceeds the preview size limit.')
     }
     const unchanged = (current: z.infer<typeof sourceSnapshot>) => sameSource(snapshot, current)

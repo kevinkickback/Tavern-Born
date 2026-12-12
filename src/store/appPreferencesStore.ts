@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { createIdbStorage } from '@/lib/storage/idb-storage'
+import { APP_PREFERENCES_STORAGE_KEY } from '@/lib/storage/profileStorageKeys'
 import {
   ACCENT_THEMES,
   type AccentTheme,
@@ -108,7 +109,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setAutoUpdate: (enabled) => set({ autoUpdate: enabled }),
     }),
     {
-      name: 'app-preferences-storage',
+      name: APP_PREFERENCES_STORAGE_KEY,
       storage: createIdbStorage({ allowUnreadable: true }),
       partialize: (state) => ({
         homeCardSize: state.homeCardSize,
