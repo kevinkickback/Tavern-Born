@@ -10,7 +10,10 @@ if (bridgeDigest !== undefined && !/^[a-f0-9]{64}$/.test(bridgeDigest)) {
 
 export default defineConfig({
   ...renderer,
-  define: { 'import.meta.env.DESKTOP_CATALOG_WORKER': 'true' },
+  define: {
+    'import.meta.env.DESKTOP_CATALOG_WORKER': 'true',
+    'import.meta.env.TAVERN_BORN_WINDOWS_BRIDGE': JSON.stringify(Boolean(bridgeDigest)),
+  },
   plugins: [
     ...renderer.plugins,
     electron({

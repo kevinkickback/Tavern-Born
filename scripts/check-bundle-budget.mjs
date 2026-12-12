@@ -22,6 +22,12 @@ export const BUNDLE_BUDGETS = Object.freeze({
   pdfWorker: 2.2 * MIB,
 })
 
+const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
+  ...BUNDLE_BUDGETS,
+  // The opt-in transfer UI adds about 4 KiB of renderer code on Node 24.
+  rendererCode: 6995 * KIB,
+})
+
 const normalizePath = (path) => path.replaceAll('\\', '/')
 const formatBytes = (bytes) => `${(bytes / KIB).toFixed(1)} KiB`
 const APPROVED_DISTRIBUTION_STATUS = 'approved-for-distribution'
@@ -201,13 +207,20 @@ export function evaluateBundleBudgets(measurements, budgets = BUNDLE_BUDGETS) {
 
 export async function checkBundleBudget(
   distDirectory = resolve('dist'),
-  { requireBundledSrd = false, resourceDirectory = resolve('resources/srd') } = {},
+  {
+    requireBundledSrd = false,
+    resourceDirectory = resolve('resources/srd'),
+    windowsBridge = false,
+  } = {},
 ) {
   const bundledSrdFiles = requireBundledSrd
     ? await validateBundledSrdPack(resourceDirectory)
     : (await collectFiles(resourceDirectory)).filter((file) => PACKAGED_SRD_FILE.test(file.path))
   const measurements = measureBundle(await collectFiles(distDirectory), bundledSrdFiles)
-  const violations = evaluateBundleBudgets(measurements)
+  const violations = evaluateBundleBudgets(
+    measurements,
+    windowsBridge ? WINDOWS_BRIDGE_BUDGETS : BUNDLE_BUDGETS,
+  )
   if (violations.length > 0) {
     const details = violations
       .map(
@@ -232,9 +245,12 @@ const isMain =
   process.argv[1] !== undefined && pathToFileURL(resolve(process.argv[1])).href === import.meta.url
 if (isMain) {
   const arguments_ = process.argv.slice(2)
-  const unknown = arguments_.filter((argument) => argument !== '--require-srd')
+  const unknown = arguments_.filter(
+    (argument) => !['--require-srd', '--windows-bridge'].includes(argument),
+  )
   if (unknown.length > 0) throw new Error(`Unknown argument: ${unknown[0]}`)
   await checkBundleBudget(resolve('dist'), {
     requireBundledSrd: arguments_.includes('--require-srd'),
+    windowsBridge: arguments_.includes('--windows-bridge'),
   })
 }

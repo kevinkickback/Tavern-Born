@@ -70,6 +70,15 @@ let macQuitEvent: Electron.Event | undefined
 let resumeQuitAfterConfirmation = false
 let updateRestart: { window: BrowserWindow; cancelClose: (message: string) => void } | null = null
 let updateDeferral: Promise<void> | null = null
+interface MigrationPreparation {
+  token: string
+  window: BrowserWindow
+  contents: Electron.WebContents
+  phase: 'pending' | 'running' | 'settled'
+  interrupted: boolean
+  interrupt: () => void
+}
+let migration: MigrationPreparation | null = null
 let localDataRoots = new Set<string>()
 let selectingLocalDataRoot = false
 let pendingLocalDataRoot: string | null = null
@@ -97,6 +106,13 @@ function isTrustedIpcSender(event: TrustedIpcEvent): boolean {
 
 function assertTrustedIpcSender(event: TrustedIpcEvent): void {
   if (!isTrustedIpcSender(event)) throw new Error('IPC request rejected: untrusted sender')
+}
+
+function ownedMigration(event: TrustedIpcEvent, token: unknown) {
+  assertTrustedIpcSender(event)
+  return migration && event.sender === migration.contents && token === migration.token
+    ? migration
+    : null
 }
 
 function checkLocalRoot(root: unknown): asserts root is string {
@@ -283,6 +299,10 @@ async function createWindow(): Promise<void> {
   })
 
   mainWindow.on('close', (event) => {
+    if (migration?.window === mainWindow) {
+      event.preventDefault()
+      return
+    }
     const quitEvent = macQuitEvent
     macQuitEvent = undefined
     if (hasUnsavedChanges && updateRestart && updateRestart.window === mainWindow) {
@@ -550,11 +570,13 @@ async function initializeDesktop(): Promise<void> {
   })
   ipcMain.on('state:setUnsavedChanges', (event, value: unknown) => {
     if (!isTrustedIpcSender(event) || event.sender !== mainWindow?.webContents) return
-    if (typeof value === 'boolean') hasUnsavedChanges = value
+    if (typeof value !== 'boolean') return
+    hasUnsavedChanges = value
+    if (value && migration?.phase === 'running') migration.interrupt()
   })
 
   ipcMain.on('app:forceClose', (event) => {
-    if (!isTrustedIpcSender(event)) return
+    if (!isTrustedIpcSender(event) || migration) return
     forceClose = true
     const shouldQuit = resumeQuitAfterConfirmation
     resumeQuitAfterConfirmation = false
@@ -627,8 +649,91 @@ async function initializeDesktop(): Promise<void> {
     assertTrustedIpcSender(event)
     const window = mainWindow
     if (!window || event.sender !== window.webContents) throw new Error('Update request rejected.')
+    if (migration) throw new Error('Wait for the library transfer to finish before restarting.')
     if (hasUnsavedChanges) throw new Error('Save your character before restarting.')
     return restartToInstallUpdate(window)
+  })
+
+  ipcMain.handle('migration:available', (event) => {
+    assertTrustedIpcSender(event)
+    return event.sender === mainWindow?.webContents && !!packagedMigrationDigest()
+  })
+
+  ipcMain.handle('migration:begin', (event) => {
+    assertTrustedIpcSender(event)
+    const window = mainWindow
+    if (
+      !window ||
+      event.sender !== window.webContents ||
+      !packagedMigrationDigest() ||
+      desktopState !== 'ready' ||
+      event.sender.isLoadingMainFrame() ||
+      migration ||
+      updateRestart
+    )
+      return null
+
+    const contents = window.webContents
+    const release = () => {
+      contents.removeListener('did-start-navigation', onNavigation)
+      contents.removeListener('did-navigate', operation.interrupt)
+      contents.removeListener('render-process-gone', operation.interrupt)
+      contents.removeListener('destroyed', operation.interrupt)
+      if (migration === operation) migration = null
+    }
+    const operation: MigrationPreparation = {
+      token: randomUUID(),
+      window,
+      contents,
+      phase: 'pending',
+      interrupted: false,
+      interrupt() {
+        operation.interrupted = true
+        if (operation.phase !== 'running') release()
+      },
+    }
+    const onNavigation = (
+      details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+    ) => {
+      if (details.isMainFrame && !details.isSameDocument) operation.interrupt()
+    }
+    migration = operation
+    contents.on('did-start-navigation', onNavigation)
+    contents.once('did-navigate', operation.interrupt)
+    contents.once('render-process-gone', operation.interrupt)
+    contents.once('destroyed', operation.interrupt)
+    return operation.token
+  })
+
+  ipcMain.handle('migration:prepare', async (event, token: unknown) => {
+    const operation = ownedMigration(event, token)
+    const digest = packagedMigrationDigest()
+    if (!operation || !digest || operation.phase !== 'pending' || hasUnsavedChanges) {
+      return false
+    }
+    const checkSource = () => {
+      if (operation.interrupted || mainWindow !== operation.window || hasUnsavedChanges) {
+        throw new Error('The Electron window or draft changed during transfer preparation.')
+      }
+    }
+
+    operation.phase = 'running'
+    try {
+      await runPackagedHandoff(digest, operation.contents, checkSource)
+      checkSource()
+      return true
+    } catch (error) {
+      console.warn('The packaged migration bridge paused.', error)
+      return false
+    } finally {
+      operation.phase = 'settled'
+      if (operation.interrupted) operation.interrupt()
+    }
+  })
+
+  ipcMain.on('migration:finish', (event, token: unknown) => {
+    if (!isTrustedIpcSender(event)) return
+    if (migration?.contents === event.sender && token === migration.token) migration.interrupt()
   })
 
   ipcMain.handle('update:defer', (event) => {
@@ -722,25 +827,39 @@ async function startHandoffPreview(): Promise<void> {
   }
 }
 
+function packagedMigrationDigest() {
+  return app.isPackaged && process.platform === 'win32' && !isDev
+    ? __TAVERN_BORN_BRIDGE_SHA256__
+    : null
+}
+
+async function runPackagedHandoff(
+  digest: string,
+  renderer: Electron.WebContents,
+  checkSource?: () => void,
+): Promise<void> {
+  const { BUNDLED_RECEIVER_FILENAME, stagePackagedHandoff } = await import(
+    './profileHandoffPreview'
+  )
+  await stagePackagedHandoff(
+    join(process.resourcesPath, 'tauri-migration', BUNDLED_RECEIVER_FILENAME),
+    digest,
+    app.getPath('userData'),
+    app.getPath('home'),
+    renderer,
+    rendererRootFileUrl(RENDERER_ENTRY),
+    checkSource,
+  )
+}
+
 async function startPackagedHandoff(): Promise<void> {
   let exitCode = 1
   try {
-    if (!app.isPackaged || process.platform !== 'win32' || !__TAVERN_BORN_BRIDGE_SHA256__) {
-      throw new Error('This build does not include the Windows migration bridge.')
-    }
-    const { BUNDLED_RECEIVER_FILENAME, stagePackagedHandoff } = await import(
-      './profileHandoffPreview'
-    )
-    const { source, entry } = await createHandoffSource()
+    const digest = packagedMigrationDigest()
+    if (!digest) throw new Error('This build does not include the Windows migration bridge.')
+    const { source } = await createHandoffSource()
     try {
-      await stagePackagedHandoff(
-        join(process.resourcesPath, 'tauri-migration', BUNDLED_RECEIVER_FILENAME),
-        __TAVERN_BORN_BRIDGE_SHA256__,
-        app.getPath('userData'),
-        app.getPath('home'),
-        source.webContents,
-        entry,
-      )
+      await runPackagedHandoff(digest, source.webContents)
     } finally {
       source.destroy()
     }
@@ -771,7 +890,7 @@ function configureWebContents(contents: Electron.WebContents): void {
         RENDERER_ROOT_URL,
         isDev ? process.env.VITE_DEV_SERVER_URL : undefined,
       )
-    if (!isTrustedMainRenderer) event.preventDefault()
+    if (!isTrustedMainRenderer || migration?.contents === contents) event.preventDefault()
   })
 
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -801,6 +920,7 @@ if (app.requestSingleInstanceLock()) {
     })
   }
   app.on('before-quit', (event) => {
+    if (migration) event.preventDefault()
     if (process.platform === 'darwin') macQuitEvent = event
   })
   nativeAutoUpdater.on('before-quit-for-update', () => {

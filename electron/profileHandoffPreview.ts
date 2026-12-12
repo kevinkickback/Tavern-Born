@@ -380,7 +380,14 @@ export async function stagePackagedHandoff(
   userHome: string,
   renderer: WebContents,
   expectedUrl: string,
+  checkSource?: () => void,
 ): Promise<void> {
+  const capture = async () => {
+    checkSource?.()
+    const snapshot = await captureSource(renderer, expectedUrl)
+    checkSource?.()
+    return snapshot
+  }
   const [home, profile] = await Promise.all([realpath(userHome), realpath(sourceProfile)])
   const homeKey = home.toLowerCase()
   const profileKey = profile.toLowerCase()
@@ -399,7 +406,7 @@ export async function stagePackagedHandoff(
   if ((await realpath(local)).toLowerCase() !== local.toLowerCase()) {
     throw new Error('The Windows bridge requires a local, non-redirected application data folder.')
   }
-  const snapshot = await captureSource(renderer, expectedUrl)
+  const snapshot = await capture()
   const directory = await privateDirectory(join(profile, 'tauri-migration'))
   const receiverDirectory = await mkdtemp(join(local, 'tavern-born-migration-'))
   const executable = join(receiverDirectory, BUNDLED_RECEIVER_FILENAME)
@@ -409,7 +416,7 @@ export async function stagePackagedHandoff(
     const backup = await saveBackup(directory, snapshot)
     const payload = Buffer.from(JSON.stringify(backup))
     if (payload.length > MAX_PREVIEW_BYTES) throw new Error('The library exceeds the bridge limit.')
-    if (!sameSource(snapshot, await captureSource(renderer, expectedUrl))) {
+    if (!sameSource(snapshot, await capture())) {
       throw new Error('The Electron library changed before staging.')
     }
 
@@ -423,6 +430,7 @@ export async function stagePackagedHandoff(
     await waitForBrowserExit(staged.browserPid)
     const request = Buffer.from(JSON.stringify({ revision: staged.revision, payload: backup }))
     await verifyExecutable(executable, sha256)
+    checkSource?.()
     const reopened = await runTerminalReceiver(
       executable,
       receiverDirectory,
@@ -431,10 +439,7 @@ export async function stagePackagedHandoff(
       backup.id,
     )
     await waitForBrowserExit(reopened.browserPid)
-    if (
-      reopened.revision !== staged.revision ||
-      !sameSource(snapshot, await captureSource(renderer, expectedUrl))
-    ) {
+    if (reopened.revision !== staged.revision || !sameSource(snapshot, await capture())) {
       throw new Error('The source or destination library changed during verification.')
     }
     const written = await readBackup(join(directory, 'library-backup.json'))

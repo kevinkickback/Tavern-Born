@@ -126,7 +126,7 @@ interface CharacterState {
   deleteCharacter: (id: string) => Promise<void>
   deleteCharacters: (ids: readonly string[]) => Promise<void>
   setActiveCharacter: (id: string | null) => void
-  discardActiveCharacterDraft: (editSession: symbol) => Promise<boolean>
+  discardActiveCharacterDraft: (editSession: symbol, expectedDraft?: Character) => Promise<boolean>
   createNewCharacter: (initial: Partial<Character>) => Promise<Character>
   saveActiveCharacter: () => Promise<void>
 }
@@ -176,6 +176,12 @@ function enqueueLibraryOperation<T>(operation: () => T | Promise<T>): Promise<T>
     if (pendingLibraryOperation === settled) pendingLibraryOperation = null
   })
   return result
+}
+
+// A transfer reads the acknowledged library from another execution world. Keep it
+// in the same queue as durable saves, imports, deletions, and catalog corrections.
+export function withStableCharacterLibrary(operation: () => Promise<void>): Promise<void> {
+  return enqueueLibraryOperation(operation)
 }
 
 function isDurableLibrary(library: CharacterLibrary): boolean {
@@ -776,10 +782,15 @@ export const useCharacterStore = create<CharacterState>()(
             }
           }),
 
-        discardActiveCharacterDraft: (editSession) =>
+        discardActiveCharacterDraft: (editSession, expectedDraft) =>
           enqueueLibraryOperation(() => {
             const state = get()
-            if (state.editSession !== editSession) return false
+            if (
+              state.editSession !== editSession ||
+              (expectedDraft && state.activeCharacter !== expectedDraft)
+            ) {
+              return false
+            }
             const saved = resolveActiveCharacter(state.characters, state.activeCharacterId)
             if (!saved) return false
 

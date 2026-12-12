@@ -9,6 +9,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { TauriMigrationLink } from '@/components/updates/TauriMigrationAction'
 
 interface UnsupportedCharactersDialogProps {
   count: number
@@ -55,6 +56,7 @@ export function UnsupportedCharactersDialog({
           compatible version of Tavern Born.
         </p>
         <AlertDialogFooter>
+          {import.meta.env.TAVERN_BORN_WINDOWS_BRIDGE && <TauriMigrationLink />}
           <Button variant="outline" onClick={onExport}>
             <DownloadSimple /> Download backup
           </Button>

@@ -48,7 +48,7 @@ function runNpm(args, env = process.env) {
 
 const sha256 = await digest(receiver)
 await runNpm(['run', 'build'], { ...process.env, TAVERN_BORN_BUILD_BRIDGE_SHA256: sha256 })
-await runNpm(['run', 'check:bundle', '--', '--require-srd'])
+await runNpm(['run', 'check:bundle', '--', '--require-srd', '--windows-bridge'])
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 const output = join(work, 'package')
 await build({

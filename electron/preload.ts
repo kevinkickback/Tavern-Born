@@ -69,6 +69,11 @@ const electronAPI = {
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('update:get-version'),
   getReleaseHistory: (): Promise<ChangelogEntry[]> =>
     ipcRenderer.invoke('update:get-release-history'),
+  canPrepareTauriMigration: (): Promise<boolean> => ipcRenderer.invoke('migration:available'),
+  beginTauriMigration: (): Promise<string | null> => ipcRenderer.invoke('migration:begin'),
+  prepareTauriMigration: (token: string): Promise<boolean> =>
+    ipcRenderer.invoke('migration:prepare', token),
+  finishTauriMigration: (token: string): void => ipcRenderer.send('migration:finish', token),
 
   onUpdateChecking: (callback: () => void) => onIpcEvent('update-checking', callback),
   onUpdateAvailable: subscribeToUpdate('update-available'),

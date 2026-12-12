@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { ChangelogModal } from '@/components/updates/ChangelogModal'
+import { TauriMigrationAction } from '@/components/updates/TauriMigrationAction'
 import { Section } from '@/components/workspace'
 import type { AppUpdateInstall } from '@/hooks/useInstallAppUpdate'
 import type { ChangelogEntry } from '@/lib/changelog'
@@ -210,6 +211,8 @@ export function GeneralPanel({ pendingUpdate, deferredUpdateNotice }: GeneralPan
               {updateAction}
             </Button>
           </div>
+
+          {import.meta.env.TAVERN_BORN_WINDOWS_BRIDGE && <TauriMigrationAction />}
 
           {appVersion && (
             <div className="flex items-start justify-between gap-4">
