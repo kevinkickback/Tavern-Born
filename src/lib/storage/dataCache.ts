@@ -4,6 +4,12 @@ import { createStore, delMany, get, getMany, set } from 'idb-keyval'
 import type { CatalogRefreshCheck } from '@/lib/5etools/catalogRefreshPolicy'
 import { settleOnAbort } from '@/lib/abortable'
 import {
+  GAME_DATA_CACHE_GENERATION_KEY as CACHE_GENERATION_KEY,
+  GAME_DATA_CACHE_KEY as CACHE_KEY,
+  GAME_DATA_SETTINGS_KEY,
+  GAME_DATA_REFRESH_CHECK_KEY as REFRESH_CHECK_KEY,
+} from '@/lib/storage/catalogStorageKeys'
+import {
   type CatalogCharacterLibraryUpdate,
   CHARACTER_LIBRARY_KEY,
   CHARACTER_LIBRARY_REVISION_KEY,
@@ -13,11 +19,9 @@ import {
 } from '@/lib/storage/characterLibrarySnapshot'
 import type { DataSourceConfig, GameData, GameDataSourceStack } from '@/types/5etools'
 
-const CACHE_KEY = 'tb:game-data-cache'
-const CACHE_GENERATION_KEY = 'tb:game-data-cache-generation'
-const REFRESH_CHECK_KEY = 'tb:game-data-refresh-check'
 const RETIRED_RESTORE_KEYS = ['tb:game-data-previous-cache', 'tb:game-data-previous-info']
-export const GAME_DATA_SETTINGS_KEY = 'game-data-storage'
+
+export { GAME_DATA_SETTINGS_KEY }
 export const GAME_DATA_STORE_VERSION = 1
 export const GAME_DATA_CACHE_SCHEMA_VERSION = 110
 let abortableCacheStore: ReturnType<typeof createStore> | undefined

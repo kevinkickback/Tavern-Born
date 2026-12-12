@@ -1,6 +1,8 @@
 import { createStore, del, get, promisifyRequest, set } from 'idb-keyval'
 import type { PersistStorage, StorageValue } from 'zustand/middleware'
+import type { CatalogHandoff } from '@/lib/character/catalogHandoff'
 import type { PlayerStateHandoff } from '@/lib/character/playerStateHandoff'
+import { CATALOG_HANDOFF_KEYS } from './catalogStorageKeys'
 import {
   CHARACTER_LIBRARY_KEY,
   CHARACTER_LIBRARY_REVISION_KEY,
@@ -29,7 +31,9 @@ export function createIdbStorage<T>(options?: { allowUnreadable: boolean }): Per
 const characterLibraryStore = createStore('keyval-store', 'keyval')
 const HANDOFF_RECEIPT_KEY = 'character-library-handoff-receipt'
 
-type PlayerStateKey = (typeof TRANSFERRED_PLAYER_STATE_KEYS)[number]
+export type AdmittedPlayerState = PlayerStateHandoff & { catalog?: CatalogHandoff }
+type CatalogKey = (typeof CATALOG_HANDOFF_KEYS)[number]
+type PlayerStateKey = (typeof TRANSFERRED_PLAYER_STATE_KEYS)[number] | CatalogKey
 type PlayerStateReads = ReturnType<typeof readPlayerState>
 
 function readPlayerState(store: IDBObjectStore, keys: readonly PlayerStateKey[]) {
@@ -48,8 +52,18 @@ function observedPlayerState(reads: PlayerStateReads) {
   return values
 }
 
-function transferredKeys(state?: PlayerStateHandoff) {
-  return TRANSFERRED_PLAYER_STATE_KEYS.filter((key) => state?.[key] !== undefined)
+function transferredKeys(state?: AdmittedPlayerState): readonly PlayerStateKey[] {
+  const playerKeys = TRANSFERRED_PLAYER_STATE_KEYS.filter((key) => state?.[key] !== undefined)
+  // The persisted catalog is a single generation. A missing row is part of that generation.
+  return state?.catalog ? [...playerKeys, ...CATALOG_HANDOFF_KEYS] : playerKeys
+}
+
+function isCatalogKey(key: PlayerStateKey): key is CatalogKey {
+  return CATALOG_HANDOFF_KEYS.some((catalogKey) => catalogKey === key)
+}
+
+function playerValue(key: PlayerStateKey, state?: AdmittedPlayerState) {
+  return isCatalogKey(key) ? state?.catalog?.[key] : state?.[key]
 }
 
 async function readTransferState(store: IDBObjectStore, keys: readonly PlayerStateKey[]) {
@@ -153,7 +167,7 @@ export async function applyPendingLocalPreferences(apply: (saved: unknown) => vo
   }
 }
 
-export async function readExistingDesktopLibraryTransferState(expected?: PlayerStateHandoff) {
+export async function readExistingDesktopLibraryTransferState(expected?: AdmittedPlayerState) {
   const db = await openExistingLibrary()
   if (!db) return null
   try {
@@ -178,7 +192,7 @@ type ExpectedStage = {
   identity: LibraryHandoffIdentity
   library: CharacterLibrary
   revision: string
-  playerState?: PlayerStateHandoff
+  playerState?: AdmittedPlayerState
 }
 
 function sameState(
@@ -232,24 +246,20 @@ function localPreferenceReceipt(playerState?: PlayerStateHandoff) {
     : {}
 }
 
-function storedPlayerValue(
-  key: PlayerStateKey,
-  value: NonNullable<PlayerStateHandoff[PlayerStateKey]>,
-  identity: LibraryHandoffIdentity,
-) {
+function storedPlayerValue(key: PlayerStateKey, value: unknown, identity: LibraryHandoffIdentity) {
   return key === PENDING_LOCAL_PREFERENCES_KEY ? { ...identity, values: value } : value
 }
 
 function matchesPlayerState(
   saved: Map<PlayerStateKey, unknown> | undefined,
   identity: LibraryHandoffIdentity,
-  expected?: PlayerStateHandoff,
+  expected?: AdmittedPlayerState,
 ): boolean {
   return transferredKeys(expected).every((key) => {
-    const value = expected?.[key]
-    return (
-      value !== undefined && sameState(saved?.get(key), storedPlayerValue(key, value, identity))
-    )
+    const value = playerValue(key, expected)
+    return value === undefined
+      ? !saved?.has(key)
+      : sameState(saved?.get(key), storedPlayerValue(key, value, identity))
   })
 }
 
@@ -258,7 +268,7 @@ export function receiveCharacterLibrary(
   library: CharacterLibrary,
   staged: boolean,
   previous?: ExpectedStage,
-  playerState?: PlayerStateHandoff,
+  playerState?: AdmittedPlayerState,
   beforeWrite?: () => void,
 ): Promise<LibraryHandoffResult> {
   return characterLibraryStore('readonly', async (currentStore) => {
@@ -272,9 +282,8 @@ export function receiveCharacterLibrary(
     const revisionKey = store.getKey(CHARACTER_LIBRARY_REVISION_KEY)
     const revision = store.get(CHARACTER_LIBRARY_REVISION_KEY)
     const receipt = store.get(HANDOFF_RECEIPT_KEY)
-    const playerStateKeys = TRANSFERRED_PLAYER_STATE_KEYS.filter(
-      (key) => playerState?.[key] !== undefined || previous?.playerState?.[key] !== undefined,
-    )
+    const previouslyOwned = new Set(transferredKeys(previous?.playerState))
+    const playerStateKeys = [...new Set([...previouslyOwned, ...transferredKeys(playerState)])]
     const playerStateReads = readPlayerState(store, playerStateKeys)
     const receiptKey = store.getKey(HANDOFF_RECEIPT_KEY)
     let result: LibraryHandoffResult = null
@@ -324,9 +333,7 @@ export function receiveCharacterLibrary(
           : [libraryKey, revisionKey, receiptKey].every(
               (request) => request.result === undefined,
             )) &&
-        playerStateKeys.every(
-          (key) => previous?.playerState?.[key] !== undefined || !saved.playerState.has(key),
-        )
+        playerStateKeys.every((key) => previouslyOwned.has(key) || !saved.playerState.has(key))
       ) {
         try {
           beforeWrite?.()
@@ -338,7 +345,7 @@ export function receiveCharacterLibrary(
         const newRevision = crypto.randomUUID()
         putCharacterLibrary(store, { state: library, version: 0 }, newRevision)
         for (const key of playerStateKeys) {
-          const next = playerState?.[key]
+          const next = playerValue(key, playerState)
           if (next === undefined) store.delete(key)
           else store.put(storedPlayerValue(key, next, identity), key)
         }

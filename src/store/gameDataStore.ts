@@ -431,8 +431,13 @@ export const useGameDataStore = create<GameDataState>()(
           })
           return true
         }
-        const opened = await openCache(identity)
+        let opened = await openCache(identity)
         if (startupRequestId !== activeLoadRequestId) return {}
+        if (!opened && import.meta.env.TAURI_DESKTOP && installed && external?.type === 'remote') {
+          // Use a verified standalone cache before falling back to a session of Included SRD.
+          opened = await openCache(external)
+          if (startupRequestId !== activeLoadRequestId) return {}
+        }
         if (!opened) {
           if (installed) {
             set({ remoteStartup: 'loading-srd' })

@@ -10,6 +10,7 @@ import {
   Warning,
   XCircle,
 } from '@phosphor-icons/react'
+import { del, get } from 'idb-keyval'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
@@ -41,6 +42,7 @@ import {
 } from '@/lib/5etools/localCatalogAccess'
 import { parseRemoteDataSourceUrl } from '@/lib/5etools/urlUtils'
 import { settleOnAbort } from '@/lib/abortable'
+import { LEGACY_LOCAL_CATALOG_PATH_KEY } from '@/lib/storage/catalogStorageKeys'
 import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
@@ -103,6 +105,7 @@ export function DataSourceConfigurator({
     dataSourceConfig?.type === 'local' ? 'local' : 'remote',
   )
   const [sourcePath, setSourcePath] = useState('')
+  const [previousFolder, setPreviousFolder] = useState<string | null>(null)
   const [isSelectingDataSource, setIsSelectingDataSource] = useState(!hasActiveDataSource)
   const [isValidating, setIsValidating] = useState(false)
   const [confirmRevertOpen, setConfirmRevertOpen] = useState(false)
@@ -124,6 +127,19 @@ export function DataSourceConfigurator({
   const validationTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const validationRequestRef = useRef(0)
   const previewFolder = useRef<LocalFolderSelection | null>(null)
+
+  useEffect(() => {
+    if (!import.meta.env.TAURI_DESKTOP || sourceType !== 'local') return
+    let active = true
+    get<unknown>(LEGACY_LOCAL_CATALOG_PATH_KEY)
+      .then((saved) => {
+        if (active) setPreviousFolder(typeof saved === 'string' ? saved : null)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [sourceType])
 
   const handleSourceTypeChange = (newType: 'local' | 'remote') => {
     releaseCatalogCandidate(validationCandidate.current)
@@ -353,6 +369,10 @@ export function DataSourceConfigurator({
     if (result.kind === 'rejected') {
       toast.error('Could not apply game data', { description: result.message })
     } else if (result.kind === 'applied') {
+      if (import.meta.env.TAURI_DESKTOP && candidate.config.type === 'local') {
+        setPreviousFolder(null)
+        void del(LEGACY_LOCAL_CATALOG_PATH_KEY).catch(() => undefined)
+      }
       toast.success('Additional content loaded')
       onSourceLoaded?.()
     }
@@ -583,6 +603,15 @@ export function DataSourceConfigurator({
                 <TabsContent value="local" className="space-y-4 mt-4">
                   <div className="space-y-2">
                     <Label htmlFor={localPathId}>Folder</Label>
+                    {import.meta.env.TAURI_DESKTOP &&
+                      previousFolder &&
+                      !sourcePath &&
+                      dataSourceConfig?.type !== 'local' && (
+                        <div className="space-y-1 text-sm text-muted-foreground">
+                          <p>Select your previous folder again to restore access.</p>
+                          <p className="break-all">{previousFolder}</p>
+                        </div>
+                      )}
                     <div className="flex gap-2">
                       <div className="relative min-w-0 flex-1">
                         <Input

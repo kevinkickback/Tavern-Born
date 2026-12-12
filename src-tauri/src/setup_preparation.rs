@@ -19,8 +19,8 @@ use uuid::Uuid;
 use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_SHARE_READ};
 
 const REPORT_LIMIT: u32 = 32 * 1024;
-// Must match MAX_PACKAGED_PROFILE_BYTES in libraryHandoffProtocol.ts.
-const PAYLOAD_LIMIT: usize = 112 * 1024 * 1024;
+// Must match MAX_PACKAGED_CATALOG_PROFILE_BYTES in libraryHandoffProtocol.ts.
+const PAYLOAD_LIMIT: usize = 124 * 1024 * 1024;
 const BACKUP_LIMIT: usize = PAYLOAD_LIMIT + 1024;
 
 #[derive(Deserialize)]
@@ -101,7 +101,9 @@ pub(crate) fn from_launch(identifier: &str) -> Option<Result<ProfileHandoff, &'s
             .to_ascii_uppercase()
             .starts_with("WEBVIEW2_")
     }) {
-        return Some(Err("Setup verification requires default WebView2 settings."));
+        return Some(Err(
+            "Setup verification requires default WebView2 settings.",
+        ));
     }
     Some(verify_launch())
 }
@@ -230,9 +232,15 @@ fn verification_request(bytes: &[u8], report: &Report<'_>) -> Result<Vec<u8>, &'
         return Err(error);
     }
     let identity: Payload<'_> = serde_json::from_str(payload).map_err(|_| error)?;
+    let version_limit = match identity.version {
+        1 => 64 * 1024 * 1024,
+        2 | 3 => 112 * 1024 * 1024,
+        4 => PAYLOAD_LIMIT,
+        _ => return Err(error),
+    };
     if identity.id != report.destination.id
         || identity.kind != "tavern-born-library-handoff"
-        || !matches!(identity.version, 1..=3)
+        || payload.len() > version_limit
     {
         return Err(error);
     }

@@ -185,7 +185,10 @@ describe('gameDataStore', () => {
     })
   })
 
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+  })
 
   const remote: DataSourceConfig = {
     type: 'remote',
@@ -203,6 +206,23 @@ describe('gameDataStore', () => {
   const nonempty = (name: string) => ({
     ...makeGameDataFixture(),
     races: [{ name, source: 'PHB' }] as GameData['races'],
+  })
+
+  test('Tauri opens a standalone remote cache before loading Included SRD', async () => {
+    vi.stubEnv('TAURI_DESKTOP', 'true')
+    const cached = nonempty('Existing content')
+    readGameDataCacheMock.mockResolvedValue({
+      data: cached,
+      sourceSnapshot: { type: 'remote', path: remote.path },
+      cachedAt: '2026-01-01T00:00:00.000Z',
+    })
+    resolveDefaultBundledSourceMock.mockResolvedValue(bundled)
+    useGameDataStore.setState({ dataSourceConfig: remote })
+    await useGameDataStore.getState().loadFromCache()
+    expect(useGameDataStore.getState().gameData?.races).toEqual(cached.races)
+    expect(useGameDataStore.getState().sessionBundledSource).toBeNull()
+    expect(loadDataFromSourceMock).not.toHaveBeenCalled()
+    expect(loadGameDataSourceStackMock).not.toHaveBeenCalled()
   })
 
   test('a matching cache opens before the optional check settles', async () => {

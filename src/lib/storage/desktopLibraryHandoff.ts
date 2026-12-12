@@ -1,14 +1,15 @@
 import { z } from 'zod'
+import { readCatalogHandoff } from '@/lib/character/catalogHandoff'
 import { MAX_LIBRARY_BACKUP_SIZE } from '@/lib/character/characterTransfer'
 import {
   libraryHandoff,
   MAX_PACKAGED_BACKUP_BYTES,
+  MAX_PACKAGED_CATALOG_PROFILE_BYTES,
   MAX_PACKAGED_LIBRARY_BYTES,
   MAX_PACKAGED_PROFILE_BYTES,
   MAX_RESTAGE_REQUEST_BYTES,
   stagedLibraryReceipt,
 } from '@/lib/character/libraryHandoffProtocol'
-import type { PlayerStateHandoff } from '@/lib/character/playerStateHandoff'
 import { parseCharacterData } from '@/lib/character/savedCharacterAdmission'
 import { initThemeFromStorage } from '@/lib/themeManager'
 import type { Character } from '@/types/character'
@@ -18,6 +19,7 @@ import {
   restoreLocalPreferences,
 } from './desktopLocalStorageHandoff'
 import {
+  type AdmittedPlayerState,
   applyPendingLocalPreferences,
   matchesStagedLibrary,
   readExistingDesktopLibraryTransferState,
@@ -112,8 +114,11 @@ async function admitTransfer(decoded: unknown, bytes: BufferSource) {
   const digest = Array.from(new Uint8Array(checksum), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('')
-  const playerState: PlayerStateHandoff | undefined =
-    'playerState' in handoff ? handoff.playerState : undefined
+  const legacyState = 'playerState' in handoff ? handoff.playerState : undefined
+  const playerState: AdmittedPlayerState | undefined =
+    'catalog' in handoff
+      ? { ...legacyState, catalog: await readCatalogHandoff(handoff.catalog) }
+      : legacyState
   return {
     identity: { id: handoff.id, digest },
     library: { characters, unsupportedCharacters: handoff.unsupportedCharacters },
@@ -122,9 +127,9 @@ async function admitTransfer(decoded: unknown, bytes: BufferSource) {
 }
 
 function packagedPayloadLimit(payload: unknown) {
-  return isRecord(payload) && 'playerState' in payload
-    ? MAX_PACKAGED_PROFILE_BYTES
-    : MAX_PACKAGED_LIBRARY_BYTES
+  if (isRecord(payload) && 'catalog' in payload) return MAX_PACKAGED_CATALOG_PROFILE_BYTES
+  if (isRecord(payload) && 'playerState' in payload) return MAX_PACKAGED_PROFILE_BYTES
+  return MAX_PACKAGED_LIBRARY_BYTES
 }
 
 function encodePayload(payload: unknown) {

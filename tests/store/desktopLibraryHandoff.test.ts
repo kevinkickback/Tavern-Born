@@ -1,9 +1,24 @@
+import { gzipSync } from 'node:zlib'
 import { clear, del, getMany, set } from 'idb-keyval'
 import { beforeEach, expect, test, vi } from 'vitest'
+import {
+  CATALOG_HANDOFF_KEYS,
+  GAME_DATA_CACHE_GENERATION_KEY,
+  GAME_DATA_CACHE_KEY,
+  GAME_DATA_REFRESH_CHECK_KEY,
+  GAME_DATA_SETTINGS_KEY,
+  LEGACY_CATALOG_STORAGE_KEYS,
+  LEGACY_LOCAL_CATALOG_PATH_KEY,
+} from '@/lib/storage/catalogStorageKeys'
 import {
   CHARACTER_LIBRARY_KEY,
   CHARACTER_LIBRARY_REVISION_KEY,
 } from '@/lib/storage/characterLibrarySnapshot'
+import {
+  computeGameDataFingerprint,
+  writeCatalogRefreshCheck,
+  writeGameDataCache,
+} from '@/lib/storage/dataCache'
 import {
   importDesktopLibraryHandoff,
   inspectDesktopLibraryDestination,
@@ -16,7 +31,9 @@ import {
   APP_PREFERENCES_STORAGE_KEY,
   PORTRAIT_LIBRARY_STORAGE_KEY,
 } from '@/lib/storage/profileStorageKeys'
+import type { DataSourceConfig } from '@/types/5etools'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
 vi.unmock('@/lib/storage/idb-storage')
 
@@ -72,11 +89,130 @@ function coldRequest(bytes: ArrayBuffer, revision: string) {
   )
 }
 
+function catalogTransfer(tuple: object) {
+  return encodeText(
+    JSON.stringify({
+      kind: 'tavern-born-library-handoff',
+      version: 4,
+      id: crypto.randomUUID(),
+      characters: [makeCharacterFixture()],
+      unsupportedCharacters: [],
+      catalog: gzipSync(JSON.stringify(tuple)).toString('base64'),
+    }),
+  )
+}
+
+async function releasedCatalogTuple() {
+  const source = { type: 'remote', path: 'https://example.test/data' } as const
+  const remote = { ...source, isValid: true, availableResources: ['classes'] }
+  const base = {
+    type: 'bundled',
+    path: 'srd/core',
+    packId: 'core',
+    packVersion: '1.0.0',
+    isValid: true,
+  } satisfies DataSourceConfig
+  await writeGameDataCache(
+    makeGameDataFixture({ classes: [makeClassFixture()] }),
+    { base, additional: remote },
+    { config: remote, externalKeys: ['class:wizard|phb'] },
+  )
+  await writeCatalogRefreshCheck({
+    source,
+    lastAttemptAt: Date.parse('2026-01-03'),
+    lastSuccessAt: Date.parse('2026-01-02'),
+    consecutiveFailures: 1,
+  })
+  const rows = await getMany([...LEGACY_CATALOG_STORAGE_KEYS])
+  await clear()
+  return JSON.parse(
+    JSON.stringify(Object.fromEntries(LEGACY_CATALOG_STORAGE_KEYS.map((key, i) => [key, rows[i]]))),
+  )
+}
+
 const preferred = { state: { autoUpdate: false, characterViewMode: 'list' }, version: 0 }
 const portraits = [{ id: 'portrait-1', src: 'data:image/png;base64,AAAA' }]
 
 beforeEach(async () => {
   await clear()
+})
+
+test('cold-verifies a coherent offline cache and never restages across an independent refresh', async () => {
+  const tuple = await releasedCatalogTuple()
+  const original = catalogTransfer(tuple)
+  const { revision } = await stageDesktopLibraryHandoff(original)
+  expect(await verifyDesktopLibraryHandoff(coldRequest(original, revision))).toMatchObject({
+    revision,
+  })
+  expect(await getMany([...LEGACY_CATALOG_STORAGE_KEYS])).toEqual(
+    LEGACY_CATALOG_STORAGE_KEYS.map((key) => tuple[key]),
+  )
+  await del(GAME_DATA_REFRESH_CHECK_KEY)
+  const folder = catalogTransfer({ [LEGACY_LOCAL_CATALOG_PATH_KEY]: 'C:\\Catalog' })
+  await expect(stageDesktopLibraryHandoff(restage(original, revision, folder))).rejects.toThrow()
+  expect((await getMany([GAME_DATA_CACHE_KEY]))[0]).toEqual(tuple[GAME_DATA_CACHE_KEY])
+
+  await set(GAME_DATA_REFRESH_CHECK_KEY, tuple[GAME_DATA_REFRESH_CHECK_KEY])
+  const local = await stageDesktopLibraryHandoff(restage(original, revision, folder))
+  expect(await verifyDesktopLibraryHandoff(coldRequest(folder, local.revision))).toMatchObject({
+    revision: local.revision,
+  })
+  expect(await getMany([...CATALOG_HANDOFF_KEYS])).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    'C:\\Catalog',
+  ])
+})
+
+test('preserves an existing catalog and refuses a mismatched source or generation before writing', async () => {
+  const tuple = await releasedCatalogTuple()
+  const valid = catalogTransfer(tuple)
+  const mismatched = catalogTransfer({
+    ...tuple,
+    [GAME_DATA_CACHE_GENERATION_KEY]: crypto.randomUUID(),
+  })
+  await expect(stageDesktopLibraryHandoff(mismatched)).rejects.toThrow(/generation/i)
+  const altered = structuredClone(tuple)
+  altered[GAME_DATA_CACHE_KEY].data.classes[0].name = 'Different class'
+  await expect(stageDesktopLibraryHandoff(catalogTransfer(altered))).rejects.toThrow(/fingerprint/i)
+  altered[GAME_DATA_CACHE_KEY].data.classes[0].subclasses = {}
+  const badFingerprint = computeGameDataFingerprint(altered[GAME_DATA_CACHE_KEY].data)
+  altered[GAME_DATA_CACHE_KEY].contentFingerprint = badFingerprint
+  altered[GAME_DATA_SETTINGS_KEY].state.lastContentFingerprint = badFingerprint
+  await expect(stageDesktopLibraryHandoff(catalogTransfer(altered))).rejects.toThrow(/opened/i)
+  await set(GAME_DATA_REFRESH_CHECK_KEY, tuple[GAME_DATA_REFRESH_CHECK_KEY])
+  await expect(stageDesktopLibraryHandoff(valid)).rejects.toThrow()
+  expect(await probeStagedDesktopLibrary(encodeText('{}'))).toBeNull()
+  expect((await getMany([GAME_DATA_REFRESH_CHECK_KEY]))[0]).toEqual(
+    tuple[GAME_DATA_REFRESH_CHECK_KEY],
+  )
+})
+
+test('transfers remote settings and characters when the retained cache uses a retired schema', async () => {
+  const tuple = await releasedCatalogTuple()
+  tuple[GAME_DATA_CACHE_KEY].cacheSchemaVersion = 109
+  tuple[GAME_DATA_CACHE_GENERATION_KEY] = { generation: tuple[GAME_DATA_CACHE_KEY].generation }
+  const bytes = catalogTransfer(tuple)
+  const { revision } = await stageDesktopLibraryHandoff(bytes)
+  await expect(verifyDesktopLibraryHandoff(coldRequest(bytes, revision))).resolves.toMatchObject({
+    revision,
+  })
+  const [cache, stamp, settings, refresh] = await getMany([
+    GAME_DATA_CACHE_KEY,
+    GAME_DATA_CACHE_GENERATION_KEY,
+    GAME_DATA_SETTINGS_KEY,
+    GAME_DATA_REFRESH_CHECK_KEY,
+  ])
+  expect(cache).toBeUndefined()
+  expect(stamp).toBeUndefined()
+  expect(settings).toEqual(tuple[GAME_DATA_SETTINGS_KEY])
+  expect(refresh).toEqual(tuple[GAME_DATA_REFRESH_CHECK_KEY])
+  expect(await characterLibraryStorage.read()).toMatchObject({
+    revision,
+    snapshot: { state: { characters: [expect.objectContaining({ id: expect.any(String) })] } },
+  })
 })
 
 test('preserves opaque identities and recovery originals across an exact replay', async () => {
