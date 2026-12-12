@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import {
   app,
@@ -837,11 +838,11 @@ async function runPackagedHandoff(
   digest: string,
   renderer: Electron.WebContents,
   checkSource?: () => void,
-): Promise<void> {
+) {
   const { BUNDLED_RECEIVER_FILENAME, stagePackagedHandoff } = await import(
     './profileHandoffPreview'
   )
-  await stagePackagedHandoff(
+  return stagePackagedHandoff(
     join(process.resourcesPath, 'tauri-migration', BUNDLED_RECEIVER_FILENAME),
     digest,
     app.getPath('userData'),
@@ -858,12 +859,10 @@ async function startPackagedHandoff(): Promise<void> {
     const digest = packagedMigrationDigest()
     if (!digest) throw new Error('This build does not include the Windows migration bridge.')
     const { source } = await createHandoffSource()
-    try {
-      await runPackagedHandoff(digest, source.webContents)
-    } finally {
+    const result = await runPackagedHandoff(digest, source.webContents).finally(() => {
       source.destroy()
-    }
-    console.info('The packaged bridge staged and verified the library.')
+    })
+    await pipeline([Buffer.from(`${JSON.stringify(result)}\n`)], process.stdout)
     exitCode = 0
   } catch (error) {
     console.warn('The packaged migration bridge paused.', error)
@@ -929,6 +928,8 @@ if (app.requestSingleInstanceLock()) {
     app.once('before-quit', (event) => event.preventDefault())
   })
   app.on('window-all-closed', async () => {
+    // The standalone bridge owns its exit code and flushes its result after closing its window.
+    if (stagingTauri) return
     if (process.platform === 'darwin' || updateRestart) return
 
     desktopState = 'closing'

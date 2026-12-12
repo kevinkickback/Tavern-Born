@@ -12,7 +12,7 @@ import {
   rmdir,
   unlink,
 } from 'node:fs/promises'
-import { extname, isAbsolute, join, resolve } from 'node:path'
+import { basename, extname, isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { WebContents } from 'electron'
 import { z } from 'zod'
@@ -489,7 +489,7 @@ export async function stagePackagedHandoff(
   renderer: WebContents,
   expectedUrl: string,
   checkSource?: () => void,
-): Promise<void> {
+) {
   const capture = async () => {
     checkSource?.()
     const snapshot = await captureSource(renderer, expectedUrl)
@@ -594,6 +594,21 @@ export async function stagePackagedHandoff(
     if (!written?.equals(Buffer.from(JSON.stringify(backup)))) {
       throw new Error('The retained Electron backup was changed.')
     }
+    return {
+      kind: 'tavern-born-windows-preparation',
+      version: 1,
+      source: { profile, revision: snapshot.revision },
+      backup: {
+        file: basename(path),
+        sha256: createHash('sha256').update(written).digest('hex'),
+      },
+      receiverSha256: sha256,
+      destination: {
+        id: backup.payload.id,
+        digest: createHash('sha256').update(payload).digest('hex'),
+        revision,
+      },
+    } as const
   } finally {
     await unlink(executable).catch(() => undefined)
     await rmdir(receiverDirectory).catch(() => undefined)
