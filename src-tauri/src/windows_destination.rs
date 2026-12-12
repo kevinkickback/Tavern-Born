@@ -10,7 +10,7 @@ use std::{
 use tauri::{utils::config::AppDirectoriesOverride, AppHandle};
 use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
 
-pub(crate) const IDENTIFIER: &str = "com.tavernborn.app";
+pub(crate) use crate::APP_IDENTIFIER as IDENTIFIER;
 const PROFILE_ERROR: &str = "Tavern Born's Windows data directory could not be verified.";
 const WEBVIEW_DATA: &str = "EBWebView";
 const DEFAULT_PROFILE: &str = "Default";

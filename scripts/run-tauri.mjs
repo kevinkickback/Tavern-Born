@@ -4,6 +4,15 @@ import { delimiter, join, resolve } from 'node:path'
 const localSettings = '.env.tauri.local'
 if (existsSync(localSettings)) process.loadEnvFile(localSettings)
 
+if (process.argv[2] === '--unsigned-macos-candidate') {
+  process.argv.splice(2, 1)
+  // Tauri can prefer these credentials over the candidate's ad-hoc identity
+  // and upload the build to Apple for notarization.
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith('APPLE_')) delete process.env[key]
+  }
+}
+
 const rustRoot = process.env.TAVERN_BORN_RUST_ROOT
 if (rustRoot) {
   const cargoHome = resolve(rustRoot, 'cargo')

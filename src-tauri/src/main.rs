@@ -32,6 +32,8 @@ use tauri::{
 };
 use window_close::{resolve_window_close, watch_window_close, WindowClose};
 
+pub(crate) const APP_IDENTIFIER: &str = "com.tavernborn.app";
+
 fn main() {
     #[cfg(windows)]
     if let Some(status) = electron_setup::probe_from_launch() {
@@ -105,9 +107,14 @@ fn main() {
                 Url::parse("tauri://localhost")?
             };
 
+            let title = if app.config().identifier == APP_IDENTIFIER && !tauri::is_dev() {
+                "Tavern Born"
+            } else {
+                "Tavern Born (Tauri Preview)"
+            };
             let window =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                    .title("Tavern Born (Tauri Preview)")
+                    .title(title)
                     .inner_size(1280.0, 800.0)
                     .visible(!app.state::<ProfileHandoff>().mode.terminal())
                     .on_navigation(move |url| {
@@ -127,10 +134,7 @@ fn main() {
                     });
             #[cfg(windows)]
             let window = match cutover_profile {
-                Some(profile) => window
-                    .title("Tavern Born")
-                    .data_directory(profile)
-                    .use_https_scheme(false),
+                Some(profile) => window.data_directory(profile).use_https_scheme(false),
                 None => window,
             };
             window.build()?;

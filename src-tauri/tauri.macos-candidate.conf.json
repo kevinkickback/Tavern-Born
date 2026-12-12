@@ -1,0 +1,13 @@
+{
+  "productName": "Tavern-Born",
+  "mainBinaryName": "Tavern-Born",
+  "identifier": "com.tavernborn.app",
+  "bundle": {
+    "active": true,
+    "targets": ["dmg"],
+    "icon": ["../.tmp/tauri-package-icons/icon.icns"],
+    "macOS": {
+      "signingIdentity": "-"
+    }
+  }
+}

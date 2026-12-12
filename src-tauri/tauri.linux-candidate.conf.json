@@ -1,0 +1,9 @@
+{
+  "productName": "Tavern-Born",
+  "mainBinaryName": "tavern-born",
+  "identifier": "com.tavernborn.app",
+  "bundle": {
+    "active": true,
+    "targets": ["appimage", "deb"]
+  }
+}
