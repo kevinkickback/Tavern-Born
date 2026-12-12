@@ -1,5 +1,15 @@
 import { invoke } from '@tauri-apps/api/core'
 
+function pauseStartup(heading: string, instruction: string) {
+  const overlay = document.getElementById('tb-pre-loader')
+  const title = document.getElementById('tb-pre-loader-title')
+  const status = overlay?.querySelector('.startup-status')
+  overlay?.setAttribute('role', 'alert')
+  if (title) title.textContent = heading
+  if (status) status.textContent = instruction
+  document.getElementById('tb-pre-loader-bar')?.remove()
+}
+
 async function startTauri() {
   try {
     const bytes: unknown = await invoke('read_profile_handoff')
@@ -11,20 +21,22 @@ async function startTauri() {
       await invoke('finish_profile_handoff', { transferId })
     }
   } catch {
-    const overlay = document.getElementById('tb-pre-loader')
-    const title = document.getElementById('tb-pre-loader-title')
-    const status = overlay?.querySelector('.startup-status')
-    overlay?.setAttribute('role', 'alert')
-    if (title) title.textContent = 'Character transfer paused'
-    if (status) status.textContent = 'Close this window and retry the transfer from Electron.'
-    document.getElementById('tb-pre-loader-bar')?.remove()
+    pauseStartup(
+      'Character transfer paused',
+      'Close this window and retry the transfer from Electron.',
+    )
     return
   }
 
   const { installTauriCatalog } = await import('./lib/5etools/tauriCatalog')
   installTauriCatalog()
-  // Importing the renderer starts the character store's hydration.
-  await import('./main')
+  try {
+    const { installTauriWindowClose } = await import('./hooks/tauriWindowClose')
+    await installTauriWindowClose()
+    await import('./main')
+  } catch {
+    pauseStartup('Tavern Born could not start', 'Close this window and reopen Tavern Born.')
+  }
 }
 
 void startTauri()

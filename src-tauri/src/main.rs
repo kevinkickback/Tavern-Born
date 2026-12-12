@@ -4,6 +4,7 @@ mod file_export;
 mod included_srd;
 mod local_catalog;
 mod profile_handoff;
+mod window_close;
 
 use file_export::{begin_export, cancel_export, write_export_chunk, FileExports};
 use included_srd::{included_srd_manifest, read_included_srd};
@@ -16,12 +17,14 @@ use tauri::{
     webview::{NewWindowResponse, PageLoadEvent},
     Manager, Url, WebviewUrl, WebviewWindowBuilder,
 };
+use window_close::{resolve_window_close, watch_window_close, WindowClose};
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(ProfileHandoff::from_launch())
         .manage(FileExports::default())
+        .manage(WindowClose::default())
         .invoke_handler(tauri::generate_handler![
             read_profile_handoff,
             finish_profile_handoff,
@@ -36,7 +39,9 @@ fn main() {
             read_local_catalog,
             begin_export,
             write_export_chunk,
-            cancel_export
+            cancel_export,
+            watch_window_close,
+            resolve_window_close
         ])
         .setup(|app| {
             app.manage(LocalCatalog::new(
@@ -71,10 +76,16 @@ fn main() {
                     if event.event() == PageLoadEvent::Started {
                         window.state::<LocalCatalog>().reset();
                         window.state::<FileExports>().reset();
+                        window.state::<WindowClose>().reset();
                     }
                 })
                 .build()?;
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                window.state::<WindowClose>().handle(event);
+            }
         })
         .run(tauri::generate_context!())
         .expect("Tavern Born's Tauri preview could not start");

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useCharacterStore } from '@/store/characterStore'
+import { isSavedDraftForExit, saveDraftForExit } from './saveDraftForExit'
 
 export function useInstallAppUpdate() {
   const [installing, setInstalling] = useState(false)
@@ -13,10 +14,8 @@ export function useInstallAppUpdate() {
     setInstalling(true)
     setError(null)
     try {
-      const draft = useCharacterStore.getState()
-      if (draft.hasUnsavedChanges()) await draft.saveActiveCharacter()
-      if (useCharacterStore.getState().hasUnsavedChanges()) {
-        throw new Error('Your character still has unsaved changes. Save again before restarting.')
+      if (!isSavedDraftForExit(await saveDraftForExit())) {
+        throw new Error('Review your active character before restarting.')
       }
       await api.installUpdate()
     } catch (error) {
