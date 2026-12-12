@@ -38,7 +38,7 @@ pub async fn inspect_electron_profile(app: AppHandle) -> ElectronProfile {
 }
 
 #[cfg(windows)]
-mod windows {
+pub(crate) mod windows {
     use super::ElectronProfile;
     use cap_fs_ext::DirExt;
     use cap_std::{
@@ -48,7 +48,7 @@ mod windows {
     use std::{io, path::Path};
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
-    const ELECTRON_PROFILE: &str = "tavern-born";
+    pub(crate) const ELECTRON_PROFILE: &str = "tavern-born";
     const FILE_ORIGIN: &str = "file__0.indexeddb.leveldb";
     const BLOB_ORIGIN: &str = "file__0.indexeddb.blob";
 
@@ -60,7 +60,7 @@ mod windows {
         metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
     }
 
-    fn metadata(parent: &Dir, name: &str) -> io::Result<Option<Metadata>> {
+    pub(crate) fn metadata(parent: &Dir, name: impl AsRef<Path>) -> io::Result<Option<Metadata>> {
         match parent.symlink_metadata(name) {
             Ok(info) if plain(&info) => Ok(Some(info)),
             Ok(_) => Err(io::ErrorKind::InvalidData.into()),
@@ -69,7 +69,8 @@ mod windows {
         }
     }
 
-    fn child_dir(parent: &Dir, name: &str) -> io::Result<Option<Dir>> {
+    pub(crate) fn child_dir(parent: &Dir, name: impl AsRef<Path>) -> io::Result<Option<Dir>> {
+        let name = name.as_ref();
         let Some(info) = metadata(parent, name)? else {
             return Ok(None);
         };
@@ -85,7 +86,11 @@ mod windows {
 
     fn inspect_known_layout(roaming: &Path) -> io::Result<ElectronProfile> {
         let roaming = Dir::open_ambient_dir(roaming, ambient_authority())?;
-        let Some(profile) = child_dir(&roaming, ELECTRON_PROFILE)? else {
+        inspect_roaming(&roaming)
+    }
+
+    pub(crate) fn inspect_roaming(roaming: &Dir) -> io::Result<ElectronProfile> {
+        let Some(profile) = child_dir(roaming, ELECTRON_PROFILE)? else {
             return Ok(ElectronProfile::Absent);
         };
         let Some(indexed_db) = child_dir(&profile, "IndexedDB")? else {

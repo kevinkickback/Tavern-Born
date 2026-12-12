@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod electron_profile;
+#[cfg(windows)]
+mod electron_setup;
 mod file_export;
 mod included_srd;
 mod local_catalog;
@@ -25,6 +27,11 @@ use tauri::{
 use window_close::{resolve_window_close, watch_window_close, WindowClose};
 
 fn main() {
+    #[cfg(windows)]
+    if let Some(status) = electron_setup::probe_from_launch() {
+        std::process::exit(status);
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(ProfileHandoff::from_launch())

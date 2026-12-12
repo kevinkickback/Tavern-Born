@@ -1,0 +1,273 @@
+use super::*;
+use std::{env, fs, process::Command, slice};
+use uuid::Uuid;
+use windows_sys::Win32::System::Registry::{
+    RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW, KEY_SET_VALUE, REG_EXPAND_SZ,
+    REG_OPTION_VOLATILE, REG_SZ, REG_VALUE_TYPE,
+};
+
+struct RegistryFixture(String);
+
+impl RegistryFixture {
+    fn new() -> Self {
+        Self(format!(
+            r"Software\TavernBorn-Setup-Test-{}",
+            Uuid::new_v4()
+        ))
+    }
+
+    fn path(&self, leaf: &str) -> String {
+        format!(r"{}\{leaf}", self.0)
+    }
+
+    fn set(&self, leaf: &str, name: &str, value: &str, kind: REG_VALUE_TYPE) {
+        let mut key = null_mut();
+        assert_eq!(
+            unsafe {
+                RegCreateKeyExW(
+                    HKEY_CURRENT_USER,
+                    wide(self.path(leaf)).as_ptr(),
+                    0,
+                    null(),
+                    REG_OPTION_VOLATILE,
+                    KEY_SET_VALUE | KEY_WOW64_64KEY,
+                    null(),
+                    &mut key,
+                    null_mut(),
+                )
+            },
+            ERROR_SUCCESS,
+        );
+        let key = RegistryKey(key);
+        let wide_value = wide(value);
+        let bytes = unsafe {
+            slice::from_raw_parts(
+                wide_value.as_ptr().cast::<u8>(),
+                size_of_val(wide_value.as_slice()),
+            )
+        };
+        assert_eq!(
+            unsafe {
+                RegSetValueExW(
+                    key.0,
+                    wide(name).as_ptr(),
+                    0,
+                    kind,
+                    bytes.as_ptr(),
+                    bytes.len() as u32,
+                )
+            },
+            ERROR_SUCCESS
+        );
+    }
+
+    fn read(&self, scope: &Scope) -> io::Result<Option<PathBuf>> {
+        read_scope(
+            HKEY_CURRENT_USER,
+            &self.path("Product"),
+            &self.path("Uninstall"),
+            scope,
+        )
+    }
+}
+
+impl Drop for RegistryFixture {
+    fn drop(&mut self) {
+        // Remove only the per-test subtree generated under this user's Software key.
+        unsafe {
+            RegDeleteTreeW(HKEY_CURRENT_USER, wide(&self.0).as_ptr());
+        }
+    }
+}
+
+struct DirectoryFixture(PathBuf);
+
+impl DirectoryFixture {
+    fn new() -> Self {
+        let path = dunce::canonicalize(env::temp_dir())
+            .unwrap()
+            .join(format!("Tavern Born Setup Test {}", Uuid::new_v4()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn write_program(&self) {
+        for name in ["Tavern-Born.exe", UNINSTALLER] {
+            fs::write(self.0.join(name), b"metadata marker").unwrap();
+        }
+        fs::create_dir(self.0.join("resources")).unwrap();
+        fs::write(self.0.join("resources/app.asar"), b"metadata marker").unwrap();
+    }
+}
+
+impl Drop for DirectoryFixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn reads_the_producer_pair_for_a_custom_local_install_and_rejects_partial_or_nonliteral_values() {
+    let registry = RegistryFixture::new();
+    let install = DirectoryFixture::new();
+    install.write_program();
+    let path = install.0.to_str().unwrap();
+    let command = format!("\"{}\" /currentuser", install.0.join(UNINSTALLER).display());
+
+    assert_eq!(registry.read(&Scope::CurrentUser).unwrap(), None);
+    registry.set("Product", "InstallLocation", path, REG_SZ);
+    assert!(registry.read(&Scope::CurrentUser).is_err());
+    registry.set("Uninstall", "UninstallString", &command, REG_SZ);
+    registry.set("Uninstall", "DisplayVersion", "1.0.0", REG_SZ);
+    assert_eq!(
+        registry.read(&Scope::CurrentUser).unwrap(),
+        Some(install.0.clone())
+    );
+    assert!(registry.read(&Scope::AllUsers).is_err());
+    registry.set(
+        "Uninstall",
+        "UninstallString",
+        &format!("{command} /S"),
+        REG_SZ,
+    );
+    assert!(registry.read(&Scope::CurrentUser).is_err());
+    let other_case = format!(
+        "\"{}\" /currentuser",
+        install.0.join(UNINSTALLER.to_ascii_lowercase()).display()
+    );
+    registry.set("Uninstall", "UninstallString", &other_case, REG_SZ);
+    assert!(registry.read(&Scope::CurrentUser).is_err());
+    registry.set("Uninstall", "UninstallString", &command, REG_SZ);
+    registry.set("Product", "InstallLocation", path, REG_EXPAND_SZ);
+    assert!(registry.read(&Scope::CurrentUser).is_err());
+}
+
+#[test]
+fn conflicting_or_inaccessible_scopes_never_choose_a_profile() {
+    let path = PathBuf::from(r"C:\custom install");
+    assert_eq!(
+        resolve(Ok(Some(path.clone())), Ok(Some(path.clone())), || panic!(
+            "ambiguous"
+        )),
+        Probe::AmbiguousRegistration
+    );
+    assert_eq!(
+        resolve(
+            Ok(Some(path)),
+            Err(io::ErrorKind::PermissionDenied.into()),
+            || panic!("inaccessible")
+        ),
+        Probe::UncertainRegistration
+    );
+}
+
+#[test]
+fn keeps_profile_discovery_distinct_from_install_registration() {
+    let profile = PathBuf::from(r"C:\AppData\Roaming\tavern-born");
+    let install = PathBuf::from(r"C:\installed game");
+    assert_eq!(
+        resolve(Ok(None), Ok(None), || Ok((
+            profile.clone(),
+            ElectronProfile::Found
+        ))),
+        Probe::NoRegistration {
+            library: ElectronProfile::Found
+        }
+    );
+    assert_eq!(
+        resolve(Ok(None), Ok(Some(install.clone())), || Ok((
+            profile.clone(),
+            ElectronProfile::Absent
+        ))),
+        Probe::Candidate {
+            scope: Scope::AllUsers,
+            install_directory: install.clone(),
+            source_profile: profile.clone(),
+            library: ElectronProfile::Absent,
+        }
+    );
+    assert_eq!(
+        resolve(Ok(Some(install)), Ok(None), || Ok((
+            profile,
+            ElectronProfile::Uncertain
+        ))),
+        Probe::UncertainProfile
+    );
+}
+
+#[test]
+fn local_path_parser_rejects_network_device_drive_relative_and_ambiguous_segments() {
+    for path in [
+        r"C:\",
+        r"\\host\share\Tavern-Born",
+        r"\\?\C:\Tavern-Born",
+        r"C:Tavern-Born",
+        r"C:\parent\..\Tavern-Born",
+        r"C:\parent\.\Tavern-Born",
+        r"C:\parent.\Tavern-Born",
+        r"C:\Tavern-Born:alias",
+    ] {
+        assert!(
+            local_components(Path::new(path)).is_err(),
+            "accepted {path}"
+        );
+    }
+}
+
+#[test]
+fn shell_known_folder_uses_the_same_default_and_effective_paths_with_process_overrides() {
+    const EXPECTED_DEFAULT: &str = "TAVERN_BORN_TEST_EXPECTED_DEFAULT_ROAMING";
+    const EXPECTED_EFFECTIVE: &str = "TAVERN_BORN_TEST_EXPECTED_EFFECTIVE_ROAMING";
+    let _apartment = ShellApartment::enter().unwrap();
+    let token = current_token().unwrap();
+    let default = known_folder(
+        &token,
+        &FOLDERID_RoamingAppData,
+        KF_FLAG_DEFAULT_PATH | KF_FLAG_DONT_VERIFY,
+    )
+    .unwrap();
+    let effective = known_folder(&token, &FOLDERID_RoamingAppData, KF_FLAG_DONT_VERIFY).unwrap();
+    if let Some(expected) = env::var_os(EXPECTED_DEFAULT) {
+        assert_eq!(default.as_os_str(), expected);
+        assert_eq!(
+            effective.as_os_str(),
+            env::var_os(EXPECTED_EFFECTIVE).unwrap()
+        );
+        return;
+    }
+    let overrides = DirectoryFixture::new();
+    let child = Command::new(env::current_exe().unwrap())
+        .args(["--exact", "electron_setup::tests::shell_known_folder_uses_the_same_default_and_effective_paths_with_process_overrides"])
+        .env(EXPECTED_DEFAULT, default.as_os_str())
+        .env(EXPECTED_EFFECTIVE, effective.as_os_str())
+        .env("APPDATA", &overrides.0)
+        .env("USERPROFILE", &overrides.0)
+        .output()
+        .unwrap();
+    assert!(
+        child.status.success(),
+        "{}",
+        String::from_utf8_lossy(&child.stdout)
+    );
+}
+
+#[test]
+fn rejects_a_reparse_ancestor_even_when_the_expected_program_files_are_present() {
+    let actual = DirectoryFixture::new();
+    let fixture = DirectoryFixture::new();
+    actual.write_program();
+    let junction = fixture.0.join("false install");
+    assert!(Command::new("node")
+        .args([
+            "-e",
+            "require('node:fs').symlinkSync(process.argv[1], process.argv[2], 'junction')"
+        ])
+        .arg(&actual.0)
+        .arg(&junction)
+        .status()
+        .unwrap()
+        .success());
+    let result = open_local_dir(&junction);
+    fs::remove_dir(junction).unwrap();
+    assert!(result.is_err());
+}
