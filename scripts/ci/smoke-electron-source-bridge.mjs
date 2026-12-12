@@ -14,26 +14,34 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron } from '@playwright/test'
 
-const [argument, deployedReceiver] = process.argv.slice(2)
+const [argument, deployedReceiver, ...extra] = process.argv.slice(2)
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
-assert(process.platform === 'linux' && GITHUB_ACTIONS === 'true')
-assert(RUNNER_ENVIRONMENT === 'github-hosted' && argument && RUNNER_TEMP)
+assert(process.platform === 'linux' || process.platform === 'darwin')
+assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted')
+assert(argument && RUNNER_TEMP && !extra.length)
 const executable = resolve(argument)
 const scratch = await realpath(RUNNER_TEMP)
+const mac = process.platform === 'darwin'
+const macConfigPath = mac ? join(homedir(), 'Library', 'Application Support') : null
+if (macConfigPath) await mkdir(macConfigPath, { recursive: true })
+const macConfig = macConfigPath ? await realpath(macConfigPath) : null
 const run = await mkdtemp(join(scratch, 'tavern-born-source-bridge-'))
-const profile = join(run, 'tavern-born')
-const env = { ...process.env, XDG_CONFIG_HOME: run }
+const config = macConfig ?? run
+const profile = join(config, 'tavern-born')
+const env = mac ? process.env : { ...process.env, XDG_CONFIG_HOME: run }
 const fixture = JSON.parse(
   await readFile(new URL('../../tests/fixtures/equipment-e2e.tbc', import.meta.url), 'utf8'),
 )
 const revision = randomUUID()
 const digest = (data) => createHash('sha256').update(data).digest('hex')
 const children = new Set()
+let ownsProfile = false
 
 function startCapture(name = 'tavern-born') {
   const child = spawn(executable, ['--capture-electron-profile', `--legacy-profile-name=${name}`], {
@@ -109,6 +117,7 @@ async function checkCapture(expected) {
 
 try {
   await mkdir(profile)
+  ownsProfile = true
   await writeFile(join(run, 'fixture.html'), '<!doctype html><title>Legacy profile fixture</title>')
   await writeFile(
     join(run, 'fixture.cjs'),
@@ -151,10 +160,12 @@ try {
   } finally {
     await seed.close()
   }
-  await checkRefusal('Tavern-Born')
-  await assert.rejects(access(join(run, 'Tavern-Born')), { code: 'ENOENT' })
+  // The two shipping spellings can identify the same profile on macOS.
+  const missingProfile = mac ? 'unknown-profile' : 'Tavern-Born'
+  await checkRefusal(missingProfile)
+  await assert.rejects(access(join(config, missingProfile)), { code: 'ENOENT' })
   const indexedDb = join(profile, 'IndexedDB')
-  const redirected = join(run, 'redirected-indexed-db')
+  const redirected = join(profile, 'redirected-indexed-db')
   await rename(indexedDb, redirected)
   await symlink(redirected, indexedDb)
   await checkRefusal()
@@ -174,6 +185,12 @@ try {
 } finally {
   for (const child of children) child.kill('SIGKILL')
   await delay(250)
+  if (mac && ownsProfile) {
+    const ownedProfile = await realpath(profile)
+    assert.equal(ownedProfile, profile)
+    assert.equal(dirname(ownedProfile), macConfig)
+    await rm(ownedProfile, { recursive: true, force: true })
+  }
   const owned = await realpath(run)
   assert.equal(dirname(owned), scratch)
   await rm(owned, { recursive: true, force: true })

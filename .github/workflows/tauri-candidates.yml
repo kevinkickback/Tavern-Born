@@ -123,20 +123,24 @@ jobs:
             Write-Host "The Windows Setup probe returned $($status.status). Installed migration qualification remains open."
           }
       - if: runner.os == 'macOS'
-        name: Inspect the Apple Silicon DMG
+        name: Inspect the Apple Silicon DMG and transfer a captured Electron library
         shell: bash
         run: |
           shopt -s nullglob
           images=(src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg)
           test "${#images[@]}" -eq 1
           shasum -a 256 "${images[0]}"
+          npm run package:electron-migration-source
+          helpers=(.tmp/electron-source-bridge-*/package/mac-arm64/Tavern-Born.app/Contents/MacOS/Tavern-Born)
+          test "${#helpers[@]}" -eq 1
           mount="$RUNNER_TEMP/tavern-born-tauri-dmg"
           mkdir -p "$mount"
           hdiutil attach "${images[0]}" -mountpoint "$mount" -readonly -nobrowse
           trap 'hdiutil detach "$mount"' EXIT
           test "$(lipo -archs "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born")" = arm64
           codesign --verify --deep --strict "$mount/Tavern-Born.app"
-          node scripts/ci/smoke-tauri-receiver.mjs "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
+          codesign --verify --deep --strict "${helpers[0]%/Contents/MacOS/*}"
+          node scripts/ci/smoke-electron-source-bridge.mjs "${helpers[0]}" "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
       - if: runner.os == 'Linux'
         name: Inspect the x64 AppImage and Debian package
         shell: bash
