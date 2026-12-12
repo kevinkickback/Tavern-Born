@@ -8,13 +8,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { BUNDLED_INTRO_KEY } from '@/lib/storage/profileStorageKeys'
 import { useGameDataStore } from '@/store/gameDataStore'
 
 const DataSourceConfigurator = lazy(() =>
   import('./DataSourceConfigurator').then((module) => ({ default: module.DataSourceConfigurator })),
 )
-
-const BUNDLED_INTRO_KEY = 'tb:bundled-srd-intro:v1'
 
 /**
  * Introduces the bundled SRD once, or gates the app when no game data is available.

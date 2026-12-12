@@ -1,9 +1,13 @@
 import { z } from 'zod'
 import { MAX_PORTRAIT_SIZE } from '@/lib/calculations/gameRules'
 import { MAX_PORTRAIT_LIBRARY_SIZE, MAX_SAVED_PORTRAITS } from '@/lib/portraitLibrary'
+import { localStorageHandoff } from '@/lib/storage/desktopLocalStorageHandoff'
 import {
   APP_PREFERENCES_STORAGE_KEY,
+  PENDING_LOCAL_PREFERENCES_KEY,
   PORTRAIT_LIBRARY_STORAGE_KEY,
+  THEME_ACCENT_KEY,
+  THEME_APPEARANCE_KEY,
 } from '@/lib/storage/profileStorageKeys'
 import { ACCENT_THEMES, APPEARANCE_THEMES } from '@/lib/themeManager'
 
@@ -49,4 +53,38 @@ export const playerStateHandoff = z.strictObject({
   [PORTRAIT_LIBRARY_STORAGE_KEY]: portraits.optional(),
 })
 
-export type PlayerStateHandoff = z.infer<typeof playerStateHandoff>
+const sourcePlayerState = playerStateHandoff.extend({
+  [PENDING_LOCAL_PREFERENCES_KEY]: localStorageHandoff.optional(),
+})
+
+export type PlayerStateHandoff = z.infer<typeof sourcePlayerState>
+
+export function readSourcePlayerState(input: unknown): PlayerStateHandoff {
+  const captured = sourcePlayerState.parse(input)
+  const preferences = captured[APP_PREFERENCES_STORAGE_KEY]?.state
+  const local = captured[PENDING_LOCAL_PREFERENCES_KEY]
+  if (preferences?.themeAccent === undefined && preferences?.themeAppearance === undefined) {
+    return captured
+  }
+  captured[PENDING_LOCAL_PREFERENCES_KEY] = localStorageHandoff.parse({
+    ...local,
+    ...(preferences.themeAccent !== undefined && { [THEME_ACCENT_KEY]: preferences.themeAccent }),
+    ...(preferences.themeAppearance !== undefined && {
+      [THEME_APPEARANCE_KEY]: preferences.themeAppearance,
+    }),
+  })
+  return captured
+}
+
+export const playerStateWithLocalPreferences = playerStateHandoff
+  .extend({ [PENDING_LOCAL_PREFERENCES_KEY]: localStorageHandoff })
+  .refine((state) => {
+    const preferences = state[APP_PREFERENCES_STORAGE_KEY]?.state
+    const local = state[PENDING_LOCAL_PREFERENCES_KEY]
+    return (
+      (preferences?.themeAccent === undefined ||
+        preferences.themeAccent === local[THEME_ACCENT_KEY]) &&
+      (preferences?.themeAppearance === undefined ||
+        preferences.themeAppearance === local[THEME_APPEARANCE_KEY])
+    )
+  }, 'Transferred theme values disagree')

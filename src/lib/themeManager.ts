@@ -1,5 +1,7 @@
-const ACCENT_STORAGE_KEY = 'tb.theme.accent'
-const APPEARANCE_STORAGE_KEY = 'tb.theme.appearance'
+import {
+  THEME_ACCENT_KEY as ACCENT_STORAGE_KEY,
+  THEME_APPEARANCE_KEY as APPEARANCE_STORAGE_KEY,
+} from './storage/profileStorageKeys'
 
 export const ACCENT_THEMES = ['blue', 'chroma', 'violet', 'green', 'rose', 'radiant'] as const
 export type AccentTheme = (typeof ACCENT_THEMES)[number]

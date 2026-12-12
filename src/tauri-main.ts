@@ -36,11 +36,27 @@ async function inspectTransferDestination() {
   return inspectDesktopLibraryDestination().catch(() => 'uncertain' as const)
 }
 
+async function restoreTransferPreferences(): Promise<boolean> {
+  const { restorePendingDesktopLocalPreferences } = await import(
+    './lib/storage/desktopLibraryHandoff'
+  )
+  try {
+    await restorePendingDesktopLocalPreferences()
+    return true
+  } catch {
+    pauseStartup(
+      'Tauri preferences need attention',
+      'Keep your profile and backup. Close and reopen Tavern Born to retry restoring your preferences.',
+    )
+    return false
+  }
+}
+
 async function canOpenWithoutTransfer(): Promise<boolean> {
-  const { hasDesktopLibraryTransferReceipt } = await import('./lib/storage/idb-storage')
-  const hasReceipt = await hasDesktopLibraryTransferReceipt().catch(() => 'unreadable' as const)
+  const { hasDesktopTransferMarkers } = await import('./lib/storage/idb-storage')
+  const hasReceipt = await hasDesktopTransferMarkers().catch(() => 'unreadable' as const)
   const receiptedDestination = hasReceipt === true ? await inspectTransferDestination() : undefined
-  if (receiptedDestination === 'transferred') return true
+  if (receiptedDestination === 'transferred') return restoreTransferPreferences()
 
   const legacy = await invoke('inspect_electron_profile').catch(() => 'uncertain')
   const noLegacySource = legacy === 'absent' || legacy === 'unsupported'
@@ -56,7 +72,7 @@ async function canOpenWithoutTransfer(): Promise<boolean> {
   }
 
   const destination = receiptedDestination ?? (await inspectTransferDestination())
-  if (destination === 'transferred') return true
+  if (destination === 'transferred') return restoreTransferPreferences()
   if (destination === 'staged') {
     return offerStartupAction(
       'Tauri library staged for transfer',
@@ -99,6 +115,7 @@ async function startTauri() {
       const library = await import('./lib/storage/desktopLibraryHandoff')
       if (mode === 'open') {
         const transferId = await library.importDesktopLibraryHandoff(bytes)
+        if (!(await restoreTransferPreferences())) return
         await invoke('finish_profile_handoff', { transferId })
       } else if (mode === 'probe') {
         const candidate = await library.probeStagedDesktopLibrary(bytes)

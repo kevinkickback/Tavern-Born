@@ -1,7 +1,18 @@
 import { IDBFactory } from 'fake-indexeddb'
-import { createStore, del, set } from 'idb-keyval'
+import { createStore, del, get, set } from 'idb-keyval'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { CHARACTER_LIBRARY_KEY } from '@/lib/storage/characterLibrarySnapshot'
+import {
+  CHARACTER_LIBRARY_KEY,
+  CHARACTER_LIBRARY_REVISION_KEY,
+} from '@/lib/storage/characterLibrarySnapshot'
+import {
+  APP_PREFERENCES_STORAGE_KEY,
+  BUNDLED_INTRO_KEY,
+  PENDING_LOCAL_PREFERENCES_KEY,
+  SHEET_EXPORT_PREFERENCES_KEY,
+  THEME_ACCENT_KEY,
+  THEME_APPEARANCE_KEY,
+} from '@/lib/storage/profileStorageKeys'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 const { invoke, openLibrary } = vi.hoisted(() => ({
@@ -14,15 +25,16 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 vi.mock('@/lib/5etools/tauriCatalog', () => ({ installTauriCatalog: () => undefined }))
 vi.mock('@/hooks/tauriWindowClose', () => ({ installTauriWindowClose: () => undefined }))
 
-function transfer() {
+function transfer(playerState?: object) {
   return Uint8Array.from(
     new TextEncoder().encode(
       JSON.stringify({
         kind: 'tavern-born-library-handoff',
-        version: 1,
+        version: playerState ? 3 : 1,
         id: crypto.randomUUID(),
         characters: [makeCharacterFixture()],
         unsupportedCharacters: [],
+        ...(playerState && { playerState }),
       }),
     ),
   ).buffer
@@ -35,6 +47,7 @@ beforeEach(() => {
     return {}
   })
   vi.stubGlobal('indexedDB', new IDBFactory())
+  localStorage.clear()
   openLibrary.mockClear()
   invoke.mockReset().mockImplementation((command: string) => {
     if (command === 'read_profile_handoff') return Promise.resolve(new ArrayBuffer(0))
@@ -48,6 +61,165 @@ beforeEach(() => {
       <div id="tb-pre-loader-bar"></div>
     </div>
   `
+})
+
+const pdfSettings = '{"default":{"pages":{"notes":true},"content":{}}}'
+const localPreferences = {
+  [THEME_ACCENT_KEY]: 'rose',
+  [THEME_APPEARANCE_KEY]: 'light',
+  [SHEET_EXPORT_PREFERENCES_KEY]: pdfSettings,
+  [BUNDLED_INTRO_KEY]: '1',
+}
+
+test('finishes a partly applied preference transfer before loading the main app', async () => {
+  const { importDesktopLibraryHandoff, restorePendingDesktopLocalPreferences } = await import(
+    '@/lib/storage/desktopLibraryHandoff'
+  )
+  const bytes = transfer({
+    [APP_PREFERENCES_STORAGE_KEY]: {
+      state: { themeAccent: 'rose', themeAppearance: 'light' },
+      version: 0,
+    },
+    [PENDING_LOCAL_PREFERENCES_KEY]: localPreferences,
+  })
+  const transferId = await importDesktopLibraryHandoff(bytes)
+  localStorage.setItem(THEME_ACCENT_KEY, 'rose')
+  await expect(importDesktopLibraryHandoff(bytes)).resolves.toBe(transferId)
+  openLibrary.mockImplementationOnce(() => {
+    for (const [key, value] of Object.entries(localPreferences)) {
+      expect(localStorage.getItem(key)).toBe(value)
+    }
+  })
+
+  await import('@/tauri-main')
+
+  await vi.waitFor(() => expect(openLibrary).toHaveBeenCalledOnce())
+  expect(invoke.mock.calls).toEqual([['read_profile_handoff']])
+  expect(
+    await get(PENDING_LOCAL_PREFERENCES_KEY, createStore('keyval-store', 'keyval')),
+  ).toBeUndefined()
+  localStorage.removeItem(SHEET_EXPORT_PREFERENCES_KEY)
+  await expect(importDesktopLibraryHandoff(bytes)).resolves.toBe(transferId)
+  await restorePendingDesktopLocalPreferences()
+  expect(localStorage.getItem(SHEET_EXPORT_PREFERENCES_KEY)).toBeNull()
+})
+
+test('refuses a malformed PDF context before accepting the library transfer', async () => {
+  const { importDesktopLibraryHandoff } = await import('@/lib/storage/desktopLibraryHandoff')
+  const bytes = transfer({
+    [PENDING_LOCAL_PREFERENCES_KEY]: {
+      [SHEET_EXPORT_PREFERENCES_KEY]: '{"default":null}',
+    },
+  })
+  await expect(importDesktopLibraryHandoff(bytes)).rejects.toThrow('Invalid PDF export preferences')
+  expect(await indexedDB.databases()).toEqual([])
+})
+
+test('pauses before the main app when pending preferences conflict with local edits', async () => {
+  const { importDesktopLibraryHandoff } = await import('@/lib/storage/desktopLibraryHandoff')
+  await importDesktopLibraryHandoff(transfer({ [PENDING_LOCAL_PREFERENCES_KEY]: localPreferences }))
+  localStorage.setItem(THEME_ACCENT_KEY, 'green')
+
+  await import('@/tauri-main')
+
+  await vi.waitFor(() => {
+    expect(document.querySelector('[role="alert"] #tb-pre-loader-title')?.textContent).toBe(
+      'Tauri preferences need attention',
+    )
+  })
+  expect(localStorage.getItem(THEME_ACCENT_KEY)).toBe('green')
+  expect(localStorage.getItem(SHEET_EXPORT_PREFERENCES_KEY)).toBeNull()
+  expect(
+    await get(PENDING_LOCAL_PREFERENCES_KEY, createStore('keyval-store', 'keyval')),
+  ).toMatchObject({ values: localPreferences })
+  expect(openLibrary).not.toHaveBeenCalled()
+})
+
+test('does not open the app if a required preference journal is missing', async () => {
+  const { importDesktopLibraryHandoff } = await import('@/lib/storage/desktopLibraryHandoff')
+  await importDesktopLibraryHandoff(transfer({ [PENDING_LOCAL_PREFERENCES_KEY]: localPreferences }))
+  await del(PENDING_LOCAL_PREFERENCES_KEY, createStore('keyval-store', 'keyval'))
+
+  await import('@/tauri-main')
+
+  await vi.waitFor(() => {
+    expect(document.getElementById('tb-pre-loader-title')?.textContent).toBe(
+      'Tauri preferences need attention',
+    )
+  })
+  expect(openLibrary).not.toHaveBeenCalled()
+  expect(localStorage.length).toBe(0)
+})
+
+test('does not apply pending preferences to a library that changed before first launch', async () => {
+  const { importDesktopLibraryHandoff, restorePendingDesktopLocalPreferences } = await import(
+    '@/lib/storage/desktopLibraryHandoff'
+  )
+  await importDesktopLibraryHandoff(transfer({ [PENDING_LOCAL_PREFERENCES_KEY]: localPreferences }))
+  await set(
+    CHARACTER_LIBRARY_REVISION_KEY,
+    crypto.randomUUID(),
+    createStore('keyval-store', 'keyval'),
+  )
+  await expect(restorePendingDesktopLocalPreferences()).rejects.toThrow('missing or have changed')
+  expect(localStorage.length).toBe(0)
+})
+
+test('rejects an exact incoming frame if its pending character library was damaged', async () => {
+  const { importDesktopLibraryHandoff } = await import('@/lib/storage/desktopLibraryHandoff')
+  const bytes = transfer({ [PENDING_LOCAL_PREFERENCES_KEY]: localPreferences })
+  await importDesktopLibraryHandoff(bytes)
+  const store = createStore('keyval-store', 'keyval')
+  await set(
+    CHARACTER_LIBRARY_KEY,
+    { state: { characters: [null], unsupportedCharacters: [] }, version: 0 },
+    store,
+  )
+  await expect(importDesktopLibraryHandoff(bytes)).rejects.toThrow('already has')
+  expect(localStorage.length).toBe(0)
+  expect(await get(PENDING_LOCAL_PREFERENCES_KEY, store)).toMatchObject({
+    values: localPreferences,
+  })
+})
+
+test('does not apply a stale journal after the receipt recorded completion', async () => {
+  const { importDesktopLibraryHandoff, restorePendingDesktopLocalPreferences } = await import(
+    '@/lib/storage/desktopLibraryHandoff'
+  )
+  await importDesktopLibraryHandoff(transfer({ [PENDING_LOCAL_PREFERENCES_KEY]: localPreferences }))
+  const store = createStore('keyval-store', 'keyval')
+  const journal = await get(PENDING_LOCAL_PREFERENCES_KEY, store)
+  await restorePendingDesktopLocalPreferences()
+  localStorage.clear()
+  await set(PENDING_LOCAL_PREFERENCES_KEY, journal, store)
+
+  await expect(restorePendingDesktopLocalPreferences()).rejects.toThrow('pending transfer')
+  expect(localStorage.length).toBe(0)
+})
+
+test('keeps preferences pending during staging and detects competing local settings on cold verify', async () => {
+  const { stageDesktopLibraryHandoff, verifyDesktopLibraryHandoff } = await import(
+    '@/lib/storage/desktopLibraryHandoff'
+  )
+  const bytes = transfer({ [PENDING_LOCAL_PREFERENCES_KEY]: localPreferences })
+  const staged = await stageDesktopLibraryHandoff(bytes)
+  const request = Uint8Array.from(
+    new TextEncoder().encode(
+      JSON.stringify({
+        revision: staged.revision,
+        payload: JSON.parse(new TextDecoder().decode(bytes)),
+      }),
+    ),
+  ).buffer
+  await expect(verifyDesktopLibraryHandoff(request)).resolves.toEqual(staged)
+  expect(localStorage.length).toBe(0)
+  localStorage.setItem(THEME_ACCENT_KEY, 'rose')
+  await expect(verifyDesktopLibraryHandoff(request)).resolves.toEqual(staged)
+  localStorage.setItem(SHEET_EXPORT_PREFERENCES_KEY, '{}')
+  await expect(verifyDesktopLibraryHandoff(request)).rejects.toThrow(
+    'already has local preferences',
+  )
+  expect(localStorage.getItem(SHEET_EXPORT_PREFERENCES_KEY)).toBe('{}')
 })
 
 afterEach(() => {

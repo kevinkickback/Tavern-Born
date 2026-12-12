@@ -6,16 +6,24 @@ import {
   MAX_PACKAGED_LIBRARY_BYTES,
   MAX_PACKAGED_PROFILE_BYTES,
   MAX_RESTAGE_REQUEST_BYTES,
-  PROFILE_HANDOFF_VERSION,
   stagedLibraryReceipt,
 } from '@/lib/character/libraryHandoffProtocol'
+import type { PlayerStateHandoff } from '@/lib/character/playerStateHandoff'
 import { parseCharacterData } from '@/lib/character/savedCharacterAdmission'
+import { initThemeFromStorage } from '@/lib/themeManager'
 import type { Character } from '@/types/character'
 import {
+  checkLocalPreferences,
+  localStorageHandoff,
+  restoreLocalPreferences,
+} from './desktopLocalStorageHandoff'
+import {
+  applyPendingLocalPreferences,
   matchesStagedLibrary,
   readExistingDesktopLibraryTransferState,
   receiveCharacterLibrary,
 } from './idb-storage'
+import { PENDING_LOCAL_PREFERENCES_KEY } from './profileStorageKeys'
 
 const verificationRequest = z.strictObject({
   revision: z.uuid(),
@@ -104,15 +112,17 @@ async function admitTransfer(decoded: unknown, bytes: BufferSource) {
   const digest = Array.from(new Uint8Array(checksum), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('')
+  const playerState: PlayerStateHandoff | undefined =
+    'playerState' in handoff ? handoff.playerState : undefined
   return {
     identity: { id: handoff.id, digest },
     library: { characters, unsupportedCharacters: handoff.unsupportedCharacters },
-    playerState: handoff.version === PROFILE_HANDOFF_VERSION ? handoff.playerState : undefined,
+    playerState,
   }
 }
 
 function packagedPayloadLimit(payload: unknown) {
-  return isRecord(payload) && payload.version === PROFILE_HANDOFF_VERSION
+  return isRecord(payload) && 'playerState' in payload
     ? MAX_PACKAGED_PROFILE_BYTES
     : MAX_PACKAGED_LIBRARY_BYTES
 }
@@ -127,7 +137,23 @@ async function saveTransfer(
   previous?: Awaited<ReturnType<typeof admitTransfer>> & { revision: string },
 ) {
   const { identity, library, playerState } = transfer
-  const result = await receiveCharacterLibrary(identity, library, staged, previous, playerState)
+  const local = playerState?.[PENDING_LOCAL_PREFERENCES_KEY]
+  const beforeWrite = local
+    ? () =>
+        checkLocalPreferences(
+          localStorage,
+          local,
+          previous?.playerState?.[PENDING_LOCAL_PREFERENCES_KEY],
+        )
+    : undefined
+  const result = await receiveCharacterLibrary(
+    identity,
+    library,
+    staged,
+    previous,
+    playerState,
+    beforeWrite,
+  )
   if (!result) {
     throw new Error('This Tauri profile already has a character library or a different transfer.')
   }
@@ -167,6 +193,13 @@ export async function importDesktopLibraryHandoff(bytes: ArrayBuffer) {
   return (await saveTransfer(await admitTransfer(readTransfer(bytes), bytes), false)).id
 }
 
+export async function restorePendingDesktopLocalPreferences() {
+  await applyPendingLocalPreferences((value) => {
+    restoreLocalPreferences(localStorage, localStorageHandoff.parse(value))
+    initThemeFromStorage()
+  })
+}
+
 export async function verifyDesktopLibraryHandoff(bytes: ArrayBuffer) {
   if (bytes.byteLength > MAX_PACKAGED_BACKUP_BYTES) {
     throw new Error('The verification request exceeds the bridge size limit.')
@@ -180,6 +213,8 @@ export async function verifyDesktopLibraryHandoff(bytes: ArrayBuffer) {
   if (!saved || !matchesStagedLibrary(saved, { ...expected, revision: request.revision })) {
     throw new Error('The reopened library does not match the verified transfer.')
   }
+  const local = expected.playerState?.[PENDING_LOCAL_PREFERENCES_KEY]
+  if (local) checkLocalPreferences(localStorage, local, local)
   return { id: expected.identity.id, revision: request.revision }
 }
 

@@ -232,7 +232,7 @@ fn verification_request(bytes: &[u8], report: &Report<'_>) -> Result<Vec<u8>, &'
     let identity: Payload<'_> = serde_json::from_str(payload).map_err(|_| error)?;
     if identity.id != report.destination.id
         || identity.kind != "tavern-born-library-handoff"
-        || !matches!(identity.version, 1 | 2)
+        || !matches!(identity.version, 1..=3)
     {
         return Err(error);
     }

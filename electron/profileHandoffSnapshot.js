@@ -1,5 +1,11 @@
 // Executed as static code in an isolated world at the compiled renderer's file URL.
-;(async ({ MAX_PACKAGED_LIBRARY_BYTES, MAX_PACKAGED_PROFILE_BYTES, PLAYER_STATE_KEYS }) => {
+;(async ({
+  MAX_PACKAGED_LIBRARY_BYTES,
+  MAX_PACKAGED_PROFILE_BYTES,
+  PLAYER_STATE_KEYS,
+  LOCAL_STORAGE_HANDOFF_KEYS,
+  PENDING_LOCAL_PREFERENCES_KEY,
+}) => {
   const db = await new Promise((resolve, reject) => {
     const request = indexedDB.open('keyval-store')
     request.onupgradeneeded = () => request.transaction.abort()
@@ -82,6 +88,15 @@
         transaction.onabort = () => reject(transaction.error)
       },
     )
+    const localPreferences = Object.fromEntries(
+      LOCAL_STORAGE_HANDOFF_KEYS.flatMap((key) => {
+        const value = localStorage.getItem(key)
+        return value === null ? [] : [[key, value]]
+      }),
+    )
+    if (Object.keys(localPreferences).length) {
+      storedState.push([PENDING_LOCAL_PREFERENCES_KEY, localPreferences])
+    }
     const profileBudget = { remaining: MAX_PACKAGED_PROFILE_BYTES - 256 }
     const stateEntries = storedState.map(
       ([key, value]) =>
