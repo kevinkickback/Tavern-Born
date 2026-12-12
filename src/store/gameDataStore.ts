@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { resolveDefaultBundledSource } from '@/lib/5etools/bundledSource'
+import { getBundledManifestReader, resolveDefaultBundledSource } from '@/lib/5etools/bundledSource'
 import { CatalogCheckError, catalogWarningsForDisplay } from '@/lib/5etools/catalogCheckError'
 import {
   compareCatalogCandidate,
@@ -338,7 +338,7 @@ export const useGameDataStore = create<GameDataState>()(
           })
         }
         const { dataSourceConfig: config } = get()
-        const desktop = typeof window.electronAPI?.getBundledManifest === 'function'
+        const desktop = Boolean(getBundledManifestReader())
         set({ bundledUnavailable: desktop && !installed })
         const external = config?.type === 'bundled' ? null : config
         if (external) {
@@ -666,7 +666,7 @@ export const useGameDataStore = create<GameDataState>()(
             const canRevalidate =
               background &&
               configured === config &&
-              (!window.electronAPI?.getBundledManifest || base) &&
+              (!getBundledManifestReader() || base) &&
               !state.bundledUnavailable &&
               state.gameData &&
               !state.sessionBundledSource &&

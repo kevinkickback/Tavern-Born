@@ -15,12 +15,12 @@ import {
   session,
   shell,
 } from 'electron'
+import type { BundledSrdManifestSummary } from '@/lib/5etools/bundledManifest'
 import type { CatalogRequestMessage } from '@/lib/5etools/catalogProtocol'
 import { getReleaseHistory } from '@/lib/changelog'
 import changelogMarkdown from '../docs/changelog.md?raw'
 import {
   assertBundledManifestAllowed,
-  type BundledSrdManifestSummary,
   readBundledJsonText,
   readBundledManifestFromRoot,
   resolveBundledPackRoot,

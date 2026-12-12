@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { CatalogRefreshCheck } from '@/lib/5etools/catalogRefreshPolicy'
-import type { DataSourceConfig, GameData } from '@/types/5etools'
+import type { BundledDataSourceConfig, DataSourceConfig, GameData } from '@/types/5etools'
 
 const {
   loadDataFromSourceMock,
@@ -19,7 +19,9 @@ const {
   readGameDataSettingsMock: vi.fn(),
 }))
 const { resolveDefaultBundledSourceMock } = vi.hoisted(() => ({
-  resolveDefaultBundledSourceMock: vi.fn<() => Promise<DataSourceConfig | null>>(async () => null),
+  resolveDefaultBundledSourceMock: vi.fn<() => Promise<BundledDataSourceConfig | null>>(
+    async () => null,
+  ),
 }))
 const { refreshStorage } = vi.hoisted(() => ({
   refreshStorage: { check: undefined as CatalogRefreshCheck | undefined },
@@ -35,7 +37,8 @@ vi.mock(import('@/lib/5etools/contentLayers'), async (importOriginal) => ({
   loadGameDataSourceStack: loadGameDataSourceStackMock,
 }))
 
-vi.mock('@/lib/5etools/bundledSource', () => ({
+vi.mock(import('@/lib/5etools/bundledSource'), async (importOriginal) => ({
+  ...(await importOriginal()),
   resolveDefaultBundledSource: resolveDefaultBundledSourceMock,
 }))
 
@@ -1167,7 +1170,7 @@ describe('gameDataStore', () => {
   })
 
   test('does not switch sources after a newer request completes during bundled manifest lookup', async () => {
-    const manifest = deferred<DataSourceConfig | null>()
+    const manifest = deferred<BundledDataSourceConfig | null>()
     resolveDefaultBundledSourceMock.mockReturnValueOnce(manifest.promise)
     const state = useGameDataStore.getState()
     const removing = state.restoreBundledData()

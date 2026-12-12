@@ -29,9 +29,14 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Section } from '@/components/workspace'
-import { resolveDefaultBundledSource } from '@/lib/5etools/bundledSource'
+import type { BundledSrdManifestSummary } from '@/lib/5etools/bundledManifest'
+import { getBundledManifestReader, resolveDefaultBundledSource } from '@/lib/5etools/bundledSource'
 import { CatalogCheckError, catalogWarningsForDisplay } from '@/lib/5etools/catalogCheckError'
-import { prepareCatalogCandidate, releaseCatalogCandidate } from '@/lib/5etools/catalogClient'
+import {
+  hasWebCatalogWorker,
+  prepareCatalogCandidate,
+  releaseCatalogCandidate,
+} from '@/lib/5etools/catalogClient'
 import type { CatalogCandidate } from '@/lib/5etools/catalogProtocol'
 import { parseRemoteDataSourceUrl } from '@/lib/5etools/urlUtils'
 import { settleOnAbort } from '@/lib/abortable'
@@ -43,7 +48,6 @@ import { toast } from '@/store/notificationToast'
 import { CatalogCharacterImpact } from './CatalogCharacterImpact'
 
 type ValidationStatus = 'idle' | 'validating' | 'valid' | 'invalid'
-type BundledManifest = Awaited<ReturnType<Window['electronAPI']['getBundledManifest']>>
 
 type DataSourceConfiguratorProps = {
   selectorOnly?: boolean
@@ -98,16 +102,17 @@ export function DataSourceConfigurator({
   const hasActiveDataSource = dataSourceConfig?.isValid && gameData !== null
   const autoRefreshGameData = useAppPreferencesStore((state) => state.autoRefreshGameData)
   const setAutoRefreshGameData = useAppPreferencesStore((state) => state.setAutoRefreshGameData)
+  const remoteOnly = hasWebCatalogWorker()
 
   const [sourceType, setSourceType] = useState<'local' | 'remote'>(
-    dataSourceConfig?.type === 'local' ? 'local' : 'remote',
+    !remoteOnly && dataSourceConfig?.type === 'local' ? 'local' : 'remote',
   )
   const [sourcePath, setSourcePath] = useState('')
   const [isSelectingDataSource, setIsSelectingDataSource] = useState(!hasActiveDataSource)
   const [isValidating, setIsValidating] = useState(false)
   const [confirmRevertOpen, setConfirmRevertOpen] = useState(false)
   const [validationStatus, setValidationStatus] = useState<ValidationStatus>('idle')
-  const [bundledManifest, setBundledManifest] = useState<BundledManifest | null>(null)
+  const [bundledManifest, setBundledManifest] = useState<BundledSrdManifestSummary | null>(null)
   const remotePathId = useId()
   const localPathId = useId()
   const updateTitleId = useId()
@@ -157,7 +162,7 @@ export function DataSourceConfigurator({
   }, [])
 
   useEffect(() => {
-    const getBundledManifest = window.electronAPI?.getBundledManifest
+    const getBundledManifest = getBundledManifestReader()
     if (dataSourceConfig?.type !== 'bundled' || !getBundledManifest) {
       setBundledManifest(null)
       return
@@ -454,6 +459,39 @@ export function DataSourceConfigurator({
     bundledManifest?.documents.map((document) => `SRD ${document.version}`).join(' and ') ??
     '2014 and 2024 SRD rules'
 
+  const remoteField = (
+    <div className="space-y-2">
+      <Label htmlFor={remotePathId}>Web Address</Label>
+      <div className="relative">
+        <Input
+          id={remotePathId}
+          value={sourcePath}
+          onChange={(e) => handleUrlChange(e.target.value)}
+          placeholder="https://example.com/game-data"
+          onBlur={() => {
+            const result = parseRemoteDataSourceUrl(sourcePath)
+            if (sourcePath.trim() && result.kind === 'invalid') {
+              setValidationStatus('invalid')
+              setValidationResult({ error: result.error })
+            }
+          }}
+          disabled={isLoading}
+          className={`pr-10 ${getValidationBorderClass()}`}
+        />
+        {spinner}
+        {(isValidSource || validationStatus === 'invalid') && (
+          <span className={checkIndicatorPosition} aria-hidden>
+            {isValidSource ? (
+              <CheckCircle className="size-[1.125rem] text-success" />
+            ) : (
+              <XCircle className="size-[1.125rem] text-destructive" />
+            )}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+
   return (
     <div className="min-w-0">
       <Section
@@ -465,11 +503,13 @@ export function DataSourceConfigurator({
               : 'Game Data'
         }
         description={
-          showAdditionalContentGuidance
-            ? 'Select 5etools compatible JSON data from the web or your computer.'
-            : selectorOnly
-              ? 'Enter a web address or select a folder containing 5etools-compatible JSON files.'
-              : 'The Included SRD is always available. Add compatible content to expand your options.'
+          remoteOnly && (selectorOnly || showAdditionalContentGuidance)
+            ? 'Enter a web address for 5etools-compatible JSON data.'
+            : showAdditionalContentGuidance
+              ? 'Select 5etools compatible JSON data from the web or your computer.'
+              : selectorOnly
+                ? 'Enter a web address or select a folder containing 5etools-compatible JSON files.'
+                : 'The Included SRD is always available. Add compatible content to expand your options.'
         }
         className="pt-0"
       >
@@ -522,82 +562,57 @@ export function DataSourceConfigurator({
             </div>
           ) : (
             <>
-              <Tabs
-                value={sourceType}
-                onValueChange={(v) => handleSourceTypeChange(v as 'local' | 'remote')}
-              >
-                <div className="mx-auto w-full max-w-xl">
-                  <TabsList className="grid w-full grid-cols-2">
-                    <TabsTrigger value="remote" className="gap-2">
-                      <CloudArrowDown className="size-[1.125rem]" />
-                      Online
-                    </TabsTrigger>
-                    <TabsTrigger value="local" className="gap-2">
-                      <FolderOpen className="size-[1.125rem]" />
-                      This Computer
-                    </TabsTrigger>
-                  </TabsList>
-                </div>
-                <TabsContent value="remote" className="space-y-4 mt-4">
-                  <div className="space-y-2">
-                    <Label htmlFor={remotePathId}>Web Address</Label>
-                    <div className="relative">
-                      <Input
-                        id={remotePathId}
-                        value={sourcePath}
-                        onChange={(e) => handleUrlChange(e.target.value)}
-                        placeholder="https://example.com/game-data"
-                        onBlur={() => {
-                          const result = parseRemoteDataSourceUrl(sourcePath)
-                          if (sourcePath.trim() && result.kind === 'invalid') {
-                            setValidationStatus('invalid')
-                            setValidationResult({ error: result.error })
-                          }
-                        }}
-                        disabled={isLoading}
-                        className={`pr-10 ${getValidationBorderClass()}`}
-                      />
-                      {spinner}
-                      {(isValidSource || validationStatus === 'invalid') && (
-                        <span className={checkIndicatorPosition} aria-hidden>
-                          {isValidSource ? (
-                            <CheckCircle className="size-[1.125rem] text-success" />
-                          ) : (
-                            <XCircle className="size-[1.125rem] text-destructive" />
-                          )}
-                        </span>
-                      )}
-                    </div>
+              {remoteOnly ? (
+                remoteField
+              ) : (
+                <Tabs
+                  value={sourceType}
+                  onValueChange={(v) => handleSourceTypeChange(v as 'local' | 'remote')}
+                >
+                  <div className="mx-auto w-full max-w-xl">
+                    <TabsList className="grid w-full grid-cols-2">
+                      <TabsTrigger value="remote" className="gap-2">
+                        <CloudArrowDown className="size-[1.125rem]" />
+                        Online
+                      </TabsTrigger>
+                      <TabsTrigger value="local" className="gap-2">
+                        <FolderOpen className="size-[1.125rem]" />
+                        This Computer
+                      </TabsTrigger>
+                    </TabsList>
                   </div>
-                </TabsContent>
-                <TabsContent value="local" className="space-y-4 mt-4">
-                  <div className="space-y-2">
-                    <Label htmlFor={localPathId}>Folder</Label>
-                    <div className="flex gap-2">
-                      <div className="relative min-w-0 flex-1">
-                        <Input
-                          id={localPathId}
-                          value={sourcePath}
-                          placeholder="Browse for a folder"
-                          readOnly
-                          disabled={isLoading}
-                          className={cn(getValidationBorderClass(), checking && 'pr-10')}
-                        />
-                        {spinner}
+                  <TabsContent value="remote" className="space-y-4 mt-4">
+                    {remoteField}
+                  </TabsContent>
+                  <TabsContent value="local" className="space-y-4 mt-4">
+                    <div className="space-y-2">
+                      <Label htmlFor={localPathId}>Folder</Label>
+                      <div className="flex gap-2">
+                        <div className="relative min-w-0 flex-1">
+                          <Input
+                            id={localPathId}
+                            value={sourcePath}
+                            placeholder="Browse for a folder"
+                            readOnly
+                            disabled={isLoading}
+                            className={cn(getValidationBorderClass(), checking && 'pr-10')}
+                          />
+                          {spinner}
+                        </div>
+                        <Button
+                          onClick={handleSelectFolder}
+                          disabled={isValidating || isLoading}
+                          variant="outline"
+                          className="gap-2 shrink-0"
+                        >
+                          <FolderOpen className="size-4" />
+                          {isValidating ? 'Checking folder…' : 'Browse folders'}
+                        </Button>
                       </div>
-                      <Button
-                        onClick={handleSelectFolder}
-                        disabled={isValidating || isLoading}
-                        variant="outline"
-                        className="gap-2 shrink-0"
-                      >
-                        <FolderOpen className="size-4" />
-                        {isValidating ? 'Checking folder…' : 'Browse folders'}
-                      </Button>
                     </div>
-                  </div>
-                </TabsContent>
-              </Tabs>
+                  </TabsContent>
+                </Tabs>
+              )}
               <div aria-live="polite">
                 {checking && <p>Checking compatibility...</p>}
                 {isValidSource && (
@@ -676,7 +691,8 @@ export function DataSourceConfigurator({
               {!selectorOnly && hasActiveDataSource && !isSelectingDataSource && (
                 <Button
                   onClick={() => {
-                    if (dataSourceConfig.type !== 'bundled')
+                    if (remoteOnly) handleSourceTypeChange('remote')
+                    else if (dataSourceConfig.type !== 'bundled')
                       handleSourceTypeChange(dataSourceConfig.type)
                     autoOpenedSelectorRef.current = false
                     setIsSelectingDataSource(true)

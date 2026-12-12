@@ -1,7 +1,7 @@
 import { registerCatalogTransport } from './catalogClient'
-import type { CatalogRequestMessage, CatalogWorkerMessage } from './catalogProtocol'
+import type { CatalogReply, CatalogRequestMessage, CatalogWorkerMessage } from './catalogProtocol'
 
-export function installWebCatalogWorker() {
+export function installWebCatalogWorker(readBundledJson: (path: string) => Promise<ArrayBuffer>) {
   const subscribers = new Set<(message: CatalogWorkerMessage) => void>()
   let active: { worker: Worker; jobs: Set<string> } | undefined
 
@@ -19,16 +19,30 @@ export function installWebCatalogWorker() {
   function start() {
     const worker = new Worker(new URL('./catalogWebWorker.ts', import.meta.url), { type: 'module' })
     const jobs = new Set<string>()
+    const bundledReads = new Set<number>()
     worker.addEventListener('error', () => stop(worker))
     worker.addEventListener('messageerror', () => stop(worker))
     worker.addEventListener('message', ({ data: message }: MessageEvent<CatalogWorkerMessage>) => {
       if (active?.worker !== worker || !('id' in message) || !jobs.has(message.id)) return
-      if (message.kind === 'read' && message.request.kind !== 'remote') {
+      if (message.kind === 'cancel-read' && bundledReads.delete(message.readId)) return
+      if (message.kind === 'read' && message.request.kind === 'bundled') {
+        const { id, readId, request } = message
+        bundledReads.add(readId)
+        const reply = (value: CatalogReply) => {
+          if (bundledReads.delete(readId) && active?.worker === worker && jobs.has(id))
+            post(worker, { kind: 'read-result', id, readId, reply: value })
+        }
+        void readBundledJson(request.path).then(
+          (bytes) => reply({ bytes }),
+          (error: unknown) =>
+            reply({ error: error instanceof Error ? error.message : String(error) }),
+        )
+      } else if (message.kind === 'read' && message.request.kind === 'local') {
         post(worker, {
           kind: 'read-result',
           id: message.id,
           readId: message.readId,
-          reply: { error: 'Native catalog resources are unavailable in this Tauri preview.' },
+          reply: { error: 'Catalog folders are unavailable in this Tauri preview.' },
         })
       } else {
         send(message)

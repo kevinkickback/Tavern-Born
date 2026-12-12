@@ -2,6 +2,7 @@ import { delMany, get, setMany } from 'idb-keyval'
 import { describe, expect, test, vi } from 'vitest'
 import { createEmptyGameData } from '@/lib/5etools/emptyGameData'
 import { migrateGameDataPersistedState, useGameDataStore } from '@/store/gameDataStore'
+import type { BundledDataSourceConfig } from '@/types/5etools'
 
 vi.unmock('@/lib/storage/idb-storage')
 
@@ -12,11 +13,12 @@ const { bundledSource, prepareCatalog } = vi.hoisted(() => ({
     packId: 'tavern-born-srd-core',
     packVersion: '2.0.0',
     isValid: true,
-  },
+  } satisfies BundledDataSourceConfig,
   prepareCatalog: vi.fn(() => Promise.reject(new Error('The configured source is unavailable'))),
 }))
 
-vi.mock('@/lib/5etools/bundledSource', () => ({
+vi.mock(import('@/lib/5etools/bundledSource'), async (importOriginal) => ({
+  ...(await importOriginal()),
   resolveDefaultBundledSource: async () => bundledSource,
 }))
 

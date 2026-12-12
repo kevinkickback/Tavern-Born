@@ -28,7 +28,14 @@ export function measureBundle(
   bundledSrdFiles?: readonly BundleFile[],
 ): BundleMeasurements
 
-export function validateBundledSrdPack(resourceDirectory?: string): Promise<BundleFile[]>
+export function validateBundledSrdPack(
+  resourceDirectory: string | undefined,
+  options: { captureBytes: true },
+): Promise<(BundleFile & { bytes: Buffer })[]>
+export function validateBundledSrdPack(
+  resourceDirectory?: string,
+  options?: { captureBytes?: boolean },
+): Promise<BundleFile[]>
 
 export function evaluateBundleBudgets(
   measurements: BundleMeasurements,

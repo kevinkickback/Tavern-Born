@@ -1,7 +1,7 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from 'electron'
+import type { BundledSrdManifestSummary } from '@/lib/5etools/bundledManifest'
 import type { CatalogRequestMessage, CatalogWorkerMessage } from '@/lib/5etools/catalogProtocol'
 import type { ChangelogEntry } from '@/lib/changelog'
-import type { BundledSrdManifestSummary } from './bundledResources'
 import type { UpdateEventPayloads, UpdateSignal } from './updateEvents'
 import type { UpdateStatus } from './updateManager'
 

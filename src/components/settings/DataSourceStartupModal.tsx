@@ -137,7 +137,7 @@ export function DataSourceStartupModal() {
             {showBundledIntro
               ? 'Tavern Born is ready to use with the included rules.'
               : showExternalSetup
-                ? 'Add compatible 5etools data from the web or your computer.'
+                ? 'Add compatible 5etools data to expand the Included SRD.'
                 : 'Choose a compatible source to use while the Included SRD is unavailable.'}
           </DialogDescription>
         </DialogHeader>

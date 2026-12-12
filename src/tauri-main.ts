@@ -21,8 +21,8 @@ async function startTauri() {
     return
   }
 
-  const { installWebCatalogWorker } = await import('./lib/5etools/catalogWebTransport')
-  installWebCatalogWorker()
+  const { installTauriCatalog } = await import('./lib/5etools/tauriCatalog')
+  installTauriCatalog()
   // Importing the renderer starts the character store's hydration.
   await import('./main')
 }

@@ -83,10 +83,12 @@ export function measureBundle(files, bundledSrdFiles = []) {
 }
 
 const checksum = (contents) => createHash('sha256').update(contents).digest('hex')
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 async function readRequiredJson(root, relativePath) {
   try {
-    return JSON.parse(await readFile(resolve(root, relativePath), 'utf8'))
+    const bytes = await readFile(resolve(root, relativePath))
+    return { bytes, value: JSON.parse(utf8.decode(bytes)) }
   } catch (error) {
     throw new Error(`Bundled SRD ${relativePath} is missing or invalid JSON.`, { cause: error })
   }
@@ -98,12 +100,19 @@ function assertMatchingMetadata(manifest, provenance, field) {
   }
 }
 
-export async function validateBundledSrdPack(resourceDirectory = resolve('resources/srd')) {
+export async function validateBundledSrdPack(
+  resourceDirectory = resolve('resources/srd'),
+  { captureBytes = false } = {},
+) {
   const files = await collectFiles(resourceDirectory)
   const packagedFiles = files.filter((file) => PACKAGED_SRD_FILE.test(file.path))
   const packagedPaths = new Set(packagedFiles.map((file) => file.path))
-  const manifest = await readRequiredJson(resourceDirectory, 'manifest.json')
-  const provenance = await readRequiredJson(resourceDirectory, 'provenance.json')
+  const { value: manifest, bytes: manifestBytes } = await readRequiredJson(
+    resourceDirectory,
+    'manifest.json',
+  )
+  const { value: provenance } = await readRequiredJson(resourceDirectory, 'provenance.json')
+  const captured = captureBytes ? new Map([['manifest.json', manifestBytes]]) : undefined
 
   if (
     manifest.distributionStatus !== APPROVED_DISTRIBUTION_STATUS ||
@@ -154,13 +163,14 @@ export async function validateBundledSrdPack(resourceDirectory = resolve('resour
     if (!/^[a-f0-9]{64}$/.test(expectedChecksum) || checksum(contents) !== expectedChecksum) {
       throw new Error(`Bundled SRD checksum mismatch: ${relativePath}`)
     }
+    captured?.set(relativePath, contents)
   }
 
   if (!packagedPaths.has('THIRD_PARTY_NOTICES.md')) {
     throw new Error('Bundled SRD packaged third-party notices are missing.')
   }
-  const notices = await readFile(resolve(resourceDirectory, 'THIRD_PARTY_NOTICES.md'), 'utf8')
-  const normalizedNotices = notices.replaceAll(/\s+/g, ' ').trim()
+  const notices = await readFile(resolve(resourceDirectory, 'THIRD_PARTY_NOTICES.md'))
+  const normalizedNotices = utf8.decode(notices).replaceAll(/\s+/g, ' ').trim()
   const requiredNotices = [
     `Pack version: ${manifest.packVersion}`,
     manifest.license?.url,
@@ -177,7 +187,9 @@ export async function validateBundledSrdPack(resourceDirectory = resolve('resour
   ) {
     throw new Error('Bundled SRD packaged third-party notices are incomplete or stale.')
   }
-  return packagedFiles
+  if (!captured) return packagedFiles
+  captured.set('THIRD_PARTY_NOTICES.md', notices)
+  return packagedFiles.map((file) => ({ ...file, bytes: captured.get(file.path) }))
 }
 
 export function evaluateBundleBudgets(measurements, budgets = BUNDLE_BUDGETS) {
