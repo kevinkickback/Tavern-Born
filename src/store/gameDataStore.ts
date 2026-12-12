@@ -24,6 +24,7 @@ import {
 } from '@/lib/5etools/catalogResourceProof'
 import { hasCatalogRecords } from '@/lib/5etools/contentLayers'
 import type { DataLoaderOptions } from '@/lib/5etools/dataLoader'
+import { approveLocalCatalogRoot, discardLocalCatalogGrant } from '@/lib/5etools/localCatalogAccess'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { settleOnAbort } from '@/lib/abortable'
 import {
@@ -110,10 +111,6 @@ interface CatalogRequest {
   startupRecoverySource?: Exclude<DataSourceConfig, { type: 'bundled' }>
   folderGrant?: string
   importWorkingContent?: true
-}
-
-function releaseFolderGrant(root: string | undefined) {
-  if (root) window.electronAPI?.discardLocalDataRoot?.(root)
 }
 
 export function migrateGameDataPersistedState(persistedState: unknown): unknown {
@@ -542,13 +539,13 @@ export const useGameDataStore = create<GameDataState>()(
             request?.folderGrant !== pending?.folderGrant &&
             request?.folderGrant !== activeApply?.folderGrant
           )
-            releaseFolderGrant(request?.folderGrant)
+            discardLocalCatalogGrant(request?.folderGrant)
           return { kind: 'rejected', message: blocked }
         }
         const expectation = request?.confirmed ? pending?.expectedCache : get().cacheExpectation
         if (pending?.candidate !== request?.prepared) releaseCatalogCandidate(pending?.candidate)
         const folderGrant = request?.confirmed ? pending?.folderGrant : request?.folderGrant
-        if (pending?.folderGrant !== folderGrant) releaseFolderGrant(pending?.folderGrant)
+        if (pending?.folderGrant !== folderGrant) discardLocalCatalogGrant(pending?.folderGrant)
         const requestId = ++activeLoadRequestId
         cancelRemoteStartup()
         activeLoadController?.abort()
@@ -750,7 +747,8 @@ export const useGameDataStore = create<GameDataState>()(
           const sameSource =
             candidate &&
             priorSource?.type === candidate.config.type &&
-            priorSource.path === candidate.config.path
+            priorSource.path === candidate.config.path &&
+            priorSource.localRootId === candidate.config.localRootId
           const sameSourceBaseline =
             sameSource &&
             ((!prior.sessionBundledSource && prior.lastContentFingerprint) ||
@@ -909,9 +907,9 @@ export const useGameDataStore = create<GameDataState>()(
           const restoring = verifiedRestore || (request?.confirmed && pending?.restoreWhenIdle)
           const stageCatalog = async (review: NonNullable<GameDataState['pendingCatalog']>) => {
             const recorded = rememberCheck(true, true, expectedCache)
-            staged = review
+            staged = folderGrant ? { ...review, folderGrant } : review
             set({
-              pendingCatalog: review,
+              pendingCatalog: staged,
               isLoading: false,
               isBackgroundRefreshing: false,
               isStartupRecovering: false,
@@ -949,7 +947,6 @@ export const useGameDataStore = create<GameDataState>()(
               additions,
               removals,
               incompleteRemovalPreview,
-              ...(folderGrant ? { folderGrant } : {}),
             })
           }
 
@@ -1060,7 +1057,7 @@ export const useGameDataStore = create<GameDataState>()(
             try {
               if (config.type === 'local')
                 await settleOnAbort(
-                  Promise.resolve(window.electronAPI?.approveLocalDataRoot?.(config.path)),
+                  approveLocalCatalogRoot(config.path, folderGrant, config.localRootId),
                   signal,
                 )
               const fingerprint =
@@ -1184,7 +1181,7 @@ export const useGameDataStore = create<GameDataState>()(
             folderGrant !== staged?.folderGrant &&
             folderGrant !== get().pendingCatalog?.folderGrant
           )
-            releaseFolderGrant(folderGrant)
+            discardLocalCatalogGrant(folderGrant)
           if (activeLoadController === controller) {
             activeLoadController = null
             if (applying) {

@@ -58,7 +58,9 @@ export function createCatalogWorkerRunner(send: (message: CatalogWorkerMessage) 
         if (!('text' in reply) && !('bytes' in reply))
           return { observed: true, stamp: reply.stamp } satisfies ResourceObservation
         const data = JSON.parse(
-          'text' in reply ? reply.text : new TextDecoder().decode(reply.bytes),
+          'text' in reply
+            ? reply.text
+            : new TextDecoder().decode(new Uint8Array(reply.bytes, reply.offset)),
         )
         if ('observation' in request && request.observation)
           return { observed: true, stamp: reply.stamp, data } satisfies ResourceObservation

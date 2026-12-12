@@ -14,13 +14,20 @@ fn main() {
         .expect("Node is required to prepare the Included SRD during the Tauri build");
     assert!(embedded.success(), "Could not prepare Tauri's Included SRD");
 
-    tauri_build::try_build(
-        tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
             "read_profile_handoff",
             "finish_profile_handoff",
             "included_srd_manifest",
             "read_included_srd",
-        ])),
-    )
+            "pick_local_catalog",
+            "discard_local_catalog",
+            "approve_local_catalog",
+            "begin_local_catalog",
+            "verify_local_catalog",
+            "end_local_catalog",
+            "read_local_catalog",
+        ]),
+    ))
     .expect("Tavern Born's Tauri application manifest could not be built");
 }

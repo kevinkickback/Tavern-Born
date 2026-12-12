@@ -166,6 +166,7 @@ export function prepareCatalogCandidate(
   progress?: Progress,
   verifiedRevision?: undefined,
   allowPartial?: boolean,
+  folderGrant?: string,
 ): Promise<CatalogCandidate>
 export function prepareCatalogCandidate(
   config: PreparedCatalog['config'],
@@ -181,6 +182,7 @@ export async function prepareCatalogCandidate(
   progress?: Progress,
   verifiedRevision?: string | CatalogResourceProof,
   allowPartial = false,
+  folderGrant?: string,
 ): Promise<CatalogCandidate | null> {
   if (!hasCatalogWorker()) {
     if (import.meta.env.DESKTOP_CATALOG_WORKER) throw new Error('Catalog utility is unavailable.')
@@ -191,7 +193,7 @@ export async function prepareCatalogCandidate(
   }
   const workerId = crypto.randomUUID()
   const summary = await run<CatalogSummary | null>(
-    { kind: 'prepare', config, base, verifiedRevision, allowPartial },
+    { kind: 'prepare', config, base, verifiedRevision, allowPartial, folderGrant },
     signal,
     progress,
     workerId,

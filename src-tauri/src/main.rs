@@ -1,22 +1,43 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod included_srd;
+mod local_catalog;
 mod profile_handoff;
 
 use included_srd::{included_srd_manifest, read_included_srd};
+use local_catalog::{
+    approve_local_catalog, begin_local_catalog, discard_local_catalog, end_local_catalog,
+    pick_local_catalog, read_local_catalog, verify_local_catalog, LocalCatalog,
+};
 use profile_handoff::{finish_profile_handoff, read_profile_handoff, ProfileHandoff};
-use tauri::{webview::NewWindowResponse, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    webview::{NewWindowResponse, PageLoadEvent},
+    Manager, Url, WebviewUrl, WebviewWindowBuilder,
+};
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(ProfileHandoff::from_launch())
         .invoke_handler(tauri::generate_handler![
             read_profile_handoff,
             finish_profile_handoff,
             included_srd_manifest,
-            read_included_srd
+            read_included_srd,
+            pick_local_catalog,
+            discard_local_catalog,
+            approve_local_catalog,
+            begin_local_catalog,
+            verify_local_catalog,
+            end_local_catalog,
+            read_local_catalog
         ])
         .setup(|app| {
+            app.manage(LocalCatalog::new(
+                app.path()
+                    .app_local_data_dir()?
+                    .join("local-catalog-grants"),
+            ));
             let app_url = if tauri::is_dev() {
                 app.config()
                     .build
@@ -40,6 +61,11 @@ fn main() {
                         && url.password().is_none()
                 })
                 .on_new_window(|_, _| NewWindowResponse::Deny)
+                .on_page_load(|window, event| {
+                    if event.event() == PageLoadEvent::Started {
+                        window.state::<LocalCatalog>().reset();
+                    }
+                })
                 .build()?;
             Ok(())
         })

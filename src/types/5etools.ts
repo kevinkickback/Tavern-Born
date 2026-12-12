@@ -627,6 +627,8 @@ interface DataSourceConfigBase {
 
 type ExternalDataSourceConfig = DataSourceConfigBase & {
   type: 'local' | 'remote'
+  /** Identifies the directory that Tauri authorized independently of its displayed path. */
+  localRootId?: string
   /** Top-level resources confirmed during source validation. Missing unlisted families are absent. */
   availableResources?: string[]
   /** Inventory version used to check the source, including absent optional resources. */

@@ -53,6 +53,7 @@ interface SourceLayerSnapshot {
   path: string
   packId?: string
   packVersion?: string
+  localRootId?: string
   resources?: string[]
   contentFingerprint?: string
   entityCount?: number
@@ -63,6 +64,7 @@ interface DataSourceSnapshot {
   path: string
   packId?: string
   packVersion?: string
+  localRootId?: string
   resources?: string[]
   layers?: SourceLayerSnapshot[]
 }
@@ -91,6 +93,9 @@ function snapshotConfig(
     role,
     type: config.type,
     path: config.path,
+    ...(!import.meta.env.DESKTOP_CATALOG_WORKER && config.type === 'local' && config.localRootId
+      ? { localRootId: config.localRootId }
+      : {}),
     ...(config.type === 'bundled'
       ? { packId: config.packId, packVersion: config.packVersion }
       : config.availableResources
@@ -108,6 +113,11 @@ function createSourceSnapshot(
     return {
       type: identity.type,
       path: identity.path,
+      ...(!import.meta.env.DESKTOP_CATALOG_WORKER &&
+      identity.type === 'local' &&
+      identity.localRootId
+        ? { localRootId: identity.localRootId }
+        : {}),
       ...(identity.type === 'bundled'
         ? { packId: identity.packId, packVersion: identity.packVersion }
         : identity.availableResources
@@ -120,6 +130,9 @@ function createSourceSnapshot(
   return {
     type: active.type,
     path: active.path,
+    ...(!import.meta.env.DESKTOP_CATALOG_WORKER && active.type === 'local' && active.localRootId
+      ? { localRootId: active.localRootId }
+      : {}),
     ...(active.type === 'bundled'
       ? { packId: active.packId, packVersion: active.packVersion }
       : {}),
@@ -581,6 +594,7 @@ export function isCacheForSource(
   if (
     entry.sourceSnapshot.packId !== expected.packId ||
     entry.sourceSnapshot.packVersion !== expected.packVersion ||
+    entry.sourceSnapshot.localRootId !== expected.localRootId ||
     JSON.stringify(entry.sourceSnapshot.resources) !== JSON.stringify(expected.resources)
   ) {
     return false
@@ -601,6 +615,7 @@ export function isCacheForSource(
       cachedLayer.path === layer.path &&
       cachedLayer.packId === layer.packId &&
       cachedLayer.packVersion === layer.packVersion &&
+      cachedLayer.localRootId === layer.localRootId &&
       JSON.stringify(cachedLayer.resources) === JSON.stringify(layer.resources)
     )
   })

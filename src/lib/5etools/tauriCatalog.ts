@@ -2,6 +2,15 @@ import { invoke } from '@tauri-apps/api/core'
 import { parseBundledSrdManifest } from './bundledManifest'
 import { registerBundledManifestReader } from './bundledSource'
 import { installWebCatalogWorker } from './catalogWebTransport'
+import { type LocalFolderSelection, registerLocalCatalogAccess } from './localCatalogAccess'
+
+async function call<T>(command: string, args?: Record<string, unknown>) {
+  try {
+    return await invoke<T>(command, args)
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : String(error))
+  }
+}
 
 export function installTauriCatalog() {
   registerBundledManifestReader(async () => {
@@ -11,9 +20,33 @@ export function installTauriCatalog() {
       JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
     )
   })
-  installWebCatalogWorker(async (path) => {
-    const bytes = await invoke('read_included_srd', { path })
-    if (!(bytes instanceof ArrayBuffer)) throw new Error('Invalid Included SRD resource response.')
-    return bytes
+  registerLocalCatalogAccess({
+    pick: () => call<LocalFolderSelection | null>('pick_local_catalog'),
+    discard: (grant) => {
+      void call('discard_local_catalog', { grant }).catch(() => {})
+    },
+    approve: (root, grant, rootId) => call<void>('approve_local_catalog', { root, grant, rootId }),
+  })
+  installWebCatalogWorker({
+    readBundled: async (path) => {
+      const bytes = await invoke('read_included_srd', { path })
+      if (!(bytes instanceof ArrayBuffer))
+        throw new Error('Invalid Included SRD resource response.')
+      return bytes
+    },
+    begin: (job, root, grant, rootId) =>
+      call<void>('begin_local_catalog', { job, root, grant, rootId }),
+    verify: (job) => call<void>('verify_local_catalog', { job }),
+    end: (job) => {
+      void call('end_local_catalog', { job }).catch(() => {})
+    },
+    readLocal: async (job, path, probe) => {
+      const bytes = await call('read_local_catalog', { job, path, probe })
+      if (!(bytes instanceof ArrayBuffer) || bytes.byteLength < 64)
+        throw new Error('Invalid local catalog resource response.')
+      const hash = new TextDecoder().decode(new Uint8Array(bytes, 0, 64))
+      if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('Invalid local catalog resource hash.')
+      return probe ? { stamp: hash } : { bytes, offset: 64, stamp: `${hash}#${hash}` }
+    },
   })
 }
