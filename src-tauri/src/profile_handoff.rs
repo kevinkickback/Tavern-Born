@@ -390,7 +390,12 @@ pub async fn read_profile_handoff(
             Ok(Response::new(delivered))
         }
         Handoff::AwaitingReceipt(_) => Err("Restart the app from Electron to retry the transfer."),
-        Handoff::Failed(message) => Err(*message),
+        Handoff::Failed(message) => {
+            if state.mode.terminal() {
+                eprintln!("{message}");
+            }
+            Err(*message)
+        }
     }
 }
 

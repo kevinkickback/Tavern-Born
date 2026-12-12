@@ -164,7 +164,7 @@ try {
   )
   const original = hash(await readFile(legacy))
   const sourceProfile = await createReleasedSave()
-  const launcher = start(upgrade, [], env, 300_000)
+  const launcher = start(upgrade, [], env, 120_000)
   try {
     assert.deepEqual(await launcher.closed, [0, null])
   } finally {

@@ -183,11 +183,12 @@ export function runLinuxAppImageReceiver(
         receipt = Buffer.concat([receipt, chunk])
       }
     })
-    stderr.resume()
+    stderr.pipe(process.stderr, { end: false })
     child.once('close', (code, signal) => {
       clearTimeout(timer)
       if (failure) reject(failure)
-      else if (code !== 0 || signal) reject(new Error('Tavern Born could not verify the transfer.'))
+      else if (code !== 0 || signal)
+        reject(new Error(`Tavern Born could not finish ${mode} (${code ?? signal}).`))
       else resolve(receipt.toString('utf8'))
     })
     stdin.write(header)

@@ -28,16 +28,16 @@ pub(crate) fn retain_source_control() -> Result<OwnedFd, &'static str> {
     // The package controller gives the receiver the write end held by the
     // real Electron profile lock owner. The direct process owns it through exit.
     const FD: libc::c_int = 3;
-    let error = "The Electron source lock is no longer available.";
     let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
     if unsafe { libc::fstat(FD, metadata.as_mut_ptr()) } != 0 {
-        return Err(error);
+        return Err("The AppImage did not receive the Electron source control descriptor.");
     }
     let file_type = unsafe { metadata.assume_init() }.st_mode & libc::S_IFMT;
-    if !matches!(file_type, libc::S_IFSOCK | libc::S_IFIFO)
-        || unsafe { libc::fcntl(FD, libc::F_SETFD, libc::FD_CLOEXEC) } != 0
-    {
-        return Err(error);
+    if !matches!(file_type, libc::S_IFSOCK | libc::S_IFIFO) {
+        return Err("The Electron source control descriptor is not a pipe or socket.");
+    }
+    if unsafe { libc::fcntl(FD, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+        return Err("The AppImage could not retain the Electron source control descriptor.");
     }
     let control = unsafe { OwnedFd::from_raw_fd(FD) };
     require_held_source(&control)?;
