@@ -192,14 +192,16 @@ function checkCatalogIdentity(values: z.infer<typeof persistedCatalog>) {
       : base && config.type === 'bundled'
         ? { base: config }
         : config
+  // Catalog admission checks the persisted shape, then exercises the same lookup builder as startup.
+  const data = entry.data as unknown as GameData
   if (
     !isCacheForSource(entry, identity) ||
-    computeGameDataFingerprint(entry.data as GameData) !== entry.contentFingerprint
+    computeGameDataFingerprint(data) !== entry.contentFingerprint
   ) {
     throw new Error('The saved catalog source or content fingerprint could not be verified.')
   }
   try {
-    buildGameDataLookups(entry.data as GameData)
+    buildGameDataLookups(data)
   } catch {
     throw new Error('The saved catalog could not be searched or opened.')
   }
