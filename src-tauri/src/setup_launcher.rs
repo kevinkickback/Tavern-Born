@@ -13,15 +13,21 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
-    io::{self, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     os::windows::{
         io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle},
         process::CommandExt,
     },
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    sync::mpsc::{sync_channel, Receiver},
     thread,
     time::{Duration, Instant},
+};
+use tokio::{
+    io::AsyncWriteExt,
+    net::windows::named_pipe::{NamedPipeServer, ServerOptions},
+    time::timeout,
 };
 use windows_sys::Win32::{
     Foundation::{ERROR_INVALID_PARAMETER, WAIT_OBJECT_0},
@@ -32,6 +38,7 @@ use windows_sys::Win32::{
             SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
             JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         },
+        Pipes::GetNamedPipeClientProcessId,
         Threading::{
             GetCurrentProcess, OpenProcess, WaitForSingleObject, CREATE_NO_WINDOW,
             PROCESS_SYNCHRONIZE,
@@ -52,6 +59,14 @@ const MAX_MANIFEST: u64 = 256 * 1024;
 const MAX_FILES: usize = 2048;
 const MAX_TREE_BYTES: u64 = 768 * 1024 * 1024;
 const MAX_DEPTH: usize = 16;
+const SOURCE_RELEASE: &[u8] = b"TAVERN_BORN_RELEASE_SOURCE_V1\n";
+
+struct HeldSource {
+    child: Child,
+    pipe: NamedPipeServer,
+    report: ChildOutput,
+    trailing: ChildOutput,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -125,13 +140,15 @@ fn prepare() -> Result<(), &'static str> {
         .map_err(|_| "Setup could not verify the migration bridge payload.")?;
     own_child_processes().map_err(|_| "Setup could not reserve its migration processes.")?;
     let bridge = parent.join(BRIDGE_DIR).join(EXECUTABLE);
-    let stdout = run_child(
-        &bridge,
-        &["--stage-tauri-migration", "--use-pinned-tauri-receiver"],
-        None,
-        Duration::from_secs(360),
-    )
-    .map_err(|_| "Setup could not prepare the Electron library.")?;
+    let mut sender =
+        start_held_source(&bridge).map_err(|_| "Setup could not prepare the Electron library.")?;
+    let report_deadline = Instant::now() + Duration::from_secs(360);
+    let stdout = read_child_output(&sender.report, report_deadline)
+        .map_err(|_| "Setup could not read the Electron preparation result.")?;
+    sender
+        .connect()
+        .map_err(|_| "Setup could not confirm the Electron source control pipe.")?;
+    sender.require_running()?;
     let report = serde_json::from_slice::<&RawValue>(&stdout)
         .map_err(|_| "Setup received an invalid migration preparation result.")?;
     let verification = serde_json::to_vec(&serde_json::json!({
@@ -144,7 +161,7 @@ fn prepare() -> Result<(), &'static str> {
     let confirmed = run_child(
         &current,
         &[SETUP_VERIFICATION_FLAG],
-        Some(&verification),
+        &verification,
         Duration::from_secs(120),
     )
     .map_err(|_| "Setup could not reopen and verify the staged library.")?;
@@ -154,6 +171,10 @@ fn prepare() -> Result<(), &'static str> {
     if match_installed_source(&request)?.source_profile != source.source_profile {
         return Err("Setup could not verify the staged library against the installation.");
     }
+    sender.require_running()?;
+    sender
+        .release()
+        .map_err(|_| "Setup could not confirm the Electron source release.")?;
     let mut output = io::stdout().lock();
     output
         .write_all(&verification)
@@ -313,18 +334,13 @@ fn attest_tree(
     Ok(())
 }
 
-fn run_child(
-    executable: &Path,
-    args: &[&str],
-    input: Option<&[u8]>,
-    timeout: Duration,
-) -> io::Result<Vec<u8>> {
+fn spawn_child(executable: &Path, args: &[&str], piped_stdin: bool) -> io::Result<Child> {
     let mut command = Command::new(executable);
     command
         .args(args)
         .current_dir(executable.parent().ok_or_else(invalid)?)
         .creation_flags(CREATE_NO_WINDOW)
-        .stdin(if input.is_some() {
+        .stdin(if piped_stdin {
             Stdio::piped()
         } else {
             Stdio::null()
@@ -341,9 +357,130 @@ fn run_child(
             command.env_remove(key);
         }
     }
-    let mut child = command.spawn()?;
+    command.spawn()
+}
+
+type ChildOutput = Receiver<io::Result<Vec<u8>>>;
+
+fn read_child_output(output: &ChildOutput, deadline: Instant) -> io::Result<Vec<u8>> {
+    let bytes = output
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+    if bytes.len() > MAX_REQUEST as usize {
+        return Err(invalid());
+    }
+    Ok(bytes)
+}
+
+fn read_preparation_line(stdout: &mut impl BufRead) -> io::Result<Vec<u8>> {
+    let mut report = Vec::new();
+    let mut limited = stdout.take(u64::from(MAX_REQUEST) + 1);
+    limited.read_until(b'\n', &mut report)?;
+    if report == b"\r\n" {
+        report.clear();
+        limited.read_until(b'\n', &mut report)?;
+    }
+    if report.last() != Some(&b'\n') || limited.limit() == 0 {
+        return Err(invalid());
+    }
+    Ok(report)
+}
+
+fn start_held_source(executable: &Path) -> io::Result<HeldSource> {
+    let name = format!(r"\\.\pipe\TavernBornSetup-{}", uuid::Uuid::new_v4());
+    let pipe = tauri::async_runtime::block_on(async {
+        ServerOptions::new()
+            .first_pipe_instance(true)
+            .reject_remote_clients(true)
+            .max_instances(1)
+            .create(&name)
+    })?;
+    let control_arg = format!("--setup-control-pipe={name}");
+    let args = [
+        "--stage-tauri-migration",
+        "--use-pinned-tauri-receiver",
+        &control_arg,
+    ];
+    let mut child = spawn_child(executable, &args, false)?;
+    let mut stdout = BufReader::new(child.stdout.take().ok_or_else(invalid)?);
+    let (send_report, report) = sync_channel(1);
+    let (send_trailing, trailing) = sync_channel(1);
+    thread::spawn(move || {
+        let first = read_preparation_line(&mut stdout);
+        let valid = first.is_ok();
+        if send_report.send(first).is_ok() && valid {
+            let mut extra = Vec::new();
+            let result = stdout.take(1).read_to_end(&mut extra);
+            let _ = send_trailing.send(result.map(|_| extra));
+        }
+    });
+    Ok(HeldSource {
+        child,
+        pipe,
+        report,
+        trailing,
+    })
+}
+
+impl HeldSource {
+    fn connect(&self) -> io::Result<()> {
+        tauri::async_runtime::block_on(async {
+            timeout(Duration::from_secs(15), self.pipe.connect()).await
+        })
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+        let mut pid = 0;
+        if unsafe { GetNamedPipeClientProcessId(self.pipe.as_raw_handle(), &mut pid) } == 0
+            || pid != self.child.id()
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    fn require_running(&mut self) -> Result<(), &'static str> {
+        match self.child.try_wait() {
+            Ok(None) => Ok(()),
+            _ => Err("The Electron source closed before Setup could finish verifying it."),
+        }
+    }
+
+    fn release(mut self) -> io::Result<()> {
+        tauri::async_runtime::block_on(async {
+            timeout(Duration::from_secs(5), self.pipe.write_all(SOURCE_RELEASE)).await
+        })
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        wait_for_success(&mut self.child, deadline)?;
+        if !read_child_output(&self.trailing, deadline)?.is_empty() {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+}
+
+fn wait_for_success(child: &mut Child, deadline: Instant) -> io::Result<()> {
+    while Instant::now() < deadline {
+        if let Some(status) = child.try_wait()? {
+            return if status.success() {
+                Ok(())
+            } else {
+                Err(invalid())
+            };
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    Err(io::ErrorKind::TimedOut.into())
+}
+
+fn run_child(
+    executable: &Path,
+    args: &[&str],
+    input: &[u8],
+    timeout: Duration,
+) -> io::Result<Vec<u8>> {
+    let mut child = spawn_child(executable, args, true)?;
     let stdout = child.stdout.take().ok_or_else(invalid)?;
-    let (send, recv) = std::sync::mpsc::sync_channel(1);
+    let (send, recv) = sync_channel(1);
     thread::spawn(move || {
         let mut bytes = Vec::new();
         let result = stdout
@@ -352,48 +489,26 @@ fn run_child(
         let _ = send.send(result.map(|_| bytes));
     });
     let result = (|| {
-        let input_finished = if let Some(bytes) = input {
-            let mut stdin = child.stdin.take().ok_or_else(invalid)?;
-            let length = u32::try_from(bytes.len()).map_err(|_| invalid())?;
-            if length > MAX_REQUEST {
-                return Err(invalid());
-            }
-            let data = bytes.to_vec();
-            let (send, recv) = std::sync::mpsc::sync_channel(1);
-            thread::spawn(move || {
-                let result = stdin
-                    .write_all(&length.to_be_bytes())
-                    .and_then(|_| stdin.write_all(&data));
-                drop(stdin);
-                let _ = send.send(result);
-            });
-            Some(recv)
-        } else {
-            None
-        };
-        let deadline = Instant::now() + timeout;
-        while Instant::now() < deadline {
-            if let Some(status) = child.try_wait()? {
-                if !status.success() {
-                    return Err(invalid());
-                }
-                if let Some(input_finished) = input_finished {
-                    input_finished
-                        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
-                }
-                let bytes = recv
-                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                    .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
-                return if bytes.len() <= MAX_REQUEST as usize {
-                    Ok(bytes)
-                } else {
-                    Err(invalid())
-                };
-            }
-            thread::sleep(Duration::from_millis(50));
+        let mut stdin = child.stdin.take().ok_or_else(invalid)?;
+        let length = u32::try_from(input.len()).map_err(|_| invalid())?;
+        if length > MAX_REQUEST {
+            return Err(invalid());
         }
-        Err(io::ErrorKind::TimedOut.into())
+        let data = input.to_vec();
+        let (send, input_finished) = sync_channel(1);
+        thread::spawn(move || {
+            let result = stdin
+                .write_all(&length.to_be_bytes())
+                .and_then(|_| stdin.write_all(&data));
+            drop(stdin);
+            let _ = send.send(result);
+        });
+        let deadline = Instant::now() + timeout;
+        wait_for_success(&mut child, deadline)?;
+        input_finished
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+        read_child_output(&recv, deadline)
     })();
     if result.is_err() {
         let _ = child.kill();

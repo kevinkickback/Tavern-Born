@@ -128,6 +128,22 @@ fn accepts_only_one_exact_verification_receipt_with_a_browser_pid() {
 }
 
 #[test]
+fn reads_a_complete_report_while_the_sender_keeps_its_pipe_open() {
+    let mut stdout = io::Cursor::new(b"\r\n{\"report\":true}\ntrailing".as_slice());
+    assert_eq!(
+        read_preparation_line(&mut stdout).unwrap(),
+        b"{\"report\":true}\n"
+    );
+    let mut remaining = String::new();
+    stdout.read_to_string(&mut remaining).unwrap();
+    assert_eq!(remaining, "trailing");
+    assert!(read_preparation_line(&mut io::Cursor::new(b"{}".as_slice())).is_err());
+    let mut over_limit = vec![b' '; MAX_REQUEST as usize];
+    over_limit.push(b'\n');
+    assert!(read_preparation_line(&mut io::Cursor::new(over_limit)).is_err());
+}
+
+#[test]
 fn job_supervisor_ends_descendants_when_the_supervisor_exits() {
     const MODE: &str = "TB_TEST_SETUP_JOB_MODE";
     const TEST: &str =

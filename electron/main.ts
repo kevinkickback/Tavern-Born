@@ -858,11 +858,29 @@ async function startPackagedHandoff(): Promise<void> {
   try {
     const digest = packagedMigrationDigest()
     if (!digest) throw new Error('This build does not include the Windows migration bridge.')
+    const usePinnedReceiver = app.commandLine.hasSwitch('use-pinned-tauri-receiver')
+    const controlPipe = app.commandLine.hasSwitch('setup-control-pipe')
+      ? app.commandLine.getSwitchValue('setup-control-pipe')
+      : undefined
+    const control = controlPipe === undefined ? undefined : await import('./setupBridgeControl')
+    if (
+      controlPipe !== undefined &&
+      (!usePinnedReceiver || !control?.isSetupControlPipe(controlPipe))
+    ) {
+      throw new Error(
+        'Holding the Electron source requires the pinned Setup bridge and a local control pipe.',
+      )
+    }
     const { source } = await createHandoffSource()
-    const result = await runPackagedHandoff(digest, source.webContents, {
-      usePinnedReceiver: app.commandLine.hasSwitch('use-pinned-tauri-receiver'),
-    }).finally(() => source.destroy())
-    await pipeline([Buffer.from(`${JSON.stringify(result)}\n`)], process.stdout)
+    try {
+      const result = await runPackagedHandoff(digest, source.webContents, { usePinnedReceiver })
+      await pipeline([Buffer.from(`${JSON.stringify(result)}\n`)], process.stdout)
+      if (control && controlPipe) {
+        await control.waitForSetupReleaseOnPipe(controlPipe)
+      }
+    } finally {
+      source.destroy()
+    }
     exitCode = 0
   } catch (error) {
     console.warn('The packaged migration bridge paused.', error)
