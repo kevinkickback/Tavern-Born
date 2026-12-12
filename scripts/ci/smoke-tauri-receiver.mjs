@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { access, constants, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { once } from 'node:events'
+import {
+  access,
+  constants,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const [argument, ...extra] = process.argv.slice(2)
+const [argument, backupPath, ...extra] = process.argv.slice(2)
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert(
   GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted',
@@ -18,25 +28,26 @@ await access(executable, constants.X_OK)
 
 const fixture = fileURLToPath(new URL('../../tests/fixtures/equipment-e2e.tbc', import.meta.url))
 const character = JSON.parse(await readFile(fixture, 'utf8'))
-const id = randomUUID()
-const payload = (name) =>
-  Buffer.from(
-    JSON.stringify({
+const transfer = backupPath
+  ? JSON.parse(await readFile(backupPath, 'utf8')).payload
+  : {
       kind: 'tavern-born-library-handoff',
       version: 1,
-      id,
-      characters: [{ ...character, name }],
+      id: randomUUID(),
+      characters: [{ ...character, name: 'Packaged Tauri Receiver Hero' }],
       unsupportedCharacters: [],
-    }),
-  )
+    }
+const { id } = transfer
+assert.match(id, /^[a-f0-9-]{36}$/)
 
-function runReceiver(bytes, env, shouldAccept) {
+function runReceiver(bytes, env, mode, receipt) {
   const header = Buffer.alloc(4)
   header.writeUInt32BE(bytes.length)
   const digest = createHash('sha256').update(bytes).digest('hex')
-  const expected = `TAVERN_BORN_HANDOFF_V1 ${id} ${digest}\n`
+  const isOpen = mode === 'receive'
+  const openReceipt = `TAVERN_BORN_HANDOFF_V1 ${id} ${digest}\n`
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, ['--receive-electron-profile'], {
+    const child = spawn(executable, [`--${mode}-electron-profile`], {
       env,
       detached: true,
       stdio: ['pipe', 'pipe', 'inherit'],
@@ -69,7 +80,7 @@ function runReceiver(bytes, env, shouldAccept) {
       if (output.length > 4096) {
         failure = new Error('The packaged receiver exceeded the receipt size limit.')
         stop()
-      } else if (output === expected) {
+      } else if (isOpen && output === openReceipt) {
         stop()
       }
     })
@@ -77,12 +88,47 @@ function runReceiver(bytes, env, shouldAccept) {
       clearTimeout(timer)
       stop()
       if (failure) reject(failure)
-      else if (shouldAccept && signal === 'SIGKILL' && output === expected) resolve()
-      else if (!shouldAccept && code === 1 && output === '') resolve()
-      else reject(new Error(`Unexpected receiver exit (${code ?? signal}), receipt: ${output}`))
+      else if (receipt === undefined && code === 1 && output === '') resolve()
+      else if (isOpen && signal === 'SIGKILL' && output === openReceipt && receipt === true)
+        resolve()
+      else if (!isOpen && code === 0 && receipt instanceof RegExp && receipt.test(output)) {
+        resolve(output.trimEnd())
+      } else reject(new Error(`Unexpected receiver exit (${code ?? signal}), receipt: ${output}`))
     })
     child.stdin.end(Buffer.concat([header, bytes]))
   })
+}
+
+async function checkLinuxLease(env, frame) {
+  const root = join(env.XDG_DATA_HOME, 'com.tavernborn.app')
+  await mkdir(root, { recursive: true })
+  const lease = join(root, 'desktop-profile.lock')
+  await writeFile(lease, '', { mode: 0o600, flag: 'wx' })
+  const holder = spawn(
+    'flock',
+    [
+      '--exclusive',
+      lease,
+      process.execPath,
+      '-e',
+      'process.stdout.write("held\\n"); process.stdin.resume()',
+    ],
+    { stdio: ['pipe', 'pipe', 'inherit'] },
+  )
+  const closed = once(holder, 'close')
+  try {
+    const [output] = await Promise.race([
+      once(holder.stdout, 'data', { signal: AbortSignal.timeout(10_000) }),
+      closed.then(() => {
+        throw new Error('Could not reserve the test profile lock.')
+      }),
+    ])
+    assert.equal(output.toString(), 'held\n')
+    await runReceiver(frame, env, 'probe')
+  } finally {
+    holder.stdin.end()
+    await closed
+  }
 }
 
 const scratch = await realpath(RUNNER_TEMP)
@@ -96,12 +142,60 @@ try {
     XDG_CONFIG_HOME: join(profile, 'config'),
     XDG_DATA_HOME: join(profile, 'data'),
   }
-  const original = payload('Packaged Tauri Receiver Hero')
-  await runReceiver(original, env, true)
-  await runReceiver(payload('Conflicting Tauri Receiver Hero'), env, false)
-  await runReceiver(original, env, true)
+  const original = Buffer.from(JSON.stringify(transfer))
+  const conflict = Buffer.from(
+    JSON.stringify({
+      ...transfer,
+      characters: transfer.characters.map((entry) => ({
+        ...entry,
+        name: 'Conflicting Tauri Receiver Hero',
+      })),
+    }),
+  )
+  const empty = Buffer.from('{}')
+  const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
+  if (process.platform === 'linux') await checkLinuxLease(env, empty)
+  await runReceiver(
+    empty,
+    env,
+    'probe',
+    new RegExp(`^TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${hash(empty)} empty\\n$`),
+  )
+  const revisionPattern = '[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'
+  const originalDigest = hash(original)
+  const staged = await runReceiver(
+    original,
+    env,
+    'stage',
+    new RegExp(
+      `^TAVERN_BORN_POSIX_HANDOFF_STAGE_V1 ${id} ${originalDigest} ${revisionPattern}\\n$`,
+    ),
+  )
+  const revision = staged.split(' ').at(-1)
+  assert(revision)
+  await runReceiver(conflict, env, 'stage')
+  const verification = Buffer.from(
+    JSON.stringify({
+      revision,
+      payload: JSON.parse(original),
+      expectedDigest: originalDigest,
+    }),
+  )
+  await runReceiver(
+    verification,
+    env,
+    'verify',
+    new RegExp(`^TAVERN_BORN_POSIX_HANDOFF_VERIFY_V1 ${id} ${hash(verification)} ${revision}\\n$`),
+  )
+  await runReceiver(
+    verification,
+    env,
+    'promote',
+    new RegExp(`^TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1 ${id} ${hash(verification)} ${revision}\\n$`),
+  )
+  await runReceiver(original, env, 'receive', true)
   console.log(
-    'The packaged receiver accepted, rejected a conflicting replay, and reopened the original transfer.',
+    'The packaged receiver staged the library, declined a conflicting transfer, verified a cold reopen, and opened the committed receipt.',
   )
 } finally {
   const owned = await realpath(profile)

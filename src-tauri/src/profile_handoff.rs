@@ -109,7 +109,7 @@ pub fn reserve_default_profile(
 }
 
 impl ProfileHandoff {
-    pub fn from_launch() -> Self {
+    pub fn from_launch(identifier: &str) -> Self {
         let mut request = std::env::args_os()
             .skip(1)
             .filter_map(|arg| match arg.to_str()? {
@@ -117,6 +117,8 @@ impl ProfileHandoff {
                 "--probe-electron-profile" => Some(HandoffMode::Probe),
                 "--stage-electron-profile" => Some(HandoffMode::Stage),
                 "--verify-electron-profile" => Some(HandoffMode::Verify),
+                #[cfg(unix)]
+                "--promote-electron-profile" => Some(HandoffMode::Promote),
                 _ => None,
             });
         let requested = request.next();
@@ -125,10 +127,12 @@ impl ProfileHandoff {
             Handoff::Failed("Pass only one character transfer mode.")
         } else if requested.is_none() {
             Handoff::Idle
-        } else if tauri::is_dev() {
+        } else if tauri::is_dev()
+            || (cfg!(unix) && mode.terminal() && identifier != crate::APP_IDENTIFIER)
+        {
             Handoff::Failed("A character transfer requires the embedded Tauri app.")
         } else {
-            match read_launch_frame(MAX_PAYLOAD_BYTES, false) {
+            match read_launch_frame(MAX_PAYLOAD_BYTES, cfg!(unix) && mode.terminal()) {
                 Ok(bytes) => Handoff::Unread(bytes),
                 Err(message) => Handoff::Failed(message),
             }
@@ -158,17 +162,13 @@ impl ProfileHandoff {
         state
     }
 
+    #[cfg(windows)]
     fn browser_pid(&self) -> Result<u32, &'static str> {
-        #[cfg(windows)]
-        {
-            let pid = self.browser_pid.load(std::sync::atomic::Ordering::Acquire);
-            if pid == 0 {
-                return Err("The WebView2 profile could not be verified.");
-            }
-            Ok(pid)
+        let pid = self.browser_pid.load(std::sync::atomic::Ordering::Acquire);
+        if pid == 0 {
+            return Err("The WebView2 profile could not be verified.");
         }
-        #[cfg(not(windows))]
-        Err("The packaged migration bridge requires Windows.")
+        Ok(pid)
     }
 }
 
@@ -320,9 +320,13 @@ pub async fn read_profile_handoff(
             );
         }
     }
-    #[cfg(not(windows))]
-    if state.mode.terminal() {
-        return Err("The packaged migration bridge requires Windows.");
+    #[cfg(unix)]
+    if state.mode.terminal()
+        && window
+            .try_state::<crate::posix_destination::ProfileLease>()
+            .is_none()
+    {
+        return Err("The packaged migration could not reserve the Tauri profile.");
     }
     let mut handoff = state
         .handoff
@@ -396,8 +400,14 @@ pub fn finish_profile_handoff(
             }
             _ => return Err("The destination probe is invalid."),
         };
-        let browser_pid = state.browser_pid()?;
-        format!("TAVERN_BORN_HANDOFF_PROBE_V1 {digest} {candidate} {browser_pid}")
+        #[cfg(windows)]
+        let receipt = format!(
+            "TAVERN_BORN_HANDOFF_PROBE_V1 {digest} {candidate} {}",
+            state.browser_pid()?
+        );
+        #[cfg(not(windows))]
+        let receipt = format!("TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 {digest} {candidate}");
+        receipt
     } else {
         if transfer_id.len() != 36
             || !transfer_id
@@ -410,13 +420,27 @@ pub fn finish_profile_handoff(
             let revision = revision
                 .and_then(|value| Uuid::parse_str(value).ok())
                 .ok_or("The destination library revision is invalid.")?;
-            let browser_pid = state.browser_pid()?;
+            #[cfg(windows)]
             let protocol = if state.mode == HandoffMode::Promote {
                 "TAVERN_BORN_HANDOFF_COMMIT_V1"
             } else {
                 "TAVERN_BORN_HANDOFF_V2"
             };
-            format!("{protocol} {transfer_id} {digest} {revision} {browser_pid}")
+            #[cfg(windows)]
+            let receipt = format!(
+                "{protocol} {transfer_id} {digest} {revision} {}",
+                state.browser_pid()?
+            );
+            #[cfg(not(windows))]
+            let protocol = match state.mode {
+                HandoffMode::Stage => "TAVERN_BORN_POSIX_HANDOFF_STAGE_V1",
+                HandoffMode::Verify => "TAVERN_BORN_POSIX_HANDOFF_VERIFY_V1",
+                HandoffMode::Promote => "TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1",
+                _ => return Err("The terminal transfer mode is invalid."),
+            };
+            #[cfg(not(windows))]
+            let receipt = format!("{protocol} {transfer_id} {digest} {revision}");
+            receipt
         } else {
             format!("TAVERN_BORN_HANDOFF_V1 {transfer_id} {digest}")
         }

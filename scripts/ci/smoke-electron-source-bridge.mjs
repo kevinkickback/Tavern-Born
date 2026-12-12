@@ -16,9 +16,10 @@ import {
 } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import { _electron } from '@playwright/test'
 
-const [argument] = process.argv.slice(2)
+const [argument, deployedReceiver] = process.argv.slice(2)
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert(process.platform === 'linux' && GITHUB_ACTIONS === 'true')
 assert(RUNNER_ENVIRONMENT === 'github-hosted' && argument && RUNNER_TEMP)
@@ -40,7 +41,7 @@ function startCapture(name = 'tavern-born') {
     stdio: ['pipe', 'pipe', 'inherit'],
   })
   children.add(child)
-  const timeout = setTimeout(() => child.kill('SIGKILL'), 60_000)
+  const timeout = setTimeout(() => child.kill('SIGKILL'), 150_000)
   child.stdin.on('error', () => undefined)
   const close = once(child, 'close').finally(() => {
     clearTimeout(timeout)
@@ -83,7 +84,8 @@ async function checkCapture(expected) {
   assert.equal(captured.version, 1)
   assert.deepEqual(captured.source, { profile, revision })
   assert.equal(captured.backup.file, 'library-backup.json')
-  const backup = await readFile(join(profile, 'tauri-migration', captured.backup.file))
+  const backupPath = join(profile, 'tauri-migration', captured.backup.file)
+  const backup = await readFile(backupPath)
   assert.equal(digest(backup), captured.backup.sha256)
   const { payload } = JSON.parse(backup)
   assert.deepEqual(payload.characters, [fixture])
@@ -91,6 +93,13 @@ async function checkCapture(expected) {
   if (expected) assert.deepEqual(captured, expected)
   else {
     await checkRefusal()
+    if (deployedReceiver) {
+      const rehearsal = fileURLToPath(new URL('./smoke-tauri-receiver.mjs', import.meta.url))
+      const receiver = spawn(process.execPath, [rehearsal, deployedReceiver, backupPath], {
+        stdio: 'inherit',
+      })
+      assert.deepEqual(await once(receiver, 'close'), [0, null])
+    }
     assert.equal(child.exitCode, null)
   }
   child.stdin.end('TAVERN_BORN_RELEASE_SOURCE_V1\n')

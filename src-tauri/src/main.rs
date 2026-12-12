@@ -7,6 +7,8 @@ mod electron_setup;
 mod file_export;
 mod included_srd;
 mod local_catalog;
+#[cfg(unix)]
+mod posix_destination;
 mod profile_handoff;
 #[cfg(windows)]
 mod setup_launcher;
@@ -75,10 +77,10 @@ fn main() {
             eprintln!("{error}");
             std::process::exit(1);
         }
-        None => ProfileHandoff::from_launch(),
+        None => ProfileHandoff::from_launch(&context.config().identifier),
     };
     #[cfg(not(windows))]
-    let handoff = ProfileHandoff::from_launch();
+    let handoff = ProfileHandoff::from_launch(&context.config().identifier);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -116,6 +118,18 @@ fn main() {
         .setup(|app| {
             #[cfg(windows)]
             let cutover_profile = profile_handoff::reserve_default_profile(app.handle())?;
+            #[cfg(unix)]
+            let persistent_profile = match posix_destination::reserve_profile(
+                app.handle(),
+                app.state::<ProfileHandoff>().mode.terminal(),
+            ) {
+                Err(tauri::Error::Io(error)) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    app.handle()
+                        .exit(i32::from(app.state::<ProfileHandoff>().mode.terminal()));
+                    return Ok(());
+                }
+                result => result?,
+            };
             app.manage(LocalCatalog::new(
                 app.path()
                     .app_local_data_dir()?
@@ -163,6 +177,13 @@ fn main() {
                 Some(profile) => window.data_directory(profile).use_https_scheme(false),
                 None => window,
             };
+            #[cfg(target_os = "linux")]
+            let window = match persistent_profile {
+                Some(profile) => window.data_directory(profile),
+                None => window,
+            };
+            #[cfg(all(unix, not(target_os = "linux")))]
+            let _ = persistent_profile;
             window.build()?;
             Ok(())
         })
