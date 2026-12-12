@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, fstatSync } from 'node:fs'
+import { existsSync, fstatSync, mkdtempSync } from 'node:fs'
 import { mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -29,6 +29,7 @@ import {
 import { createCatalogService } from './catalogService'
 import {
   bindLegacySourceProfile,
+  findLinuxLegacySourceProfile,
   type LegacySourceProfile,
   recheckLegacySourceProfile,
 } from './legacySourceProfile'
@@ -59,6 +60,7 @@ import {
 
 declare const __TAVERN_BORN_BRIDGE_SHA256__: string | null
 declare const __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__: boolean
+declare const __TAVERN_BORN_LINUX_APPIMAGE_SHA256__: string | null
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -897,9 +899,10 @@ async function startPackagedHandoff(): Promise<void> {
 
 function preparePackagedSourceCapture(): LegacySourceProfile | undefined {
   try {
+    if (!app.isPackaged || isDev) throw new Error('The source bridge requires the packaged app.')
     const control = fstatSync(0)
-    if (!app.isPackaged || isDev || (!control.isFIFO() && !control.isSocket())) {
-      throw new Error('The source bridge requires the packaged app and a redirected control pipe.')
+    if (!control.isFIFO() && !control.isSocket()) {
+      throw new Error('The source bridge requires a redirected control pipe.')
     }
     if (app.commandLine.hasSwitch('user-data-dir')) {
       throw new Error(
@@ -909,13 +912,58 @@ function preparePackagedSourceCapture(): LegacySourceProfile | undefined {
     const requested = app.commandLine.hasSwitch('legacy-profile-name')
       ? app.commandLine.getSwitchValue('legacy-profile-name')
       : undefined
-    const source = bindLegacySourceProfile(app.getPath('appData'), app.getName(), requested)
+    const appData = app.getPath('appData')
+    const source = bindLegacySourceProfile(appData, app.getName(), requested)
     app.setPath('userData', source.path)
     app.setPath('sessionData', source.path)
     return source
   } catch (error) {
     console.warn('The packaged Electron source could not be selected.', error)
     return undefined
+  }
+}
+
+async function startLinuxAppImageUpgrade(sha256: string) {
+  let code = 1
+  let workspace: string | undefined
+  try {
+    if (
+      process.platform !== 'linux' ||
+      !app.isPackaged ||
+      isDev ||
+      !isAbsolute(process.env.APPIMAGE ?? '') ||
+      app.commandLine.hasSwitch('user-data-dir')
+    )
+      throw new Error('The automatic upgrade requires the packaged Linux AppImage.')
+    workspace = mkdtempSync(join(app.getPath('temp'), 'tavern-born-upgrade-'))
+    app.setPath('userData', workspace)
+    app.setPath('sessionData', workspace)
+    await app.whenReady()
+    const profile = findLinuxLegacySourceProfile(app.getPath('appData'))
+    const { upgradePackagedLinuxAppImage } = await import('./profileHandoffPreview')
+    recheckLegacySourceProfile(profile)
+    await upgradePackagedLinuxAppImage(
+      join(process.resourcesPath, 'tauri-migration', 'Tavern-Born.AppImage'),
+      sha256,
+      app.getPath('home'),
+      profile,
+    )
+    code = 0
+  } catch (error) {
+    console.warn('The Tavern Born update paused.', error)
+    if (workspace) {
+      await app.whenReady()
+      await dialog.showMessageBox({
+        type: 'error',
+        title: 'Tavern Born update paused',
+        message: 'Tavern Born could not finish the update.',
+        detail:
+          'Your old Tavern Born remains available. Close both versions of Tavern Born and run the update again.',
+      })
+    }
+  } finally {
+    if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => undefined)
+    app.exit(code)
   }
 }
 
@@ -935,7 +983,10 @@ async function startPackagedSourceCapture(profile: LegacySourceProfile): Promise
         throw new Error('The source capture report exceeds its size limit.')
       }
       await pipeline([report], process.stdout)
-      await waitForSetupRelease(process.stdin)
+      await waitForSetupRelease(
+        process.stdin,
+        __TAVERN_BORN_LINUX_APPIMAGE_SHA256__ ? 900_000 : undefined,
+      )
     } finally {
       source.destroy()
     }
@@ -974,8 +1025,11 @@ function configureWebContents(contents: Electron.WebContents): void {
 const stagingTauri = app.commandLine.hasSwitch('stage-tauri-migration')
 const capturingSource =
   __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ && app.commandLine.hasSwitch('capture-electron-profile')
+const automaticUpgrade = __TAVERN_BORN_LINUX_APPIMAGE_SHA256__
 const captureProfile = capturingSource ? preparePackagedSourceCapture() : undefined
-if (__TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ && !captureProfile) {
+if (automaticUpgrade && !capturingSource) {
+  void startLinuxAppImageUpgrade(automaticUpgrade)
+} else if (__TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ && !captureProfile) {
   app.exit(1)
 } else if (app.requestSingleInstanceLock()) {
   // Vite's immutable optimized chunks can outlive their renderer imports in Electron's disk cache.
@@ -1012,7 +1066,7 @@ if (__TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ && !captureProfile) {
   })
   app.on('window-all-closed', async () => {
     // The standalone bridge owns its exit code and flushes its result after closing its window.
-    if (stagingTauri || capturingSource) return
+    if (stagingTauri || capturingSource || automaticUpgrade) return
     if (process.platform === 'darwin' || updateRestart) return
 
     desktopState = 'closing'

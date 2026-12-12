@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict'
+import { execFile, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { once } from 'node:events'
+import { access, constants, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
+import { chromium, expect } from '@playwright/test'
+
+const [legacyPath, legacyLauncher, upgradePath, imagePath, ...extra] = process.argv.slice(2)
+const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
+assert(process.platform === 'linux' && GITHUB_ACTIONS === 'true')
+assert(RUNNER_ENVIRONMENT === 'github-hosted' && RUNNER_TEMP && !extra.length)
+assert(legacyPath && legacyLauncher && upgradePath && imagePath)
+const legacy = await realpath(legacyPath)
+const upgrade = await realpath(upgradePath)
+const image = await realpath(imagePath)
+const scratch = await realpath(RUNNER_TEMP)
+const home = await mkdtemp(join(scratch, 'tavern-born-appimage-upgrade-'))
+const env = {
+  ...process.env,
+  APPIMAGE_EXTRACT_AND_RUN: '1',
+  GDK_BACKEND: 'x11',
+  HOME: home,
+  XDG_CONFIG_HOME: join(home, 'config'),
+  XDG_DATA_HOME: join(home, 'data'),
+  XDG_CACHE_HOME: join(home, 'cache'),
+  TMPDIR: home,
+}
+const installed = join(env.XDG_DATA_HOME, 'tavern-born', 'Tavern-Born.AppImage')
+const exec = promisify(execFile)
+const name = 'Released AppImage Upgrade Hero'
+const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
+
+function start(executable, args, childEnv, timeout) {
+  const child = spawn(executable, args, { env: childEnv, stdio: 'inherit', detached: true })
+  function stop() {
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
+    try {
+      process.kill(-child.pid, 'SIGKILL')
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error
+    }
+  }
+  const timer = setTimeout(stop, timeout)
+  const closed = once(child, 'close').finally(() => clearTimeout(timer))
+  return { closed, stop }
+}
+
+async function waitFor(read, message, pending = () => true) {
+  const deadline = Date.now() + 45_000
+  while (pending() && Date.now() < deadline) {
+    const result = await read()
+    if (result) return result
+    await delay(100)
+  }
+  throw new Error(message)
+}
+
+async function createReleasedSave() {
+  const old = start(
+    resolve(legacyLauncher),
+    ['--remote-debugging-port=0'],
+    { ...env, APPIMAGE: legacy },
+    90_000,
+  )
+  let browser
+  let running = true
+  try {
+    void old.closed.then(
+      () => {
+        running = false
+      },
+      () => {
+        running = false
+      },
+    )
+    const { port, sourceProfile } = await waitFor(
+      async () => {
+        const candidates = []
+        for (const name of ['tavern-born', 'Tavern-Born']) {
+          const sourceProfile = join(env.XDG_CONFIG_HOME, name)
+          const report = await readFile(join(sourceProfile, 'DevToolsActivePort'), 'utf8').catch(
+            (error) => {
+              if (error.code !== 'ENOENT') throw error
+              return ''
+            },
+          )
+          const [line] = report.split('\n')
+          if (/^\d+$/.test(line)) candidates.push({ port: Number(line), sourceProfile })
+        }
+        assert(candidates.length < 2, 'The released package created conflicting profiles.')
+        return candidates[0]
+      },
+      'The released package did not load its standard profile.',
+      () => running,
+    )
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 30_000 })
+    const context = browser.contexts()[0]
+    const page = context.pages()[0] ?? (await context.waitForEvent('page', { timeout: 30_000 }))
+    await page.getByRole('button', { name: 'Get started', exact: true }).click({ timeout: 30_000 })
+    const fixture = JSON.parse(
+      await readFile(new URL('../../tests/fixtures/equipment-e2e.tbc', import.meta.url), 'utf8'),
+    )
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser', { timeout: 30_000 }),
+      page.getByRole('button', { name: 'Import' }).first().click({ timeout: 30_000 }),
+    ])
+    await chooser.setFiles({
+      name: 'upgrade.tbc',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({ ...fixture, name, background: 'Acolyte', equipment: [] }),
+      ),
+    })
+    await expect(page.getByRole('heading', { level: 3, name, exact: true })).toBeVisible({
+      timeout: 30_000,
+    })
+    const devtools = await browser.newBrowserCDPSession()
+    void devtools.send('Browser.close').catch(() => undefined)
+    assert.deepEqual(await old.closed, [0, null])
+    return sourceProfile
+  } finally {
+    old.stop()
+    await old.closed.catch(() => undefined)
+    await browser?.close().catch(() => undefined)
+  }
+}
+
+function findInstalledWindow() {
+  return waitFor(async () => {
+    const report = await exec('xdotool', [
+      'search',
+      '--onlyvisible',
+      '--name',
+      '^Tavern Born$',
+    ]).catch((error) => {
+      if (error.code !== 1) throw error
+      return null
+    })
+    for (const window of report?.stdout.trim().split('\n') ?? []) {
+      if (!/^\d+$/.test(window)) continue
+      const { stdout } = await exec('xdotool', ['getwindowpid', window])
+      const pid = Number(stdout.trim())
+      assert(Number.isInteger(pid) && pid > 1)
+      const variables = (await readFile(`/proc/${pid}/environ`, 'utf8')).split('\0')
+      if (
+        variables.includes(`APPIMAGE=${installed}`) &&
+        variables.includes(`XDG_DATA_HOME=${env.XDG_DATA_HOME}`)
+      )
+        return pid
+    }
+    return null
+  }, 'The verified installed AppImage did not open its normal window.')
+}
+
+let installedPid
+try {
+  await Promise.all(
+    [env.XDG_CONFIG_HOME, env.XDG_DATA_HOME, env.XDG_CACHE_HOME].map((path) =>
+      mkdir(path, { mode: 0o700 }),
+    ),
+  )
+  const original = hash(await readFile(legacy))
+  const sourceProfile = await createReleasedSave()
+  const launcher = start(upgrade, [], env, 300_000)
+  try {
+    assert.deepEqual(await launcher.closed, [0, null])
+  } finally {
+    launcher.stop()
+  }
+  installedPid = await findInstalledWindow()
+  await access(installed, constants.X_OK)
+  assert.equal(hash(await readFile(installed)), hash(await readFile(image)))
+  assert.equal(hash(await readFile(legacy)), original)
+  const backup = JSON.parse(
+    await readFile(join(sourceProfile, 'tauri-migration', 'library-backup.json'), 'utf8'),
+  )
+  assert.deepEqual(
+    backup.payload.characters.map((character) => character.name),
+    [name],
+  )
+  console.log(
+    'The released Electron AppImage created a save, and the upgrade backed it up, verified it, and opened the installed native app.',
+  )
+} finally {
+  if (installedPid) {
+    try {
+      process.kill(installedPid, 'SIGTERM')
+    } catch (error) {
+      if (error.code !== 'ESRCH') console.warn('Could not stop the verified test window.', error)
+    }
+  }
+  const owned = await realpath(home)
+  assert.equal(dirname(owned), scratch)
+  await rm(owned, { recursive: true, force: true })
+}

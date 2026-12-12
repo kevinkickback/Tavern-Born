@@ -55,6 +55,8 @@ pub struct ProfileHandoff {
     handoff: Mutex<Handoff>,
     #[cfg(target_os = "linux")]
     appimage_sha256: Option<String>,
+    #[cfg(target_os = "linux")]
+    source_control: Option<std::os::fd::OwnedFd>,
     #[cfg(windows)]
     browser_pid: std::sync::atomic::AtomicU32,
     #[cfg(windows)]
@@ -129,6 +131,23 @@ impl ProfileHandoff {
             });
         let requested = request.next();
         let mode = requested.unwrap_or(HandoffMode::Open);
+        #[cfg(target_os = "linux")]
+        let source_control = if std::env::args_os()
+            .skip(1)
+            .any(|arg| arg == crate::linux_appimage_cutover::RETAIN_SOURCE_FLAG)
+        {
+            let control = if mode.terminal() {
+                crate::linux_appimage_cutover::retain_source_control()
+            } else {
+                Err("Retaining the Electron source requires a terminal transfer mode.")
+            };
+            match control {
+                Ok(control) => Some(control),
+                Err(error) => return Self::new(mode, Handoff::Failed(error)),
+            }
+        } else {
+            None
+        };
         let handoff = if request.next().is_some() {
             Handoff::Failed("Pass only one character transfer mode.")
         } else if requested.is_none() {
@@ -149,13 +168,18 @@ impl ProfileHandoff {
                 return match crate::linux_appimage_cutover::read_request(&request) {
                     Ok((bytes, sha256)) => Self {
                         appimage_sha256: Some(sha256),
+                        source_control,
                         ..Self::new(mode, Handoff::Unread(bytes))
                     },
                     Err(error) => Self::new(mode, Handoff::Failed(error)),
                 };
             }
         }
-        Self::new(mode, handoff)
+        Self {
+            #[cfg(target_os = "linux")]
+            source_control,
+            ..Self::new(mode, handoff)
+        }
     }
 
     fn new(mode: HandoffMode, handoff: Handoff) -> Self {
@@ -164,6 +188,8 @@ impl ProfileHandoff {
             handoff: Mutex::new(handoff),
             #[cfg(target_os = "linux")]
             appimage_sha256: None,
+            #[cfg(target_os = "linux")]
+            source_control: None,
             #[cfg(windows)]
             browser_pid: std::sync::atomic::AtomicU32::new(0),
             #[cfg(windows)]
@@ -330,6 +356,10 @@ pub async fn read_profile_handoff(
     if window.label() != "main" {
         return Err("The character transfer is restricted to the main window.");
     }
+    #[cfg(target_os = "linux")]
+    if let Some(control) = &state.source_control {
+        crate::linux_appimage_cutover::require_held_source(control)?;
+    }
     #[cfg(windows)]
     {
         let cutover = crate::windows_destination::is_cutover(window.app_handle());
@@ -393,6 +423,10 @@ pub fn finish_profile_handoff(
 ) -> Result<(), &'static str> {
     if window.label() != "main" {
         return Err("The character transfer is restricted to the main window.");
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(control) = &state.source_control {
+        crate::linux_appimage_cutover::require_held_source(control)?;
     }
     let mut handoff = state
         .handoff

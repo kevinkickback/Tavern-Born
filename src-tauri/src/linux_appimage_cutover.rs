@@ -11,6 +11,7 @@ use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 use std::{
     io::{self, Read, Write},
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
     path::{Path, PathBuf},
 };
 use tauri::{
@@ -20,6 +21,40 @@ use tauri::{
 
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
 const IMAGE: &str = "Tavern-Born.AppImage";
+
+pub(crate) const RETAIN_SOURCE_FLAG: &str = "--retain-electron-source-fd";
+
+pub(crate) fn retain_source_control() -> Result<OwnedFd, &'static str> {
+    // The package controller gives the receiver the write end held by the
+    // real Electron profile lock owner. The direct process owns it through exit.
+    const FD: libc::c_int = 3;
+    let error = "The Electron source lock is no longer available.";
+    let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
+    if unsafe { libc::fstat(FD, metadata.as_mut_ptr()) } != 0 {
+        return Err(error);
+    }
+    let file_type = unsafe { metadata.assume_init() }.st_mode & libc::S_IFMT;
+    if !matches!(file_type, libc::S_IFSOCK | libc::S_IFIFO)
+        || unsafe { libc::fcntl(FD, libc::F_SETFD, libc::FD_CLOEXEC) } != 0
+    {
+        return Err(error);
+    }
+    let control = unsafe { OwnedFd::from_raw_fd(FD) };
+    require_held_source(&control)?;
+    Ok(control)
+}
+
+pub(crate) fn require_held_source(control: &OwnedFd) -> Result<(), &'static str> {
+    let mut poll = libc::pollfd {
+        fd: control.as_raw_fd(),
+        events: 0,
+        revents: 0,
+    };
+    if unsafe { libc::poll(&mut poll, 1, 0) } != 0 {
+        return Err("The Electron source lock is no longer available.");
+    }
+    Ok(())
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

@@ -48,6 +48,22 @@ export function bindLegacySourceProfile(
   return { path, uid, device: stat.dev, inode: stat.ino, storage }
 }
 
+export function findLinuxLegacySourceProfile(appData: string) {
+  const candidates = PROFILE_NAMES.filter((name) => {
+    try {
+      lstatSync(join(appData, name))
+      return true
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+      throw error
+    }
+  })
+  if (candidates.length !== 1) {
+    throw new Error('Tavern Born could not identify a single existing Electron profile.')
+  }
+  return bindLegacySourceProfile(appData, candidates[0])
+}
+
 export function recheckLegacySourceProfile(source: LegacySourceProfile) {
   const current = requireOwnedLegacyDirectory(source.path, source.uid)
   if (current.ino !== source.inode || current.dev !== source.device) {

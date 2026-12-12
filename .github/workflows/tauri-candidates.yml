@@ -10,6 +10,7 @@ on:
       - config/vite.tauri.ts
       - electron/main.ts
       - electron/legacySourceProfile.ts
+      - electron/linuxAppImageReceiver.ts
       - electron/profileHandoffPreview.ts
       - electron/profileHandoffSnapshot.js
       - package.json
@@ -19,6 +20,7 @@ on:
       - scripts/run-tauri.mjs
       - scripts/ci/smoke-tauri-receiver.mjs
       - scripts/ci/smoke-electron-source-bridge.mjs
+      - scripts/ci/smoke-appimage-upgrade.mjs
       - scripts/package-windows-bridge.mjs
       - src-tauri/**
       - src/tauri-main.ts
@@ -66,7 +68,7 @@ jobs:
         name: Install the WebKitGTK and packaging libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 xvfb xauth dbus
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 xvfb xauth xdotool dbus
       - name: Install the Rust target
         run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --target ${{ matrix.target }}
       - run: npm ci
@@ -177,6 +179,26 @@ jobs:
           receiver_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-transfer.XXXXXX")"
           dpkg-deb --extract "${debs[0]}" "$receiver_root"
           xvfb-run -a dbus-run-session -- node scripts/ci/smoke-electron-source-bridge.mjs "${helpers[0]}" "$receiver_root/usr/bin/tavern-born"
+      - if: runner.os == 'Linux'
+        name: Upgrade a save from the publicly released Electron AppImage
+        shell: bash
+        run: |
+          shopt -s nullglob
+          images=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage)
+          test "${#images[@]}" -eq 1
+          npm run package:electron-appimage-upgrade -- "${images[0]}"
+          upgrades=(.tmp/appimage-upgrade-*/package/Tavern-Born-Electron-Upgrade-*.AppImage)
+          test "${#upgrades[@]}" -eq 1
+          old_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-released.XXXXXX")"
+          old_image="$old_root/Tavern-Born-1.1.0.AppImage"
+          curl --proto '=https' --fail --location --retry 3 --max-time 120 \
+            'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.1.0/Tavern-Born-1.1.0.AppImage' \
+            --output "$old_image"
+          printf '%s  %s\n' c19dfa3fd0150a6e8131ca1680763ff239adc1b2306e3d75db6f9c75b4c263f2 "$old_image" | sha256sum --check
+          chmod +x "$old_image"
+          (cd "$old_root" && "$old_image" --appimage-extract >/dev/null)
+          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-appimage-upgrade.mjs \
+            "$old_image" "$old_root/squashfs-root/AppRun" "${upgrades[0]}" "${images[0]}"
       - name: Retain packages for CI review
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -187,6 +209,7 @@ jobs:
             src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
             src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
             .tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip
+            .tmp/appimage-upgrade-*/package/Tavern-Born-Electron-Upgrade-*.AppImage
           retention-days: 7
           if-no-files-found: error
           include-hidden-files: true

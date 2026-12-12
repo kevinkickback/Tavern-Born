@@ -1,0 +1,205 @@
+import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { constants } from 'node:fs'
+import { lstat, open, realpath } from 'node:fs/promises'
+import { dirname } from 'node:path'
+
+const APPIMAGE_ENV = ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD']
+const RECEIPT_TIMEOUT_MS = 120_000
+const MAX_RECEIPT_BYTES = 512
+const MAX_IMAGE_BYTES = 256 * 1024 * 1024
+const MAX_SOURCE_REPORT_BYTES = 32 * 1024
+const RELEASE_SOURCE = 'TAVERN_BORN_RELEASE_SOURCE_V1\n'
+
+function terminateGroup(child: ChildProcess) {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
+  try {
+    process.kill(-child.pid, 'SIGKILL')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') child.kill('SIGKILL')
+  }
+}
+
+export function transferHash(bytes: Buffer) {
+  return createHash('sha256').update(bytes).digest('hex')
+}
+
+export async function verifyLinuxAppImage(path: string, sha256: string) {
+  const initial = await lstat(path)
+  if (!initial.isFile() || (initial.mode & 0o111) === 0 || initial.size > MAX_IMAGE_BYTES) {
+    throw new Error('The update package is missing or invalid.')
+  }
+  const resolved = await realpath(path)
+  const hash = createHash('sha256')
+  const file = await open(
+    resolved,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  )
+  try {
+    const actual = await file.stat()
+    if (!actual.isFile() || actual.dev !== initial.dev || actual.ino !== initial.ino) {
+      throw new Error('The verified update package changed.')
+    }
+    for await (const chunk of file.createReadStream({ autoClose: false, end: MAX_IMAGE_BYTES })) {
+      hash.update(chunk)
+    }
+  } finally {
+    await file.close()
+  }
+  const current = await lstat(path)
+  if (current.dev !== initial.dev || current.ino !== initial.ino || hash.digest('hex') !== sha256) {
+    throw new Error('The update package no longer matches the verified AppImage.')
+  }
+  return resolved
+}
+
+export async function holdLinuxAppImageSource(executable: string, profile: string) {
+  const child = spawn(
+    executable,
+    ['--capture-electron-profile', `--legacy-profile-name=${profile}`],
+    {
+      detached: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
+  )
+  child.stderr.pipe(process.stderr, { end: false })
+  const closed = new Promise<number | null>((resolve) => {
+    child.once('error', () => resolve(null))
+    child.once('close', resolve)
+  })
+  child.stdin.on('error', () => undefined)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let output = Buffer.alloc(0)
+  const report = new Promise<string>((resolve, reject) => {
+    child.stdout.once('error', reject)
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (output.length + chunk.length > MAX_SOURCE_REPORT_BYTES) {
+        reject(new Error('The Electron source report exceeded its size limit.'))
+      } else {
+        output = Buffer.concat([output, chunk])
+        if (output.includes(10)) resolve(output.toString('utf8'))
+      }
+    })
+    timer = setTimeout(
+      () => reject(new Error('The Electron source could not be read in time.')),
+      RECEIPT_TIMEOUT_MS,
+    )
+  })
+  function requireRunning() {
+    if (child.exitCode !== null || child.signalCode !== null || child.stdin.destroyed) {
+      throw new Error('The Electron source closed before the transfer finished.')
+    }
+  }
+  try {
+    const bytes = await Promise.race([
+      report,
+      closed.then(() => {
+        throw new Error('Close any running Tavern Born before updating.')
+      }),
+    ])
+    requireRunning()
+    return {
+      bytes,
+      control: child.stdin,
+      requireRunning,
+      async release() {
+        child.stdin.end(RELEASE_SOURCE)
+        if ((await closed) !== 0) throw new Error('The Electron source did not close cleanly.')
+      },
+      async abort() {
+        child.stdin.end()
+        await closed
+      },
+    }
+  } catch (error) {
+    terminateGroup(child)
+    await closed
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function receiverOptions(executable: string) {
+  const env = { ...process.env }
+  const appDir = env.APPDIR
+  if (appDir) {
+    for (const key of ['PATH', 'LD_LIBRARY_PATH', 'GSETTINGS_SCHEMA_DIR', 'XDG_DATA_DIRS']) {
+      const host = env[key]
+        ?.split(':')
+        .filter((part) => part !== appDir && !part.startsWith(`${appDir}/`))
+      if (host?.some(Boolean)) env[key] = host.join(':')
+      else delete env[key]
+    }
+  }
+  for (const name of APPIMAGE_ENV) delete env[name]
+  return { cwd: dirname(executable), env, detached: true }
+}
+
+export function runLinuxAppImageReceiver(
+  executable: string,
+  mode:
+    | '--probe-electron-profile'
+    | '--stage-electron-profile'
+    | '--publish-electron-appimage'
+    | '--promote-electron-profile',
+  bytes: Buffer,
+  sourceControl: ChildProcessWithoutNullStreams['stdin'],
+) {
+  return new Promise<string>((resolve, reject) => {
+    // Keep the source alive through the terminal transaction even if this launcher is killed.
+    const child = spawn(executable, [mode, '--retain-electron-source-fd'], {
+      ...receiverOptions(executable),
+      stdio: ['pipe', 'pipe', 'pipe', sourceControl],
+    })
+    const { stdin, stdout, stderr } = child
+    if (!stdin || !stdout || !stderr) {
+      child.on('error', () => undefined)
+      terminateGroup(child)
+      reject(new Error('The upgrade could not open its transfer streams.'))
+      return
+    }
+    const header = Buffer.alloc(4)
+    header.writeUInt32BE(bytes.length)
+    let receipt = Buffer.alloc(0)
+    let failure: Error | undefined
+    function stop(error: Error) {
+      if (failure) return
+      failure = error
+      terminateGroup(child)
+    }
+    const timer = setTimeout(
+      () => stop(new Error('Tavern Born did not finish verifying the transfer in time.')),
+      RECEIPT_TIMEOUT_MS,
+    )
+    child.once('error', stop)
+    stdin.once('error', stop)
+    stdout.once('error', stop)
+    stdout.on('data', (chunk: Buffer) => {
+      if (failure) return
+      if (receipt.length + chunk.length > MAX_RECEIPT_BYTES) {
+        stop(new Error('Tavern Born returned an invalid transfer receipt.'))
+      } else {
+        receipt = Buffer.concat([receipt, chunk])
+      }
+    })
+    stderr.resume()
+    child.once('close', (code, signal) => {
+      clearTimeout(timer)
+      if (failure) reject(failure)
+      else if (code !== 0 || signal) reject(new Error('Tavern Born could not verify the transfer.'))
+      else resolve(receipt.toString('utf8'))
+    })
+    stdin.write(header)
+    stdin.end(bytes)
+  })
+}
+
+export async function launchInstalledAppImage(executable: string) {
+  const child = spawn(executable, [], { ...receiverOptions(executable), stdio: 'ignore' })
+  await new Promise<void>((resolve, reject) => {
+    child.once('error', reject)
+    child.once('spawn', resolve)
+  })
+  child.unref()
+}
