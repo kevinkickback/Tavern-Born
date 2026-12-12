@@ -126,13 +126,16 @@ async function startTauri() {
         })
         return
       } else if (mode === 'publish') {
-        const { id, revision } = await library.verifyDesktopLibraryHandoff(bytes, true)
+        const { id, revision } = await library.verifyDesktopLibraryHandoff(bytes, {
+          requireDigest: true,
+        })
         await invoke('finish_profile_handoff', { transferId: id, revision })
         return
       } else {
         const finish = {
           stage: library.stageDesktopLibraryHandoff,
-          verify: library.verifyDesktopLibraryHandoff,
+          verify: (bytes: ArrayBuffer) =>
+            library.verifyDesktopLibraryHandoff(bytes, { allowCommitted: true }),
           promote: library.promoteDesktopLibraryHandoff,
         }
         if (mode !== 'stage' && mode !== 'verify' && mode !== 'promote') {

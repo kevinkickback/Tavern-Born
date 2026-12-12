@@ -7,8 +7,9 @@ use windows_sys::Win32::{
     Security::{
         Authorization::{GetSecurityInfo, SE_FILE_OBJECT},
         EqualSid, GetAce, GetTokenInformation, IsWellKnownSid, TokenUser,
-        WinBuiltinAdministratorsSid, WinLocalSystemSid, ACCESS_ALLOWED_ACE, ACE_HEADER,
-        DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE, OWNER_SECURITY_INFORMATION, PSID, TOKEN_USER,
+        WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
+        ACCESS_ALLOWED_ACE, ACE_HEADER, DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE,
+        OWNER_SECURITY_INFORMATION, PSID, TOKEN_USER,
     },
     Storage::FileSystem::{
         DELETE, FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_DELETE_CHILD, FILE_WRITE_ATTRIBUTES,
@@ -99,7 +100,14 @@ pub(super) fn require_private(directory: &Dir) -> io::Result<()> {
             ACCESS_ALLOWED_ACE_TYPE => {
                 let access = unsafe { &*raw.cast::<ACCESS_ALLOWED_ACE>() };
                 let trustee = std::ptr::from_ref(&access.SidStart).cast_mut().cast();
-                if access.Mask & MUTATING_ACCESS != 0 && !trusted_sid(trustee, user) {
+                let owner_rights = unsafe {
+                    EqualSid(owner, user) != 0
+                        && IsWellKnownSid(trustee, WinCreatorOwnerRightsSid) != 0
+                };
+                if access.Mask & MUTATING_ACCESS != 0
+                    && !trusted_sid(trustee, user)
+                    && !owner_rights
+                {
                     return Err(invalid());
                 }
             }

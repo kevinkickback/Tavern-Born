@@ -5,6 +5,7 @@ use crate::{
         ShellApartment,
     },
 };
+use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsStr,
@@ -42,6 +43,7 @@ const TAURI_UNINSTALL_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Tavern-Born";
 const TAURI_EXECUTABLE: &str = "Tavern-Born.exe";
 const TAURI_UNINSTALLER: &str = "uninstall.exe";
+const TAURI_CUTOVER_DIRECTORY: &str = "Tavern-Born-Tauri";
 const MAX_PATH_UNITS: usize = 32_768;
 
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -131,6 +133,66 @@ pub(crate) fn registered_source() -> Option<RegisteredSetup> {
 }
 
 pub(crate) fn require_installed_receiver(setup: &RegisteredSetup, version: &str) -> io::Result<()> {
+    let running = std::env::current_exe()?;
+    let destination = replacement_location(setup)?;
+    let running = dunce::canonicalize(running)?;
+    let expected = dunce::canonicalize(destination.join(TAURI_EXECUTABLE));
+    let directory = if expected.is_ok_and(|expected| running == expected) {
+        &destination
+    } else {
+        &setup.install_directory
+    };
+    let register = tauri_registration(setup)?.ok_or_else(invalid)?;
+    verify_receiver_install(&register, directory, version, &running)
+}
+
+fn replacement_location(setup: &RegisteredSetup) -> io::Result<PathBuf> {
+    let parent = setup.install_directory.parent().ok_or_else(invalid)?;
+    if setup
+        .install_directory
+        .file_name()
+        .is_none_or(|name| name.eq_ignore_ascii_case(OsStr::new(TAURI_CUTOVER_DIRECTORY)))
+    {
+        return Err(invalid());
+    }
+    Ok(parent.join(TAURI_CUTOVER_DIRECTORY))
+}
+
+/// Keep the working Electron installation in place while Setup prepares its replacement.
+pub(crate) fn plan_replacement(
+    setup: &RegisteredSetup,
+    version: &str,
+) -> io::Result<(PathBuf, bool)> {
+    let target = replacement_location(setup)?;
+    let parent = open_local_dir(target.parent().ok_or_else(invalid)?)?;
+    check_replacement(&parent, target, tauri_registration(setup)?, version)
+}
+
+fn check_replacement(
+    parent: &Dir,
+    target: PathBuf,
+    registered: Option<RegistryKey>,
+    version: &str,
+) -> io::Result<(PathBuf, bool)> {
+    match (metadata(parent, TAURI_CUTOVER_DIRECTORY)?, registered) {
+        (_, None) => Ok((target, false)),
+        (Some(_), Some(registration)) => {
+            if !check_receiver_registration(&registration, &target, version)? {
+                return Ok((target, false));
+            }
+            verify_receiver_install(
+                &registration,
+                &target,
+                version,
+                &target.join(TAURI_EXECUTABLE),
+            )?;
+            Ok((target, true))
+        }
+        (None, Some(_)) => Err(invalid()),
+    }
+}
+
+fn tauri_registration(setup: &RegisteredSetup) -> io::Result<Option<RegistryKey>> {
     let (selected, other) = match setup.scope {
         Scope::CurrentUser => (HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE),
         Scope::AllUsers => (HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER),
@@ -138,13 +200,7 @@ pub(crate) fn require_installed_receiver(setup: &RegisteredSetup, version: &str)
     if RegistryKey::read(other, TAURI_UNINSTALL_KEY)?.is_some() {
         return Err(invalid());
     }
-    let register = RegistryKey::read(selected, TAURI_UNINSTALL_KEY)?.ok_or_else(invalid)?;
-    verify_receiver_install(
-        &register,
-        &setup.install_directory,
-        version,
-        &std::env::current_exe()?,
-    )
+    RegistryKey::read(selected, TAURI_UNINSTALL_KEY)
 }
 
 fn verify_receiver_install(
@@ -155,11 +211,7 @@ fn verify_receiver_install(
 ) -> io::Result<()> {
     let dir = open_local_dir(directory)?;
     let expected = directory.join(TAURI_EXECUTABLE);
-    if register.string("MainBinaryName")? != TAURI_EXECUTABLE
-        || register.string("DisplayVersion")? != version
-        || register.string("InstallLocation")? != format!("\"{}\"", directory.display())
-        || register.string("UninstallString")?
-            != format!("\"{}\"", directory.join(TAURI_UNINSTALLER).display())
+    if !check_receiver_registration(register, directory, version)?
         || !metadata(&dir, TAURI_EXECUTABLE)?.is_some_and(|file| file.is_file())
         || !metadata(&dir, TAURI_UNINSTALLER)?.is_some_and(|file| file.is_file())
         || dunce::canonicalize(running)? != dunce::canonicalize(expected)?
@@ -167,6 +219,31 @@ fn verify_receiver_install(
         return Err(invalid());
     }
     Ok(())
+}
+
+fn check_receiver_registration(
+    register: &RegistryKey,
+    directory: &Path,
+    version: &str,
+) -> io::Result<bool> {
+    let fields = [
+        ("MainBinaryName", TAURI_EXECUTABLE.to_owned()),
+        ("DisplayVersion", version.to_owned()),
+        ("InstallLocation", format!("\"{}\"", directory.display())),
+        (
+            "UninstallString",
+            format!("\"{}\"", directory.join(TAURI_UNINSTALLER).display()),
+        ),
+    ];
+    let mut complete = true;
+    for (name, expected) in fields {
+        match register.optional_string(name)? {
+            Some(actual) if actual == expected => (),
+            Some(_) => return Err(invalid()),
+            None => complete = false,
+        }
+    }
+    Ok(complete)
 }
 
 fn resolve(
@@ -223,6 +300,10 @@ impl RegistryKey {
     }
 
     fn string(&self, name: &str) -> io::Result<String> {
+        self.optional_string(name)?.ok_or_else(invalid)
+    }
+
+    fn optional_string(&self, name: &str) -> io::Result<Option<String>> {
         let mut value = vec![0u16; MAX_PATH_UNITS];
         let mut bytes = (value.len() * size_of_val(&value[0])) as u32;
         let error = unsafe {
@@ -236,6 +317,9 @@ impl RegistryKey {
                 &mut bytes,
             )
         };
+        if error == ERROR_FILE_NOT_FOUND {
+            return Ok(None);
+        }
         if error != ERROR_SUCCESS {
             return Err(io::Error::from_raw_os_error(error as i32));
         }
@@ -246,7 +330,7 @@ impl RegistryKey {
         if bytes % 2 != 0 || decoded.is_empty() || decoded.contains(&0) {
             return Err(invalid());
         }
-        String::from_utf16(decoded).map_err(|_| invalid())
+        String::from_utf16(decoded).map(Some).map_err(|_| invalid())
     }
 }
 

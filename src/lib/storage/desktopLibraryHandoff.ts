@@ -21,6 +21,7 @@ import {
 import {
   type AdmittedPlayerState,
   applyPendingLocalPreferences,
+  matchesCommittedTransfer,
   matchesStagedLibrary,
   promoteStagedLibrary,
   readExistingDesktopLibraryTransferState,
@@ -225,10 +226,17 @@ async function readColdVerification(bytes: ArrayBuffer, requireDigest = false) {
   return { ...expected, revision: request.revision }
 }
 
-export async function verifyDesktopLibraryHandoff(bytes: ArrayBuffer, requireDigest = false) {
+export async function verifyDesktopLibraryHandoff(
+  bytes: ArrayBuffer,
+  { requireDigest = false, allowCommitted = false } = {},
+) {
   const expected = await readColdVerification(bytes, requireDigest)
   const saved = await readExistingDesktopLibraryTransferState(expected.playerState)
-  if (!saved || !matchesStagedLibrary(saved, expected)) {
+  if (
+    !saved ||
+    (!matchesStagedLibrary(saved, expected) &&
+      !(allowCommitted && matchesCommittedTransfer(saved, expected)))
+  ) {
     throw new Error('The reopened library does not match the verified transfer.')
   }
   const local = expected.playerState?.[PENDING_LOCAL_PREFERENCES_KEY]
@@ -247,7 +255,9 @@ export async function promoteDesktopLibraryHandoff(bytes: ArrayBuffer) {
 }
 
 export async function probeStagedDesktopLibrary(bytes: ArrayBuffer) {
-  if (bytes.byteLength !== 2 || new TextDecoder().decode(bytes) !== '{}') {
+  const resume = '{"resume":true}'
+  const request = bytes.byteLength <= resume.length ? new TextDecoder().decode(bytes) : ''
+  if (request !== '{}' && request !== resume) {
     throw new Error('The destination probe request is invalid.')
   }
   const saved = await readExistingDesktopLibraryTransferState()
@@ -255,7 +265,12 @@ export async function probeStagedDesktopLibrary(bytes: ArrayBuffer) {
 
   const { revision, receipt, snapshot } = saved
   if (revision === undefined && receipt === undefined && snapshot === undefined) return null
-  if (!isRecord(receipt) || receipt.staged !== true || revision !== receipt.revision || !snapshot) {
+  if (
+    !isRecord(receipt) ||
+    (receipt.staged !== true && !(request === resume && receipt.staged === undefined)) ||
+    revision !== receipt.revision ||
+    !snapshot
+  ) {
     throw new Error('The destination does not have an untouched preliminary transfer.')
   }
   return stagedLibraryReceipt.parse({ id: receipt.id, digest: receipt.digest, revision })

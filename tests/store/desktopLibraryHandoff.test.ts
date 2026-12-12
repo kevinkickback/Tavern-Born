@@ -366,6 +366,40 @@ test('cold verification binds the Setup report to the persisted canonical payloa
   ).resolves.toMatchObject({ revision })
 })
 
+test('resumes an exact committed transfer after a lost Setup acknowledgement', async () => {
+  const bytes = transfer([makeCharacterFixture({ name: 'Setup Resume' })])
+  const staged = await stageDesktopLibraryHandoff(bytes)
+  const receipt = await probeStagedDesktopLibrary(encodeText('{}'))
+  const request = encodeText(
+    JSON.stringify({
+      revision: staged.revision,
+      payload: JSON.parse(new TextDecoder().decode(bytes)),
+      expectedDigest: receipt?.digest,
+    }),
+  )
+  await promoteDesktopLibraryHandoff(request)
+  const recovered = encodeText('{"resume":true}')
+  await expect(probeStagedDesktopLibrary(encodeText('{}'))).rejects.toThrow('untouched')
+  await expect(probeStagedDesktopLibrary(recovered)).resolves.toMatchObject(staged)
+  await expect(verifyDesktopLibraryHandoff(request)).rejects.toThrow('does not match')
+  await expect(verifyDesktopLibraryHandoff(request, { allowCommitted: true })).resolves.toEqual(
+    staged,
+  )
+  await expect(promoteDesktopLibraryHandoff(request)).resolves.toEqual(staged)
+
+  const { snapshot, revision } = await characterLibraryStorage.read()
+  if (!snapshot || !revision) throw new Error('Expected the migrated character library.')
+  snapshot.state.characters[0].name = 'Edited after Setup'
+  await characterLibraryStorage.write(revision, snapshot)
+  await expect(probeStagedDesktopLibrary(recovered)).rejects.toThrow('untouched')
+  await expect(verifyDesktopLibraryHandoff(request, { allowCommitted: true })).rejects.toThrow(
+    'does not match',
+  )
+  expect((await characterLibraryStorage.read()).snapshot?.state.characters[0].name).toBe(
+    'Edited after Setup',
+  )
+})
+
 test('stages and replaces owned preferences and portraits with the same library', async () => {
   const characters = [makeCharacterFixture()]
   const before = profileTransfer(

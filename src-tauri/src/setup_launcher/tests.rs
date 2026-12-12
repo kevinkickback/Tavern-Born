@@ -141,6 +141,29 @@ fn pins_the_manifest_bound_inner_installer_until_preflight_finishes() {
 }
 
 #[test]
+fn reopens_only_its_own_reservation_and_preserves_unrelated_files() {
+    let layout = BridgeLayout::new();
+    let target = layout.0.join("replacement");
+    let owner = b"verified replacement identity";
+    assert!(reservation::reopen(&target, owner).is_err());
+    let reservation = reservation::reserve(&target, owner).unwrap();
+    drop(reservation);
+    fs::write(target.join(EXECUTABLE), b"partial application data").unwrap();
+    assert!(reservation::reopen(&target, owner).is_ok());
+    assert!(reservation::reopen(&target, b"a different update").is_err());
+    assert!(reservation::reserve(&target, owner).is_ok());
+    assert!(reservation::reserve(&target, b"a different update").is_err());
+    let unrelated = target.join("unrelated.txt");
+    fs::write(&unrelated, b"keep").unwrap();
+    assert!(reservation::reserve(&target, owner).is_err());
+    assert_eq!(fs::read(&unrelated).unwrap(), b"keep");
+    fs::remove_file(unrelated).unwrap();
+    fs::remove_file(target.join(EXECUTABLE)).unwrap();
+    fs::remove_file(target.join(reservation::MARKER)).unwrap();
+    fs::remove_dir(target).unwrap();
+}
+
+#[test]
 fn accepts_only_one_exact_verification_receipt_with_a_browser_pid() {
     let prefix = "TAVERN_BORN_HANDOFF_V2 id digest revision ";
     assert_eq!(
@@ -175,16 +198,30 @@ fn reads_a_complete_report_while_the_sender_keeps_its_pipe_open() {
 #[test]
 fn job_supervisor_ends_descendants_when_the_supervisor_exits() {
     const MODE: &str = "TB_TEST_SETUP_JOB_MODE";
+    const INVOCATION_RESULT: &str = "TB_TEST_SETUP_ACTIVATION_RESULT";
     const TEST: &str =
         "setup_launcher::tests::job_supervisor_ends_descendants_when_the_supervisor_exits";
     let this = std::env::current_exe().unwrap();
     match std::env::var(MODE).as_deref() {
         Ok("worker") => thread::sleep(Duration::from_secs(30)),
+        Ok("activated") => {
+            thread::sleep(Duration::from_millis(300));
+            fs::write(std::env::var_os(INVOCATION_RESULT).unwrap(), b"still open").unwrap();
+        }
         Ok("supervisor") => {
-            own_child_processes().unwrap();
-            let child = Command::new(this)
+            own_child_processes(true).unwrap();
+            let child = Command::new(&this)
                 .args(["--exact", TEST])
                 .env(MODE, "worker")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            Command::new(&this)
+                .args(["--exact", TEST])
+                .env(MODE, "activated")
+                .creation_flags(CREATE_BREAKAWAY_FROM_JOB)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -196,9 +233,12 @@ fn job_supervisor_ends_descendants_when_the_supervisor_exits() {
             std::process::exit(0);
         }
         _ => {
+            let layout = BridgeLayout::new();
+            let result = layout.0.join("activation.txt");
             let output = Command::new(this)
                 .args(["--exact", TEST, "--nocapture"])
                 .env(MODE, "supervisor")
+                .env(INVOCATION_RESULT, &result)
                 .output()
                 .unwrap();
             assert!(
@@ -214,6 +254,12 @@ fn job_supervisor_ends_descendants_when_the_supervisor_exits() {
                 .parse::<u32>()
                 .unwrap();
             wait_for_browser_exit(pid).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !result.exists() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(50));
+            }
+            assert_eq!(fs::read(&result).unwrap(), b"still open");
+            fs::remove_file(result).unwrap();
         }
     }
 }

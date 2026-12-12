@@ -24,6 +24,7 @@ function run(file, args, env = process.env) {
 
 const runTauri = (...args) => run(process.execPath, [tauri, ...args])
 const [flavor, ...extraArgs] = process.argv.slice(2)
+const windowsFlavor = ['--zip', '--current-user-setup'].includes(flavor)
 const targets = {
   'win32-x64': 'x86_64-pc-windows-msvc',
   'darwin-arm64': 'aarch64-apple-darwin',
@@ -32,10 +33,10 @@ const targets = {
 const triple = targets[`${process.platform}-${process.arch}`]
 if (
   extraArgs.length ||
-  (flavor !== undefined && (flavor !== '--zip' || process.platform !== 'win32')) ||
+  (flavor !== undefined && (!windowsFlavor || process.platform !== 'win32')) ||
   !triple
 ) {
-  throw new Error('Use a native Windows x64, macOS arm64 or Linux x64 host. ZIP is Windows only.')
+  throw new Error('Use a native Windows x64, macOS arm64 or Linux x64 host for this package.')
 }
 
 // Run candidate builds sequentially in a checkout. They share Vite's output.
@@ -47,7 +48,25 @@ if (process.platform === 'darwin') {
   await runTauri('--unsigned-macos-candidate', ...build, '--config', macConfig, '--', '--locked')
 } else if (process.platform === 'linux') {
   await runTauri(...build, '--config', linuxConfig, '--', '--locked')
-} else if (flavor !== '--zip') {
+} else if (flavor === '--current-user-setup') {
+  const override = JSON.stringify({ bundle: { windows: { nsis: { installMode: 'currentUser' } } } })
+  await run(
+    process.execPath,
+    [
+      tauri,
+      ...build,
+      '--config',
+      windowsConfig,
+      '--config',
+      windowsSetupConfig,
+      '--config',
+      override,
+      '--',
+      '--locked',
+    ],
+    { ...process.env, CARGO_TARGET_DIR: join(scratch, 'tauri-windows-current-user-target') },
+  )
+} else if (flavor === undefined) {
   await runTauri(
     ...build,
     '--config',

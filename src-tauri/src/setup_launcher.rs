@@ -1,6 +1,8 @@
 use crate::{
-    electron_setup::{registered_source, RegisteredSetup, Scope},
-    profile_handoff::{read_launch_frame, SETUP_PREPARATION_FLAG, SETUP_VERIFICATION_FLAG},
+    electron_setup::{plan_replacement, registered_source, RegisteredSetup, Scope},
+    profile_handoff::{
+        read_launch_frame, SETUP_PREPARATION_FLAG, SETUP_PROMOTION_FLAG, SETUP_VERIFICATION_FLAG,
+    },
     setup_preparation::{expected_verification_receipt, hex_digest, sha256_file},
     windows_destination::IDENTIFIER,
     windows_paths::{child_dir, local_app_data, metadata, open_local_dir},
@@ -12,7 +14,7 @@ use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     io::{self, BufRead, BufReader, Read, Write},
     os::windows::{
         io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle},
@@ -36,23 +38,26 @@ use windows_sys::Win32::{
         JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
             SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         },
         Pipes::GetNamedPipeClientProcessId,
         Threading::{
-            GetCurrentProcess, OpenProcess, WaitForSingleObject, CREATE_NO_WINDOW,
-            PROCESS_SYNCHRONIZE,
+            GetCurrentProcess, OpenProcess, WaitForSingleObject, CREATE_BREAKAWAY_FROM_JOB,
+            CREATE_NO_WINDOW, PROCESS_SYNCHRONIZE,
         },
     },
 };
 
+mod installer_manifest;
 mod payload_acl;
+mod reservation;
 
 const MANIFEST_FILE: &str = "bridge-manifest.json";
 const BRIDGE_DIR: &str = "electron-bridge";
 const SETUP_WORKSPACES: &str = "Tavern Born Setup";
 const EXECUTABLE: &str = "Tavern-Born.exe";
 const INSTALLER: &str = "tauri-setup.exe";
+const SETUP_INSTALLATION_FLAG: &str = "--install-electron-setup-replacement";
 const BRIDGE_RECEIVER: &str = "resources/tauri-migration/tavern-born-tauri-preview.exe";
 const BRIDGE_RENDERER: &str = "resources/app.asar";
 const MAX_REQUEST: u32 = 32 * 1024;
@@ -98,22 +103,75 @@ struct InspectionBudget {
     bytes: u64,
 }
 
+struct PinnedBridge {
+    _files: Vec<File>,
+    includes_installer: bool,
+}
+
+struct InstalledApp {
+    executable: PathBuf,
+    _directory: Dir,
+    _binary: File,
+}
+
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
 
-pub(crate) fn from_launch(identifier: &str) -> Option<Result<(), &'static str>> {
-    let flag = OsStr::new(SETUP_PREPARATION_FLAG);
+pub(crate) fn from_launch(identifier: &str, version: &str) -> Option<Result<(), &'static str>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if !args.iter().any(|arg| arg == flag) {
-        return None;
-    }
-    if args.len() != 1 || tauri::is_dev() || identifier != IDENTIFIER {
+    let install = args.iter().find_map(|arg| match arg.to_str()? {
+        SETUP_INSTALLATION_FLAG => Some(true),
+        SETUP_PREPARATION_FLAG => Some(false),
+        _ => None,
+    })?;
+    if tauri::is_dev() || identifier != IDENTIFIER {
         return Some(Err(
             "Setup preparation requires one mode and the embedded Windows application.",
         ));
     }
-    Some(prepare())
+    Some(if install {
+        prepare_from_installer(&args, version)
+    } else if args.len() == 1 {
+        read_launch_frame(MAX_REQUEST, true)
+            .and_then(|bytes| {
+                serde_json::from_slice(&bytes)
+                    .map_err(|_| "Setup received an invalid preparation request.")
+            })
+            .and_then(|request| prepare(request, None))
+    } else {
+        Err("Setup preparation requires one mode.")
+    })
+}
+
+fn prepare_from_installer(args: &[OsString], version: &str) -> Result<(), &'static str> {
+    let [mode, digest, advertised_version] = args else {
+        return Err("Setup requires its original replacement package.");
+    };
+    if advertised_version != version {
+        return Err("Setup received a different replacement version.");
+    }
+    let digest = digest
+        .to_str()
+        .ok_or("Setup received an invalid manifest digest.")?;
+    if mode != SETUP_INSTALLATION_FLAG
+        || digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err("Setup received an invalid manifest digest.");
+    }
+    let source = registered_source()
+        .ok_or("Setup could not confirm a supported Electron installation and source.")?;
+    prepare(
+        Request {
+            scope: source.scope,
+            install_directory: source.install_directory,
+            bridge_manifest_sha256: digest.to_owned(),
+        },
+        Some(version),
+    )
 }
 
 fn match_installed_source(request: &Request) -> Result<RegisteredSetup, &'static str> {
@@ -127,10 +185,11 @@ fn match_installed_source(request: &Request) -> Result<RegisteredSetup, &'static
     Ok(source)
 }
 
-fn prepare() -> Result<(), &'static str> {
-    let request: Request = serde_json::from_slice(&read_launch_frame(MAX_REQUEST, true)?)
-        .map_err(|_| "Setup received an invalid preparation request.")?;
+fn prepare(request: Request, packaged_version: Option<&str>) -> Result<(), &'static str> {
     let source = match_installed_source(&request)?;
+    if packaged_version.is_some() && source.scope != Scope::CurrentUser {
+        return Err("This replacement test package requires a per-user Electron installation.");
+    }
     let current = std::env::current_exe().map_err(|_| "Setup could not locate its receiver.")?;
     let parent = current
         .parent()
@@ -139,9 +198,17 @@ fn prepare() -> Result<(), &'static str> {
         .map_err(|_| "Setup requires a private local payload directory.")?;
     let directory =
         open_local_dir(parent).map_err(|_| "Setup could not confirm its payload directory.")?;
-    let _files = attest_bridge(&directory, &request.bridge_manifest_sha256, &current)
+    let pinned = attest_bridge(&directory, &request.bridge_manifest_sha256, &current)
         .map_err(|_| "Setup could not verify the migration bridge payload.")?;
-    own_child_processes().map_err(|_| "Setup could not reserve its migration processes.")?;
+    if packaged_version.is_some() && !pinned.includes_installer {
+        return Err("Setup could not find the verified replacement installer.");
+    }
+    if packaged_version.is_some() {
+        installer_manifest::require_per_user_installer(&parent.join(INSTALLER))
+            .map_err(|_| "Setup requires the verified per-user replacement package.")?;
+    }
+    own_child_processes(packaged_version.is_some())
+        .map_err(|_| "Setup could not reserve its migration processes.")?;
     let bridge = parent.join(BRIDGE_DIR).join(EXECUTABLE);
     let mut sender =
         start_held_source(&bridge).map_err(|_| "Setup could not prepare the Electron library.")?;
@@ -166,6 +233,7 @@ fn prepare() -> Result<(), &'static str> {
         &[SETUP_VERIFICATION_FLAG],
         &verification,
         Duration::from_secs(120),
+        &mut sender,
     )
     .map_err(|_| "Setup could not reopen and verify the staged library.")?;
     let browser_pid = receipt_pid(&confirmed, &expected)
@@ -175,15 +243,137 @@ fn prepare() -> Result<(), &'static str> {
         return Err("Setup could not verify the staged library against the installation.");
     }
     sender.require_running()?;
+    let installed = if let Some(version) = packaged_version {
+        let ownership = serde_json::to_vec(&serde_json::json!({
+            "version": 1,
+            "productVersion": version,
+            "legacyInstall": source.install_directory,
+            "manifestSha256": request.bridge_manifest_sha256,
+        }))
+        .map_err(|_| "Setup could not identify its private replacement directory.")?;
+        Some(install_replacement(
+            parent,
+            &source,
+            version,
+            &ownership,
+            &verification,
+            &expected,
+            &mut sender,
+        )?)
+    } else {
+        None
+    };
+    sender.require_running()?;
     sender
         .release()
         .map_err(|_| "Setup could not confirm the Electron source release.")?;
+    if let Some(installed) = installed {
+        return installed.open();
+    }
     let mut output = io::stdout().lock();
     output
         .write_all(&verification)
         .and_then(|_| writeln!(output))
         .and_then(|_| output.flush())
         .map_err(|_| "Setup could not send the verified preparation result.")
+}
+
+impl InstalledApp {
+    fn open(self) -> Result<(), &'static str> {
+        let directory = self
+            .executable
+            .parent()
+            .ok_or("Setup could not locate the installed app.")?;
+        let mut command = Command::new(&self.executable);
+        prepare_child_command(&mut command);
+        command
+            .current_dir(directory)
+            .creation_flags(CREATE_BREAKAWAY_FROM_JOB | CREATE_NO_WINDOW)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "Setup could not start the verified Tavern Born application.")?;
+        Ok(())
+    }
+}
+
+fn install_replacement(
+    payload: &Path,
+    source: &RegisteredSetup,
+    version: &str,
+    ownership: &[u8],
+    verification: &[u8],
+    expected: &str,
+    sender: &mut HeldSource,
+) -> Result<InstalledApp, &'static str> {
+    let refused = "Setup could not secure a separate location for the replacement.";
+    let (target, installed) = plan_replacement(source, version).map_err(|_| refused)?;
+    let _parent = open_local_dir(target.parent().ok_or(refused)?).map_err(|_| refused)?;
+    let reserved = if installed {
+        reservation::reopen(&target, ownership)
+    } else {
+        reservation::reserve(&target, ownership)
+    }
+    .map_err(|_| refused)?;
+    if !installed {
+        // NSIS consumes the final /D= argument verbatim, including spaces.
+        let mut directory_argument = OsString::from("/D=");
+        directory_argument.push(&target);
+        let mut setup = Command::new(payload.join(INSTALLER))
+            .current_dir(payload)
+            .args(["/S", "/NS", "/CurrentUser"])
+            .raw_arg(directory_argument)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "Setup could not start the replacement installer.")?;
+        if wait_for_success_while(
+            &mut setup,
+            Instant::now() + Duration::from_secs(600),
+            || sender.require_running().map_err(|_| invalid()),
+        )
+        .is_err()
+        {
+            let _ = setup.kill();
+            let _ = setup.wait();
+            return Err("The replacement installer did not finish successfully.");
+        }
+        if plan_replacement(source, version).map_err(|_| refused)? != (target.clone(), true) {
+            return Err("Setup could not confirm the replacement registration.");
+        }
+    }
+    let installed = target.join(EXECUTABLE);
+    let executable = open_shared_file(&reserved, EXECUTABLE).map_err(|_| refused)?;
+    let workspace = open_local_dir(payload).map_err(|_| refused)?;
+    let pinned = open_shared_file(&workspace, EXECUTABLE).map_err(|_| refused)?;
+    if sha256_file(&executable).map_err(|_| refused)?
+        != sha256_file(&pinned).map_err(|_| refused)?
+    {
+        return Err("The installed native application does not match this Setup.");
+    }
+    sender.require_running()?;
+    let committed = run_child(
+        &installed,
+        &[SETUP_PROMOTION_FLAG],
+        verification,
+        Duration::from_secs(120),
+        sender,
+    )
+    .map_err(|_| "The installed application could not open the verified library.")?;
+    let suffix = expected
+        .strip_prefix("TAVERN_BORN_HANDOFF_V2 ")
+        .ok_or(refused)?;
+    let prefix = format!("TAVERN_BORN_HANDOFF_COMMIT_V1 {suffix}");
+    let pid = receipt_pid(&committed, &prefix)
+        .ok_or("Setup did not receive the matching installed-library receipt.")?;
+    wait_for_browser_exit(pid).map_err(|_| "The installed library verifier is still running.")?;
+    Ok(InstalledApp {
+        executable: installed,
+        _directory: reserved,
+        _binary: executable,
+    })
 }
 
 fn validate_payload_path(directory: &Path) -> io::Result<()> {
@@ -193,16 +383,25 @@ fn validate_payload_path(directory: &Path) -> io::Result<()> {
         .file_name()
         .and_then(OsStr::to_str)
         .ok_or_else(invalid)?;
-    if directory.parent() != Some(workspace.as_path())
-        || !uuid::Uuid::parse_str(leaf).is_ok_and(|id| id.to_string() == leaf)
-    {
-        return Err(invalid());
+    if directory.parent() == Some(local.as_path()) {
+        let id = leaf
+            .strip_prefix("Tavern Born Setup ")
+            .ok_or_else(invalid)?;
+        if !uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id) {
+            return Err(invalid());
+        }
+    } else {
+        if directory.parent() != Some(workspace.as_path())
+            || !uuid::Uuid::parse_str(leaf).is_ok_and(|id| id.to_string() == leaf)
+        {
+            return Err(invalid());
+        }
+        payload_acl::require_private(&open_local_dir(&workspace)?)?;
     }
-    payload_acl::require_private(&open_local_dir(&local)?)?;
-    payload_acl::require_private(&open_local_dir(&workspace)?)
+    payload_acl::require_private(&open_local_dir(&local)?)
 }
 
-fn own_child_processes() -> io::Result<()> {
+fn own_child_processes(allow_activation: bool) -> io::Result<()> {
     let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
     if job.is_null() {
         return Err(io::Error::last_os_error());
@@ -210,6 +409,9 @@ fn own_child_processes() -> io::Result<()> {
     let handle = unsafe { OwnedHandle::from_raw_handle(job) };
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if allow_activation {
+        limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    }
     if unsafe {
         SetInformationJobObject(
             handle.as_raw_handle(),
@@ -243,7 +445,7 @@ fn open_shared_file(directory: &Dir, filename: impl AsRef<Path>) -> io::Result<F
     Ok(file)
 }
 
-fn attest_bridge(directory: &Dir, digest: &str, receiver: &Path) -> io::Result<Vec<File>> {
+fn attest_bridge(directory: &Dir, digest: &str, receiver: &Path) -> io::Result<PinnedBridge> {
     payload_acl::require_private(directory)?;
     if receiver.file_name() != Some(OsStr::new(EXECUTABLE)) {
         return Err(invalid());
@@ -301,7 +503,10 @@ fn attest_bridge(directory: &Dir, digest: &str, receiver: &Path) -> io::Result<V
     if !files.is_empty() {
         return Err(invalid());
     }
-    Ok(pinned)
+    Ok(PinnedBridge {
+        _files: pinned,
+        includes_installer: version == 2,
+    })
 }
 
 fn attest_tree(
@@ -364,6 +569,11 @@ fn spawn_child(executable: &Path, args: &[&str], piped_stdin: bool) -> io::Resul
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    prepare_child_command(&mut command);
+    command.spawn()
+}
+
+fn prepare_child_command(command: &mut Command) {
     for (key, _) in std::env::vars_os() {
         let uppercase = key.to_string_lossy().to_ascii_uppercase();
         if matches!(uppercase.as_str(), "PATH" | "VITE_DEV_SERVER_URL")
@@ -374,7 +584,6 @@ fn spawn_child(executable: &Path, args: &[&str], piped_stdin: bool) -> io::Resul
             command.env_remove(key);
         }
     }
-    command.spawn()
 }
 
 type ChildOutput = Receiver<io::Result<Vec<u8>>>;
@@ -476,7 +685,16 @@ impl HeldSource {
 }
 
 fn wait_for_success(child: &mut Child, deadline: Instant) -> io::Result<()> {
+    wait_for_success_while(child, deadline, || Ok(()))
+}
+
+fn wait_for_success_while(
+    child: &mut Child,
+    deadline: Instant,
+    mut require_source: impl FnMut() -> io::Result<()>,
+) -> io::Result<()> {
     while Instant::now() < deadline {
+        require_source()?;
         if let Some(status) = child.try_wait()? {
             return if status.success() {
                 Ok(())
@@ -494,6 +712,7 @@ fn run_child(
     args: &[&str],
     input: &[u8],
     timeout: Duration,
+    sender: &mut HeldSource,
 ) -> io::Result<Vec<u8>> {
     let mut child = spawn_child(executable, args, true)?;
     let stdout = child.stdout.take().ok_or_else(invalid)?;
@@ -521,7 +740,9 @@ fn run_child(
             let _ = send.send(result);
         });
         let deadline = Instant::now() + timeout;
-        wait_for_success(&mut child, deadline)?;
+        wait_for_success_while(&mut child, deadline, || {
+            sender.require_running().map_err(|_| invalid())
+        })?;
         input_finished
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;

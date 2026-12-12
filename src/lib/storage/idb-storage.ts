@@ -230,6 +230,10 @@ export function matchesStagedLibrary(saved: TransferState, expected: ExpectedSta
   return matchesTransferredLibrary(saved, expected, true)
 }
 
+export function matchesCommittedTransfer(saved: TransferState, expected: ExpectedStage): boolean {
+  return matchesTransferredLibrary(saved, expected, false)
+}
+
 function matchesTransferredLibrary(
   saved: TransferState,
   expected: ExpectedStage,

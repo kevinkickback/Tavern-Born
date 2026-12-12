@@ -10,7 +10,7 @@ export function isSetupControlPipe(pipe: string): boolean {
 }
 
 export async function waitForSetupReleaseOnPipe(pipe: string) {
-  await waitForSetupRelease(createConnection(pipe))
+  await waitForSetupRelease(createConnection(pipe), 1_200_000)
 }
 
 /** Keep the Electron single-instance lock until the bound Setup caller finishes. */

@@ -844,11 +844,13 @@ export async function stagePackagedHandoff(
     throw new Error('The Windows bridge requires a local, non-redirected application data folder.')
   }
   if (usePinnedReceiver) {
-    const [root, workspace, ...entries] = relative(local, bundledExecutable).split(sep)
+    const [root, ...parts] = relative(local, bundledExecutable).split(sep)
+    const workspace =
+      root === 'Tavern Born Setup' ? parts.shift() : root.slice('Tavern Born Setup '.length)
     if (
-      root !== 'Tavern Born Setup' ||
+      (root !== 'Tavern Born Setup' && !root.startsWith('Tavern Born Setup ')) ||
       !z.uuid().safeParse(workspace).success ||
-      entries.join('/') !== `electron-bridge/resources/tauri-migration/${BUNDLED_RECEIVER_FILENAME}`
+      parts.join('/') !== `electron-bridge/resources/tauri-migration/${BUNDLED_RECEIVER_FILENAME}`
     ) {
       throw new Error('The verified Setup receiver is outside its payload directory.')
     }
@@ -865,7 +867,7 @@ export async function stagePackagedHandoff(
       executable,
       receiverDirectory,
       '--probe-electron-profile',
-      Buffer.from('{}'),
+      Buffer.from(usePinnedReceiver ? '{"resume":true}' : '{}'),
     )
     const previous = probeReceipt(probe.fields)
     await waitForBrowserExit(probe.browserPid)

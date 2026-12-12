@@ -62,7 +62,10 @@ fn main() {
 
     let context = tauri::generate_context!();
     #[cfg(windows)]
-    if let Some(result) = setup_launcher::from_launch(&context.config().identifier) {
+    if let Some(result) = setup_launcher::from_launch(
+        &context.config().identifier,
+        &context.package_info().version.to_string(),
+    ) {
         if let Err(error) = result {
             eprintln!("{error}");
             std::process::exit(1);

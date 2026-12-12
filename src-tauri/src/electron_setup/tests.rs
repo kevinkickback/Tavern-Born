@@ -142,6 +142,56 @@ fn authorizes_the_registered_new_binary_and_version_only_from_its_installed_path
 }
 
 #[test]
+fn selects_a_separate_destination_and_requires_exact_replacement_registration() {
+    let sandbox = DirectoryFixture::new();
+    let parent = open_local_dir(&sandbox.0).unwrap();
+    let source = RegisteredSetup {
+        scope: Scope::CurrentUser,
+        install_directory: sandbox.0.join("Custom Electron Location"),
+        source_profile: sandbox.0.join("Old Profile"),
+    };
+    let target = replacement_location(&source).unwrap();
+    assert_ne!(target, source.install_directory);
+    assert_eq!(
+        check_replacement(&parent, target.clone(), None, "1.2.0").unwrap(),
+        (target.clone(), false)
+    );
+    fs::create_dir(&target).unwrap();
+    assert_eq!(
+        check_replacement(&parent, target.clone(), None, "1.2.0").unwrap(),
+        (target.clone(), false)
+    );
+    fs::write(target.join(TAURI_EXECUTABLE), b"candidate file").unwrap();
+    fs::write(target.join(TAURI_UNINSTALLER), b"candidate uninstaller").unwrap();
+    let registry = RegistryFixture::new();
+    let read_registration =
+        || RegistryKey::read(HKEY_CURRENT_USER, &registry.path("Replacement")).unwrap();
+    registry.set("Replacement", "MainBinaryName", TAURI_EXECUTABLE, REG_SZ);
+    assert_eq!(
+        check_replacement(&parent, target.clone(), read_registration(), "1.2.0").unwrap(),
+        (target.clone(), false)
+    );
+    registry.set("Replacement", "InstallLocation", "C:\\Independent", REG_SZ);
+    assert!(check_replacement(&parent, target.clone(), read_registration(), "1.2.0").is_err());
+    for (field, value) in [
+        ("MainBinaryName", TAURI_EXECUTABLE.to_owned()),
+        ("DisplayVersion", "1.2.0".to_owned()),
+        ("InstallLocation", format!("\"{}\"", target.display())),
+        (
+            "UninstallString",
+            format!("\"{}\"", target.join(TAURI_UNINSTALLER).display()),
+        ),
+    ] {
+        registry.set("Replacement", field, &value, REG_SZ);
+    }
+    assert_eq!(
+        check_replacement(&parent, target.clone(), read_registration(), "1.2.0").unwrap(),
+        (target.clone(), true)
+    );
+    assert!(check_replacement(&parent, target, read_registration(), "1.2.1").is_err());
+}
+
+#[test]
 fn reads_the_producer_pair_for_a_custom_local_install_and_rejects_partial_or_nonliteral_values() {
     let registry = RegistryFixture::new();
     let install = DirectoryFixture::new();
