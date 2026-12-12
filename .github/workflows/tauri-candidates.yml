@@ -98,6 +98,30 @@ jobs:
             throw 'The Setup package does not contain the Tavern Born NSIS payload.'
           }
           Get-FileHash -LiteralPath $setup[0].FullName, $zip[0].FullName
+      - if: runner.os == 'Windows'
+        name: Check the Windows desktop session for installed migration rehearsal
+        shell: pwsh
+        run: |
+          $binary = (Resolve-Path 'src-tauri/target/x86_64-pc-windows-msvc/release/Tavern-Born.exe').Path
+          $report = Join-Path $env:RUNNER_TEMP 'tavern-born-setup-probe.json'
+          $probe = Start-Process -FilePath $binary -ArgumentList '--probe-electron-setup' -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $report
+          if ($probe.ExitCode -ne 0) { throw "The read-only Windows Setup probe exited $($probe.ExitCode)." }
+          $status = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate
+          $probeStates = @('interactive-user-required', 'no-registration', 'ambiguous-registration', 'uncertain-registration', 'uncertain-profile', 'candidate')
+          if ($status -isnot [System.Collections.IDictionary] -or $status.status -isnot [string] -or $status.status -cnotin $probeStates) {
+            throw 'The Windows Setup probe returned an invalid status.'
+          }
+          if ($status.status -cin @('no-registration', 'candidate')) {
+            if ($status.library -isnot [string] -or $status.library -cnotin @('absent', 'found')) {
+              throw 'The Windows Setup probe returned an invalid library result.'
+            }
+            Write-Host "Windows Setup probe reported $($status.status) and legacy library $($status.library)."
+            if ($status.status -ceq 'no-registration' -and $status.library -ceq 'absent') {
+              Write-Host 'The matching non-elevated desktop logon has no Electron Setup registration or detectable legacy character library.'
+            }
+          } else {
+            Write-Host "The Windows Setup probe returned $($status.status). Installed migration qualification remains open."
+          }
       - if: runner.os == 'macOS'
         name: Inspect the Apple Silicon DMG
         shell: bash
