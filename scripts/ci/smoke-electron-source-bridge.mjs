@@ -19,8 +19,9 @@ import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron } from '@playwright/test'
+import { seedReleasedElectronSave } from './seed-released-electron-save.mjs'
 
-const [argument, deployedReceiver, ...extra] = process.argv.slice(2)
+const [argument, deployedReceiver, publishedSource, ...extra] = process.argv.slice(2)
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert(process.platform === 'linux' || process.platform === 'darwin')
 assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted')
@@ -35,10 +36,10 @@ const run = await mkdtemp(join(scratch, 'tavern-born-source-bridge-'))
 const config = macConfig ?? run
 const profile = join(config, 'tavern-born')
 const env = mac ? process.env : { ...process.env, XDG_CONFIG_HOME: run }
-const fixture = JSON.parse(
+let fixture = JSON.parse(
   await readFile(new URL('../../tests/fixtures/equipment-e2e.tbc', import.meta.url), 'utf8'),
 )
-const revision = randomUUID()
+let revision = randomUUID()
 const digest = (data) => createHash('sha256').update(data).digest('hex')
 const children = new Set()
 let ownsProfile = false
@@ -118,47 +119,61 @@ async function checkCapture(expected) {
 try {
   await mkdir(profile)
   ownsProfile = true
-  await writeFile(join(run, 'fixture.html'), '<!doctype html><title>Legacy profile fixture</title>')
-  await writeFile(
-    join(run, 'fixture.cjs'),
-    "const { app, BrowserWindow } = require('electron'); app.whenReady().then(() => new BrowserWindow().loadFile(require('node:path').join(__dirname, 'fixture.html')))",
-  )
-  const seed = await _electron.launch({
-    args: [join(run, 'fixture.cjs'), `--user-data-dir=${profile}`],
-    env,
-    chromiumSandbox: true,
-  })
-  try {
-    const page = await seed.firstWindow()
-    await page.waitForURL((url) => url.protocol === 'file:')
-    await page.evaluate(
-      async ({ fixture, revision }) => {
-        const db = await new Promise((resolve, reject) => {
-          const request = indexedDB.open('keyval-store')
-          request.onupgradeneeded = () => request.result.createObjectStore('keyval')
-          request.onerror = () => reject(request.error)
-          request.onsuccess = () => resolve(request.result)
-        })
-        try {
-          await new Promise((resolve, reject) => {
-            const transaction = db.transaction('keyval', 'readwrite')
-            const store = transaction.objectStore('keyval')
-            store.put(
-              { state: { characters: [fixture], unsupportedCharacters: [] }, version: 0 },
-              'character-storage',
-            )
-            store.put(revision, 'character-storage-revision')
-            transaction.oncomplete = resolve
-            transaction.onabort = () => reject(transaction.error)
-          })
-        } finally {
-          db.close()
-        }
-      },
-      { fixture, revision },
+  if (publishedSource) {
+    const saved = await seedReleasedElectronSave(
+      await realpath(publishedSource),
+      profile,
+      fixture,
+      env,
     )
-  } finally {
-    await seed.close()
+    fixture = saved.fixture
+    revision = saved.revision
+  } else {
+    await writeFile(
+      join(run, 'fixture.html'),
+      '<!doctype html><title>Legacy profile fixture</title>',
+    )
+    await writeFile(
+      join(run, 'fixture.cjs'),
+      "const { app, BrowserWindow } = require('electron'); app.whenReady().then(() => new BrowserWindow().loadFile(require('node:path').join(__dirname, 'fixture.html')))",
+    )
+    const seed = await _electron.launch({
+      args: [join(run, 'fixture.cjs'), `--user-data-dir=${profile}`],
+      env,
+      chromiumSandbox: true,
+    })
+    try {
+      const page = await seed.firstWindow()
+      await page.waitForURL((url) => url.protocol === 'file:')
+      await page.evaluate(
+        async ({ fixture, revision }) => {
+          const db = await new Promise((resolve, reject) => {
+            const request = indexedDB.open('keyval-store')
+            request.onupgradeneeded = () => request.result.createObjectStore('keyval')
+            request.onerror = () => reject(request.error)
+            request.onsuccess = () => resolve(request.result)
+          })
+          try {
+            await new Promise((resolve, reject) => {
+              const transaction = db.transaction('keyval', 'readwrite')
+              const store = transaction.objectStore('keyval')
+              store.put(
+                { state: { characters: [fixture], unsupportedCharacters: [] }, version: 0 },
+                'character-storage',
+              )
+              store.put(revision, 'character-storage-revision')
+              transaction.oncomplete = resolve
+              transaction.onabort = () => reject(transaction.error)
+            })
+          } finally {
+            db.close()
+          }
+        },
+        { fixture, revision },
+      )
+    } finally {
+      await seed.close()
+    }
   }
   // The two shipping spellings can identify the same profile on macOS.
   const missingProfile = mac ? 'unknown-profile' : 'Tavern-Born'

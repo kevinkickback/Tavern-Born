@@ -20,6 +20,7 @@ on:
       - scripts/run-tauri.mjs
       - scripts/ci/smoke-tauri-receiver.mjs
       - scripts/ci/smoke-electron-source-bridge.mjs
+      - scripts/ci/seed-released-electron-save.mjs
       - scripts/ci/smoke-appimage-upgrade.mjs
       - scripts/package-windows-bridge.mjs
       - src-tauri/**
@@ -125,7 +126,7 @@ jobs:
             Write-Host "The Windows Setup probe returned $($status.status). Installed migration qualification remains open."
           }
       - if: runner.os == 'macOS'
-        name: Inspect the Apple Silicon DMG and transfer a captured Electron library
+        name: Transfer a save from the released Apple Silicon Electron DMG
         shell: bash
         run: |
           shopt -s nullglob
@@ -136,13 +137,22 @@ jobs:
           helpers=(.tmp/electron-source-bridge-*/package/mac-arm64/Tavern-Born.app/Contents/MacOS/Tavern-Born)
           test "${#helpers[@]}" -eq 1
           mount="$RUNNER_TEMP/tavern-born-tauri-dmg"
-          mkdir -p "$mount"
+          legacy_mount="$RUNNER_TEMP/tavern-born-released-dmg"
+          legacy="$RUNNER_TEMP/Tavern-Born-1.1.0-arm64.dmg"
+          curl --proto '=https' --fail --location --retry 3 --max-time 120 \
+            'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.1.0/Tavern-Born-1.1.0-arm64.dmg' \
+            --output "$legacy"
+          printf '%s  %s\n' 84cb84ead605b9701d1056b2b431fd2e51095b89b89332caf1eafac40d34045e "$legacy" | shasum -a 256 -c
+          mkdir -p "$mount" "$legacy_mount"
           hdiutil attach "${images[0]}" -mountpoint "$mount" -readonly -nobrowse
-          trap 'hdiutil detach "$mount"' EXIT
+          trap 'hdiutil detach "$legacy_mount" 2>/dev/null || true; hdiutil detach "$mount"' EXIT
+          hdiutil attach "$legacy" -mountpoint "$legacy_mount" -readonly -nobrowse
           test "$(lipo -archs "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born")" = arm64
           codesign --verify --deep --strict "$mount/Tavern-Born.app"
           codesign --verify --deep --strict "${helpers[0]%/Contents/MacOS/*}"
-          node scripts/ci/smoke-electron-source-bridge.mjs "${helpers[0]}" "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
+          node scripts/ci/smoke-electron-source-bridge.mjs "${helpers[0]}" \
+            "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born" \
+            "$legacy_mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
       - if: runner.os == 'Linux'
         name: Inspect the x64 AppImage and Debian package
         shell: bash
