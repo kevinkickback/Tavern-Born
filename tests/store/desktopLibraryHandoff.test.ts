@@ -27,6 +27,7 @@ import {
   promoteDesktopLibraryHandoff,
   restorePendingDesktopLocalPreferences,
   stageDesktopLibraryHandoff,
+  stageDesktopLibraryHandoffWithDiagnostics,
   verifyDesktopLibraryHandoff,
 } from '@/lib/storage/desktopLibraryHandoff'
 import { characterLibraryStorage } from '@/lib/storage/idb-storage'
@@ -441,8 +442,34 @@ test('resumes an exact committed transfer after a lost Setup acknowledgement', a
   await expect(verifyDesktopLibraryHandoff(request, { allowCommitted: true })).rejects.toThrow(
     'does not match',
   )
+  await expect(
+    stageDesktopLibraryHandoffWithDiagnostics(
+      restage(bytes, staged.revision, transfer([])),
+      undefined,
+      true,
+    ),
+  ).rejects.toThrow('already has')
   expect((await characterLibraryStorage.read()).snapshot?.state.characters[0].name).toBe(
     'Edited after Setup',
+  )
+})
+
+test('retries an interrupted Setup with a newer Electron save before native use', async () => {
+  const original = transfer([makeCharacterFixture({ name: 'First save' })])
+  const staged = await stageDesktopLibraryHandoff(original)
+  const probe = await probeStagedDesktopLibrary(encodeText('{}'))
+  await promoteDesktopLibraryHandoff(coldRequest(original, staged.revision, probe?.digest))
+  const revised = transfer([makeCharacterFixture({ name: 'After interruption' })])
+  await expect(
+    stageDesktopLibraryHandoff(restage(original, staged.revision, revised)),
+  ).rejects.toThrow('already has')
+  const retry = await stageDesktopLibraryHandoffWithDiagnostics(
+    restage(original, staged.revision, revised),
+    undefined,
+    true,
+  )
+  await expect(verifyDesktopLibraryHandoff(coldRequest(revised, retry.revision))).resolves.toEqual(
+    retry,
   )
 })
 

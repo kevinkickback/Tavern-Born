@@ -846,7 +846,7 @@ function packagedMigrationDigest() {
 async function runPackagedHandoff(
   digest: string,
   renderer: Electron.WebContents,
-  options?: { checkSource?: () => void; usePinnedReceiver?: boolean },
+  options?: { checkSource?: () => void; usePinnedReceiver?: boolean; canRetryCommitted?: boolean },
 ) {
   const { BUNDLED_RECEIVER_FILENAME, stagePackagedHandoff } = await import(
     './profileHandoffPreview'
@@ -882,7 +882,11 @@ async function startPackagedHandoff(): Promise<void> {
     }
     const { source } = await createHandoffSource()
     try {
-      const result = await runPackagedHandoff(digest, source.webContents, { usePinnedReceiver })
+      const result = await runPackagedHandoff(digest, source.webContents, {
+        usePinnedReceiver,
+        canRetryCommitted:
+          !!control && !!controlPipe && app.commandLine.hasSwitch('setup-publish-replacement'),
+      })
       await pipeline([Buffer.from(`${JSON.stringify(result)}\n`)], process.stdout)
       if (control && controlPipe) {
         await control.waitForSetupReleaseOnPipe(controlPipe)

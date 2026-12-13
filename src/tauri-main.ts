@@ -144,11 +144,19 @@ async function startTauri() {
             library.stageDesktopLibraryHandoffWithDiagnostics(bytes, (stageStep) => {
               step = stageStep
             }),
+          'stage-setup': (bytes: ArrayBuffer) =>
+            library.stageDesktopLibraryHandoffWithDiagnostics(
+              bytes,
+              (stageStep) => {
+                step = stageStep
+              },
+              true,
+            ),
           verify: (bytes: ArrayBuffer) =>
             library.verifyDesktopLibraryHandoff(bytes, { allowCommitted: true }),
           promote: library.promoteDesktopLibraryHandoff,
         }
-        if (mode !== 'stage' && mode !== 'verify' && mode !== 'promote') {
+        if (mode !== 'stage' && mode !== 'stage-setup' && mode !== 'verify' && mode !== 'promote') {
           throw new Error('Unexpected transfer mode.')
         }
         const { id, revision } = await finish[mode](bytes)

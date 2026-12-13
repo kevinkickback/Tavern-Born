@@ -33,6 +33,9 @@ pub enum HandoffMode {
     Open,
     Probe,
     Stage,
+    #[cfg(windows)]
+    #[serde(rename = "stage-setup")]
+    StageSetup,
     Verify,
     Promote,
     #[cfg(target_os = "linux")]
@@ -125,6 +128,8 @@ impl ProfileHandoff {
                 "--receive-electron-profile" => Some(HandoffMode::Open),
                 "--probe-electron-profile" => Some(HandoffMode::Probe),
                 "--stage-electron-profile" => Some(HandoffMode::Stage),
+                #[cfg(windows)]
+                crate::setup_launcher::SETUP_RETRY_STAGE_FLAG => Some(HandoffMode::StageSetup),
                 "--verify-electron-profile" => Some(HandoffMode::Verify),
                 #[cfg(unix)]
                 "--promote-electron-profile" => Some(HandoffMode::Promote),
@@ -134,6 +139,16 @@ impl ProfileHandoff {
             });
         let requested = request.next();
         let mode = requested.unwrap_or(HandoffMode::Open);
+        #[cfg(windows)]
+        if mode == HandoffMode::StageSetup
+            && (identifier != crate::APP_IDENTIFIER
+                || !crate::setup_launcher::is_packaged_setup_receiver())
+        {
+            return Self::new(
+                mode,
+                Handoff::Failed("Setup could not confirm the private migration receiver."),
+            );
+        }
         #[cfg(unix)]
         let source_control = if std::env::args_os()
             .skip(1)

@@ -23,8 +23,11 @@ use windows_sys::Win32::{
     },
     System::{
         Registry::{
-            RegCloseKey, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
-            KEY_QUERY_VALUE, KEY_WOW64_64KEY, REG_OPTION_OPEN_LINK, RRF_NOEXPAND, RRF_RT_REG_SZ,
+            RegCloseKey, RegCopyTreeW, RegCreateKeyExW, RegDeleteKeyExW, RegDeleteValueW,
+            RegFlushKey, RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegSetValueExW, HKEY,
+            HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_READ, KEY_SET_VALUE,
+            KEY_WOW64_64KEY, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_OPTION_OPEN_LINK,
+            REG_SZ, RRF_NOEXPAND, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
         },
         Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     },
@@ -41,6 +44,7 @@ const UNINSTALL_KEY: &str =
 const UNINSTALLER: &str = "Uninstall Tavern-Born.exe";
 const TAURI_UNINSTALL_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Tavern-Born";
+const TAURI_INSTALL_KEY: &str = r"Software\tavernborn\Tavern-Born";
 const TAURI_EXECUTABLE: &str = "Tavern-Born.exe";
 const TAURI_UNINSTALLER: &str = "uninstall.exe";
 const TAURI_CUTOVER_DIRECTORY: &str = "Tavern-Born-Tauri";
@@ -147,15 +151,246 @@ pub(crate) fn require_installed_receiver(setup: &RegisteredSetup, version: &str)
 }
 
 fn replacement_location(setup: &RegisteredSetup) -> io::Result<PathBuf> {
-    let parent = setup.install_directory.parent().ok_or_else(invalid)?;
-    if setup
-        .install_directory
+    staging_location(&setup.install_directory)
+}
+
+pub(crate) fn staging_location(original: &Path) -> io::Result<PathBuf> {
+    let parent = original.parent().ok_or_else(invalid)?;
+    if original
         .file_name()
         .is_none_or(|name| name.eq_ignore_ascii_case(OsStr::new(TAURI_CUTOVER_DIRECTORY)))
     {
         return Err(invalid());
     }
     Ok(parent.join(TAURI_CUTOVER_DIRECTORY))
+}
+
+pub(crate) fn electron_install_version(setup: &RegisteredSetup) -> io::Result<String> {
+    if setup.scope != Scope::CurrentUser {
+        return Err(invalid());
+    }
+    let install = RegistryKey::read(HKEY_CURRENT_USER, INSTALL_KEY)?.ok_or_else(invalid)?;
+    let uninstall = RegistryKey::read(HKEY_CURRENT_USER, UNINSTALL_KEY)?.ok_or_else(invalid)?;
+    let version = uninstall.string("DisplayVersion")?;
+    legacy_registration(&install, &uninstall, &setup.install_directory, &version)?;
+    Ok(version)
+}
+
+pub(crate) fn recovery_location() -> io::Result<Option<(PathBuf, String)>> {
+    if desktop_user_token()?.is_none()
+        || RegistryKey::read(HKEY_LOCAL_MACHINE, INSTALL_KEY)?.is_some()
+        || RegistryKey::read(HKEY_LOCAL_MACHINE, UNINSTALL_KEY)?.is_some()
+    {
+        return Ok(None);
+    }
+    let (Some(install), Some(uninstall)) = (
+        RegistryKey::read(HKEY_CURRENT_USER, INSTALL_KEY)?,
+        RegistryKey::read(HKEY_CURRENT_USER, UNINSTALL_KEY)?,
+    ) else {
+        return Ok(None);
+    };
+    let directory = PathBuf::from(install.string("InstallLocation")?);
+    let version = uninstall.string("DisplayVersion")?;
+    legacy_registration(&install, &uninstall, &directory, &version)?;
+    Ok(Some((directory, version)))
+}
+
+pub(crate) fn native_registration(
+    original: &Path,
+    shadow: &Path,
+    version: &str,
+    publish: bool,
+) -> io::Result<()> {
+    if RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_UNINSTALL_KEY)?.is_some()
+        || RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_INSTALL_KEY)?.is_some()
+    {
+        return Err(invalid());
+    }
+    let install = RegistryKey::write(TAURI_INSTALL_KEY)?;
+    let uninstall = RegistryKey::write(TAURI_UNINSTALL_KEY)?;
+    if uninstall.string("MainBinaryName")? != TAURI_EXECUTABLE
+        || uninstall.string("DisplayVersion")? != version
+    {
+        return Err(invalid());
+    }
+    let quoted = |path: &Path| format!("\"{}\"", path.display());
+    let fields = [
+        (
+            &install,
+            "",
+            original.display().to_string(),
+            shadow.display().to_string(),
+        ),
+        (
+            &uninstall,
+            "InstallLocation",
+            quoted(original),
+            quoted(shadow),
+        ),
+        (
+            &uninstall,
+            "DisplayIcon",
+            quoted(&original.join(TAURI_EXECUTABLE)),
+            quoted(&shadow.join(TAURI_EXECUTABLE)),
+        ),
+        (
+            &uninstall,
+            "UninstallString",
+            quoted(&original.join(TAURI_UNINSTALLER)),
+            quoted(&shadow.join(TAURI_UNINSTALLER)),
+        ),
+    ];
+    for (key, field, destination, staged) in &fields {
+        let value = key.string(field)?;
+        if value != *destination && value != *staged {
+            return Err(invalid());
+        }
+    }
+    if !publish {
+        return Ok(());
+    }
+    for (key, field, destination, _) in &fields {
+        if key.string(field)? != *destination {
+            key.set_string(field, destination)?;
+        }
+    }
+    registry_status(unsafe { RegFlushKey(uninstall.0) })?;
+    if install.string("")? != original.display().to_string()
+        || uninstall.string("DisplayIcon")? != quoted(&original.join(TAURI_EXECUTABLE))
+    {
+        return Err(invalid());
+    }
+    verify_receiver_install(
+        &uninstall,
+        original,
+        version,
+        &original.join(TAURI_EXECUTABLE),
+    )
+}
+
+pub(crate) fn retire_electron_registration(
+    original: &Path,
+    version: &str,
+    rollback: uuid::Uuid,
+    retire: bool,
+) -> io::Result<()> {
+    let live_install = RegistryKey::open(HKEY_CURRENT_USER, INSTALL_KEY, KEY_READ)?;
+    let live_uninstall = RegistryKey::open(HKEY_CURRENT_USER, UNINSTALL_KEY, KEY_READ)?;
+    let backup = format!(r"Software\tavernborn\Tavern-Born Electron Rollback\{rollback}");
+    let keys = [
+        (
+            live_install.as_ref(),
+            INSTALL_KEY,
+            format!(r"{backup}\install"),
+        ),
+        (
+            live_uninstall.as_ref(),
+            UNINSTALL_KEY,
+            format!(r"{backup}\uninstall"),
+        ),
+    ];
+    let backup_install = RegistryKey::create(&keys[0].2)?;
+    let backup_uninstall = RegistryKey::create(&keys[1].2)?;
+    legacy_registration(
+        live_install.as_ref().unwrap_or(&backup_install),
+        live_uninstall.as_ref().unwrap_or(&backup_uninstall),
+        original,
+        version,
+    )?;
+    if !retire {
+        if legacy_registration(&backup_install, &backup_uninstall, original, version).is_err() {
+            for ((live, _, _), saved) in keys.iter().zip([&backup_install, &backup_uninstall]) {
+                let live = live.ok_or_else(invalid)?;
+                live.require_leaf()?;
+                saved.require_leaf()?;
+                registry_status(unsafe { RegCopyTreeW(live.0, null(), saved.0) })?;
+            }
+        }
+        legacy_registration(&backup_install, &backup_uninstall, original, version)?;
+        return registry_status(unsafe { RegFlushKey(backup_uninstall.0) });
+    }
+    legacy_registration(&backup_install, &backup_uninstall, original, version)?;
+    registry_status(unsafe { RegFlushKey(backup_uninstall.0) })?;
+    for (live, name, _) in keys {
+        if live.is_some() {
+            registry_status(unsafe {
+                RegDeleteKeyExW(HKEY_CURRENT_USER, wide(name).as_ptr(), KEY_WOW64_64KEY, 0)
+            })?;
+        }
+    }
+    registry_status(unsafe { RegFlushKey(backup_uninstall.0) })
+}
+
+pub(crate) fn hide_electron_uninstaller(
+    original: &Path,
+    version: &str,
+    rollback: uuid::Uuid,
+    hide: bool,
+) -> io::Result<()> {
+    let live = RegistryKey::write(UNINSTALL_KEY)?;
+    let install = RegistryKey::read(HKEY_CURRENT_USER, INSTALL_KEY)?.ok_or_else(invalid)?;
+    legacy_registration(&install, &live, original, version)?;
+    let saved = RegistryKey::read(
+        HKEY_CURRENT_USER,
+        &format!(r"Software\tavernborn\Tavern-Born Electron Rollback\{rollback}\uninstall"),
+    )?
+    .ok_or_else(invalid)?;
+    legacy_registration(&install, &saved, original, version)?;
+    let field = wide("SystemComponent");
+    let mut value = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            saved.0,
+            null(),
+            field.as_ptr(),
+            RRF_RT_REG_DWORD,
+            null_mut(),
+            (&raw mut value).cast(),
+            &mut size,
+        )
+    };
+    if status != ERROR_FILE_NOT_FOUND {
+        registry_status(status)?;
+    }
+    if hide || status == ERROR_SUCCESS {
+        if hide {
+            value = 1;
+        }
+        registry_status(unsafe {
+            RegSetValueExW(
+                live.0,
+                field.as_ptr(),
+                0,
+                REG_DWORD,
+                (&raw const value).cast(),
+                size_of::<u32>() as u32,
+            )
+        })?;
+    } else {
+        let result = unsafe { RegDeleteValueW(live.0, field.as_ptr()) };
+        if result != ERROR_FILE_NOT_FOUND {
+            registry_status(result)?;
+        }
+    }
+    registry_status(unsafe { RegFlushKey(live.0) })
+}
+
+fn legacy_registration(
+    install: &RegistryKey,
+    uninstall: &RegistryKey,
+    directory: &Path,
+    version: &str,
+) -> io::Result<()> {
+    if !matches!(version, "1.0.0" | "1.1.0")
+        || install.string("InstallLocation")? != directory.display().to_string()
+        || uninstall.string("DisplayVersion")? != version
+        || uninstall.string("UninstallString")?
+            != format!("\"{}\" /currentuser", directory.join(UNINSTALLER).display())
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 /// Keep the working Electron installation in place while Setup prepares its replacement.
@@ -282,13 +517,21 @@ struct RegistryKey(HKEY);
 
 impl RegistryKey {
     fn read(root: HKEY, path: &str) -> io::Result<Option<Self>> {
+        Self::open(root, path, KEY_QUERY_VALUE)
+    }
+
+    fn write(path: &str) -> io::Result<Self> {
+        Self::open(HKEY_CURRENT_USER, path, KEY_QUERY_VALUE | KEY_SET_VALUE)?.ok_or_else(invalid)
+    }
+
+    fn open(root: HKEY, path: &str, access: u32) -> io::Result<Option<Self>> {
         let mut key = null_mut();
         let error = unsafe {
             RegOpenKeyExW(
                 root,
                 wide(path).as_ptr(),
                 REG_OPTION_OPEN_LINK,
-                KEY_QUERY_VALUE | KEY_WOW64_64KEY,
+                access | KEY_WOW64_64KEY,
                 &mut key,
             )
         };
@@ -297,6 +540,62 @@ impl RegistryKey {
             ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(None),
             code => Err(io::Error::from_raw_os_error(code as i32)),
         }
+    }
+
+    fn create(path: &str) -> io::Result<Self> {
+        let mut key = null_mut();
+        registry_status(unsafe {
+            RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                wide(path).as_ptr(),
+                0,
+                null(),
+                REG_OPTION_NON_VOLATILE,
+                KEY_READ | KEY_WRITE | KEY_WOW64_64KEY,
+                null(),
+                &mut key,
+                null_mut(),
+            )
+        })?;
+        Ok(Self(key))
+    }
+
+    fn set_string(&self, name: &str, value: &str) -> io::Result<()> {
+        let value = wide(value);
+        registry_status(unsafe {
+            RegSetValueExW(
+                self.0,
+                wide(name).as_ptr(),
+                0,
+                REG_SZ,
+                value.as_ptr().cast(),
+                (value.len() * size_of::<u16>()) as u32,
+            )
+        })
+    }
+
+    fn require_leaf(&self) -> io::Result<()> {
+        let mut subkeys = 0;
+        registry_status(unsafe {
+            RegQueryInfoKeyW(
+                self.0,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                &mut subkeys,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            )
+        })?;
+        if subkeys != 0 {
+            return Err(invalid());
+        }
+        Ok(())
     }
 
     fn string(&self, name: &str) -> io::Result<String> {
@@ -331,6 +630,14 @@ impl RegistryKey {
             return Err(invalid());
         }
         String::from_utf16(decoded).map(Some).map_err(|_| invalid())
+    }
+}
+
+fn registry_status(status: u32) -> io::Result<()> {
+    if status == ERROR_SUCCESS {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(status as i32))
     }
 }
 

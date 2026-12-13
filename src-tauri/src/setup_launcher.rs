@@ -18,6 +18,7 @@ use std::{
     ffi::{OsStr, OsString},
     io::{self, BufRead, BufReader, Read, Write},
     os::windows::{
+        ffi::OsStringExt,
         io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle},
         process::CommandExt,
     },
@@ -33,9 +34,13 @@ use tokio::{
     time::timeout,
 };
 use windows_sys::Win32::{
-    Foundation::{ERROR_INVALID_PARAMETER, WAIT_OBJECT_0},
+    Foundation::{ERROR_INVALID_PARAMETER, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT},
     Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_SHARE_READ},
     System::{
+        Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+            TH32CS_SNAPPROCESS,
+        },
         JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
             SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -43,14 +48,16 @@ use windows_sys::Win32::{
         },
         Pipes::GetNamedPipeClientProcessId,
         Threading::{
-            GetCurrentProcess, OpenProcess, WaitForSingleObject, CREATE_BREAKAWAY_FROM_JOB,
-            CREATE_NO_WINDOW, PROCESS_SYNCHRONIZE,
+            GetCurrentProcess, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject,
+            CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, PROCESS_QUERY_LIMITED_INFORMATION,
+            PROCESS_SYNCHRONIZE,
         },
     },
 };
 
 mod installer_manifest;
 mod payload_acl;
+mod publication;
 mod reservation;
 
 const MANIFEST_FILE: &str = "bridge-manifest.json";
@@ -61,6 +68,7 @@ const INSTALLER: &str = "tauri-setup.exe";
 const SETUP_INSTALLATION_FLAG: &str = "--install-electron-setup-replacement";
 const BRIDGE_RECEIVER: &str = "resources/tauri-migration/tavern-born-tauri-preview.exe";
 const BRIDGE_RENDERER: &str = "resources/app.asar";
+pub(crate) const SETUP_RETRY_STAGE_FLAG: &str = "--stage-electron-setup-retry";
 const MAX_REQUEST: u32 = 32 * 1024;
 const MAX_MANIFEST: u64 = 256 * 1024;
 const MAX_FILES: usize = 2048;
@@ -121,6 +129,22 @@ fn invalid() -> io::Error {
 
 pub(crate) fn from_launch(identifier: &str, version: &str) -> Option<Result<(), &'static str>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let terminal_handoff = args.iter().any(|arg| {
+        [
+            SETUP_INSTALLATION_FLAG,
+            SETUP_PREPARATION_FLAG,
+            SETUP_VERIFICATION_FLAG,
+            SETUP_PROMOTION_FLAG,
+            SETUP_RETRY_STAGE_FLAG,
+        ]
+        .iter()
+        .any(|flag| arg == *flag)
+    });
+    if !terminal_handoff && !tauri::is_dev() && identifier == IDENTIFIER {
+        if let Err(error) = publication::resume(version) {
+            eprintln!("Tavern Born could not finish the Windows installation handoff: {error}");
+        }
+    }
     let install = args.iter().find_map(|arg| match arg.to_str()? {
         SETUP_INSTALLATION_FLAG => Some(true),
         SETUP_PREPARATION_FLAG => Some(false),
@@ -145,6 +169,105 @@ pub(crate) fn from_launch(identifier: &str, version: &str) -> Option<Result<(), 
     })
 }
 
+pub(crate) fn require_installation_ready() -> Result<(), &'static str> {
+    match publication::registration_pending() {
+        Ok(false) => Ok(()),
+        Ok(true) | Err(_) => {
+            Err("Restart Tavern Born to finish the previous update before installing another.")
+        }
+    }
+}
+
+pub(crate) fn is_packaged_setup_receiver() -> bool {
+    (|| -> io::Result<()> {
+        let executable = std::env::current_exe()?;
+        let workspace = executable.ancestors().nth(4).ok_or_else(invalid)?;
+        if executable
+            != workspace
+                .join(BRIDGE_DIR)
+                .join(BRIDGE_RECEIVER.replace('/', "\\"))
+            || registered_source().is_none()
+            || std::env::vars_os().any(|(name, _)| {
+                name.to_string_lossy()
+                    .to_ascii_uppercase()
+                    .starts_with("WEBVIEW2_")
+            })
+        {
+            return Err(invalid());
+        }
+        validate_payload_path(workspace)?;
+        let root = open_local_dir(workspace)?;
+        payload_acl::require_private(&root)?;
+        let supervisor = open_shared_file(&root, EXECUTABLE)?;
+        let receiver = open_shared_file(
+            &open_local_dir(executable.parent().ok_or_else(invalid)?)?,
+            executable.file_name().ok_or_else(invalid)?,
+        )?;
+        if sha256_file(supervisor)? != sha256_file(receiver)? {
+            return Err(invalid());
+        }
+        let parents = windows_process_parents()?;
+        let bridge = *parents.get(&std::process::id()).ok_or_else(invalid)?;
+        let setup = *parents.get(&bridge).ok_or_else(invalid)?;
+        require_process_image(bridge, &workspace.join(BRIDGE_DIR).join(EXECUTABLE))?;
+        require_process_image(setup, &workspace.join(EXECUTABLE))?;
+        Ok(())
+    })()
+    .is_ok()
+}
+
+fn windows_process_parents() -> io::Result<BTreeMap<u32, u32>> {
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot) };
+    let mut current = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..PROCESSENTRY32W::default()
+    };
+    if unsafe { Process32FirstW(snapshot.as_raw_handle(), &mut current) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut parents = BTreeMap::new();
+    loop {
+        parents.insert(current.th32ProcessID, current.th32ParentProcessID);
+        if unsafe { Process32NextW(snapshot.as_raw_handle(), &mut current) } == 0 {
+            break;
+        }
+    }
+    Ok(parents)
+}
+
+fn require_process_image(pid: u32, expected: &Path) -> io::Result<()> {
+    let process = unsafe {
+        OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            0,
+            pid,
+        )
+    };
+    if process.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let process = unsafe { OwnedHandle::from_raw_handle(process) };
+    let mut buffer = vec![0u16; 32_768];
+    let mut len = buffer.len() as u32;
+    if unsafe {
+        QueryFullProcessImageNameW(process.as_raw_handle(), 0, buffer.as_mut_ptr(), &mut len)
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let actual = PathBuf::from(OsString::from_wide(&buffer[..len as usize]));
+    if dunce::canonicalize(actual)? != dunce::canonicalize(expected)?
+        || unsafe { WaitForSingleObject(process.as_raw_handle(), 0) } != WAIT_TIMEOUT
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 fn prepare_from_installer(args: &[OsString], version: &str) -> Result<(), &'static str> {
     let [mode, digest, advertised_version] = args else {
         return Err("Setup requires its original replacement package.");
@@ -163,6 +286,18 @@ fn prepare_from_installer(args: &[OsString], version: &str) -> Result<(), &'stat
     {
         return Err("Setup received an invalid manifest digest.");
     }
+    publication::recover_missing_executable(version, || {
+        let current = std::env::current_exe()?;
+        let workspace = current.parent().ok_or_else(invalid)?;
+        validate_payload_path(workspace)?;
+        let root = open_local_dir(workspace)?;
+        let bridge = attest_bridge(&root, digest, &current)?;
+        if !bridge.includes_installer {
+            return Err(invalid());
+        }
+        installer_manifest::require_per_user_installer(&workspace.join(INSTALLER))
+    })
+    .map_err(|_| "Setup could not recover the original Tavern Born executable.")?;
     let source = registered_source()
         .ok_or("Setup could not confirm a supported Electron installation and source.")?;
     prepare(
@@ -204,15 +339,23 @@ fn prepare(request: Request, packaged_version: Option<&str>) -> Result<(), &'sta
     if packaged_version.is_some() && !pinned.includes_installer {
         return Err("Setup could not find the verified replacement installer.");
     }
-    if packaged_version.is_some() {
+    let publication = if let Some(version) = packaged_version {
         installer_manifest::require_per_user_installer(&parent.join(INSTALLER))
             .map_err(|_| "Setup requires the verified per-user replacement package.")?;
-    }
+        Some(
+            publication::Publication::prepare(&source, version).map_err(|error| {
+                eprintln!("Setup could not secure the original Windows install directory: {error}");
+                "Setup could not secure the original Tavern Born installation."
+            })?,
+        )
+    } else {
+        None
+    };
     own_child_processes(packaged_version.is_some())
         .map_err(|_| "Setup could not reserve its migration processes.")?;
     let bridge = parent.join(BRIDGE_DIR).join(EXECUTABLE);
-    let mut sender =
-        start_held_source(&bridge).map_err(|_| "Setup could not prepare the Electron library.")?;
+    let mut sender = start_held_source(&bridge, publication.is_some())
+        .map_err(|_| "Setup could not prepare the Electron library.")?;
     let report_deadline = Instant::now() + Duration::from_secs(360);
     let stdout = read_child_output(&sender.report, report_deadline)
         .map_err(|_| "Setup could not read the Electron preparation result.")?;
@@ -245,7 +388,7 @@ fn prepare(request: Request, packaged_version: Option<&str>) -> Result<(), &'sta
         return Err("Setup could not verify the staged library against the installation.");
     }
     sender.require_running()?;
-    let installed = if let Some(version) = packaged_version {
+    let installed = if let (Some(version), Some(publication)) = (packaged_version, publication) {
         let ownership = serde_json::to_vec(&serde_json::json!({
             "version": 1,
             "productVersion": version,
@@ -253,7 +396,7 @@ fn prepare(request: Request, packaged_version: Option<&str>) -> Result<(), &'sta
             "manifestSha256": request.bridge_manifest_sha256,
         }))
         .map_err(|_| "Setup could not identify its private replacement directory.")?;
-        Some(install_replacement(
+        let installed = install_replacement(
             parent,
             &source,
             version,
@@ -261,7 +404,18 @@ fn prepare(request: Request, packaged_version: Option<&str>) -> Result<(), &'sta
             &verification,
             &expected,
             &mut sender,
-        )?)
+        )?;
+        sender.require_running()?;
+        Some(
+            publication
+                .publish(&source, version, &ownership, installed, || {
+                    sender.require_running().map_err(|_| invalid())
+                })
+                .map_err(|error| {
+                    eprintln!("Setup could not publish the verified Windows replacement: {error}");
+                    "Setup could not place the verified update in the original installation."
+                })?,
+        )
     } else {
         None
     };
@@ -621,7 +775,7 @@ fn read_preparation_line(stdout: &mut impl BufRead) -> io::Result<Vec<u8>> {
     Ok(report)
 }
 
-fn start_held_source(executable: &Path) -> io::Result<HeldSource> {
+fn start_held_source(executable: &Path, publish: bool) -> io::Result<HeldSource> {
     let name = format!(r"\\.\pipe\TavernBornSetup-{}", uuid::Uuid::new_v4());
     let pipe = tauri::async_runtime::block_on(async {
         ServerOptions::new()
@@ -631,11 +785,14 @@ fn start_held_source(executable: &Path) -> io::Result<HeldSource> {
             .create(&name)
     })?;
     let control_arg = format!("--setup-control-pipe={name}");
-    let args = [
+    let mut args = vec![
         "--stage-tauri-migration",
         "--use-pinned-tauri-receiver",
         &control_arg,
     ];
+    if publish {
+        args.push("--setup-publish-replacement");
+    }
     let mut child = spawn_child(executable, &args, false)?;
     let mut stdout = BufReader::new(child.stdout.take().ok_or_else(invalid)?);
     let (send_report, report) = sync_channel(1);

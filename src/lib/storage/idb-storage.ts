@@ -329,7 +329,7 @@ export function receiveCharacterLibrary(
   identity: LibraryHandoffIdentity,
   library: CharacterLibrary,
   staged: boolean,
-  previous?: ExpectedStage,
+  previous?: ExpectedStage & { resumeCommitted?: true },
   playerState?: AdmittedPlayerState,
   beforeWrite?: () => void,
 ): Promise<LibraryHandoffResult> {
@@ -391,7 +391,9 @@ export function receiveCharacterLibrary(
         result = { revision: value.revision }
       } else if (
         (previous
-          ? staged && matchesStagedLibrary(saved, previous)
+          ? staged &&
+            (matchesStagedLibrary(saved, previous) ||
+              (previous.resumeCommitted && matchesCommittedTransfer(saved, previous)))
           : [libraryKey, revisionKey, receiptKey].every(
               (request) => request.result === undefined,
             )) &&

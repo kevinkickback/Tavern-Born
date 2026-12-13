@@ -156,7 +156,10 @@ function encodePayload(payload: unknown) {
 async function saveTransfer(
   transfer: Awaited<ReturnType<typeof admitTransfer>>,
   staged: boolean,
-  previous?: Awaited<ReturnType<typeof admitTransfer>> & { revision: string },
+  previous?: Awaited<ReturnType<typeof admitTransfer>> & {
+    revision: string
+    resumeCommitted?: true
+  },
 ) {
   const { identity, library, playerState } = transfer
   const local = playerState?.[PENDING_LOCAL_PREFERENCES_KEY]
@@ -189,6 +192,7 @@ export function stageDesktopLibraryHandoff(bytes: ArrayBuffer) {
 export async function stageDesktopLibraryHandoffWithDiagnostics(
   bytes: ArrayBuffer,
   reportStep?: (step: StageStep) => void,
+  retryCommittedSetup?: true,
 ) {
   reportStep?.('stage-decode')
   if (bytes.byteLength > MAX_RESTAGE_REQUEST_BYTES) {
@@ -221,7 +225,11 @@ export async function stageDesktopLibraryHandoffWithDiagnostics(
     throw new Error('A staged replacement requires a new transfer ID.')
   }
   reportStep?.('stage-write')
-  return saveTransfer(next, true, { ...previous, revision: request.previous.revision })
+  return saveTransfer(next, true, {
+    ...previous,
+    revision: request.previous.revision,
+    resumeCommitted: retryCommittedSetup,
+  })
 }
 
 export async function importDesktopLibraryHandoff(bytes: ArrayBuffer) {

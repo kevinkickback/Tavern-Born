@@ -299,6 +299,8 @@ pub async fn install_app_update(
         .clone()
         .ok_or("Download the update before installing it.")?;
     let update = offered.update.clone();
+    #[cfg(windows)]
+    crate::setup_launcher::require_installation_ready()?;
     let _window_lease = window_close.hold_for_update()?;
     let installed =
         tauri::async_runtime::spawn_blocking(move || update.install(bytes.as_slice())).await;

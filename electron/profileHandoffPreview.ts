@@ -108,6 +108,7 @@ type StagedReceipt = z.infer<typeof stagedLibraryReceipt>
 type TerminalMode =
   | '--probe-electron-profile'
   | '--stage-electron-profile'
+  | '--stage-electron-setup-retry'
   | '--verify-electron-profile'
 
 export async function validateHandoffPreviewTarget(
@@ -897,9 +898,9 @@ export async function stagePackagedHandoff(
   userHome: string,
   renderer: WebContents,
   expectedUrl: string,
-  options?: { checkSource?: () => void; usePinnedReceiver?: boolean },
+  options?: { checkSource?: () => void; usePinnedReceiver?: boolean; canRetryCommitted?: boolean },
 ) {
-  const { checkSource, usePinnedReceiver } = options ?? {}
+  const { checkSource, usePinnedReceiver, canRetryCommitted } = options ?? {}
   const capture = async () => {
     checkSource?.()
     const snapshot = await captureSource(renderer, expectedUrl)
@@ -991,7 +992,7 @@ export async function stagePackagedHandoff(
       const staged = await runTerminalReceiver(
         executable,
         receiverDirectory,
-        '--stage-electron-profile',
+        canRetryCommitted ? '--stage-electron-setup-retry' : '--stage-electron-profile',
         request,
         backup.payload.id,
       )

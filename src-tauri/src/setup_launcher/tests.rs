@@ -7,21 +7,7 @@ impl BridgeLayout {
     fn new() -> Self {
         let root = std::env::temp_dir().join(format!("tb-setup-launch-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root).unwrap();
-        let user = format!(
-            "{}\\{}:(OI)(CI)F",
-            std::env::var("USERDOMAIN").unwrap(),
-            std::env::var("USERNAME").unwrap()
-        );
-        let access = Command::new("icacls.exe")
-            .arg(&root)
-            .args(["/grant:r", &user, "/inheritance:r"])
-            .output()
-            .unwrap();
-        assert!(
-            access.status.success(),
-            "{}",
-            String::from_utf8_lossy(&access.stderr)
-        );
+        make_private(&root);
         Self(root)
     }
 
@@ -49,6 +35,24 @@ impl BridgeLayout {
         fs::write(self.0.join(MANIFEST_FILE), &manifest).unwrap();
         hex_digest(&Sha256::digest(&manifest))
     }
+}
+
+pub(super) fn make_private(root: &Path) {
+    let user = format!(
+        "{}\\{}:(OI)(CI)F",
+        std::env::var("USERDOMAIN").unwrap(),
+        std::env::var("USERNAME").unwrap()
+    );
+    let access = Command::new("icacls.exe")
+        .arg(root)
+        .args(["/grant:r", &user, "/inheritance:r"])
+        .output()
+        .unwrap();
+    assert!(
+        access.status.success(),
+        "{}",
+        String::from_utf8_lossy(&access.stderr)
+    );
 }
 
 impl Drop for BridgeLayout {
