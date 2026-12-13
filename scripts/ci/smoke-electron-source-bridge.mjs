@@ -110,7 +110,15 @@ async function checkCapture(expected, phase) {
     if (deployedReceiver) {
       const rehearsal = fileURLToPath(new URL('./smoke-tauri-receiver.mjs', import.meta.url))
       const captureReport = join(run, `released-electron-capture-${phase ?? 'current'}.json`)
-      const coordinator = mac && publishedSource ? [captureReport, phase, stagedReceiptPath] : []
+      const coordinator =
+        mac && publishedSource
+          ? [
+              captureReport,
+              phase,
+              stagedReceiptPath,
+              ...(phase === 'retry' ? [await realpath(publishedSource)] : []),
+            ]
+          : []
       if (coordinator.length)
         await writeFile(captureReport, JSON.stringify(captured), { flag: 'wx', mode: 0o600 })
       const receiver = spawn(

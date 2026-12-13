@@ -1,0 +1,304 @@
+use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, MetadataExt, OpenOptions, OpenOptionsExt},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+use sha2::{Digest, Sha256};
+use std::{
+    ffi::CStr,
+    io::{self, Read, Write},
+    os::fd::AsRawFd,
+    path::Path,
+};
+use uuid::Uuid;
+
+pub(crate) const PUBLISH_FLAG: &str = "--publish-electron-macos-bundle";
+const APP: &str = "Tavern-Born.app";
+const STAGING_PREFIX: &str = ".tavern-born-upgrade-";
+const BUNDLE_NAME: &CStr = c"Tavern-Born.app";
+const INTENT: &str = "bundle-swap.json";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Request<'a> {
+    electron_inode: &'a str,
+    native_inode: &'a str,
+    electron_renderer_sha256: &'a str,
+    #[serde(borrow)]
+    verification: &'a RawValue,
+}
+
+pub(crate) struct BundleSwap {
+    applications: Dir,
+    staging: Dir,
+    stage_name: String,
+    electron_inode: u64,
+    native_inode: u64,
+    electron_renderer_sha256: String,
+}
+
+impl BundleSwap {
+    pub(crate) fn prepare(bytes: &[u8]) -> Result<(Self, Vec<u8>), &'static str> {
+        let invalid = "The macOS bundle replacement request is invalid.";
+        let request: Request<'_> = serde_json::from_slice(bytes).map_err(|_| invalid)?;
+        let executable = std::env::current_exe().map_err(|_| invalid)?;
+        let swap = Self::open(&executable, &request).map_err(|error| {
+            eprintln!("The macOS installer could not confirm its bundle locations: {error}");
+            "The macOS installer could not confirm the original and staged app bundles."
+        })?;
+        let verification = request.verification.get().as_bytes();
+        swap.record_intent(verification).map_err(|error| {
+            eprintln!("The macOS installer could not record the bundle replacement: {error}");
+            "The macOS installer could not save its bundle replacement record."
+        })?;
+        Ok((swap, verification.to_vec()))
+    }
+
+    fn open(executable: &Path, request: &Request<'_>) -> io::Result<Self> {
+        if executable.canonicalize()? != executable {
+            return Err(invalid());
+        }
+        let staged_app = executable.ancestors().nth(3).ok_or_else(invalid)?;
+        if executable != staged_app.join("Contents/MacOS/Tavern-Born")
+            || staged_app.file_name().and_then(|name| name.to_str()) != Some(APP)
+        {
+            return Err(invalid());
+        }
+        let stage_path = staged_app.parent().ok_or_else(invalid)?;
+        let stage_name = stage_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(invalid)?;
+        let stage_id = stage_name
+            .strip_prefix(STAGING_PREFIX)
+            .ok_or_else(invalid)?;
+        if !Uuid::parse_str(stage_id).is_ok_and(|id| id.to_string() == stage_id) {
+            return Err(invalid());
+        }
+        let parent = stage_path.parent().ok_or_else(invalid)?;
+        let applications = Dir::open_ambient_dir(parent, ambient_authority())?;
+        let staging = applications.open_dir_nofollow(stage_name)?;
+        let uid = unsafe { libc::geteuid() };
+        let target = applications.dir_metadata()?;
+        let staged = staging.dir_metadata()?;
+        // /Applications can be shared with the system administrators. Custom
+        // per-user locations and the unpublished staging directory are private.
+        let owned_parent = target.uid() == uid && target.mode() & 0o022 == 0;
+        let system_parent = parent == Path::new("/Applications")
+            && target.uid() == 0
+            && (target.mode() & 0o020 == 0 || target.gid() == 80)
+            && target.mode() & 0o002 == 0;
+        if uid == 0
+            || (!owned_parent && !system_parent)
+            || staged.uid() != uid
+            || staged.mode() & 0o077 != 0
+            || target.dev() != staged.dev()
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let swap = Self {
+            applications,
+            staging,
+            stage_name: stage_name.to_owned(),
+            electron_inode: request.electron_inode.parse().map_err(|_| invalid())?,
+            native_inode: request.native_inode.parse().map_err(|_| invalid())?,
+            electron_renderer_sha256: request.electron_renderer_sha256.to_owned(),
+        };
+        swap.check(false)?;
+        Ok(swap)
+    }
+
+    fn check(&self, published: bool) -> io::Result<()> {
+        let attached = self
+            .applications
+            .open_dir_nofollow(&self.stage_name)?
+            .dir_metadata()?;
+        let staging = self.staging.dir_metadata()?;
+        if attached.dev() != staging.dev() || attached.ino() != staging.ino() {
+            return Err(invalid());
+        }
+        let installed = self.applications.open_dir_nofollow(APP)?;
+        let staged = self.staging.open_dir_nofollow(APP)?;
+        let (electron, native) = if published {
+            (staged, installed)
+        } else {
+            (installed, staged)
+        };
+        let electron_metadata = electron.dir_metadata()?;
+        let native_metadata = native.dir_metadata()?;
+        let device = self.applications.dir_metadata()?.dev();
+        if electron_metadata.ino() != self.electron_inode
+            || native_metadata.ino() != self.native_inode
+            || electron_metadata.dev() != device
+            || native_metadata.dev() != device
+            || self.electron_inode == self.native_inode
+        {
+            return Err(invalid());
+        }
+        // The native and Electron bundles share an identifier and name.
+        // The legacy renderer must be present only in the rollback bundle.
+        let electron_resources = electron
+            .open_dir_nofollow("Contents")?
+            .open_dir_nofollow("Resources")?;
+        let native_resources = native
+            .open_dir_nofollow("Contents")?
+            .open_dir_nofollow("Resources");
+        if !matches!(
+            native_resources.and_then(|dir| dir.symlink_metadata("app.asar")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound
+        ) {
+            return Err(invalid());
+        }
+        require_identifier(&electron)?;
+        require_identifier(&native)?;
+        let renderer = electron_resources.open_with(
+            "app.asar",
+            OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .follow(FollowSymlinks::No),
+        )?;
+        let metadata = renderer.metadata()?;
+        if !metadata.is_file() || metadata.len() > 512 * 1024 * 1024 {
+            return Err(invalid());
+        }
+        let mut digest = Sha256::new();
+        let mut renderer = renderer.take(metadata.len() + 1);
+        let mut buffer = [0; 64 * 1024];
+        loop {
+            let length = renderer.read(&mut buffer)?;
+            if length == 0 {
+                break;
+            }
+            digest.update(&buffer[..length]);
+        }
+        if renderer.limit() != 1 || hex(&digest.finalize()) != self.electron_renderer_sha256 {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    fn record_intent(&self, verification: &[u8]) -> io::Result<()> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Intent<'a> {
+            version: u8,
+            electron_inode: String,
+            native_inode: String,
+            electron_renderer_sha256: &'a str,
+            verification_sha256: String,
+        }
+        let bytes = serde_json::to_vec(&Intent {
+            version: 1,
+            electron_inode: self.electron_inode.to_string(),
+            native_inode: self.native_inode.to_string(),
+            electron_renderer_sha256: &self.electron_renderer_sha256,
+            verification_sha256: hex(&Sha256::digest(verification)),
+        })
+        .map_err(io::Error::other)?;
+        let temp = format!(".bundle-swap-{}.pending", Uuid::new_v4());
+        let mut cursor = self.staging.open_with(
+            &temp,
+            OpenOptions::new().write(true).create_new(true).mode(0o600),
+        )?;
+        let result = (|| {
+            cursor.write_all(&bytes)?;
+            cursor.sync_all()?;
+            match self.staging.hard_link(&temp, &self.staging, INTENT) {
+                Ok(()) => (),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    let mut existing = Vec::new();
+                    let record = self.staging.open_with(
+                        INTENT,
+                        OpenOptions::new()
+                            .read(true)
+                            .custom_flags(libc::O_NONBLOCK)
+                            .follow(FollowSymlinks::No),
+                    )?;
+                    if !record.metadata()?.is_file() {
+                        return Err(invalid());
+                    }
+                    record
+                        .take(bytes.len() as u64 + 1)
+                        .read_to_end(&mut existing)?;
+                    if existing != bytes {
+                        return Err(invalid());
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+            self.staging.open(".")?.sync_all()?;
+            self.applications.open(".")?.sync_all()
+        })();
+        let _ = self.staging.remove_file(temp);
+        result
+    }
+
+    pub(crate) fn publish(
+        &self,
+        require_source: impl FnOnce() -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
+        self.exchange(require_source).map_err(|error| {
+            eprintln!("The macOS installer could not complete the bundle exchange: {error}");
+            "The macOS installer could not exchange the application bundles."
+        })
+    }
+
+    fn exchange(
+        &self,
+        require_source: impl FnOnce() -> Result<(), &'static str>,
+    ) -> io::Result<()> {
+        self.check(false)?;
+        require_source().map_err(io::Error::other)?;
+        if unsafe {
+            libc::renameatx_np(
+                self.staging.as_raw_fd(),
+                BUNDLE_NAME.as_ptr(),
+                self.applications.as_raw_fd(),
+                BUNDLE_NAME.as_ptr(),
+                libc::RENAME_SWAP,
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        self.check(true)?;
+        self.staging.open(".")?.sync_all()?;
+        self.applications.open(".")?.sync_all()
+    }
+}
+
+fn require_identifier(bundle: &Dir) -> io::Result<()> {
+    let contents = bundle.open_dir_nofollow("Contents")?;
+    let info = contents.open_with(
+        "Info.plist",
+        OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .follow(FollowSymlinks::No),
+    )?;
+    let metadata = info.metadata()?;
+    if !metadata.is_file() || metadata.len() > 64 * 1024 {
+        return Err(invalid());
+    }
+    let info = plist::Value::from_reader(info).map_err(io::Error::other)?;
+    if info
+        .as_dictionary()
+        .and_then(|dictionary| dictionary.get("CFBundleIdentifier"))
+        .and_then(plist::Value::as_string)
+        != Some(crate::APP_IDENTIFIER)
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn invalid() -> io::Error {
+    io::ErrorKind::InvalidData.into()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}

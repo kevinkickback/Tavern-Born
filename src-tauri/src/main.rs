@@ -9,6 +9,8 @@ mod included_srd;
 #[cfg(target_os = "linux")]
 mod linux_appimage_cutover;
 mod local_catalog;
+#[cfg(target_os = "macos")]
+mod macos_bundle_cutover;
 #[cfg(unix)]
 mod posix_destination;
 #[cfg(unix)]

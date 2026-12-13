@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { fstatSync } from 'node:fs'
 import {
   access,
   constants,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
@@ -16,10 +17,19 @@ import {
 } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { build } from 'esbuild'
 
-const [argument, backupPath, source, captureReport, phase, initialStagePath, ...extra] =
-  process.argv.slice(2)
+const [
+  argument,
+  backupPath,
+  source,
+  captureReport,
+  phase,
+  initialStagePath,
+  releasedMac,
+  ...extra
+] = process.argv.slice(2)
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert(
   GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted',
@@ -29,6 +39,7 @@ assert(process.platform === 'darwin' || process.platform === 'linux')
 assert(argument && !extra.length && RUNNER_TEMP && isAbsolute(RUNNER_TEMP))
 assert(source === undefined || (source === '--held-source' && backupPath))
 assert(captureReport === undefined || (process.platform === 'darwin' && source === '--held-source'))
+assert((phase === 'retry') === Boolean(releasedMac))
 assert(
   phase === undefined ||
     (captureReport &&
@@ -60,13 +71,19 @@ function frame(bytes) {
 }
 
 function runReceiver(bytes, env, mode, receipt, application = executable, promotion) {
-  const digest = createHash('sha256').update(bytes).digest('hex')
+  const digest = createHash('sha256')
+    .update(promotion?.verification ?? bytes)
+    .digest('hex')
   const isOpen = mode === 'receive'
   const realSource = source === '--held-source' && !isOpen
   const retainSource = realSource || promotion !== undefined
   const openReceipt = `TAVERN_BORN_HANDOFF_V1 ${id} ${digest}\n`
   return new Promise((resolve, reject) => {
-    const flag = mode === 'publish' ? '--publish-electron-appimage' : `--${mode}-electron-profile`
+    const publishFlags = {
+      publish: '--publish-electron-appimage',
+      'publish-mac': '--publish-electron-macos-bundle',
+    }
+    const flag = publishFlags[mode] ?? `--${mode}-electron-profile`
     const child = spawn(
       application,
       retainSource ? [flag, '--retain-electron-source-fd'] : [flag],
@@ -230,7 +247,73 @@ async function prepareCapturedMacLibrary() {
   })
 }
 
-async function exerciseTransfer(env) {
+async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
+  const run = promisify(execFile)
+  const original = join(scratch, 'Tavern-Born.app')
+  const staging = join(scratch, `.tavern-born-upgrade-${randomUUID()}`)
+  const replacement = join(staging, 'Tavern-Born.app')
+  const binary = 'Contents/MacOS/Tavern-Born'
+  const renderer = 'Contents/Resources/app.asar'
+  await mkdir(staging, { mode: 0o700 })
+  const oldBundle = dirname(dirname(dirname(releasedMac)))
+  const newBundle = dirname(dirname(dirname(executable)))
+  await run('/usr/bin/ditto', [oldBundle, original])
+  await run('/usr/bin/ditto', [newBundle, replacement])
+  await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', replacement])
+  const oldRenderer = createHash('sha256')
+    .update(await readFile(join(oldBundle, renderer)))
+    .digest('hex')
+  const inode = async (path) => (await lstat(path, { bigint: true })).ino.toString()
+  const electronInode = await inode(original)
+  const nativeInode = await inode(replacement)
+  const stagedReceiver = join(replacement, binary)
+  const bundles = { electronInode, nativeInode, electronRendererSha256: oldRenderer }
+  const proof = JSON.parse(verification)
+  await assert.rejects(
+    prepared.publishMacBundle(stagedReceiver, { ...bundles, electronInode: '0' }),
+  )
+  await assert.rejects(
+    prepared.publishMacBundle(stagedReceiver, {
+      ...bundles,
+      electronRendererSha256: '0'.repeat(64),
+    }),
+  )
+  await runReceiver(
+    Buffer.from(JSON.stringify({ ...bundles, verification: proof })),
+    env,
+    'publish-mac',
+    undefined,
+    stagedReceiver,
+    { revision: prepared.revision, verification, action: 'close-input' },
+  )
+  assert.equal(await inode(original), electronInode)
+  assert.equal(await inode(replacement), nativeInode)
+  const probe = Buffer.from('{}')
+  const probeHash = createHash('sha256').update(probe).digest('hex')
+  await runReceiver(
+    probe,
+    env,
+    'probe',
+    new RegExp(
+      `^TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${probeHash} ${id} ${proof.expectedDigest} ${prepared.revision}\\n$`,
+    ),
+    stagedReceiver,
+  )
+  await prepared.publishMacBundle(stagedReceiver, bundles)
+  assert.equal(await inode(original), nativeInode)
+  assert.equal(await inode(replacement), electronInode)
+  const archivedRenderer = createHash('sha256')
+    .update(await readFile(join(replacement, renderer)))
+    .digest('hex')
+  assert.equal(archivedRenderer, oldRenderer)
+  await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', original])
+  console.log(
+    'The installed macOS bundle was exchanged in place, and the full Electron bundle is retained.',
+  )
+  return join(original, binary)
+}
+
+async function exerciseTransfer(env, scratch) {
   const original = Buffer.from(JSON.stringify(transfer))
   const conflict = Buffer.from(
     JSON.stringify({
@@ -367,7 +450,9 @@ async function exerciseTransfer(env) {
     ),
     completedApp,
   )
-  if (prepared) await prepared.promote(completedApp)
+  if (releasedMac)
+    completedApp = await replaceInstalledMacBundle(prepared, scratch, verification, env)
+  else if (prepared) await prepared.promote(completedApp)
   else
     await runReceiver(
       verification,
@@ -402,14 +487,17 @@ async function exerciseTransfer(env) {
 const scratch = await realpath(RUNNER_TEMP)
 const profile = await mkdtemp(join(scratch, 'tavern-born-tauri-receiver-'))
 try {
-  await exerciseTransfer({
-    ...process.env,
-    // Keep Linux WebKit and AppImage extraction in this disposable directory.
-    ...(process.platform === 'linux' && { TMPDIR: profile }),
-    XDG_CACHE_HOME: join(profile, 'cache'),
-    XDG_CONFIG_HOME: join(profile, 'config'),
-    XDG_DATA_HOME: join(profile, 'data'),
-  })
+  await exerciseTransfer(
+    {
+      ...process.env,
+      // Keep Linux WebKit and AppImage extraction in this disposable directory.
+      ...(process.platform === 'linux' && { TMPDIR: profile }),
+      XDG_CACHE_HOME: join(profile, 'cache'),
+      XDG_CONFIG_HOME: join(profile, 'config'),
+      XDG_DATA_HOME: join(profile, 'data'),
+    },
+    profile,
+  )
 } finally {
   const owned = await realpath(profile)
   assert.equal(dirname(owned), scratch)

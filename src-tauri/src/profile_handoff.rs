@@ -61,6 +61,8 @@ pub struct ProfileHandoff {
     handoff: Mutex<Handoff>,
     #[cfg(target_os = "linux")]
     appimage_sha256: Option<String>,
+    #[cfg(target_os = "macos")]
+    bundle_swap: Option<crate::macos_bundle_cutover::BundleSwap>,
     #[cfg(unix)]
     source_control: Option<std::os::fd::OwnedFd>,
     #[cfg(windows)]
@@ -133,6 +135,8 @@ impl ProfileHandoff {
                 "--verify-electron-profile" => Some(HandoffMode::Verify),
                 #[cfg(unix)]
                 "--promote-electron-profile" => Some(HandoffMode::Promote),
+                #[cfg(target_os = "macos")]
+                crate::macos_bundle_cutover::PUBLISH_FLAG => Some(HandoffMode::Promote),
                 #[cfg(target_os = "linux")]
                 "--publish-electron-appimage" => Some(HandoffMode::Publish),
                 _ => None,
@@ -203,6 +207,21 @@ impl ProfileHandoff {
                 };
             }
         }
+        #[cfg(target_os = "macos")]
+        if mode == HandoffMode::Promote
+            && std::env::args_os().any(|arg| arg == crate::macos_bundle_cutover::PUBLISH_FLAG)
+        {
+            if let Handoff::Unread(request) = handoff {
+                return match crate::macos_bundle_cutover::BundleSwap::prepare(&request) {
+                    Ok((bundle_swap, frame)) => Self {
+                        bundle_swap: Some(bundle_swap),
+                        source_control,
+                        ..Self::new(mode, Handoff::Unread(frame))
+                    },
+                    Err(error) => Self::new(mode, Handoff::Failed(error)),
+                };
+            }
+        }
         Self {
             #[cfg(unix)]
             source_control,
@@ -216,6 +235,8 @@ impl ProfileHandoff {
             handoff: Mutex::new(handoff),
             #[cfg(target_os = "linux")]
             appimage_sha256: None,
+            #[cfg(target_os = "macos")]
+            bundle_swap: None,
             #[cfg(unix)]
             source_control: None,
             #[cfg(windows)]
@@ -606,6 +627,14 @@ pub fn finish_profile_handoff(
             let revision = revision
                 .and_then(|value| Uuid::parse_str(value).ok())
                 .ok_or("The destination library revision is invalid.")?;
+            #[cfg(target_os = "macos")]
+            if let Some(bundle_swap) = &state.bundle_swap {
+                let control = state
+                    .source_control
+                    .as_ref()
+                    .ok_or("The Electron source is unavailable.")?;
+                bundle_swap.publish(|| crate::posix_source::require_held_source(control))?;
+            }
             #[cfg(windows)]
             let protocol = if state.mode == HandoffMode::Promote {
                 "TAVERN_BORN_HANDOFF_COMMIT_V1"

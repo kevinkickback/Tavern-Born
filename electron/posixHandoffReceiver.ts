@@ -145,14 +145,24 @@ export function runPosixHandoffReceiver(
     | '--probe-electron-profile'
     | '--stage-electron-profile'
     | '--verify-electron-profile'
+    | '--publish-electron-macos-bundle'
     | '--publish-electron-appimage'
     | '--promote-electron-profile',
   bytes: Buffer,
   sourceControl: ChildProcessWithoutNullStreams['stdin'] | number,
-  approval?: { id: string; revision: string; requireSource: () => void },
+  approval?: {
+    id: string
+    revision: string
+    requireSource: () => void
+    verification?: Buffer
+  },
 ) {
   return new Promise<string>((resolve, reject) => {
-    if ((mode === '--promote-electron-profile') !== Boolean(approval)) {
+    const publishesBundle = mode === '--publish-electron-macos-bundle'
+    if (
+      (mode === '--promote-electron-profile' || publishesBundle) !== Boolean(approval) ||
+      publishesBundle !== Boolean(approval?.verification)
+    ) {
       reject(new Error('Library promotion requires approval from the update launcher.'))
       return
     }
@@ -171,7 +181,8 @@ export function runPosixHandoffReceiver(
     const header = Buffer.alloc(4)
     header.writeUInt32BE(bytes.length)
     const readyPrefix =
-      approval && `${PROMOTION_READY} ${approval.id} ${transferHash(bytes)} ${approval.revision} `
+      approval &&
+      `${PROMOTION_READY} ${approval.id} ${transferHash(approval.verification ?? bytes)} ${approval.revision} `
     let granted = false
     let receipt = Buffer.alloc(0)
     let failure: Error | undefined

@@ -638,7 +638,7 @@ const posixSourceReport = z.strictObject({
   transfer: z.strictObject({ id: z.uuid(), digest: z.string().regex(/^[a-f0-9]{64}$/) }),
 })
 
-async function syncLinuxDirectory(path: string) {
+async function syncPosixDirectory(path: string) {
   const dir = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
   try {
     await dir.sync()
@@ -717,6 +717,12 @@ async function readHeldPosixBackup(source: LegacySourceProfile, held: HeldPosixS
 
 type HeldPosixBackup = Awaited<ReturnType<typeof readHeldPosixBackup>>
 
+interface MacBundleIdentity {
+  electronInode: string
+  nativeInode: string
+  electronRendererSha256: string
+}
+
 async function stageHeldPosixLibrary(
   receiver: string,
   { backup, directory, digest, id }: HeldPosixBackup,
@@ -776,17 +782,27 @@ async function promoteHeldPosixLibrary(
   backup: HeldPosixBackup,
   revision: string,
   held: HeldPosixSource,
+  bundles?: MacBundleIdentity,
 ) {
   const { id } = backup
   await backup.recheck()
   const request = backup.verification(revision)
-  const committed = await runPosixHandoffReceiver(
-    receiver,
-    '--promote-electron-profile',
-    request,
-    held.control,
-    { id, revision, requireSource: held.requireRunning },
-  )
+  const approval = { id, revision, requireSource: held.requireRunning }
+  const committed = bundles
+    ? await runPosixHandoffReceiver(
+        receiver,
+        '--publish-electron-macos-bundle',
+        Buffer.from(JSON.stringify({ ...bundles, verification: JSON.parse(request.toString()) })),
+        held.control,
+        { ...approval, verification: request },
+      )
+    : await runPosixHandoffReceiver(
+        receiver,
+        '--promote-electron-profile',
+        request,
+        held.control,
+        approval,
+      )
   if (
     committed !== `TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1 ${id} ${transferHash(request)} ${revision}\n`
   ) {
@@ -820,6 +836,11 @@ export async function prepareHeldPosixLibrary(
     revision,
     promote: (installedReceiver: string) =>
       promoteHeldPosixLibrary(installedReceiver, backup, revision, held),
+    async publishMacBundle(stagedReceiver: string, bundles: MacBundleIdentity) {
+      await syncPosixDirectory(backup.directory)
+      await syncPosixDirectory(source.path)
+      await promoteHeldPosixLibrary(stagedReceiver, backup, revision, held, bundles)
+    },
   }
 }
 
@@ -834,8 +855,8 @@ async function transferLinuxProfile(
   const xdgData = process.env.XDG_DATA_HOME
   const data = xdgData && isAbsolute(xdgData) ? xdgData : join(home, '.local', 'share')
   const installed = join(data, 'tavern-born', 'Tavern-Born.AppImage')
-  await syncLinuxDirectory(join(source.path, 'tauri-migration'))
-  await syncLinuxDirectory(source.path)
+  await syncPosixDirectory(join(source.path, 'tauri-migration'))
+  await syncPosixDirectory(source.path)
   const backup = await readHeldPosixBackup(source, held)
   const { id, digest, directory } = backup
   const marker = join(directory, `appimage-${digest}.json`)
@@ -868,7 +889,7 @@ async function transferLinuxProfile(
       throw new Error('Tavern Born could not verify the installed AppImage.')
     const record = { version: 1, revision, digest, receiver: receiverSha256 } as const
     await publishTransferFile(marker, Buffer.from(JSON.stringify(record)))
-    await syncLinuxDirectory(directory)
+    await syncPosixDirectory(directory)
   }
 
   const next = await verifyLinuxAppImage(installed, receiverSha256)
