@@ -128,7 +128,7 @@ jobs:
           }
           Get-FileHash -LiteralPath $setup[0].FullName, $zip[0].FullName
       - if: runner.os == 'Windows'
-        name: Back up and reopen an Electron save through the normal Windows ZIP launch
+        name: Back up and reopen released Portable saves through the normal Windows ZIP launch
         shell: pwsh
         run: |
           $zip = @(Get-ChildItem -Path '.tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip')

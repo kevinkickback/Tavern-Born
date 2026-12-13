@@ -6,14 +6,24 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, expect } from '@playwright/test'
 
-export async function seedReleasedElectronSave(executable, profile, fixture, env, prior) {
+export async function seedReleasedElectronSave(
+  executable,
+  profile,
+  fixture,
+  env,
+  prior,
+  { portableWindows = false, reopenOnly = false } = {},
+) {
   const readDevToolsReport = () =>
     readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch((error) => {
       if (error.code !== 'ENOENT') throw error
       return ''
     })
   const previousEndpoint = await readDevToolsReport()
-  const boot = spawn(executable, [`--user-data-dir=${profile}`, '--remote-debugging-port=0'], {
+  const profileArguments = portableWindows
+    ? ['--proxy-server=http://127.0.0.1:9', '--disable-background-networking']
+    : [`--user-data-dir=${profile}`]
+  const boot = spawn(executable, [...profileArguments, '--remote-debugging-port=0'], {
     env,
     stdio: ['ignore', 'inherit', 'inherit'],
   })
@@ -46,15 +56,18 @@ export async function seedReleasedElectronSave(executable, profile, fixture, env
     const page = context.pages()[0] ?? (await context.waitForEvent('page', { timeout: 30_000 }))
     await expect(page).toHaveTitle(/Tavern Born/i, { timeout: 30_000 })
     assert.match(await page.evaluate(() => location.href), /\/Resources\/app\.asar\/dist\//i)
-    const name = prior
-      ? 'Revised Apple Silicon Migration Hero'
-      : 'Released Apple Silicon Migration Hero'
-    if (prior) {
+    let name = 'Released Apple Silicon Migration Hero'
+    if (portableWindows) name = 'Released Windows Portable Migration Hero'
+    if (prior) name = 'Revised Apple Silicon Migration Hero'
+    if (reopenOnly) name = fixture.name
+    if (prior || reopenOnly) {
       await expect(
         page.getByRole('heading', { level: 3, name: fixture.name, exact: true }),
       ).toBeVisible({ timeout: 30_000 })
-      await reviseFixtureInReleasedApp(page, { id: fixture.id, prior, name })
-      await page.reload()
+      if (!reopenOnly) {
+        await reviseFixtureInReleasedApp(page, { id: fixture.id, prior, name })
+        await page.reload()
+      }
     } else {
       await page
         .getByRole('button', { name: 'Get started', exact: true })
@@ -64,7 +77,7 @@ export async function seedReleasedElectronSave(executable, profile, fixture, env
         page.getByRole('button', { name: 'Import' }).first().click({ timeout: 30_000 }),
       ])
       await chooser.setFiles({
-        name: 'published-dmg.tbc',
+        name: portableWindows ? 'published-portable.tbc' : 'published-dmg.tbc',
         mimeType: 'application/json',
         buffer: Buffer.from(
           JSON.stringify({ ...fixture, name, background: 'Acolyte', equipment: [] }),
@@ -110,6 +123,9 @@ export async function seedReleasedElectronSave(executable, profile, fixture, env
     if (prior) {
       assert.notEqual(saved.revision, prior)
       assert.equal(saved.characters[0].id, fixture.id)
+    }
+    if (portableWindows && !reopenOnly) {
+      await page.evaluate(() => localStorage.setItem('tb.theme.accent', 'rose'))
     }
     const devtools = await browser.newBrowserCDPSession()
     void devtools.send('Browser.close').catch(() => undefined)
