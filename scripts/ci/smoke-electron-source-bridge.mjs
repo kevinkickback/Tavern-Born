@@ -34,6 +34,7 @@ const macConfigPath = mac ? join(homedir(), 'Library', 'Application Support') : 
 if (macConfigPath) await mkdir(macConfigPath, { recursive: true })
 const macConfig = macConfigPath ? await realpath(macConfigPath) : null
 const run = await mkdtemp(join(scratch, 'tavern-born-source-bridge-'))
+const stagedReceiptPath = join(run, 'verified-initial-tauri-stage.json')
 const config = macConfig ?? run
 const profile = join(config, 'tavern-born')
 const env = mac ? process.env : { ...process.env, XDG_CONFIG_HOME: run }
@@ -82,7 +83,7 @@ async function checkRefusal(name) {
   assert.deepEqual(await capture.close, [1, null])
 }
 
-async function checkCapture(expected) {
+async function checkCapture(expected, phase) {
   const { child, close, report } = startCapture()
   const captured = await Promise.race([
     report,
@@ -93,7 +94,10 @@ async function checkCapture(expected) {
   assert.equal(captured.kind, 'tavern-born-electron-source-capture')
   assert.equal(captured.version, 1)
   assert.deepEqual(captured.source, { profile, revision })
-  assert.equal(captured.backup.file, 'library-backup.json')
+  assert.equal(
+    captured.backup.file,
+    phase === 'retry' ? `library-backup-${captured.transfer.digest}.json` : 'library-backup.json',
+  )
   const backupPath = join(profile, 'tauri-migration', captured.backup.file)
   const backup = await readFile(backupPath)
   assert.equal(digest(backup), captured.backup.sha256)
@@ -105,8 +109,8 @@ async function checkCapture(expected) {
     await checkRefusal()
     if (deployedReceiver) {
       const rehearsal = fileURLToPath(new URL('./smoke-tauri-receiver.mjs', import.meta.url))
-      const captureReport = join(run, 'released-electron-capture.json')
-      const coordinator = mac && publishedSource ? [captureReport] : []
+      const captureReport = join(run, `released-electron-capture-${phase ?? 'current'}.json`)
+      const coordinator = mac && publishedSource ? [captureReport, phase, stagedReceiptPath] : []
       if (coordinator.length)
         await writeFile(captureReport, JSON.stringify(captured), { flag: 'wx', mode: 0o600 })
       const receiver = spawn(
@@ -230,6 +234,11 @@ async function checkCorruptIndexedDb() {
 }
 
 try {
+  const testReleasedRetry = mac && Boolean(publishedSource && deployedReceiver)
+  // The two launches share a native macOS profile on this disposable runner.
+  // The runner owns cleanup of its default WebKit storage.
+  if (testReleasedRetry)
+    await assert.rejects(access(join(macConfig, 'com.tavernborn.app')), { code: 'ENOENT' })
   await mkdir(profile)
   ownsProfile = true
   if (publishedSource) {
@@ -305,8 +314,26 @@ try {
   assert.deepEqual(await once(spawn('mkfifo', [fifo]), 'close'), [0, null])
   await checkRefusal()
   await unlink(fifo)
-  const expected = await checkCapture()
+  const expected = await checkCapture(undefined, testReleasedRetry ? 'prepare-only' : undefined)
   await checkCapture(expected)
+  if (testReleasedRetry) {
+    const revised = await seedReleasedElectronSave(
+      await realpath(publishedSource),
+      profile,
+      fixture,
+      env,
+      revision,
+    )
+    fixture = revised.fixture
+    revision = revised.revision
+    const retried = await checkCapture(undefined, 'retry')
+    assert.notEqual(retried.transfer.id, expected.transfer.id)
+    const prior = await readFile(join(profile, 'tauri-migration', expected.backup.file))
+    assert.equal(digest(prior), expected.backup.sha256)
+    console.log(
+      'The released Electron save changed after staging and migrated exactly once on retry.',
+    )
+  }
   await checkCorruptIndexedDb()
   await checkLocalPreferencesOnly()
   console.log(

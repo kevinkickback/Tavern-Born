@@ -18,7 +18,8 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 
-const [argument, backupPath, source, captureReport, ...extra] = process.argv.slice(2)
+const [argument, backupPath, source, captureReport, phase, initialStagePath, ...extra] =
+  process.argv.slice(2)
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert(
   GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted',
@@ -28,6 +29,13 @@ assert(process.platform === 'darwin' || process.platform === 'linux')
 assert(argument && !extra.length && RUNNER_TEMP && isAbsolute(RUNNER_TEMP))
 assert(source === undefined || (source === '--held-source' && backupPath))
 assert(captureReport === undefined || (process.platform === 'darwin' && source === '--held-source'))
+assert(
+  phase === undefined ||
+    (captureReport &&
+      initialStagePath &&
+      isAbsolute(initialStagePath) &&
+      (phase === 'prepare-only' || phase === 'retry')),
+)
 const executable = resolve(argument)
 await access(executable, constants.X_OK)
 
@@ -222,17 +230,7 @@ async function prepareCapturedMacLibrary() {
   })
 }
 
-const scratch = await realpath(RUNNER_TEMP)
-const profile = await mkdtemp(join(scratch, 'tavern-born-tauri-receiver-'))
-try {
-  const env = {
-    ...process.env,
-    // Keep Linux WebKit and AppImage extraction in this disposable directory.
-    ...(process.platform === 'linux' && { TMPDIR: profile }),
-    XDG_CACHE_HOME: join(profile, 'cache'),
-    XDG_CONFIG_HOME: join(profile, 'config'),
-    XDG_DATA_HOME: join(profile, 'data'),
-  }
+async function exerciseTransfer(env) {
   const original = Buffer.from(JSON.stringify(transfer))
   const conflict = Buffer.from(
     JSON.stringify({
@@ -246,15 +244,36 @@ try {
   const empty = Buffer.from('{}')
   const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
   if (process.platform === 'linux') await checkLinuxLease(env, empty)
+  const revisionPattern = '[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'
+  let initialStage
+  if (phase === 'retry') {
+    initialStage = JSON.parse(await readFile(initialStagePath, 'utf8'))
+    assert.match(initialStage.id, new RegExp(`^${revisionPattern}$`))
+    assert.match(initialStage.revision, new RegExp(`^${revisionPattern}$`))
+    assert.match(initialStage.digest, /^[a-f0-9]{64}$/)
+    assert.notEqual(initialStage.id, id)
+  }
+  const initialReceipt = initialStage
+    ? `${initialStage.id} ${initialStage.digest} ${initialStage.revision}`
+    : 'empty'
   await runReceiver(
     empty,
     env,
     'probe',
-    new RegExp(`^TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${hash(empty)} empty\\n$`),
+    new RegExp(`^TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${hash(empty)} ${initialReceipt}\\n$`),
   )
-  const revisionPattern = '[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'
   const originalDigest = hash(original)
   const prepared = captureReport ? await prepareCapturedMacLibrary() : null
+  if (phase === 'prepare-only') {
+    assert(prepared)
+    await writeFile(
+      initialStagePath,
+      JSON.stringify({ id, digest: originalDigest, revision: prepared.revision }),
+      { flag: 'wx', mode: 0o600 },
+    )
+    console.log('The released Electron save was cold-verified and left staged without promotion.')
+    return
+  }
   let revision = prepared?.revision
   if (!prepared) {
     const staged = await runReceiver(
@@ -268,6 +287,7 @@ try {
     revision = staged.split(' ').at(-1)
   }
   assert(revision)
+  if (initialStage) assert.notEqual(revision, initialStage.revision)
   await runReceiver(conflict, env, 'stage')
   const verification = Buffer.from(
     JSON.stringify({
@@ -359,10 +379,37 @@ try {
       completedApp,
       { revision },
     )
+  if (initialStage) {
+    // A staged receipt would still answer the ordinary probe. The separate
+    // verifier checks the committed rows from disk before any import replay.
+    await runReceiver(empty, env, 'probe', undefined, completedApp)
+    await runReceiver(
+      verification,
+      env,
+      'verify',
+      new RegExp(
+        `^TAVERN_BORN_POSIX_HANDOFF_VERIFY_V1 ${id} ${hash(verification)} ${revision}\\n$`,
+      ),
+      completedApp,
+    )
+  }
   await runReceiver(original, env, 'receive', true, completedApp)
   console.log(
     'The packaged receiver staged the library, declined a conflicting transfer, verified a cold reopen, and opened the committed receipt.',
   )
+}
+
+const scratch = await realpath(RUNNER_TEMP)
+const profile = await mkdtemp(join(scratch, 'tavern-born-tauri-receiver-'))
+try {
+  await exerciseTransfer({
+    ...process.env,
+    // Keep Linux WebKit and AppImage extraction in this disposable directory.
+    ...(process.platform === 'linux' && { TMPDIR: profile }),
+    XDG_CACHE_HOME: join(profile, 'cache'),
+    XDG_CONFIG_HOME: join(profile, 'config'),
+    XDG_DATA_HOME: join(profile, 'data'),
+  })
 } finally {
   const owned = await realpath(profile)
   assert.equal(dirname(owned), scratch)

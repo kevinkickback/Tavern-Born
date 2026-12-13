@@ -6,7 +6,13 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, expect } from '@playwright/test'
 
-export async function seedReleasedElectronSave(executable, profile, fixture, env) {
+export async function seedReleasedElectronSave(executable, profile, fixture, env, prior) {
+  const readDevToolsReport = () =>
+    readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch((error) => {
+      if (error.code !== 'ENOENT') throw error
+      return ''
+    })
+  const previousEndpoint = await readDevToolsReport()
   const boot = spawn(executable, [`--user-data-dir=${profile}`, '--remote-debugging-port=0'], {
     env,
     stdio: ['ignore', 'inherit', 'inherit'],
@@ -19,12 +25,13 @@ export async function seedReleasedElectronSave(executable, profile, fixture, env
     const deadline = Date.now() + 30_000
     let port
     while (Date.now() < deadline && boot.exitCode === null && boot.signalCode === null) {
-      const report = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch((error) => {
-        if (error.code !== 'ENOENT') throw error
-        return ''
-      })
-      const [line] = report.split('\n')
-      if (/^\d+$/.test(line)) {
+      const report = await readDevToolsReport()
+      const [line, socket] = report.split('\n')
+      if (
+        report !== previousEndpoint &&
+        /^\d+$/.test(line) &&
+        socket?.startsWith('/devtools/browser/')
+      ) {
         port = Number(line)
         break
       }
@@ -39,19 +46,31 @@ export async function seedReleasedElectronSave(executable, profile, fixture, env
     const page = context.pages()[0] ?? (await context.waitForEvent('page', { timeout: 30_000 }))
     await expect(page).toHaveTitle(/Tavern Born/i, { timeout: 30_000 })
     assert.match(await page.evaluate(() => location.href), /\/Resources\/app\.asar\/dist\//i)
-    await page.getByRole('button', { name: 'Get started', exact: true }).click({ timeout: 30_000 })
-    const name = 'Released Apple Silicon Migration Hero'
-    const [chooser] = await Promise.all([
-      page.waitForEvent('filechooser'),
-      page.getByRole('button', { name: 'Import' }).first().click({ timeout: 30_000 }),
-    ])
-    await chooser.setFiles({
-      name: 'published-dmg.tbc',
-      mimeType: 'application/json',
-      buffer: Buffer.from(
-        JSON.stringify({ ...fixture, name, background: 'Acolyte', equipment: [] }),
-      ),
-    })
+    const name = prior
+      ? 'Revised Apple Silicon Migration Hero'
+      : 'Released Apple Silicon Migration Hero'
+    if (prior) {
+      await expect(
+        page.getByRole('heading', { level: 3, name: fixture.name, exact: true }),
+      ).toBeVisible({ timeout: 30_000 })
+      await reviseFixtureInReleasedApp(page, { id: fixture.id, prior, name })
+      await page.reload()
+    } else {
+      await page
+        .getByRole('button', { name: 'Get started', exact: true })
+        .click({ timeout: 30_000 })
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        page.getByRole('button', { name: 'Import' }).first().click({ timeout: 30_000 }),
+      ])
+      await chooser.setFiles({
+        name: 'published-dmg.tbc',
+        mimeType: 'application/json',
+        buffer: Buffer.from(
+          JSON.stringify({ ...fixture, name, background: 'Acolyte', equipment: [] }),
+        ),
+      })
+    }
     await expect(page.getByRole('heading', { level: 3, name, exact: true })).toBeVisible({
       timeout: 30_000,
     })
@@ -88,6 +107,10 @@ export async function seedReleasedElectronSave(executable, profile, fixture, env
       )
       .toEqual([name])
     assert.equal(typeof saved.revision, 'string')
+    if (prior) {
+      assert.notEqual(saved.revision, prior)
+      assert.equal(saved.characters[0].id, fixture.id)
+    }
     const devtools = await browser.newBrowserCDPSession()
     void devtools.send('Browser.close').catch(() => undefined)
     assert.deepEqual(await closed, [0, null])
@@ -98,4 +121,45 @@ export async function seedReleasedElectronSave(executable, profile, fixture, env
     await closed.catch(() => undefined)
     await browser?.close().catch(() => undefined)
   }
+}
+
+function reviseFixtureInReleasedApp(page, expected) {
+  return page.evaluate(async ({ id, prior, name }) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('keyval-store')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    try {
+      const transaction = db.transaction('keyval', 'readwrite')
+      const finished = new Promise((resolve, reject) => {
+        transaction.oncomplete = resolve
+        transaction.onabort = () => reject(transaction.error)
+      })
+      void finished.catch(() => undefined)
+      const store = transaction.objectStore('keyval')
+      const read = (key) =>
+        new Promise((resolve, reject) => {
+          const request = store.get(key)
+          request.onsuccess = () => resolve(request.result)
+          request.onerror = () => reject(request.error)
+        })
+      const [library, revision] = await Promise.all([
+        read('character-storage'),
+        read('character-storage-revision'),
+      ])
+      const [saved, ...other] = library?.state?.characters ?? []
+      if (revision !== prior || saved?.id !== id || other.length) {
+        throw new Error('The released app did not reopen the exact staged source character.')
+      }
+      store.put(
+        { ...library, state: { ...library.state, characters: [{ ...saved, name }] } },
+        'character-storage',
+      )
+      store.put(crypto.randomUUID(), 'character-storage-revision')
+      await finished
+    } finally {
+      db.close()
+    }
+  }, expected)
 }
