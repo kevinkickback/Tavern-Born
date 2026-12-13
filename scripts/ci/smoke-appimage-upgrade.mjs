@@ -5,8 +5,11 @@ import { once } from 'node:events'
 import { access, constants, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { gunzipSync } from 'node:zlib'
 import { chromium, expect } from '@playwright/test'
+import { build } from 'esbuild'
 
 const [legacyPath, legacyLauncher, upgradePath, imagePath, ...extra] = process.argv.slice(2)
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
@@ -117,15 +120,73 @@ async function createReleasedSave() {
     await expect(page.getByRole('heading', { level: 3, name, exact: true })).toBeVisible({
       timeout: 30_000,
     })
+    const sourceLocale = await page.evaluate(() => new Intl.Collator().resolvedOptions().locale)
     const devtools = await browser.newBrowserCDPSession()
     void devtools.send('Browser.close').catch(() => undefined)
     assert.deepEqual(await old.closed, [0, null])
-    return sourceProfile
+    return { sourceProfile, sourceLocale }
   } finally {
     old.stop()
     await old.closed.catch(() => undefined)
     await browser?.close().catch(() => undefined)
   }
+}
+
+async function diagnoseFixtureCatalog(sourceProfile, sourceLocale) {
+  const { payload } = JSON.parse(
+    await readFile(join(sourceProfile, 'tauri-migration', 'library-backup.json'), 'utf8'),
+  )
+  assert.deepEqual(
+    payload.characters.map((character) => character.name),
+    [name],
+  )
+  const catalog = JSON.parse(
+    gunzipSync(Buffer.from(payload.catalog, 'base64'), { maxOutputLength: 48 * 1024 * 1024 }),
+  )
+  assert.equal(catalog['game-data-storage'].state.dataSourceConfig.type, 'bundled')
+  const cache = catalog['tb:game-data-cache']
+  const { lookups: _lookups, ...data } = cache.data
+  const matchesOrder = (ordered) =>
+    hash(JSON.stringify(Object.fromEntries(ordered))) === cache.contentFingerprint
+  const matches = (locale) => {
+    const ordered = Object.entries(data).sort(([a], [b]) => a.localeCompare(b, locale))
+    return matchesOrder(ordered)
+  }
+  const root = new URL('../../src/', import.meta.url)
+  const { outputFiles } = await build({
+    entryPoints: [fileURLToPath(new URL('lib/character/catalogHandoff.ts', root))],
+    alias: { '@': fileURLToPath(root) },
+    define: { 'import.meta.env': '{}' },
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'node',
+  })
+  const module = Buffer.from(outputFiles[0].contents).toString('base64')
+  const { readCatalogHandoff } = await import(`data:text/javascript;base64,${module}`)
+  let stage = 'accepted'
+  try {
+    await readCatalogHandoff(payload.catalog, (next) => {
+      stage = next
+    })
+    stage = 'accepted'
+  } catch {
+    // Restrict this report to stage labels and the known synthetic profile.
+  }
+  console.log(
+    'Released fixture catalog diagnostic',
+    JSON.stringify({
+      nodeAdmission: stage,
+      producerCollation: sourceLocale,
+      producerDigestMatches: matches(sourceLocale),
+      defaultDigestMatches: matches(undefined),
+      englishDigestMatches: matches('en-US'),
+      posixDigestMatches: matches('en-US-u-va-posix'),
+      codeUnitDigestMatches: matchesOrder(
+        Object.entries(data).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      ),
+    }),
+  )
 }
 
 function findInstalledWindow() {
@@ -163,10 +224,15 @@ try {
     ),
   )
   const original = hash(await readFile(legacy))
-  const sourceProfile = await createReleasedSave()
+  const { sourceProfile, sourceLocale } = await createReleasedSave()
   const launcher = start(upgrade, [], env, 120_000)
   try {
     assert.deepEqual(await launcher.closed, [0, null])
+  } catch (error) {
+    await diagnoseFixtureCatalog(sourceProfile, sourceLocale).catch(() => {
+      console.error('The released synthetic catalog diagnostic could not run.')
+    })
+    throw error
   } finally {
     launcher.stop()
   }

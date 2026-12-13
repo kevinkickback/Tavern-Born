@@ -164,6 +164,7 @@ export type CatalogAdmissionStep =
   | 'stage-catalog-json'
   | 'stage-catalog-shape'
   | 'stage-catalog-settings'
+  | 'stage-catalog-source'
   | 'stage-catalog-fingerprint'
   | 'stage-catalog-lookups'
 
@@ -206,12 +207,13 @@ function checkCatalogIdentity(
         : config
   // Catalog admission checks the persisted shape, then exercises the same lookup builder as startup.
   const data = entry.data as unknown as GameData
+  reportStep?.('stage-catalog-source')
+  if (!isCacheForSource(entry, identity)) {
+    throw new Error('The saved catalog source could not be verified.')
+  }
   reportStep?.('stage-catalog-fingerprint')
-  if (
-    !isCacheForSource(entry, identity) ||
-    computeGameDataFingerprint(data) !== entry.contentFingerprint
-  ) {
-    throw new Error('The saved catalog source or content fingerprint could not be verified.')
+  if (computeGameDataFingerprint(data) !== entry.contentFingerprint) {
+    throw new Error('The saved catalog content fingerprint could not be verified.')
   }
   reportStep?.('stage-catalog-lookups')
   try {

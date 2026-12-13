@@ -420,6 +420,7 @@ pub enum HandoffStep {
     StageCatalogJson,
     StageCatalogShape,
     StageCatalogSettings,
+    StageCatalogSource,
     StageCatalogFingerprint,
     StageCatalogLookups,
     StageWrite,
