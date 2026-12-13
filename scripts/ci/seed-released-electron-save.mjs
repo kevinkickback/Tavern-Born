@@ -46,7 +46,14 @@ export async function seedReleasedElectronSave(
   })
   const closed = once(boot, 'close')
   void closed.catch(() => undefined)
-  const timer = setTimeout(() => boot.kill('SIGKILL'), portableWindows ? 150_000 : 120_000)
+  let timedOut = false
+  const timer = setTimeout(
+    () => {
+      timedOut = true
+      boot.kill('SIGKILL')
+    },
+    portableWindows ? 150_000 : 120_000,
+  )
   let browser
   try {
     const deadline = Date.now() + 30_000
@@ -193,11 +200,16 @@ export async function seedReleasedElectronSave(
       // from disk after the exact spawned process has exited.
       await Promise.race([closed, delay(4_000, undefined, { ref: false })])
       if (boot.exitCode === null && boot.signalCode === null) {
-        terminatedFixture = boot.kill('SIGTERM')
+        terminatedFixture = boot.kill('SIGKILL')
       }
     }
     const exit = await closed
-    if (!terminatedFixture || exit[1] !== 'SIGTERM') assert.deepEqual(exit, [0, null])
+    assert(!timedOut, 'The released fixture exceeded its runtime limit.')
+    if (terminatedFixture && exit[1] === 'SIGKILL') {
+      console.log('Stopped the disposable Mac fixture after verifying its saved library.')
+    } else {
+      assert.deepEqual(exit, [0, null])
+    }
     return { fixture: saved.characters[0], revision: saved.revision }
   } finally {
     clearTimeout(timer)
