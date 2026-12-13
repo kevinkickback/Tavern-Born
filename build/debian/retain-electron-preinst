@@ -1,0 +1,88 @@
+#!/bin/sh
+set -eu
+
+case "${1-}:${2-}" in
+  upgrade:1.0.0|upgrade:1.1.0) ;;
+  *) exit 0 ;;
+esac
+
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+umask 022
+
+legacy=/opt/Tavern-Born
+
+fail() {
+  printf '%s\n' 'Tavern Born could not preserve the installed Electron program before upgrading.' >&2
+  exit 1
+}
+
+require_clean_tree() {
+  unexpected=$(find "$@") || fail
+  [ -z "$unexpected" ] || fail
+}
+
+[ "${DPKG_ROOT:-/}" = / ] || fail
+[ "$(dpkg-query -W -f='${Version}' tavern-born)" = "$2" ] || fail
+
+# A reinstall of the native package can have the same version as Electron.
+manifest=$(dpkg-query --control-show tavern-born md5sums)
+electron_files=$(printf '%s\n' "$manifest" | awk '$2 ~ /^opt\/Tavern-Born\//')
+[ -n "$electron_files" ] || exit 0
+[ "$(realpath -e /var/lib)" = /var/lib ] || fail
+require_clean_tree /var/lib -maxdepth 0 \( ! -uid 0 -o -perm /022 \) -print
+
+state=/var/lib/tavern-born
+rollback=$state/electron-rollback
+for directory in "$state" "$rollback"; do
+  if [ ! -e "$directory" ] && [ ! -L "$directory" ]; then
+    mkdir -m 0755 -- "$directory"
+  fi
+  [ -d "$directory" ] && [ ! -L "$directory" ] || fail
+  [ "$(stat -c '%u:%a' -- "$directory")" = 0:755 ] || fail
+done
+
+target=$rollback/$2
+work=$(mktemp -d "$rollback/.retaining.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+
+printf '%s\n' "$electron_files" > "$work/files.md5"
+grep -q '  opt/Tavern-Born/tavern-born$' "$work/files.md5" || fail
+grep -q '  opt/Tavern-Born/resources/app.asar$' "$work/files.md5" || fail
+while IFS=' ' read -r _checksum path; do
+  case "/$path/" in */../*|*/./*|*//*) fail ;; esac
+  case "$path" in opt/Tavern-Born/*) ;; *) fail ;; esac
+done < "$work/files.md5"
+
+if [ -e "$target" ] || [ -L "$target" ]; then
+  # An interrupted unpack may have already removed some of the original files.
+  [ -d "$target" ] && [ ! -L "$target" ] || fail
+  [ "$(stat -c '%u:%a' -- "$target")" = 0:755 ] || fail
+  require_clean_tree "$target" \( ! -uid 0 -o -perm /6022 -o ! \( -type d -o -type f \) \) -print -quit
+  cmp -s -- "$work/files.md5" "$target/files.md5" || fail
+  [ -x "$target/opt/Tavern-Born/tavern-born" ] || fail
+  (cd "$target" && md5sum --quiet --check files.md5) || fail
+  exit 0
+fi
+
+[ "$(realpath -e "$legacy")" = "$legacy" ] || fail
+require_clean_tree /opt -maxdepth 0 \( ! -uid 0 -o -perm /022 \) -print
+require_clean_tree "$legacy" -type d \( ! -uid 0 -o -perm /022 \) -print -quit
+
+# Copy only files owned by the installed Debian package. Keep them outside its
+# install directory, where dpkg can safely finish the replacement.
+while IFS=' ' read -r _checksum path; do
+  [ -f "/$path" ] && [ "$(realpath -e -- "/$path")" = "/$path" ] || fail
+  [ "$(stat -c '%u' -- "/$path")" = 0 ] || fail
+  mkdir -p -- "$work/$(dirname -- "$path")"
+  cp -p -- "/$path" "$work/$path"
+  chmod u-s,g-s,go-w -- "$work/$path"
+done < "$work/files.md5"
+
+[ -x "$work/opt/Tavern-Born/tavern-born" ] || fail
+(cd "$work" && md5sum --quiet --check files.md5) || fail
+chmod 0755 -- "$work"
+sync -f "$work"
+mv -T -- "$work" "$target"
+sync -f "$rollback"

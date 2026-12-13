@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/tauri-candidates.yml
+      - build/debian/**
       - config/vite.config.ts
       - config/vite.tauri.ts
       - electron/main.ts
@@ -208,13 +209,19 @@ jobs:
         run: |
           shopt -s nullglob
           images=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage)
-          debs=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb)
+          debs=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/tavern-born_*_amd64.deb)
           test "${#images[@]}" -eq 1
           test "${#debs[@]}" -eq 1
           test "$(dpkg-deb -f "${debs[0]}" Architecture)" = amd64
+          test "$(dpkg-deb -f "${debs[0]}" Package)" = tavern-born
           deb_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-deb.XXXXXX")"
           dpkg-deb --extract "${debs[0]}" "$deb_root"
           file "$deb_root/usr/bin/tavern-born" | grep -E 'ELF 64-bit.*x86-64'
+          desktop_entries=("$deb_root"/usr/share/applications/*.desktop)
+          test "${#desktop_entries[@]}" -eq 1
+          test "${desktop_entries[0]}" = "$deb_root/usr/share/applications/tavern-born.desktop"
+          grep -Fx 'Name=Tavern-Born' "${desktop_entries[0]}"
+          grep -Fx 'Exec=/usr/bin/tavern-born' "${desktop_entries[0]}"
           image_path="$(realpath "${images[0]}")"
           image_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-appimage.XXXXXX")"
           (
@@ -226,18 +233,63 @@ jobs:
           xvfb-run -a dbus-run-session -- node scripts/ci/smoke-tauri-receiver.mjs "$deb_root/usr/bin/tavern-born"
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a dbus-run-session -- node scripts/ci/smoke-tauri-receiver.mjs "$image_path"
       - if: runner.os == 'Linux'
-        name: Transfer a captured Electron library into the packaged Linux receiver
+        name: Preserve the installed Electron program during Debian replacement
+        shell: bash
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          if dpkg-query -W tavern-born >/dev/null 2>&1; then
+            printf '%s\n' 'Expected a disposable runner without Tavern Born installed.' >&2
+            exit 1
+          fi
+          shopt -s nullglob
+          debs=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/tavern-born_*_amd64.deb)
+          test "${#debs[@]}" -eq 1
+          candidate="$(realpath "${debs[0]}")"
+          legacy="$(mktemp -d "$RUNNER_TEMP/tavern-born-installed.XXXXXX")/tavern-born_1.1.0_amd64.deb"
+          curl --proto '=https' --fail --location --retry 3 --max-time 120 \
+            'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.1.0/tavern-born_1.1.0_amd64.deb' \
+            --output "$legacy"
+          printf '%s  %s\n' 16a145598f8abffe26a970bbe3a4adc2b183bf4f8a97e3cd6698e1597e1e8ee4 "$legacy" | sha256sum --check
+          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "$legacy"
+          test "$(dpkg-query -W -f='${Version}' tavern-born)" = 1.1.0
+          grep -Fx 'Exec=/opt/Tavern-Born/tavern-born %U' /usr/share/applications/tavern-born.desktop
+          fixture="$(mktemp -d "$RUNNER_TEMP/tavern-born-debian-save.XXXXXX")"
+          xvfb-run -a dbus-run-session -- node --input-type=module - "$fixture" <<'NODE'
+          import { mkdir, readFile, writeFile } from 'node:fs/promises'
+          import { join } from 'node:path'
+          import { seedReleasedElectronSave } from './scripts/ci/seed-released-electron-save.mjs'
+          const root = process.argv[2]
+          const profile = join(root, 'tavern-born')
+          await mkdir(profile)
+          const fixture = JSON.parse(await readFile('tests/fixtures/equipment-e2e.tbc', 'utf8'))
+          const saved = await seedReleasedElectronSave('/opt/Tavern-Born/tavern-born', profile, fixture,
+            { ...process.env, XDG_CONFIG_HOME: root }, undefined,
+            { offline: true, fixtureName: 'Released Debian Migration Hero' })
+          await writeFile(join(root, 'released-save.json'), JSON.stringify(saved), { flag: 'wx' })
+          NODE
+          printf 'TAVERN_BORN_DEBIAN_FIXTURE=%s\n' "$fixture" >> "$GITHUB_ENV"
+          legacy_binary="$(sha256sum /opt/Tavern-Born/tavern-born | cut -d' ' -f1)"
+          legacy_renderer="$(sha256sum /opt/Tavern-Born/resources/app.asar | cut -d' ' -f1)"
+          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall "$candidate"
+          grep -Fx 'Exec=/usr/bin/tavern-born' /usr/share/applications/tavern-born.desktop
+          test ! -e /opt/Tavern-Born/tavern-born
+          rollback=/var/lib/tavern-born/electron-rollback/1.1.0
+          test -x "$rollback/opt/Tavern-Born/tavern-born"
+          test ! -u "$rollback/opt/Tavern-Born/chrome-sandbox"
+          printf '%s  %s\n' "$legacy_binary" "$rollback/opt/Tavern-Born/tavern-born" \
+            "$legacy_renderer" "$rollback/opt/Tavern-Born/resources/app.asar" | sha256sum --check
+          (cd "$rollback" && md5sum --quiet --check files.md5)
+      - if: runner.os == 'Linux'
+        name: Transfer a library from the retained Electron program into the installed Debian app
         shell: bash
         run: |
           npm run package:electron-migration-source
           shopt -s nullglob
           helpers=(.tmp/electron-source-bridge-*/package/linux-unpacked/tavern-born)
-          debs=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb)
           test "${#helpers[@]}" -eq 1
-          test "${#debs[@]}" -eq 1
-          receiver_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-transfer.XXXXXX")"
-          dpkg-deb --extract "${debs[0]}" "$receiver_root"
-          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-electron-source-bridge.mjs "${helpers[0]}" "$receiver_root/usr/bin/tavern-born"
+          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-electron-source-bridge.mjs "${helpers[0]}" \
+            /usr/bin/tavern-born /var/lib/tavern-born/electron-rollback/1.1.0/opt/Tavern-Born/tavern-born \
+            "$TAVERN_BORN_DEBIAN_FIXTURE"
       - if: runner.os == 'Linux'
         name: Upgrade a save from the publicly released Electron AppImage
         shell: bash
@@ -266,7 +318,7 @@ jobs:
             src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
             src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
             src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
-            src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+            src-tauri/target/${{ matrix.target }}/release/bundle/deb/tavern-born_*_amd64.deb
             .tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip
             .tmp/appimage-upgrade-*/package/Tavern-Born-Electron-Upgrade-*.AppImage
             .tmp/macos-upgrade-*/package/*.dmg

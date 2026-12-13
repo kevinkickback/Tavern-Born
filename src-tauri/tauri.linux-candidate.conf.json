@@ -4,6 +4,6 @@
   "identifier": "com.tavernborn.app",
   "bundle": {
     "active": true,
-    "targets": ["appimage", "deb"]
+    "targets": ["appimage"]
   }
 }

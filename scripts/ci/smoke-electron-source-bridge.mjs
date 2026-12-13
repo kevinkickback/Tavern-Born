@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url'
 import { _electron } from '@playwright/test'
 import { seedReleasedElectronSave } from './seed-released-electron-save.mjs'
 
-const [argument, deployedReceiver, publishedSource, ...extra] = process.argv.slice(2)
+const [argument, deployedReceiver, publishedSource, linuxFixture, ...extra] = process.argv.slice(2)
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert(process.platform === 'linux' || process.platform === 'darwin')
 assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted')
@@ -30,14 +30,17 @@ assert(argument && RUNNER_TEMP && !extra.length)
 const executable = resolve(argument)
 const scratch = await realpath(RUNNER_TEMP)
 const mac = process.platform === 'darwin'
+assert(!linuxFixture || (!mac && publishedSource && deployedReceiver))
+const installedFixture = linuxFixture ? await realpath(linuxFixture) : null
+if (installedFixture) assert.equal(dirname(installedFixture), scratch)
 const macConfigPath = mac ? join(homedir(), 'Library', 'Application Support') : null
 if (macConfigPath) await mkdir(macConfigPath, { recursive: true })
 const macConfig = macConfigPath ? await realpath(macConfigPath) : null
 const run = await mkdtemp(join(scratch, 'tavern-born-source-bridge-'))
 const stagedReceiptPath = join(run, 'verified-initial-tauri-stage.json')
-const config = macConfig ?? run
+const config = macConfig ?? installedFixture ?? run
 const profile = join(config, 'tavern-born')
-const env = mac ? process.env : { ...process.env, XDG_CONFIG_HOME: run }
+const env = mac ? process.env : { ...process.env, XDG_CONFIG_HOME: config }
 let fixture = JSON.parse(
   await readFile(new URL('../../tests/fixtures/equipment-e2e.tbc', import.meta.url), 'utf8'),
 )
@@ -247,9 +250,26 @@ try {
   // The runner owns cleanup of its default WebKit storage.
   if (testReleasedRetry)
     await assert.rejects(access(join(macConfig, 'com.tavernborn.app')), { code: 'ENOENT' })
-  await mkdir(profile)
+  if (!installedFixture) await mkdir(profile)
   ownsProfile = true
-  if (publishedSource) {
+  if (installedFixture) {
+    assert.equal(await realpath(profile), profile)
+    const expected = JSON.parse(
+      await readFile(join(installedFixture, 'released-save.json'), 'utf8'),
+    )
+    const reopened = await seedReleasedElectronSave(
+      await realpath(publishedSource),
+      profile,
+      expected.fixture,
+      env,
+      undefined,
+      { reopenOnly: true, offline: true },
+    )
+    assert.deepEqual(reopened, expected)
+    fixture = reopened.fixture
+    revision = reopened.revision
+    console.log('The retained Debian program reopened the save created before package replacement.')
+  } else if (publishedSource) {
     const saved = await seedReleasedElectronSave(
       await realpath(publishedSource),
       profile,

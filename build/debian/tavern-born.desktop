@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Tavern-Born
+Exec=/usr/bin/tavern-born
+Terminal=false
+Type=Application
+Icon={{icon}}
+Comment=A desktop Dungeons & Dragons 5th Edition character creator.
+Categories=Utility;

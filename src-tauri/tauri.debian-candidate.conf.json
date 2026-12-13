@@ -1,0 +1,12 @@
+{
+  "productName": "tavern-born",
+  "bundle": {
+    "targets": ["deb"],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "../build/debian/tavern-born.desktop",
+        "preInstallScript": "../build/debian/retain-electron-preinst"
+      }
+    }
+  }
+}

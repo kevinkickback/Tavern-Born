@@ -12,7 +12,7 @@ export async function seedReleasedElectronSave(
   fixture,
   env,
   prior,
-  { portableWindows = false, reopenOnly = false } = {},
+  { portableWindows = false, reopenOnly = false, offline = false, fixtureName } = {},
 ) {
   const readDevToolsReport = () =>
     readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch((error) => {
@@ -28,7 +28,12 @@ export async function seedReleasedElectronSave(
         '--disable-background-timer-throttling',
         '--disable-renderer-backgrounding',
       ]
-    : [`--user-data-dir=${profile}`]
+    : [
+        `--user-data-dir=${profile}`,
+        ...(offline
+          ? ['--proxy-server=http://127.0.0.1:9', '--disable-background-networking']
+          : []),
+      ]
   const boot = spawn(executable, [...profileArguments, '--remote-debugging-port=0'], {
     env,
     stdio: ['ignore', 'inherit', 'inherit'],
@@ -64,6 +69,7 @@ export async function seedReleasedElectronSave(
     assert.match(await page.evaluate(() => location.href), /\/Resources\/app\.asar\/dist\//i)
     let name = 'Released Apple Silicon Migration Hero'
     if (portableWindows) name = 'Released Windows Portable Migration Hero'
+    if (fixtureName) name = fixtureName
     if (prior) name = 'Revised Apple Silicon Migration Hero'
     if (reopenOnly) name = fixture.name
     if (prior || reopenOnly) {

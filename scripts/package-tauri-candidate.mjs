@@ -10,6 +10,7 @@ const windowsConfig = 'src-tauri/tauri.windows-candidate.conf.json'
 const windowsSetupConfig = 'src-tauri/tauri.windows-setup-candidate.conf.json'
 const macConfig = 'src-tauri/tauri.macos-candidate.conf.json'
 const linuxConfig = 'src-tauri/tauri.linux-candidate.conf.json'
+const debianConfig = 'src-tauri/tauri.debian-candidate.conf.json'
 
 function run(file, args, env = process.env) {
   return new Promise((resolve, reject) => {
@@ -49,6 +50,7 @@ if (process.platform === 'darwin') {
   await runTauri('--unsigned-macos-candidate', ...build, '--config', macConfig, '--', '--locked')
 } else if (process.platform === 'linux') {
   await runTauri(...build, '--config', linuxConfig, '--', '--locked')
+  await runTauri('bundle', '--target', triple, '--config', linuxConfig, '--config', debianConfig)
 } else if (flavor === '--current-user-setup') {
   const override = JSON.stringify({ bundle: { windows: { nsis: { installMode: 'currentUser' } } } })
   await run(
