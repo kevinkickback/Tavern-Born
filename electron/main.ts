@@ -36,6 +36,7 @@ import {
 } from './legacySourceProfile'
 import { readLocalCatalogResource } from './localCatalogResource'
 import type { MacInstallerDigests } from './macosUpgradeInstaller'
+import { createHandoffSource } from './profileHandoffRenderer'
 import { isTrustedRendererUrl, rendererRootFileUrl } from './security'
 import {
   acknowledgeInstallerHandoff,
@@ -787,29 +788,6 @@ async function initializeDesktop(): Promise<void> {
   if (!installing) await openDesktop()
 }
 
-async function createHandoffSource() {
-  // Open the bundled origin in the same profile without mounting the renderer or preload.
-  const source = new BrowserWindow({
-    show: false,
-    webPreferences: { sandbox: true, contextIsolation: true, devTools: false },
-  })
-  const renderer = source.webContents
-  const entry = rendererRootFileUrl(RENDERER_ENTRY)
-  renderer.session.webRequest.onBeforeRequest((request, respond) => {
-    respond({ cancel: request.resourceType !== 'mainFrame' || request.url !== entry })
-  })
-  renderer.session.webRequest.onHeadersReceived((request, respond) => {
-    respond({
-      responseHeaders: {
-        ...request.responseHeaders,
-        'Content-Security-Policy': ["default-src 'none'"],
-      },
-    })
-  })
-  await source.loadFile(RENDERER_ENTRY)
-  return { source, entry }
-}
-
 async function startHandoffPreview(): Promise<void> {
   let exitCode = 1
   try {
@@ -823,7 +801,7 @@ async function startHandoffPreview(): Promise<void> {
       app.getPath('userData'),
       app.getPath('appData'),
     )
-    const { source, entry } = await createHandoffSource()
+    const { source, entry } = await createHandoffSource(RENDERER_ENTRY)
     try {
       const preview = await runHandoffPreview(target, source.webContents, entry)
       console.info('Tavern Born handoff preview confirmed. Receiver process:', preview.pid)
@@ -882,7 +860,7 @@ async function startPackagedHandoff(): Promise<void> {
         'Holding the Electron source requires the pinned Setup bridge and a local control pipe.',
       )
     }
-    const { source } = await createHandoffSource()
+    const { source } = await createHandoffSource(RENDERER_ENTRY)
     try {
       const result = await runPackagedHandoff(digest, source.webContents, {
         usePinnedReceiver,
@@ -986,7 +964,7 @@ async function startPackagedSourceCapture(profile: LegacySourceProfile, workspac
     ])
     recheckLegacySourceProfile(profile)
     const verifySource = await copyLegacySessionStorage(profile, workspace)
-    const { source, entry } = await createHandoffSource()
+    const { source, entry } = await createHandoffSource(RENDERER_ENTRY)
     try {
       const result = await capturePackagedSource(profile, source.webContents, entry, verifySource)
       const report = Buffer.from(`${JSON.stringify(result)}\n`)

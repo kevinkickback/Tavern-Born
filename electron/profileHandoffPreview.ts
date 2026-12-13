@@ -21,35 +21,10 @@ import { promisify } from 'node:util'
 import type { WebContents } from 'electron'
 import { z } from 'zod'
 import {
-  MAX_DECODED_CATALOG_BYTES,
-  MAX_ENCODED_CATALOG_BYTES,
-} from '@/lib/character/catalogHandoffEncoding'
-import {
-  CATALOG_HANDOFF_VERSION,
-  LIBRARY_HANDOFF_KIND,
-  LIBRARY_HANDOFF_VERSION,
-  LOCAL_PREFERENCES_HANDOFF_VERSION,
-  libraryHandoff,
   MAX_PACKAGED_BACKUP_BYTES,
-  MAX_PACKAGED_CATALOG_PROFILE_BYTES,
-  MAX_PACKAGED_LIBRARY_BYTES,
-  MAX_PACKAGED_PROFILE_BYTES,
   MAX_RESTAGE_REQUEST_BYTES,
-  PROFILE_HANDOFF_VERSION,
   stagedLibraryReceipt,
 } from '@/lib/character/libraryHandoffProtocol'
-import { type PlayerStateHandoff, readSourcePlayerState } from '@/lib/character/playerStateHandoff'
-import {
-  GAME_DATA_CACHE_KEY,
-  GAME_DATA_SETTINGS_KEY,
-  LEGACY_CATALOG_STORAGE_KEYS,
-  LEGACY_LOCAL_CATALOG_PATH_KEY,
-} from '@/lib/storage/catalogStorageKeys'
-import {
-  LOCAL_STORAGE_HANDOFF_KEYS,
-  PENDING_LOCAL_PREFERENCES_KEY,
-  PLAYER_STATE_KEYS,
-} from '@/lib/storage/profileStorageKeys'
 import {
   type LegacySourceProfile,
   recheckLegacySourceProfile,
@@ -67,34 +42,19 @@ import {
   transferHash,
   verifyLinuxAppImage,
 } from './posixHandoffReceiver'
-import snapshotScript from './profileHandoffSnapshot.js?raw'
+import {
+  backupSchema,
+  captureSource,
+  createBackup,
+  packagedPayloadLimit,
+  requireSavedSource,
+  type SavedBackup,
+  type SourceSnapshot,
+} from './profileHandoffCapture'
 import { isPathWithinRoot } from './security'
 
 const RECEIPT_TIMEOUT_MS = 60_000
-const SNAPSHOT_TIMEOUT_MS = 15_000
 const MAX_RECEIPT_BYTES = 256
-const SNAPSHOT_WORLD = 1001
-function makeSnapshotSource(readIndexedDb: boolean) {
-  return snapshotScript.replace(
-    '{} /* snapshot limits */',
-    JSON.stringify({
-      READ_INDEXED_DB: readIndexedDb,
-      MAX_PACKAGED_LIBRARY_BYTES,
-      MAX_PACKAGED_PROFILE_BYTES,
-      PLAYER_STATE_KEYS,
-      LOCAL_STORAGE_HANDOFF_KEYS,
-      PENDING_LOCAL_PREFERENCES_KEY,
-      LEGACY_CATALOG_STORAGE_KEYS,
-      GAME_DATA_SETTINGS_KEY,
-      GAME_DATA_CACHE_KEY,
-      LEGACY_LOCAL_CATALOG_PATH_KEY,
-      MAX_DECODED_CATALOG_BYTES,
-      MAX_ENCODED_CATALOG_BYTES,
-    }),
-  )
-}
-const SNAPSHOT_SOURCE = makeSnapshotSource(true)
-const LOCAL_STORAGE_SNAPSHOT_SOURCE = makeSnapshotSource(false)
 export const BUNDLED_RECEIVER_FILENAME = 'tavern-born-tauri-preview.exe'
 
 interface HandoffPreviewTarget {
@@ -103,16 +63,6 @@ interface HandoffPreviewTarget {
   sourceProfile: string
 }
 
-const sourceSnapshot = z.strictObject({
-  revision: z.string().nullable(),
-  records: z.string(),
-  libraryPresent: z.boolean(),
-  playerState: z.string().nullable(),
-  catalog: z.string().max(MAX_ENCODED_CATALOG_BYTES).nullable(),
-})
-const backupSchema = z.strictObject({ revision: z.string().nullable(), payload: libraryHandoff })
-type SourceSnapshot = z.infer<typeof sourceSnapshot>
-type SavedBackup = z.infer<typeof backupSchema>
 type StagedReceipt = z.infer<typeof stagedLibraryReceipt>
 type TerminalMode =
   | '--probe-electron-profile'
@@ -232,32 +182,6 @@ function backupMatchesSource(backup: SavedBackup, snapshot: SourceSnapshot): boo
   )
 }
 
-function packagedPayloadLimit(payload: SavedBackup['payload']) {
-  if ('catalog' in payload) return MAX_PACKAGED_CATALOG_PROFILE_BYTES
-  return 'playerState' in payload ? MAX_PACKAGED_PROFILE_BYTES : MAX_PACKAGED_LIBRARY_BYTES
-}
-
-function createBackup(snapshot: SourceSnapshot): SavedBackup {
-  const playerState: PlayerStateHandoff | null =
-    snapshot.playerState === null ? null : JSON.parse(snapshot.playerState)
-  let version = LIBRARY_HANDOFF_VERSION
-  if (snapshot.catalog !== null) version = CATALOG_HANDOFF_VERSION
-  else if (playerState?.[PENDING_LOCAL_PREFERENCES_KEY]) version = LOCAL_PREFERENCES_HANDOFF_VERSION
-  else if (playerState) version = PROFILE_HANDOFF_VERSION
-  const payload = libraryHandoff.parse({
-    kind: LIBRARY_HANDOFF_KIND,
-    version,
-    id: randomUUID(),
-    ...JSON.parse(snapshot.records),
-    ...(playerState && { playerState }),
-    ...(snapshot.catalog !== null && { catalog: snapshot.catalog }),
-  })
-  if (Buffer.byteLength(JSON.stringify(payload)) > packagedPayloadLimit(payload)) {
-    throw new Error('The library exceeds the bridge limit.')
-  }
-  return { revision: snapshot.revision, payload }
-}
-
 async function verifyBackupFile(path: string, expected: Buffer) {
   if (!(await readBackup(path))?.equals(expected)) {
     throw new Error('The local library backup could not be verified.')
@@ -299,39 +223,6 @@ async function saveBackup(directory: string, snapshot: SourceSnapshot) {
   const backup = createBackup(snapshot)
   await publishBackup(path, backup)
   return backup.payload
-}
-
-async function captureSource(renderer: WebContents, expectedUrl: string, readIndexedDb = true) {
-  const checkOrigin = () => {
-    if (renderer.isDestroyed()) throw new Error('The Electron source is unavailable.')
-    const current = new URL(renderer.mainFrame.url)
-    current.hash = ''
-    if (current.href !== expectedUrl) throw new Error('The transfer needs the bundled renderer.')
-  }
-  checkOrigin()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(
-        () => reject(new Error('The Electron source could not be read in time.')),
-        SNAPSHOT_TIMEOUT_MS,
-      )
-    })
-    const snapshot: unknown = await Promise.race([
-      timeout,
-      renderer.executeJavaScriptInIsolatedWorld(SNAPSHOT_WORLD, [
-        { code: readIndexedDb ? SNAPSHOT_SOURCE : LOCAL_STORAGE_SNAPSHOT_SOURCE },
-      ]),
-    ])
-    checkOrigin()
-    const captured = sourceSnapshot.parse(snapshot)
-    if (captured.playerState !== null) {
-      captured.playerState = JSON.stringify(readSourcePlayerState(JSON.parse(captured.playerState)))
-    }
-    return captured
-  } finally {
-    clearTimeout(timer)
-  }
 }
 
 function sameSource(original: SourceSnapshot, current: SourceSnapshot) {
@@ -603,9 +494,7 @@ export async function capturePackagedSource(
   const { path: profile, uid } = source
   recheckLegacySourceProfile(source)
   const snapshot = await captureSource(renderer, expectedUrl, source.indexedDb)
-  if (!snapshot.libraryPresent && snapshot.playerState === null && snapshot.catalog === null) {
-    throw new Error('No saved character or player data was found in the legacy profile.')
-  }
+  requireSavedSource(snapshot)
   await verifyOriginal()
   const directory = await privateDirectory(join(profile, 'tauri-migration'))
   requireOwnedLegacyDirectory(directory, uid)
@@ -1308,7 +1197,7 @@ export async function runHandoffPreview(
     if (payload.length > packagedPayloadLimit(backup)) {
       throw new Error('The saved library exceeds the preview size limit.')
     }
-    const unchanged = (current: z.infer<typeof sourceSnapshot>) => sameSource(snapshot, current)
+    const unchanged = (current: SourceSnapshot) => sameSource(snapshot, current)
     if (!unchanged(await capture())) {
       throw new Error('The Electron library changed before launch. The backup was retained.')
     }

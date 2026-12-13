@@ -13,8 +13,11 @@ on:
       - electron/macosBundleStaging.ts
       - electron/macosUpgradeInstaller.ts
       - electron/posixHandoffReceiver.ts
+      - electron/profileHandoffCapture.ts
       - electron/profileHandoffPreview.ts
+      - electron/profileHandoffRenderer.ts
       - electron/profileHandoffSnapshot.js
+      - electron/windowsSnapshotReader.ts
       - package.json
       - package-lock.json
       - scripts/embed-tauri-srd.mjs
@@ -27,6 +30,7 @@ on:
       - scripts/ci/smoke-appimage-upgrade.mjs
       - scripts/ci/smoke-macos-upgrade-entry.mjs
       - scripts/package-windows-bridge.mjs
+      - scripts/package-windows-snapshot-reader.mjs
       - src-tauri/**
       - src/tauri-main.ts
       - src/lib/storage/desktopLibraryHandoff.ts
@@ -79,6 +83,19 @@ jobs:
       - run: npm ci
       - name: Test the native host
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --target ${{ matrix.target }}
+      - if: runner.os == 'Windows'
+        name: Reopen a disposable Electron save with the packaged snapshot reader
+        shell: pwsh
+        run: |
+          npm exec --no -- install-electron
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run package:windows-snapshot-reader
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $reader = @(Get-ChildItem -Path '.tmp/windows-snapshot-reader-*/package/win-unpacked/tavern-born-snapshot-reader.exe')
+          if ($reader.Count -ne 1) { throw 'Expected one packaged Windows snapshot reader.' }
+          $env:TAVERN_BORN_SNAPSHOT_TEST_ELECTRON = (Resolve-Path 'node_modules/electron/dist/electron.exe').Path
+          $env:TAVERN_BORN_SNAPSHOT_TEST_PACKAGED_READER = $reader[0].FullName
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --target ${{ matrix.target }} waits_for_real_chromium_storage_and_reopens_the_copy -- --ignored
       - name: Build Tauri packages for review
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'

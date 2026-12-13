@@ -48,6 +48,7 @@
     "test:journeys:standard": "vitest run --config config/vitest.standard-journeys.ts",
     "test:electron": "playwright test --config config/playwright.electron.ts",
     "package:windows-bridge": "node scripts/package-windows-bridge.mjs",
+    "package:windows-snapshot-reader": "node scripts/package-windows-snapshot-reader.mjs",
     "package:electron-migration-source": "node scripts/package-windows-bridge.mjs --source-only",
     "package:electron-appimage-upgrade": "node scripts/package-windows-bridge.mjs --linux-appimage-upgrade",
     "package:electron-macos-upgrade": "node scripts/package-windows-bridge.mjs --macos-upgrade",

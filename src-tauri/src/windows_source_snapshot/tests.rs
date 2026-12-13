@@ -288,6 +288,7 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
               const store = tx.objectStore('keyval');
               store.put({ name: 'Snapshot Hero', portrait: new Blob([new Uint8Array(262144).fill(31)]) }, 'character');
               store.put({ version: 0, state: { characters: [{ name: 'Snapshot Hero' }] } }, 'character-storage');
+              store.put('snapshot-source-revision', 'character-storage-revision');
               await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = reject; });
               localStorage.setItem('tb.theme.accent', 'rose');
             }
@@ -367,5 +368,140 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
     reader.wait_for_exit();
     snapshot.recheck(&profile).unwrap();
     damaged.remove().unwrap();
+
+    if let Some(executable) = std::env::var_os("TAVERN_BORN_SNAPSHOT_TEST_PACKAGED_READER") {
+        drop(snapshot);
+        let run_packaged = |workspace: Option<&Path>, mode: &str| {
+            let mut command = Command::new(&executable);
+            if let Some(workspace) = workspace {
+                command
+                    .arg("--read-windows-electron-snapshot-v1")
+                    .arg(workspace)
+                    .arg(mode);
+            }
+            let mut child = Browser(
+                command
+                    .env("LOCALAPPDATA", root)
+                    .env("ELECTRON_NO_ATTACH_CONSOLE", "true")
+                    .stdin(Stdio::null())
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()
+                    .unwrap(),
+                root.join("unused.quit"),
+            );
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                if let Some(status) = child.0.try_wait().unwrap() {
+                    break status.code();
+                }
+                assert!(Instant::now() < deadline, "Packaged reader did not exit");
+                thread::sleep(Duration::from_millis(40));
+            }
+        };
+        assert_eq!(run_packaged(None, "indexeddb"), Some(2));
+        assert_eq!(run_packaged(Some(&source), "indexeddb"), Some(2));
+        let redirected = root.join(format!("tavern-born-electron-snapshot-{}", Uuid::new_v4()));
+        assert!(Command::new("node")
+            .args([
+                "-e",
+                "require('node:fs').symlinkSync(process.argv[1], process.argv[2], 'junction')",
+            ])
+            .arg(&source)
+            .arg(&redirected)
+            .status()
+            .unwrap()
+            .success());
+        assert_eq!(run_packaged(Some(&redirected), "indexeddb"), Some(2));
+        fs::remove_dir(redirected).unwrap();
+        assert!(!source.join("reader-backup.json").exists());
+
+        let mut snapshot = Snapshot::open(&profile).unwrap().unwrap();
+        let packaged = Workspace::create(root).unwrap();
+        snapshot.copy_to(packaged.directory()).unwrap();
+        assert_eq!(run_packaged(Some(&packaged.path), "indexeddb"), Some(0));
+        let backup_path = packaged.path.join("reader-backup.json");
+        let bytes = fs::read(&backup_path).unwrap();
+        let backup: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(backup["revision"], "snapshot-source-revision");
+        let payload = &backup["payload"];
+        assert_eq!(payload["kind"], "tavern-born-library-handoff");
+        assert_eq!(payload["version"], 3);
+        Uuid::parse_str(payload["id"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            payload["characters"],
+            serde_json::json!([{ "name": "Snapshot Hero" }])
+        );
+        assert_eq!(
+            payload["playerState"]["desktop-migration-local-preferences-v1"]["tb.theme.accent"],
+            "rose"
+        );
+        assert_eq!(run_packaged(Some(&packaged.path), "indexeddb"), Some(1));
+        assert_eq!(fs::read(&backup_path).unwrap(), bytes);
+        packaged.remove().unwrap();
+        snapshot.recheck(&profile).unwrap();
+        drop(snapshot);
+
+        let mut snapshot = Snapshot::open(&profile).unwrap().unwrap();
+        let damaged = Workspace::create(root).unwrap();
+        snapshot.copy_to(damaged.directory()).unwrap();
+        fs::write(damaged.path.join(&manifest), b"garbled Chromium manifest").unwrap();
+        assert_eq!(run_packaged(Some(&damaged.path), "indexeddb"), Some(1));
+        assert!(!damaged.path.join("reader-backup.json").exists());
+        damaged.remove().unwrap();
+        snapshot.recheck(&profile).unwrap();
+        drop(snapshot);
+
+        let mut snapshot = Snapshot::open(&profile).unwrap().unwrap();
+        let preferences_only = Workspace::create(root).unwrap();
+        snapshot.copy_to(preferences_only.directory()).unwrap();
+        child_dir(preferences_only.directory(), "IndexedDB")
+            .unwrap()
+            .unwrap()
+            .remove_open_dir_all()
+            .unwrap();
+        assert_eq!(
+            run_packaged(Some(&preferences_only.path), "preferences-only"),
+            Some(0)
+        );
+        let backup: serde_json::Value = serde_json::from_slice(
+            &fs::read(preferences_only.path.join("reader-backup.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(backup["revision"].is_null());
+        assert_eq!(backup["payload"]["characters"], serde_json::json!([]));
+        assert_eq!(
+            backup["payload"]["playerState"]["desktop-migration-local-preferences-v1"]
+                ["tb.theme.accent"],
+            "rose"
+        );
+        preferences_only.remove().unwrap();
+        snapshot.recheck(&profile).unwrap();
+        drop(snapshot);
+
+        let mut snapshot = Snapshot::open(&profile).unwrap().unwrap();
+        let damaged_preferences = Workspace::create(root).unwrap();
+        snapshot.copy_to(damaged_preferences.directory()).unwrap();
+        let local_leveldb = PathBuf::from_iter(LOCAL_STORAGE);
+        let local_current =
+            fs::read_to_string(source.join(&local_leveldb).join("CURRENT")).unwrap();
+        let local_manifest = local_leveldb.join(local_current.strip_suffix('\n').unwrap());
+        let original_local_manifest = fs::read(source.join(&local_manifest)).unwrap();
+        fs::write(
+            damaged_preferences.path.join(&local_manifest),
+            b"garbled preferences manifest",
+        )
+        .unwrap();
+        assert_eq!(
+            run_packaged(Some(&damaged_preferences.path), "indexeddb"),
+            Some(1)
+        );
+        assert!(!damaged_preferences.path.join("reader-backup.json").exists());
+        damaged_preferences.remove().unwrap();
+        snapshot.recheck(&profile).unwrap();
+        assert_eq!(
+            fs::read(source.join(local_manifest)).unwrap(),
+            original_local_manifest
+        );
+    }
     assert_eq!(fs::read(source.join(manifest)).unwrap(), original);
 }
