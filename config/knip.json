@@ -6,6 +6,7 @@
     "electron/catalogWorker.ts!",
     "electron/preload.ts!",
     "electron/windowsSnapshotReader.ts!",
+    "electron/debianMigrationReader.ts!",
     "src/tauri-main.ts!",
     "public/theme-init.js!",
     "src/styles/accent-colors.css!",

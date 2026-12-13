@@ -4,8 +4,21 @@
     "targets": ["deb"],
     "linux": {
       "deb": {
+        "depends": [
+          "libasound2t64 | libasound2",
+          "libcups2t64 | libcups2",
+          "libnotify4",
+          "libnss3",
+          "libsecret-1-0",
+          "libuuid1",
+          "libxss1",
+          "libxtst6",
+          "xdg-utils"
+        ],
         "desktopTemplate": "../build/debian/tavern-born.desktop",
-        "preInstallScript": "../build/debian/retain-electron-preinst"
+        "preInstallScript": "../build/debian/retain-electron-preinst",
+        "postInstallScript": "../build/debian/manage-reader-apparmor",
+        "preRemoveScript": "../build/debian/manage-reader-apparmor"
       }
     }
   }

@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { chmod, copyFile, mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildDebianReader } from './package-debian-reader.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const scratch = join(root, '.tmp')
@@ -50,7 +51,37 @@ if (process.platform === 'darwin') {
   await runTauri('--unsigned-macos-candidate', ...build, '--config', macConfig, '--', '--locked')
 } else if (process.platform === 'linux') {
   await runTauri(...build, '--config', linuxConfig, '--', '--locked')
-  await runTauri('bundle', '--target', triple, '--config', linuxConfig, '--config', debianConfig)
+  const reader = await buildDebianReader()
+  const shim = join(dirname(reader), 'electron-relaunch')
+  await copyFile(join(root, 'build/debian/electron-relaunch'), shim)
+  await chmod(shim, 0o755)
+  const readerConfig = JSON.stringify({
+    bundle: {
+      linux: {
+        deb: {
+          files: {
+            '/etc/apparmor.d/tavern-born-legacy-reader': join(
+              root,
+              'build/debian/apparmor-legacy-reader',
+            ),
+            '/opt/Tavern-Born/tavern-born': shim,
+            '/usr/lib/tavern-born/legacy-reader.asar': reader,
+          },
+        },
+      },
+    },
+  })
+  await runTauri(
+    'bundle',
+    '--target',
+    triple,
+    '--config',
+    linuxConfig,
+    '--config',
+    debianConfig,
+    '--config',
+    readerConfig,
+  )
 } else if (flavor === '--current-user-setup') {
   const override = JSON.stringify({ bundle: { windows: { nsis: { installMode: 'currentUser' } } } })
   await run(

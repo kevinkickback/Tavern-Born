@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import {
@@ -19,6 +19,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { _electron } from '@playwright/test'
 import { runPosixHandoffReceiver } from '../../electron/posixHandoffReceiver.ts'
 import { seedReleasedElectronSave } from './seed-released-electron-save.mjs'
@@ -253,6 +254,8 @@ async function checkCorruptIndexedDb() {
 
 async function exerciseInstalledDebianTransfer(expected) {
   assert.equal(deployedReceiver, '/usr/bin/tavern-born')
+  const reader = '/var/lib/tavern-born/electron-rollback/1.1.0-reader/tavern-born'
+  const shell = promisify(execFile)
   const { payload } = JSON.parse(
     await readFile(join(profile, 'tauri-migration', expected.backup.file)),
   )
@@ -311,7 +314,7 @@ async function exerciseInstalledDebianTransfer(expected) {
   }
 
   async function transfer(expectedExit) {
-    const importer = spawn(executable, ['--migrate-installed-debian'], {
+    const importer = spawn(reader, ['--migrate-installed-debian'], {
       env: { ...env, XDG_DATA_HOME: process.env.XDG_DATA_HOME },
       stdio: 'inherit',
     })
@@ -325,12 +328,126 @@ async function exerciseInstalledDebianTransfer(expected) {
     }
   }
 
+  async function waitForWindow(pid, marker) {
+    const deadline = Date.now() + 150_000
+    while (Date.now() < deadline) {
+      const visible = await shell('xdotool', [
+        'search',
+        '--all',
+        '--onlyvisible',
+        '--pid',
+        String(pid),
+        '--name',
+        '^Tavern Born$',
+      ]).catch((error) => {
+        if (error.code !== 1) throw error
+        return null
+      })
+      if (visible) {
+        assert.match(await readFile(marker, 'utf8'), /^[1-9]\d*:[1-9]\d*\n$/)
+        return
+      }
+      await delay(300)
+    }
+    throw new Error('The installed Debian app did not open its normal window.')
+  }
+
   try {
     const fresh = join(run, 'fresh-debian-profile')
     await mkdir(fresh)
     process.env.XDG_DATA_HOME = fresh
-    await transfer(0)
+    const destination = join(fresh, 'com.tavernborn.app')
+    const marker = join(destination, 'electron-debian-transfer-v1')
+    // A stale marker with no browser database must allow a new verified transfer.
+    await mkdir(destination)
+    await writeFile(marker, '0:0\n', { mode: 0o600, flag: 'wx' })
+    const first = spawn(deployedReceiver, [], {
+      env: { ...env, XDG_DATA_HOME: fresh },
+      stdio: 'inherit',
+    })
+    children.add(first)
+    const closed = once(first, 'close')
+    try {
+      await Promise.race([
+        waitForWindow(first.pid, marker),
+        closed.then(() => {
+          throw new Error('The normal Debian launch exited before opening.')
+        }),
+      ])
+    } finally {
+      first.kill('SIGTERM')
+      await closed
+      children.delete(first)
+    }
     await verify(payload, undefined, true)
+    console.log('Normal Debian startup migrated and cold-reopened the released save.')
+
+    const restarted = join(run, 'restarted-debian-profile')
+    await mkdir(restarted)
+    process.env.XDG_DATA_HOME = restarted
+    // Use the released Electron fd 3 protocol with a parent we can keep alive
+    // after it receives the acknowledgment. The real old updater is separate.
+    const { stdout: pidReport } = await shell(
+      'python3',
+      [
+        '-c',
+        `
+import os, select, signal
+launcher = '/opt/Tavern-Born/tavern-born'
+reader, writer = os.pipe()
+pid = os.fork()
+if pid == 0:
+    os.setsid()
+    os.close(reader)
+    if writer != 3:
+        os.dup2(writer, 3)
+        os.close(writer)
+    else:
+        os.set_inheritable(3, True)
+    path = os.path.join(os.environ['XDG_DATA_HOME'], 'relaunch.log')
+    log = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.dup2(log, 1)
+    os.dup2(log, 2)
+    os.close(log)
+    os.execv(launcher, [launcher, '--type=relauncher', '--no-sandbox', '---', launcher])
+os.close(writer)
+try:
+    assert select.select([reader], [], [], 10)[0] and os.read(reader, 1) == bytes([0])
+    with open(f'/proc/{pid}/cmdline', 'rb') as args:
+        assert b'--type=relauncher' in args.read()
+except BaseException:
+    os.kill(pid, signal.SIGTERM)
+    raise
+print(pid)
+`,
+      ],
+      { env: { ...env, XDG_DATA_HOME: restarted }, timeout: 15_000 },
+    )
+    const restartedPid = Number(pidReport.trim())
+    assert(Number.isSafeInteger(restartedPid) && restartedPid > 1)
+    try {
+      const completed = join(restarted, 'com.tavernborn.app', 'electron-debian-transfer-v1')
+      await waitForWindow(restartedPid, completed).catch(async (error) => {
+        const log = await readFile(join(restarted, 'relaunch.log'), 'utf8')
+        throw new Error(`The Debian restart did not open. ${log.slice(-4096)}`, { cause: error })
+      })
+    } finally {
+      try {
+        process.kill(-restartedPid, 'SIGTERM')
+      } catch (error) {
+        if (error.code !== 'ESRCH') console.warn('Could not close the Debian test window:', error)
+      }
+    }
+    await shell('flock', [
+      '--wait',
+      '10',
+      join(restarted, 'com.tavernborn.app', 'desktop-profile.lock'),
+      'true',
+    ])
+    await verify(payload, undefined, true)
+    console.log(
+      'The old Debian path acknowledged the restart, then migrated and reopened the save after its parent exited.',
+    )
 
     process.env.XDG_DATA_HOME = run
     const revision = await stage(payload)

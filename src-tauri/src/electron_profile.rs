@@ -52,7 +52,7 @@ pub async fn inspect_electron_profile(app: AppHandle) -> ElectronProfile {
     .unwrap_or(ElectronProfile::Uncertain)
 }
 
-fn inspect(config: &Path) -> ElectronProfile {
+pub(crate) fn inspect(config: &Path) -> ElectronProfile {
     if !config.is_absolute() {
         return ElectronProfile::Uncertain;
     }

@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+
+case "${1-}" in
+  configure) action=--replace ;;
+  remove) action=--remove ;;
+  *) exit 0 ;;
+esac
+
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[ "${DPKG_ROOT:-/}" = / ] || exit 0
+if command -v ischroot >/dev/null 2>&1 && ischroot; then
+  exit 0
+fi
+
+profile=/etc/apparmor.d/tavern-born-legacy-reader
+# The user-namespace rule is for hosts with the corresponding AppArmor ABI.
+[ -f /etc/apparmor.d/abi/4.0 ] && [ -f "$profile" ] || exit 0
+command -v apparmor_parser >/dev/null 2>&1 || exit 0
+apparmor_status --enabled >/dev/null 2>&1 || exit 0
+if [ "$action" = --remove ]; then
+  apparmor_parser --remove "$profile" || true
+else
+  apparmor_parser --replace --skip-read-cache "$profile"
+fi

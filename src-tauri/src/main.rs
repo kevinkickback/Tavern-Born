@@ -8,6 +8,10 @@ mod file_export;
 mod included_srd;
 #[cfg(target_os = "linux")]
 mod linux_appimage_cutover;
+#[cfg(target_os = "linux")]
+mod linux_debian_migration;
+#[cfg(target_os = "linux")]
+mod linux_debian_relaunch;
 mod local_catalog;
 #[cfg(target_os = "macos")]
 mod macos_bundle_cutover;
@@ -56,6 +60,11 @@ use window_close::{resolve_window_close, watch_window_close, WindowClose};
 pub(crate) const APP_IDENTIFIER: &str = "com.tavernborn.app";
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    if let Err(error) = linux_debian_relaunch::relaunch_from_electron() {
+        eprintln!("Tavern Born could not restart after the Debian update: {error}");
+        std::process::exit(1);
+    }
     #[cfg(windows)]
     if let Some(status) = electron_setup::probe_from_launch() {
         std::process::exit(status);
@@ -149,6 +158,19 @@ fn main() {
             open_app_releases
         ])
         .setup(move |app| {
+            #[cfg(target_os = "linux")]
+            if !app.state::<ProfileHandoff>().mode.terminal() {
+                if let Err(error) = linux_debian_migration::before_open(app.handle()) {
+                    if error
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|error| error.kind() == std::io::ErrorKind::WouldBlock)
+                    {
+                        app.handle().exit(0);
+                        return Ok(());
+                    }
+                    eprintln!("Tavern Born paused the Debian save transfer: {error}");
+                }
+            }
             #[cfg(windows)]
             if portable_source_empty {
                 app.manage(windows_portable_migration::EmptyLegacyProfile);

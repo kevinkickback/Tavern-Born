@@ -1,0 +1,6 @@
+#!/bin/sh
+# The released updater invokes this old absolute path after dpkg returns.
+if [ "${1-}" = --type=relauncher ]; then
+  exec /usr/bin/tavern-born "$@"
+fi
+exec /usr/bin/tavern-born

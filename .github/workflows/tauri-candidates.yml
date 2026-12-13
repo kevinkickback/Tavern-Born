@@ -10,10 +10,12 @@ on:
       - config/vite.config.ts
       - config/vite.tauri.ts
       - electron/main.ts
+      - electron/debianMigrationReader.ts
       - electron/legacySourceProfile.ts
       - electron/macosBundleStaging.ts
       - electron/macosUpgradeInstaller.ts
       - electron/posixHandoffReceiver.ts
+      - electron/packagedProfileCapture.ts
       - electron/profileHandoffCapture.ts
       - electron/profileHandoffSnapshot.js
       - electron/profileHandoffPreview.ts
@@ -23,6 +25,7 @@ on:
       - package-lock.json
       - scripts/embed-tauri-srd.mjs
       - scripts/embed-windows-snapshot-reader.mjs
+      - scripts/package-debian-reader.mjs
       - scripts/package-tauri-candidate.mjs
       - scripts/run-tauri.mjs
       - scripts/ci/prepare-posix-migration.ts
@@ -222,6 +225,10 @@ jobs:
           test "${desktop_entries[0]}" = "$deb_root/usr/share/applications/tavern-born.desktop"
           grep -Fx 'Name=Tavern-Born' "${desktop_entries[0]}"
           grep -Fx 'Exec=/usr/bin/tavern-born' "${desktop_entries[0]}"
+          test -x "$deb_root/opt/Tavern-Born/tavern-born"
+          cmp build/debian/electron-relaunch "$deb_root/opt/Tavern-Born/tavern-born"
+          test -s "$deb_root/usr/lib/tavern-born/legacy-reader.asar"
+          test ! -e "$deb_root/opt/Tavern-Born/resources/app.asar"
           image_path="$(realpath "${images[0]}")"
           image_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-appimage.XXXXXX")"
           (
@@ -278,9 +285,11 @@ jobs:
           legacy_renderer="$(sha256sum /opt/Tavern-Born/resources/app.asar | cut -d' ' -f1)"
           sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall "$candidate"
           grep -Fx 'Exec=/usr/bin/tavern-born' /usr/share/applications/tavern-born.desktop
-          test ! -e /opt/Tavern-Born/tavern-born
+          cmp build/debian/electron-relaunch /opt/Tavern-Born/tavern-born
           rollback=/var/lib/tavern-born/electron-rollback/1.1.0
           test -x "$rollback/opt/Tavern-Born/tavern-born"
+          test "$rollback/opt/Tavern-Born/tavern-born" -ef "$rollback-reader/tavern-born"
+          test "$(readlink "$rollback-reader/resources/app.asar")" = /usr/lib/tavern-born/legacy-reader.asar
           test ! -u "$rollback/opt/Tavern-Born/chrome-sandbox"
           printf '%s  %s\n' "$legacy_binary" "$rollback/opt/Tavern-Born/tavern-born" \
             "$legacy_renderer" "$rollback/opt/Tavern-Born/resources/app.asar" | sha256sum --check

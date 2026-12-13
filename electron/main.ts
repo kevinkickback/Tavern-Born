@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, fstatSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -27,15 +27,14 @@ import {
   resolveBundledPackRoot,
 } from './bundledResources'
 import { createCatalogService } from './catalogService'
-import {
-  bindLegacySourceProfile,
-  copyLegacySessionStorage,
-  findPosixLegacySourceProfile,
-  type LegacySourceProfile,
-  recheckLegacySourceProfile,
-} from './legacySourceProfile'
+import { findPosixLegacySourceProfile, recheckLegacySourceProfile } from './legacySourceProfile'
 import { readLocalCatalogResource } from './localCatalogResource'
 import type { MacInstallerDigests } from './macosUpgradeInstaller'
+import {
+  preparePackagedSourceCapture,
+  startInstalledDebianTransfer,
+  startPackagedSourceCapture,
+} from './packagedProfileCapture'
 import { createHandoffSource } from './profileHandoffRenderer'
 import { isTrustedRendererUrl, rendererRootFileUrl } from './security'
 import {
@@ -882,35 +881,6 @@ async function startPackagedHandoff(): Promise<void> {
   }
 }
 
-function preparePackagedSourceCapture() {
-  let workspace: string | undefined
-  try {
-    if (!app.isPackaged || isDev) throw new Error('The source bridge requires the packaged app.')
-    const control = fstatSync(0)
-    if (!control.isFIFO() && !control.isSocket()) {
-      throw new Error('The source bridge requires a redirected control pipe.')
-    }
-    if (app.commandLine.hasSwitch('user-data-dir')) {
-      throw new Error(
-        'The source bridge uses the app’s profile inside the standard config directory.',
-      )
-    }
-    const requested = app.commandLine.hasSwitch('legacy-profile-name')
-      ? app.commandLine.getSwitchValue('legacy-profile-name')
-      : undefined
-    const appData = app.getPath('appData')
-    const source = bindLegacySourceProfile(appData, app.getName(), requested)
-    workspace = mkdtempSync(join(app.getPath('temp'), 'tavern-born-source-'))
-    app.setPath('userData', source.path)
-    app.setPath('sessionData', workspace)
-    return { source, workspace }
-  } catch (error) {
-    console.warn('The packaged Electron source could not be selected.', error)
-    if (workspace) rmSync(workspace, { recursive: true, force: true })
-    return undefined
-  }
-}
-
 async function startLinuxAppImageUpgrade(sha256: string) {
   let code = 1
   let workspace: string | undefined
@@ -952,39 +922,6 @@ async function startLinuxAppImageUpgrade(sha256: string) {
   } finally {
     if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => undefined)
     app.exit(code)
-  }
-}
-
-async function startPackagedSourceCapture(profile: LegacySourceProfile, workspace: string) {
-  let exitCode = 1
-  try {
-    const [{ capturePackagedSource }, { waitForSetupRelease }] = await Promise.all([
-      import('./profileHandoffPreview'),
-      import('./setupBridgeControl'),
-    ])
-    recheckLegacySourceProfile(profile)
-    const verifySource = await copyLegacySessionStorage(profile, workspace)
-    const { source, entry } = await createHandoffSource(RENDERER_ENTRY)
-    try {
-      const result = await capturePackagedSource(profile, source.webContents, entry, verifySource)
-      const report = Buffer.from(`${JSON.stringify(result)}\n`)
-      if (report.byteLength > 32 * 1024) {
-        throw new Error('The source capture report exceeds its size limit.')
-      }
-      await pipeline([report], process.stdout)
-      await waitForSetupRelease(
-        process.stdin,
-        process.platform === 'linux' || __TAVERN_BORN_MAC_INSTALLER__ ? 900_000 : undefined,
-      )
-    } finally {
-      source.destroy()
-    }
-    exitCode = 0
-  } catch (error) {
-    console.warn('The packaged Electron source capture paused.', error)
-  } finally {
-    await rm(workspace, { recursive: true, force: true }).catch(() => undefined)
-    app.exit(exitCode)
   }
 }
 
@@ -1030,36 +967,6 @@ async function startPackagedMacUpgrade(digests: MacInstallerDigests) {
   }
 }
 
-async function startInstalledDebianTransfer() {
-  if (
-    process.platform !== 'linux' ||
-    !process.getuid?.() ||
-    !app.isPackaged ||
-    isDev ||
-    app.commandLine.hasSwitch('user-data-dir')
-  ) {
-    app.exit(1)
-    return
-  }
-  let code = 1
-  let workspace: string | undefined
-  try {
-    workspace = mkdtempSync(join(app.getPath('temp'), 'tavern-born-debian-transfer-'))
-    app.setPath('userData', workspace)
-    app.setPath('sessionData', workspace)
-    await app.whenReady()
-    const source = findPosixLegacySourceProfile(app.getPath('appData'))
-    const { transferInstalledDebianProfile } = await import('./profileHandoffPreview')
-    await transferInstalledDebianProfile(source)
-    code = 0
-  } catch (error) {
-    console.warn('The Debian library transfer paused.', error)
-  } finally {
-    if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => undefined)
-    app.exit(code)
-  }
-}
-
 function configureWebContents(contents: Electron.WebContents): void {
   if (!isDev) {
     contents.on('before-input-event', (event, input) => {
@@ -1088,7 +995,7 @@ const stagingTauri = app.commandLine.hasSwitch('stage-tauri-migration')
 const capturingSource =
   __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ && app.commandLine.hasSwitch('capture-electron-profile')
 const automaticUpgrade = __TAVERN_BORN_LINUX_APPIMAGE_SHA256__
-const captureProfile = capturingSource ? preparePackagedSourceCapture() : undefined
+const captureProfile = capturingSource ? preparePackagedSourceCapture(isDev) : undefined
 const transferInstalledDebian =
   __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ &&
   !automaticUpgrade &&
@@ -1099,7 +1006,7 @@ if (__TAVERN_BORN_MAC_INSTALLER__ && !capturingSource) {
 } else if (automaticUpgrade && !capturingSource) {
   void startLinuxAppImageUpgrade(automaticUpgrade)
 } else if (transferInstalledDebian && !capturingSource) {
-  void startInstalledDebianTransfer()
+  void startInstalledDebianTransfer(isDev)
 } else if (__TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ && !captureProfile) {
   app.exit(1)
 } else if (app.requestSingleInstanceLock()) {
@@ -1107,10 +1014,11 @@ if (__TAVERN_BORN_MAC_INSTALLER__ && !capturingSource) {
   if (isDev) app.commandLine.appendSwitch('disable-http-cache')
 
   if (captureProfile) {
-    app.on(
-      'ready',
-      () => void startPackagedSourceCapture(captureProfile.source, captureProfile.workspace),
-    )
+    app.on('ready', () => {
+      const timeout =
+        process.platform === 'linux' || __TAVERN_BORN_MAC_INSTALLER__ ? 900_000 : undefined
+      void startPackagedSourceCapture(captureProfile, RENDERER_ENTRY, timeout)
+    })
   } else if (stagingTauri) {
     app.on('ready', startPackagedHandoff)
   } else if (
