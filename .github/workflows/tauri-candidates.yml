@@ -64,7 +64,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tauri-candidates-${{ inputs.source_sha && 'protected-release' || github.event.pull_request.number || github.ref }}
+  group: tauri-candidates-${{ inputs.source_sha && 'protected-release' || github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 env:
