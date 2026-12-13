@@ -749,16 +749,7 @@ export async function transferInstalledDebianProfile(source: LegacySourceProfile
   }
   const held = await holdPosixElectronSource(process.execPath, basename(source.path))
   try {
-    const backup = await readHeldPosixBackup(source, held)
-    const previous = await probeHeldPosixLibrary(receiver, held, true)
-    const matching = previous?.id === backup.id && previous.digest === backup.digest
-    const revision = matching
-      ? previous.revision
-      : await stageHeldPosixLibrary(receiver, backup, held)
-    await verifyHeldPosixLibrary(receiver, backup, revision, held)
-    await syncPosixDirectory(backup.directory)
-    await syncPosixDirectory(source.path)
-    await promoteHeldPosixLibrary(receiver, backup, revision, held)
+    await transferHeldPosixLibrary(receiver, source, held)
   } catch (error) {
     await held.abort()
     throw error
@@ -769,6 +760,24 @@ export async function transferInstalledDebianProfile(source: LegacySourceProfile
       error,
     )
   })
+}
+
+/** Finish a transfer when publishing the application does not replace Electron. */
+export async function transferHeldPosixLibrary(
+  receiver: string,
+  source: LegacySourceProfile,
+  held: HeldPosixSource,
+) {
+  const backup = await readHeldPosixBackup(source, held)
+  const previous = await probeHeldPosixLibrary(receiver, held, true)
+  const matching = previous?.id === backup.id && previous.digest === backup.digest
+  const revision = matching
+    ? previous.revision
+    : await stageHeldPosixLibrary(receiver, backup, held)
+  await verifyHeldPosixLibrary(receiver, backup, revision, held)
+  await syncPosixDirectory(backup.directory)
+  await syncPosixDirectory(source.path)
+  await promoteHeldPosixLibrary(receiver, backup, revision, held)
 }
 
 /** Cold-verify the staged library before an installer changes an existing app bundle. */
@@ -811,7 +820,7 @@ function isMacStageName(name: string) {
 /** Rediscover the exact recorded swap when an installer is reopened. */
 export async function findMacBundlePublication(
   installed: string,
-  electronRendererSha256: string,
+  electronRenderers: readonly string[],
   nativeExecutableSha256: string,
 ) {
   const { uid, parent, original } = await requireMacInstallLocation(installed)
@@ -839,7 +848,7 @@ export async function findMacBundlePublication(
       electronRendererSha256: intent.electronRendererSha256,
     }
     if (bundles.electronInode !== inode && bundles.nativeInode !== inode) continue
-    if (match || bundles.electronRendererSha256 !== electronRendererSha256) {
+    if (match || !electronRenderers.includes(bundles.electronRendererSha256)) {
       throw new Error('The macOS update does not have a single matching replacement record.')
     }
     const receiver = join(directory, 'Tavern-Born.app', 'Contents/MacOS/Tavern-Born')

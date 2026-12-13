@@ -1,26 +1,27 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { seedReleasedElectronSave } from './seed-released-electron-save.mjs'
 
-const [installer, receiver, released, ...extra] = process.argv.slice(2)
+const [installer, receiver, released, firstRelease, ...extra] = process.argv.slice(2)
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert.equal(process.platform, 'darwin')
 assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted')
-assert(installer && receiver && released && !extra.length && RUNNER_TEMP)
+assert(installer && receiver && released && firstRelease && !extra.length && RUNNER_TEMP)
 const run = promisify(execFile)
 const home = await realpath(homedir())
 const scratch = await mkdtemp(join(await realpath(RUNNER_TEMP), 'tavern-born-installer-entry-'))
 const config = join(home, 'Library', 'Application Support')
 const profile = join(config, 'tavern-born')
 const applications = join(home, 'Applications')
-const installed = join(applications, 'Tavern-Born.app')
+const personal = join(applications, 'Tavern-Born.app')
+const shared = '/Applications/Tavern-Born.app'
 const binary = 'Contents/MacOS/Tavern-Born'
 const renderer = 'Contents/Resources/app.asar'
 const getInode = async (path) => (await lstat(path, { bigint: true })).ino.toString()
@@ -31,77 +32,197 @@ async function digest(path) {
   return hash.digest('hex')
 }
 
-// The preceding hosted rehearsal owns the native test state. Move those exact
-// directories aside so the installer runs with a fresh destination.
-for (const folder of ['Application Support', 'WebKit']) {
-  const prior = join(home, 'Library', folder, 'com.tavernborn.app')
-  const stat = await lstat(prior).catch((error) => {
-    if (error.code !== 'ENOENT') throw error
-  })
-  if (stat) {
-    assert(stat.isDirectory() && stat.uid === process.getuid())
-    assert.equal(await realpath(prior), prior)
-    await rename(prior, join(scratch, folder))
+// This test owns these exact paths only on GitHub's disposable macOS runner.
+async function archiveNativeData(label) {
+  for (const folder of ['Application Support', 'WebKit']) {
+    const prior = join(home, 'Library', folder, 'com.tavernborn.app')
+    const stat = await lstat(prior).catch((error) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (stat) {
+      assert(stat.isDirectory() && stat.uid === process.getuid())
+      assert.equal(await realpath(prior), prior)
+      await rename(prior, join(scratch, `${label}-${folder}`))
+    }
   }
 }
-await mkdir(applications, { recursive: true, mode: 0o700 })
-assert.equal(await realpath(applications), applications)
-await assert.rejects(lstat(installed), { code: 'ENOENT' })
-await mkdir(profile, { mode: 0o700 })
-await run('/usr/bin/ditto', [released, installed], { timeout: 120_000 })
-const electronInode = await getInode(installed)
-const rendererHash = await digest(join(released, renderer))
-const original = JSON.parse(
-  await readFile(new URL('../../tests/fixtures/equipment-e2e.tbc', import.meta.url), 'utf8'),
-)
-const { fixture } = await seedReleasedElectronSave(
-  join(installed, binary),
-  profile,
-  original,
-  process.env,
-)
 
-// No capture/testing switches. The mounted installer must run its ordinary entry.
-const child = spawn(await realpath(installer), [], { stdio: ['ignore', 'inherit', 'inherit'] })
-await new Promise((resolve, reject) => {
-  const timeout = setTimeout(() => child.kill('SIGKILL'), 180_000)
-  child.once('error', (error) => {
-    clearTimeout(timeout)
-    reject(error)
+async function install() {
+  const child = spawn(await realpath(installer), [], { stdio: ['ignore', 'inherit', 'inherit'] })
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 180_000)
+    child.once('error', (error) => {
+      clearTimeout(timeout)
+      reject(error)
+    })
+    child.once('close', (code, signal) => {
+      clearTimeout(timeout)
+      if (code === 0) resolve()
+      else reject(new Error(`The macOS migration installer exited with ${signal ?? code}.`))
+    })
   })
-  child.once('close', (code, signal) => {
-    clearTimeout(timeout)
-    if (code === 0) resolve()
-    else reject(new Error(`The macOS migration installer exited with ${signal ?? code}.`))
-  })
-})
+}
 
-const nativeInode = await getInode(installed)
-assert.notEqual(nativeInode, electronInode)
-assert.equal(await digest(join(installed, binary)), await digest(receiver))
-const archives = (await readdir(applications)).filter((name) =>
-  name.startsWith('.tavern-born-upgrade-'),
-)
-assert.equal(archives.length, 1)
-const archived = join(applications, archives[0], 'Tavern-Born.app')
-assert.equal(await getInode(archived), electronInode)
-assert.equal(await digest(join(archived, renderer)), rendererHash)
-const backup = JSON.parse(
-  await readFile(join(profile, 'tauri-migration', 'library-backup.json'), 'utf8'),
-)
-assert.deepEqual(backup.payload.characters, [fixture])
-
-let opened = false
-for (let attempt = 0; attempt < 30 && !opened; attempt += 1) {
+async function installedProcesses(installed) {
   const result = await run('/usr/sbin/lsof', ['-a', '-d', 'txt', '-t', join(installed, binary)], {
     timeout: 10_000,
   }).catch((error) => {
     if (error.code !== 1) throw error
   })
-  opened = /^\d+$/m.test(result?.stdout ?? '')
-  if (!opened) await delay(500)
+  return (result?.stdout ?? '')
+    .split('\n')
+    .filter((line) => /^\d+$/.test(line))
+    .map(Number)
 }
-assert(opened, 'LaunchServices did not start the verified app at its installed path.')
+
+async function verifyAndClose(installed) {
+  assert.equal(await digest(join(installed, binary)), await digest(receiver))
+  let pids = []
+  for (let attempt = 0; attempt < 30 && !pids.length; attempt += 1) {
+    pids = await installedProcesses(installed)
+    if (!pids.length) await delay(500)
+  }
+  assert.equal(
+    pids.length,
+    1,
+    'LaunchServices did not start the verified app at its installed path.',
+  )
+  process.kill(pids[0], 'SIGTERM')
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    if (!(await installedProcesses(installed)).length) return
+    await delay(500)
+  }
+  assert.fail('The installed app did not quit.')
+}
+
+async function seed(bundle, schemaVersion) {
+  await mkdir(profile, { mode: 0o700 })
+  const original = JSON.parse(
+    await readFile(new URL('../../tests/fixtures/equipment-e2e.tbc', import.meta.url), 'utf8'),
+  )
+  return (
+    await seedReleasedElectronSave(
+      join(bundle, binary),
+      profile,
+      { ...original, schemaVersion },
+      process.env,
+      undefined,
+      { offline: true },
+    )
+  ).fixture
+}
+
+function backupBytes() {
+  return readFile(join(profile, 'tauri-migration', 'library-backup.json'), 'utf8')
+}
+
+async function verifyBackup(fixture) {
+  const backup = await backupBytes()
+  assert.deepEqual(JSON.parse(backup).payload.characters, [fixture])
+  return backup
+}
+
+function hash(bytes) {
+  return createHash('sha256').update(bytes).digest('hex')
+}
+
+async function verifyColdSave(installed, backup) {
+  const { payload } = JSON.parse(backup)
+  async function receive(flag, request) {
+    const child = spawn(join(installed, binary), [flag], { stdio: ['pipe', 'pipe', 'inherit'] })
+    const closed = new Promise((resolve, reject) => {
+      child.once('error', reject)
+      child.once('close', resolve)
+    })
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 90_000)
+    try {
+      const output = []
+      const bytes = Buffer.from(request)
+      const length = Buffer.alloc(4)
+      length.writeUInt32BE(bytes.length)
+      child.stdin.end(Buffer.concat([length, bytes]))
+      for await (const chunk of child.stdout) output.push(chunk)
+      assert.equal(await closed, 0)
+      return Buffer.concat(output).toString('utf8')
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+  const probe = '{"committed":true}'
+  const expectedDigest = hash(JSON.stringify(payload))
+  const prefix = `TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${hash(probe)} ${payload.id} ${expectedDigest} `
+  const observed = await receive('--probe-electron-profile', probe)
+  assert(observed.startsWith(prefix) && observed.endsWith('\n'))
+  const revision = observed.slice(prefix.length, -1)
+  assert.match(revision, /^[0-9a-f-]{36}$/)
+}
+
+await archiveNativeData('previous-rehearsal')
+await mkdir(applications, { recursive: true, mode: 0o700 })
+assert.equal(await realpath(applications), applications)
+await assert.rejects(lstat(personal), { code: 'ENOENT' })
+await assert.rejects(lstat(shared), { code: 'ENOENT' })
+await assert.rejects(lstat(profile), { code: 'ENOENT' })
+
+const blocked = join(applications, `.tavern-born-upgrade-${randomUUID()}`)
+const blockedApp = join(blocked, 'Tavern-Born.app')
+await mkdir(blocked, { mode: 0o700 })
+await mkdir(personal)
+const blockedDestination = await getInode(personal)
+await run('/usr/bin/ditto', [dirname(dirname(dirname(receiver))), blockedApp], { timeout: 120_000 })
+await assert.rejects(run(join(blockedApp, binary), ['--place-macos-bundle'], { timeout: 30_000 }), {
+  code: 1,
+})
+assert.equal(await getInode(personal), blockedDestination)
+assert.equal(await digest(join(blockedApp, binary)), await digest(receiver))
+await rename(personal, join(scratch, 'occupied-app-directory'))
+await rename(blocked, join(scratch, 'blocked-stage'))
+
+// Fresh launch exercises exclusive placement without creating legacy state.
+await install()
+await verifyAndClose(personal)
+await assert.rejects(lstat(profile), { code: 'ENOENT' })
+await rename(personal, join(scratch, 'fresh-Tavern-Born.app'))
+await archiveNativeData('fresh')
+console.log('A fresh Mac installed and opened without creating Electron state.')
+
+// A returning user can still have saves after removing their old application.
+const orphanedSave = await seed(released, 18)
+await install()
+await verifyAndClose(personal)
+const orphanedBackup = await verifyBackup(orphanedSave)
+await verifyColdSave(personal, orphanedBackup)
+const orphanedInode = await getInode(personal)
+await install()
+await verifyAndClose(personal)
+assert.equal(await getInode(personal), orphanedInode)
+assert.equal(await backupBytes(), orphanedBackup)
+await rename(personal, join(scratch, 'orphaned-Tavern-Born.app'))
+await rename(profile, join(scratch, 'orphaned-electron'))
+await archiveNativeData('orphaned')
 console.log(
-  'The mounted installer backed up the released save, replaced the app in place, and opened the verified native executable.',
+  'The installer recovered the orphaned Electron saves and reopened without replacing their backup.',
+)
+
+// Install the released v1.0 app in the shared Applications location while
+// keeping the capture, app placement, and data migration in the desktop account.
+await run('/usr/bin/ditto', [firstRelease, shared], { timeout: 120_000 })
+const electronInode = await getInode(shared)
+const rendererHash = await digest(join(firstRelease, renderer))
+const preexisting = new Set(await readdir('/Applications'))
+const sharedSave = await seed(shared, 17)
+await install()
+await verifyAndClose(shared)
+assert.notEqual(await getInode(shared), electronInode)
+await assert.rejects(lstat(personal), { code: 'ENOENT' })
+const archives = (await readdir('/Applications')).filter(
+  (name) => name.startsWith('.tavern-born-upgrade-') && !preexisting.has(name),
+)
+assert.equal(archives.length, 1)
+const archived = join('/Applications', archives[0], 'Tavern-Born.app')
+assert.equal(await getInode(archived), electronInode)
+assert.equal(await digest(join(archived, renderer)), rendererHash)
+await verifyColdSave(shared, await verifyBackup(sharedSave))
+console.log(
+  'The installer backed up the released v1.0.0 save and replaced the app in shared Applications.',
 )

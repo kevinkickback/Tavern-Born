@@ -57,7 +57,29 @@ export function bindLegacySourceProfile(
   return { path, uid, device: stat.dev, inode: stat.ino, ...inspectLegacyStorage(path, uid) }
 }
 
-export function findPosixLegacySourceProfile(appData: string) {
+function requireUnredirectedMissingProfileRoot(appData: string) {
+  const uid = process.getuid?.()
+  if (uid === undefined || !isAbsolute(appData)) {
+    throw new Error('The bridge requires the current user’s standard Electron profile.')
+  }
+  // An absent directory can mean a fresh installation. A redirected or
+  // inaccessible ancestor cannot tell us whether the source is absent.
+  let existing = appData
+  for (;;) {
+    try {
+      requireOwnedLegacyDirectory(existing, uid)
+      if (realpathSync(existing) !== existing) throw new Error('The profile root is redirected.')
+      break
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      const parent = dirname(existing)
+      if (parent === existing) throw error
+      existing = parent
+    }
+  }
+}
+
+export function findOptionalPosixLegacySourceProfile(appData: string) {
   const candidates = PROFILE_NAMES.flatMap((name) => {
     try {
       const { dev, ino } = lstatSync(join(appData, name), { bigint: true })
@@ -69,10 +91,11 @@ export function findPosixLegacySourceProfile(appData: string) {
   })
   const selected = candidates[0]
   // Both released names can resolve to the same directory on case-insensitive APFS.
-  if (
-    !selected ||
-    candidates.some(({ dev, ino }) => dev !== selected.dev || ino !== selected.ino)
-  ) {
+  if (!selected) {
+    requireUnredirectedMissingProfileRoot(appData)
+    return undefined
+  }
+  if (candidates.some(({ dev, ino }) => dev !== selected.dev || ino !== selected.ino)) {
     throw new Error('Tavern Born could not identify a single existing Electron profile.')
   }
   const profile = bindLegacySourceProfile(appData, selected.name)
@@ -80,6 +103,13 @@ export function findPosixLegacySourceProfile(appData: string) {
   if (current.dev !== selected.dev || current.ino !== selected.ino) {
     throw new Error('The Electron profile changed while selecting it.')
   }
+  return profile
+}
+
+export function findPosixLegacySourceProfile(appData: string) {
+  const profile = findOptionalPosixLegacySourceProfile(appData)
+  if (!profile)
+    throw new Error('Tavern Born could not identify a single existing Electron profile.')
   return profile
 }
 

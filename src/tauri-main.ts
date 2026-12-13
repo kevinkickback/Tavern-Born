@@ -123,6 +123,17 @@ async function startTauri() {
         step = 'confirm'
         await invoke('finish_profile_handoff', { transferId })
       } else if (mode === 'probe') {
+        const installedProbe = '{"installed":true}'
+        if (
+          bytes.byteLength === installedProbe.length &&
+          new TextDecoder().decode(bytes) === installedProbe
+        ) {
+          const state = await library.inspectDesktopLibraryDestination()
+          await invoke('finish_profile_handoff', {
+            transferId: state === 'transferred' ? 'transferred' : 'pending',
+          })
+          return
+        }
         const candidate = await library.probeStagedDesktopLibrary(bytes)
         step = 'confirm'
         await invoke('finish_profile_handoff', {

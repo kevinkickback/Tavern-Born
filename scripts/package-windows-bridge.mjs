@@ -10,7 +10,7 @@ import { checkBundleBudget } from './check-bundle-budget.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const npm = process.env.npm_execpath
-const [argument, payloadPath, legacyRendererSha256, ...extra] = process.argv.slice(2)
+const [argument, payloadPath, legacyRendererDigests, ...extra] = process.argv.slice(2)
 const appImageUpgrade = argument === '--linux-appimage-upgrade'
 const macUpgrade = argument === '--macos-upgrade'
 const sourceOnly = argument === '--source-only' || appImageUpgrade || macUpgrade
@@ -23,8 +23,8 @@ const supported =
   (macUpgrade &&
     platform === Platform.MAC &&
     payloadPath &&
-    /^[a-f0-9]{64}$/.test(legacyRendererSha256 ?? '')) ||
-  (!legacyRendererSha256 &&
+    /^(?:[a-f0-9]{64},)*[a-f0-9]{64}$/.test(legacyRendererDigests ?? '')) ||
+  (!legacyRendererDigests &&
     ((appImageUpgrade && platform === Platform.LINUX && payloadPath) ||
       (argument === '--source-only' &&
         !payloadPath &&
@@ -118,7 +118,7 @@ await runNpm(['run', 'build'], {
   TAVERN_BORN_BUILD_BRIDGE_SHA256: sha256,
   TAVERN_BORN_BUILD_LINUX_APPIMAGE_SHA256: imageSha256,
   TAVERN_BORN_BUILD_MAC_INSTALLER_ARCHIVE_SHA256: macArchiveSha256,
-  TAVERN_BORN_BUILD_MAC_INSTALLER_ELECTRON_SHA256: macUpgrade ? legacyRendererSha256 : undefined,
+  TAVERN_BORN_BUILD_MAC_INSTALLER_ELECTRON_SHA256: macUpgrade ? legacyRendererDigests : undefined,
   TAVERN_BORN_BUILD_MAC_INSTALLER_NATIVE_SHA256: macExecutableSha256,
   TAVERN_BORN_BUILD_PROFILE_CAPTURE: sourceOnly ? '1' : undefined,
   TAVERN_BORN_ELECTRON_BRIDGE_OUTPUT: compiled,

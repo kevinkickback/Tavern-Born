@@ -591,13 +591,23 @@ pub fn finish_profile_handoff(
         .handoff
         .lock()
         .map_err(|_| "The character transfer is unavailable.")?;
-    let Handoff::AwaitingReceipt(digest) = &*handoff else {
+    let Handoff::AwaitingReceipt(request_digest) = &*handoff else {
         return Err("There is no character transfer awaiting confirmation.");
     };
-    let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let digest: String = request_digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     let receipt = if state.mode == HandoffMode::Probe {
         let candidate = match (transfer_id, revision, probe_digest) {
             ("empty", None, None) => String::from("empty"),
+            #[cfg(target_os = "macos")]
+            ("transferred" | "pending", None, None)
+                if Sha256::digest(br#"{"installed":true}"#).as_slice()
+                    == request_digest.as_slice() =>
+            {
+                transfer_id.to_owned()
+            }
             (id, Some(revision), Some(prior_digest)) => {
                 let id = Uuid::parse_str(id).map_err(|_| "The staged transfer ID is invalid.")?;
                 let revision = Uuid::parse_str(revision)

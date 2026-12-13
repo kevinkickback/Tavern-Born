@@ -149,7 +149,7 @@ export function runPosixHandoffReceiver(
     | '--publish-electron-appimage'
     | '--promote-electron-profile',
   bytes: Buffer,
-  sourceControl: ChildProcessWithoutNullStreams['stdin'] | number,
+  sourceControl?: ChildProcessWithoutNullStreams['stdin'] | number,
   approval?: {
     id: string
     revision: string
@@ -161,15 +161,17 @@ export function runPosixHandoffReceiver(
     const publishesBundle = mode === '--publish-electron-macos-bundle'
     if (
       (mode === '--promote-electron-profile' || publishesBundle) !== Boolean(approval) ||
-      publishesBundle !== Boolean(approval?.verification)
+      publishesBundle !== Boolean(approval?.verification) ||
+      (approval && sourceControl === undefined)
     ) {
       reject(new Error('Library promotion requires approval from the update launcher.'))
       return
     }
     // Keep the source alive through the terminal transaction even if this launcher is killed.
-    const child = spawn(executable, [mode, '--retain-electron-source-fd'], {
+    const args = sourceControl === undefined ? [mode] : [mode, '--retain-electron-source-fd']
+    const child = spawn(executable, args, {
       ...receiverOptions(executable),
-      stdio: ['pipe', 'pipe', 'pipe', sourceControl],
+      stdio: ['pipe', 'pipe', 'pipe', sourceControl ?? 'ignore'],
     })
     const { stdin, stdout, stderr } = child
     if (!stdin || !stdout || !stderr) {

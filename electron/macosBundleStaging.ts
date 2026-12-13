@@ -12,23 +12,51 @@ const RENDERER = 'Contents/Resources/app.asar'
 const MAX_BUNDLE_FILE_BYTES = 512 * 1024 * 1024
 const run = promisify(execFile)
 
-export async function requireNoMacDirectoryAcl(path: string) {
+function physicalBundleFiles() {
+  // Electron's patched fs sees app.asar as a directory, not as the signed bytes.
+  return process.versions.electron
+    ? (createRequire(import.meta.url)('original-fs') as typeof import('node:fs')).promises
+    : { lstat, open, realpath }
+}
+
+export async function hasMacElectronRenderer(bundle: string) {
+  try {
+    await physicalBundleFiles().lstat(join(bundle, RENDERER))
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
+async function requireSafeMacAcl(path: string, kind: 'directory' | 'file', allowDenials = false) {
   // -e prints ACL entries even when an extended attribute takes the mode suffix.
   const { stdout, stderr } = await run('/bin/ls', ['-Bdlen', path], {
     env: { LC_ALL: 'C' },
     timeout: 10_000,
   })
-  if (stderr || !/^d[rwxstST-]{9}[ @][^\n]*\n$/u.test(stdout)) {
+  const [entry, ...acl] = stdout.trimEnd().split('\n')
+  if (
+    stderr ||
+    !entry.startsWith(kind === 'directory' ? 'd' : '-') ||
+    !/^[d-][rwxstST-]{9}[ @+]/u.test(entry) ||
+    (acl.length > 0 &&
+      (!allowDenials ||
+        !acl.every((rule) =>
+          /^\s*\d+: (?:user|group):\S+ (?:inherited )?deny [a-z_,]+$/u.test(rule),
+        )))
+  ) {
     throw new Error('The macOS upgrade directory has an unsupported access control list.')
   }
 }
 
-export async function verifyMacBundleFile(path: string, expected: string) {
-  // Electron's patched fs sees app.asar as a directory, not as the signed bytes.
-  const files = process.versions.electron
-    ? (createRequire(import.meta.url)('original-fs') as typeof import('node:fs')).promises
-    : { lstat, open, realpath }
-  if (!/^[a-f0-9]{64}$/.test(expected) || (await files.realpath(path)) !== path) {
+export function requireNoMacDirectoryAcl(path: string) {
+  return requireSafeMacAcl(path, 'directory')
+}
+
+async function macBundleDigest(path: string) {
+  const files = physicalBundleFiles()
+  if ((await files.realpath(path)) !== path) {
     throw new Error('The macOS upgrade file could not be identified.')
   }
   const file = await files.open(
@@ -50,13 +78,74 @@ export async function verifyMacBundleFile(path: string, expected: string) {
       after.ino !== before.ino ||
       after.size !== before.size ||
       after.mtimeMs !== before.mtimeMs ||
-      after.ctimeMs !== before.ctimeMs ||
-      hash.digest('hex') !== expected
+      after.ctimeMs !== before.ctimeMs
     ) {
-      throw new Error('The macOS upgrade file did not match the expected SHA-256.')
+      throw new Error('The macOS upgrade file changed during verification.')
     }
+    return hash.digest('hex')
   } finally {
     await file.close()
+  }
+}
+
+export async function verifyMacBundleFile(path: string, expected: string) {
+  if (!/^[a-f0-9]{64}$/.test(expected) || (await macBundleDigest(path)) !== expected) {
+    throw new Error('The macOS upgrade file did not match the expected SHA-256.')
+  }
+}
+
+export async function selectMacElectronRenderer(bundle: string, allowed: readonly string[]) {
+  const digest = await macBundleDigest(join(bundle, RENDERER))
+  if (!allowed.includes(digest)) {
+    throw new Error('The installed Electron app is not a recognized Tavern Born release.')
+  }
+  return digest
+}
+
+/** Place a verified app from a private sibling on the destination volume. */
+export async function withMacInstallStage(
+  installed: string,
+  candidate: string,
+  nativeExecutableSha256: string,
+  place: (receiver: string) => Promise<void>,
+) {
+  const uid = process.getuid?.()
+  const parent = dirname(installed)
+  if (process.platform !== 'darwin' || !uid || basename(installed) !== APP) {
+    throw new Error('The macOS Applications directory is invalid.')
+  }
+  await mkdir(parent, { mode: 0o755 }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EEXIST') throw error
+  })
+  const applications = await lstat(parent, { bigint: true })
+  if (
+    (await realpath(parent)) !== parent ||
+    !applications.isDirectory() ||
+    applications.uid !== BigInt(uid) ||
+    (applications.mode & 0o022n) !== 0n
+  ) {
+    throw new Error('The macOS Applications directory must belong to the current user.')
+  }
+  await requireNoMacDirectoryAcl(parent)
+  const staging = join(parent, `.tavern-born-upgrade-${randomUUID()}`)
+  await mkdir(staging, { mode: 0o700 })
+  const created = await lstat(staging, { bigint: true })
+  try {
+    await requireNoMacDirectoryAcl(staging)
+    const app = join(staging, APP)
+    await run('/usr/bin/ditto', [candidate, app], { timeout: 120_000 })
+    const receiver = await verifyMacNativeBundle(app, nativeExecutableSha256)
+    const current = await lstat(parent, { bigint: true })
+    if (current.dev !== applications.dev || current.ino !== applications.ino) {
+      throw new Error('The macOS Applications directory changed during installation.')
+    }
+    await place(receiver)
+    await verifyMacNativeBundle(installed, nativeExecutableSha256)
+  } finally {
+    const current = await lstat(staging, { bigint: true }).catch(() => undefined)
+    if (current?.isDirectory() && current.dev === created.dev && current.ino === created.ino) {
+      await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+    }
   }
 }
 
@@ -93,9 +182,41 @@ export async function requireMacInstallLocation(installed: string) {
   ) {
     throw new Error('The installed macOS app location is unsuitable for an in-place upgrade.')
   }
-  // The shared system Applications folder may have Apple's standard deny ACL.
-  if (!systemApplications) await requireNoMacDirectoryAcl(parent)
+  // Apple's shared Applications folder may have a deny entry. No extra
+  // account may be granted write access to this replacement boundary.
+  await requireSafeMacAcl(parent, 'directory', systemApplications)
   return { uid, parent, parentIdentity, original, systemApplications }
+}
+
+export async function verifyInstalledMacNativeBundle(installed: string, digest: string) {
+  const { uid, original, systemApplications } = await requireMacInstallLocation(installed)
+  const trusted = new Set([uid, ...(systemApplications ? [0] : [])])
+  const components: Array<[string, 'directory' | 'file']> = [
+    [installed, 'directory'],
+    [join(installed, 'Contents'), 'directory'],
+    [join(installed, 'Contents/MacOS'), 'directory'],
+    [join(installed, EXECUTABLE), 'file'],
+  ]
+  for (const [path, kind] of components) {
+    const info = await lstat(path)
+    if (!(kind === 'directory' ? info.isDirectory() : info.isFile()) || (info.mode & 0o022) !== 0) {
+      throw new Error('The installed macOS app is writable by another account.')
+    }
+    if (!trusted.has(info.uid)) {
+      if (!systemApplications) throw new Error('The installed macOS app has an unexpected owner.')
+      const groups = await run('/usr/bin/id', ['-G', String(info.uid)], { timeout: 10_000 })
+      if (!groups.stdout.trim().split(/\s+/).includes('80')) {
+        throw new Error('The shared macOS app must belong to a Mac administrator.')
+      }
+      trusted.add(info.uid)
+    }
+    await requireSafeMacAcl(path, kind)
+  }
+  await verifyMacNativeBundle(installed, digest)
+  const { original: current } = await requireMacInstallLocation(installed)
+  if (current.dev !== original.dev || current.ino !== original.ino) {
+    throw new Error('The installed macOS app changed before launch.')
+  }
 }
 
 /** Copy only the verified candidate into a private sibling of the installed app. */

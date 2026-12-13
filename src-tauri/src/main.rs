@@ -84,6 +84,14 @@ fn main() {
     }
 
     let context = tauri::generate_context!();
+    #[cfg(target_os = "macos")]
+    if let Some(result) = macos_bundle_cutover::place_from_launch(&context.config().identifier) {
+        if let Err(error) = result {
+            eprintln!("Tavern Born could not place the macOS app bundle: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(windows)]
     if let Some(status) =
         windows_portable_migration::reader_from_launch(&context.config().identifier)

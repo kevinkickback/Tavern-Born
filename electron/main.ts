@@ -937,13 +937,14 @@ async function startPackagedMacUpgrade(digests: MacInstallerDigests) {
   }
   let code = 1
   let workspace: string | undefined
+  let installer: typeof import('./macosUpgradeInstaller') | undefined
   try {
     workspace = mkdtempSync(join(app.getPath('temp'), 'tavern-born-mac-upgrade-'))
     app.setPath('userData', workspace)
     app.setPath('sessionData', workspace)
     await app.whenReady()
-    const { installPackagedMacUpgrade } = await import('./macosUpgradeInstaller')
-    await installPackagedMacUpgrade(
+    installer = await import('./macosUpgradeInstaller')
+    await installer.installPackagedMacUpgrade(
       app.getPath('home'),
       app.getPath('appData'),
       workspace,
@@ -959,7 +960,10 @@ async function startPackagedMacUpgrade(digests: MacInstallerDigests) {
       type: 'error',
       title: 'Tavern Born update paused',
       message: 'Tavern Born could not finish the update.',
-      detail: 'Close Tavern Born and run the installer again from the disk image.',
+      detail:
+        installer && error instanceof installer.MacInstallerAttention
+          ? error.message
+          : 'Close Tavern Born and run the installer again from the disk image.',
     })
   } finally {
     if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => undefined)

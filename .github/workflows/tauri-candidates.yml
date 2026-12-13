@@ -195,7 +195,7 @@ jobs:
             Write-Host "The Windows Setup probe returned $($status.status). Installed migration qualification remains open."
           }
       - if: runner.os == 'macOS'
-        name: Transfer a save from the released Apple Silicon Electron DMG
+        name: Rehearse Apple Silicon installs and transfers from both Electron releases
         shell: bash
         run: |
           shopt -s nullglob
@@ -204,20 +204,28 @@ jobs:
           shasum -a 256 "${images[0]}"
           mount="$RUNNER_TEMP/tavern-born-tauri-dmg"
           legacy_mount="$RUNNER_TEMP/tavern-born-released-dmg"
+          first_mount="$RUNNER_TEMP/tavern-born-first-released-dmg"
           installer_mount="$RUNNER_TEMP/tavern-born-migration-installer"
           legacy="$RUNNER_TEMP/Tavern-Born-1.1.0-arm64.dmg"
+          first="$RUNNER_TEMP/Tavern-Born-1.0.0-arm64.dmg"
           curl --proto '=https' --fail --location --retry 3 --max-time 120 \
             'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.1.0/Tavern-Born-1.1.0-arm64.dmg' \
             --output "$legacy"
           printf '%s  %s\n' 84cb84ead605b9701d1056b2b431fd2e51095b89b89332caf1eafac40d34045e "$legacy" | shasum -a 256 -c
-          mkdir -p "$mount" "$legacy_mount" "$installer_mount"
+          curl --proto '=https' --fail --location --retry 3 --max-time 120 \
+            'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.0.0/Tavern-Born-1.0.0-arm64.dmg' \
+            --output "$first"
+          printf '%s  %s\n' 93f4936f31cc8b8875797d1decea48a6a14c5600e7d357ad0491a27ad9090331 "$first" | shasum -a 256 -c
+          mkdir -p "$mount" "$legacy_mount" "$first_mount" "$installer_mount"
           hdiutil attach "${images[0]}" -mountpoint "$mount" -readonly -nobrowse
-          trap 'hdiutil detach "$installer_mount" 2>/dev/null || true; hdiutil detach "$legacy_mount" 2>/dev/null || true; hdiutil detach "$mount"' EXIT
+          trap 'hdiutil detach "$installer_mount" 2>/dev/null || true; hdiutil detach "$first_mount" 2>/dev/null || true; hdiutil detach "$legacy_mount" 2>/dev/null || true; hdiutil detach "$mount"' EXIT
           hdiutil attach "$legacy" -mountpoint "$legacy_mount" -readonly -nobrowse
+          hdiutil attach "$first" -mountpoint "$first_mount" -readonly -nobrowse
           test "$(lipo -archs "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born")" = arm64
           codesign --verify --deep --strict "$mount/Tavern-Born.app"
           legacy_renderer="$(shasum -a 256 "$legacy_mount/Tavern-Born.app/Contents/Resources/app.asar")"
-          npm run package:electron-macos-upgrade -- "$mount/Tavern-Born.app" "${legacy_renderer%% *}"
+          first_renderer="$(shasum -a 256 "$first_mount/Tavern-Born.app/Contents/Resources/app.asar")"
+          npm run package:electron-macos-upgrade -- "$mount/Tavern-Born.app" "${legacy_renderer%% *},${first_renderer%% *}"
           installers=(.tmp/macos-upgrade-*/package/*.dmg)
           test "${#installers[@]}" -eq 1
           hdiutil attach "${installers[0]}" -mountpoint "$installer_mount" -readonly -nobrowse
@@ -239,7 +247,7 @@ jobs:
             "$legacy_mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
           node scripts/ci/smoke-macos-upgrade-entry.mjs "$installer/Contents/MacOS/$helper" \
             "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born" \
-            "$legacy_mount/Tavern-Born.app"
+            "$legacy_mount/Tavern-Born.app" "$first_mount/Tavern-Born.app"
       - if: runner.os == 'Linux'
         name: Inspect the x64 AppImage and Debian package
         shell: bash

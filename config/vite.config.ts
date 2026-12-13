@@ -8,6 +8,7 @@ const bridgeDigest = process.env.TAVERN_BORN_BUILD_BRIDGE_SHA256
 const appImageDigest = process.env.TAVERN_BORN_BUILD_LINUX_APPIMAGE_SHA256
 const macInstallerArchive = process.env.TAVERN_BORN_BUILD_MAC_INSTALLER_ARCHIVE_SHA256
 const macInstallerElectron = process.env.TAVERN_BORN_BUILD_MAC_INSTALLER_ELECTRON_SHA256
+const macInstallerElectronDigests = macInstallerElectron?.split(',') ?? []
 const macInstallerNative = process.env.TAVERN_BORN_BUILD_MAC_INSTALLER_NATIVE_SHA256
 const captureLegacyProfile = process.env.TAVERN_BORN_BUILD_PROFILE_CAPTURE === '1'
 const bridgeOutput = process.env.TAVERN_BORN_ELECTRON_BRIDGE_OUTPUT
@@ -17,7 +18,9 @@ const macInstaller = [macInstallerArchive, macInstallerElectron, macInstallerNat
 if (
   macInstaller &&
   (!captureLegacyProfile ||
-    ![macInstallerArchive, macInstallerElectron, macInstallerNative].every((digest) =>
+    !macInstallerElectronDigests.length ||
+    new Set(macInstallerElectronDigests).size !== macInstallerElectronDigests.length ||
+    ![macInstallerArchive, ...macInstallerElectronDigests, macInstallerNative].every((digest) =>
       /^[a-f0-9]{64}$/.test(digest ?? ''),
     ))
 ) {
@@ -65,7 +68,7 @@ export default defineConfig({
               macInstaller
                 ? {
                     archive: macInstallerArchive,
-                    electronRenderer: macInstallerElectron,
+                    electronRenderers: macInstallerElectronDigests,
                     nativeExecutable: macInstallerNative,
                   }
                 : null,
