@@ -96,7 +96,7 @@ Section
   cleanup_failed:
   Call CleanupWorkspace
   failed:
-  MessageBox MB_OK|MB_ICONSTOP "Tavern Born could not finish the update. Your old Tavern Born remains available. Close Tavern Born and retry the update."
+  MessageBox MB_OK|MB_ICONSTOP "Tavern Born could not finish the update. Close Tavern Born and retry. If the update still fails, keep the installation and its backup files for recovery."
   SetErrorLevel 1
   finished:
 SectionEnd

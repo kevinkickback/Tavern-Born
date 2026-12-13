@@ -2,7 +2,7 @@ use super::{invalid, open_shared_file, payload_acl, reservation, InstalledApp, E
 use crate::{
     electron_setup::{
         electron_install_version, hide_electron_uninstaller, native_registration,
-        recovery_location, retire_electron_registration, staging_location, RegisteredSetup,
+        recovery_location, retire_electron_registration, staging_location, RegisteredSetup, Scope,
     },
     setup_preparation::sha256_file,
     windows_paths::{child_dir, metadata, open_local_dir, wide},
@@ -13,16 +13,17 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     io::{self, Read, Seek, SeekFrom, Write},
+    mem::offset_of,
     os::windows::io::AsRawHandle,
     path::{Path, PathBuf},
 };
 use tauri::utils::{config::BundleType, platform::bundle_type};
 use windows_sys::Win32::{
-    Foundation::GENERIC_READ,
+    Foundation::{ERROR_UNABLE_TO_MOVE_REPLACEMENT_2, GENERIC_READ},
     Storage::FileSystem::{
-        FileDispositionInfo, GetFileInformationByHandle, MoveFileExW, ReplaceFileW,
+        FileDispositionInfo, FileRenameInfo, GetFileInformationByHandle, MoveFileExW, ReplaceFileW,
         SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, DELETE,
-        FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FILE_SHARE_READ,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FILE_RENAME_INFO, FILE_SHARE_READ,
         MOVEFILE_WRITE_THROUGH,
     },
 };
@@ -98,6 +99,9 @@ pub(super) struct Publication {
 
 impl Publication {
     pub(super) fn prepare(source: &RegisteredSetup, native_version: &str) -> io::Result<Self> {
+        if source.scope != Scope::CurrentUser {
+            return Err(invalid());
+        }
         let electron_version = electron_install_version(source)?;
         let publication = Self::open(&source.install_directory, true)?.ok_or_else(invalid)?;
         let inventory = inventory(&electron_version)?;
@@ -205,36 +209,33 @@ impl Publication {
                     true,
                 )?;
                 drop(old);
-                let result = replace_executable(
+                if let Err(error) = replace_executable(
                     &self.backup_path.join(stage),
                     &self.original.join(EXECUTABLE),
                     &self.backup_path.join(DISPLACED),
-                )
-                .and_then(|()| {
-                    if inventory[EXECUTABLE]
-                        .require(&self.backup, DISPLACED)
-                        .is_err()
-                    {
-                        replace_executable(
-                            &self.backup_path.join(DISPLACED),
-                            &self.original.join(EXECUTABLE),
-                            &self
-                                .backup_path
-                                .join(format!(".rejected-{}.exe", uuid::Uuid::new_v4())),
-                        )?;
-                        return Err(invalid());
+                ) {
+                    if error.raw_os_error() == Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 as i32) {
+                        // This error can leave the original name vacant. Use
+                        // the same verified recovery as an interrupted launch.
+                        self.check_directory(&journal)?;
+                        restore_displaced(&self.backup, &self.original, &inventory[EXECUTABLE])?;
                     }
-                    Ok(())
-                });
-                if result.is_err() {
-                    hide_electron_uninstaller(
-                        &journal.original,
-                        &journal.electron_version,
-                        journal.rollback,
-                        false,
-                    )?;
+                    if inventory[EXECUTABLE]
+                        .require(&self.directory, EXECUTABLE)
+                        .is_ok()
+                    {
+                        hide_electron_uninstaller(
+                            &journal.original,
+                            &journal.electron_version,
+                            journal.rollback,
+                            false,
+                        )?;
+                    }
+                    return Err(error);
                 }
-                result
+                // Retain any concurrent replacement without publishing the
+                // native registration or retiring the Electron installation.
+                inventory[EXECUTABLE].require(&self.backup, DISPLACED)
             },
         )?;
 
@@ -343,7 +344,10 @@ impl Publication {
             journal.uninstaller.require(&self.directory, UNINSTALLER)?;
             // A concurrent replacement between the check and the switch is
             // retained here even if the installer stopped before restoring it.
-            let _displaced = open_shared_file(&self.backup, DISPLACED)?;
+            let displaced = open_shared_file(&self.backup, DISPLACED)?;
+            if !inventory[EXECUTABLE].matches(&displaced)? {
+                return Err(invalid());
+            }
             native_registration(&journal.original, &shadow, &journal.native_version, true)?;
             self.save(REGISTERED, b"1\n")?;
         }
@@ -459,20 +463,51 @@ pub(super) fn recover_missing_executable(
         return Err(invalid());
     }
     let rollback = child_dir(&publication.backup, "electron")?.ok_or_else(invalid)?;
-    inventory(&electron_version)?[EXECUTABLE].require(&rollback, EXECUTABLE)?;
+    let inventory = inventory(&electron_version)?;
+    inventory[EXECUTABLE].require(&rollback, EXECUTABLE)?;
     journal.uninstaller.require(&installed, UNINSTALLER)?;
-    let previous = open_shared_file(&publication.backup, DISPLACED)?;
-    drop(previous);
-    rename(
-        &publication.backup_path.join(DISPLACED),
-        &directory.join(EXECUTABLE),
-    )?;
+    publication.check_directory(&journal)?;
+    restore_displaced(&publication.backup, &directory, &inventory[EXECUTABLE])?;
     hide_electron_uninstaller(
         &journal.original,
         &electron_version,
         journal.rollback,
         false,
     )
+}
+
+fn restore_displaced(backup: &Dir, installed: &Path, expected: &FileIdentity) -> io::Result<()> {
+    let displaced = open_for_cleanup(backup, DISPLACED)?;
+    if !expected.matches(&displaced)? {
+        return Err(invalid());
+    }
+    // A handle-based rename preserves the verified file's identity and refuses
+    // to overwrite an executable that appeared after recovery began.
+    let name = wide(installed.join(EXECUTABLE));
+    let byte_len = size_of_val(name.as_slice());
+    let buffer_len = offset_of!(FILE_RENAME_INFO, FileName) + byte_len;
+    let mut buffer = vec![0usize; buffer_len.div_ceil(size_of::<usize>())];
+    let rename = buffer.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+    if unsafe {
+        // The aligned zeroed header requests no replacement and an absolute
+        // path. The allocated tail includes the entire UTF-16 name.
+        (*rename).FileNameLength = (byte_len - size_of::<u16>()) as u32;
+        std::ptr::copy_nonoverlapping(
+            name.as_ptr(),
+            (&raw mut (*rename).FileName).cast::<u16>(),
+            name.len(),
+        );
+        SetFileInformationByHandle(
+            displaced.as_raw_handle(),
+            FileRenameInfo,
+            rename.cast(),
+            buffer_len as u32,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 fn running_publication() -> io::Result<Option<Publication>> {
@@ -594,12 +629,7 @@ fn replace_executable(staged: &Path, original: &Path, displaced: &Path) -> io::R
         )
     } == 0
     {
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() == Some(1177) {
-            // ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 leaves the previous file at displaced.
-            rename(displaced, original)?;
-        }
-        return Err(error);
+        return Err(io::Error::last_os_error());
     }
     Ok(())
 }
@@ -733,6 +763,35 @@ mod tests {
             b"verified native application"
         );
         assert_eq!(std::fs::read(&displaced).unwrap(), b"previous application");
+    }
+
+    #[test]
+    fn recovery_moves_only_the_verified_displaced_file_into_a_vacant_install() {
+        let fixture = Fixture::new();
+        let live = fixture.0.join("original");
+        let backup = fixture.0.join("backup");
+        std::fs::create_dir(&live).unwrap();
+        std::fs::create_dir(&backup).unwrap();
+        let saved = open_local_dir(&backup).unwrap();
+        let displaced = backup.join(DISPLACED);
+        let original = live.join(EXECUTABLE);
+        std::fs::write(&displaced, b"released bytes").unwrap();
+        let identity = FileIdentity::read(&open_shared_file(&saved, DISPLACED).unwrap()).unwrap();
+
+        std::fs::write(&displaced, b"modified byte!").unwrap();
+        assert!(restore_displaced(&saved, &live, &identity).is_err());
+        assert_eq!(std::fs::read(&displaced).unwrap(), b"modified byte!");
+        assert!(!original.exists());
+
+        std::fs::write(&displaced, b"released bytes").unwrap();
+        std::fs::write(&original, b"concurrent executable").unwrap();
+        assert!(restore_displaced(&saved, &live, &identity).is_err());
+        assert_eq!(std::fs::read(&original).unwrap(), b"concurrent executable");
+        assert_eq!(std::fs::read(&displaced).unwrap(), b"released bytes");
+        std::fs::remove_file(&original).unwrap();
+        restore_displaced(&saved, &live, &identity).unwrap();
+        assert_eq!(std::fs::read(&original).unwrap(), b"released bytes");
+        assert!(!displaced.exists());
     }
 
     #[test]

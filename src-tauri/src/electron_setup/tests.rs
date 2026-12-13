@@ -65,13 +65,21 @@ impl RegistryFixture {
         );
     }
 
-    fn read(&self, scope: &Scope) -> io::Result<Option<PathBuf>> {
-        read_scope(
+    fn registration(&self, scope: &Scope) -> io::Result<Option<LegacyInstallation>> {
+        read_registration(
             HKEY_CURRENT_USER,
             &self.path("Product"),
             &self.path("Uninstall"),
             scope,
         )
+    }
+
+    fn read(&self, scope: &Scope) -> io::Result<Option<LegacyInstallation>> {
+        let Some(installation) = self.registration(scope)? else {
+            return Ok(None);
+        };
+        require_installed_files(&installation.directory)?;
+        Ok(Some(installation))
     }
 }
 
@@ -210,7 +218,11 @@ fn reads_the_producer_pair_for_a_custom_local_install_and_rejects_partial_or_non
         registry.set("Uninstall", "DisplayVersion", version, REG_SZ);
         assert_eq!(
             registry.read(&Scope::CurrentUser).unwrap(),
-            Some(install.0.clone())
+            Some(LegacyInstallation {
+                scope: Scope::CurrentUser,
+                directory: install.0.clone(),
+                version: version.to_owned(),
+            })
         );
     }
     registry.set("Uninstall", "DisplayVersion", "1.1.1", REG_SZ);
@@ -236,17 +248,49 @@ fn reads_the_producer_pair_for_a_custom_local_install_and_rejects_partial_or_non
 }
 
 #[test]
+fn attests_the_machine_registration_separately_from_the_installed_files() {
+    let registry = RegistryFixture::new();
+    let install = DirectoryFixture::new();
+    let path = install.0.to_str().unwrap();
+    let command = format!("\"{}\" /allusers", install.0.join(UNINSTALLER).display());
+    registry.set("Product", "InstallLocation", path, REG_SZ);
+    registry.set("Uninstall", "UninstallString", &command, REG_SZ);
+    registry.set("Uninstall", "DisplayVersion", "1.1.0", REG_SZ);
+
+    let proved = LegacyInstallation {
+        scope: Scope::AllUsers,
+        directory: install.0.clone(),
+        version: "1.1.0".to_owned(),
+    };
+    assert!(registry.registration(&Scope::CurrentUser).is_err());
+    assert!(registry.read(&Scope::AllUsers).is_err());
+    assert_eq!(
+        registry.registration(&Scope::AllUsers).unwrap(),
+        Some(proved)
+    );
+    install.write_program();
+    assert!(registry.read(&Scope::AllUsers).unwrap().is_some());
+}
+
+#[test]
 fn conflicting_or_inaccessible_scopes_never_choose_a_profile() {
     let path = PathBuf::from(r"C:\custom install");
+    let registration = |scope| LegacyInstallation {
+        scope,
+        directory: path.clone(),
+        version: "1.1.0".to_owned(),
+    };
     assert_eq!(
-        resolve(Ok(Some(path.clone())), Ok(Some(path.clone())), || panic!(
-            "ambiguous"
-        )),
+        resolve(
+            Ok(Some(registration(Scope::CurrentUser))),
+            Ok(Some(registration(Scope::AllUsers))),
+            || panic!("ambiguous")
+        ),
         Probe::AmbiguousRegistration
     );
     assert_eq!(
         resolve(
-            Ok(Some(path)),
+            Ok(Some(registration(Scope::CurrentUser))),
             Err(io::ErrorKind::PermissionDenied.into()),
             || panic!("inaccessible")
         ),
@@ -258,6 +302,11 @@ fn conflicting_or_inaccessible_scopes_never_choose_a_profile() {
 fn keeps_profile_discovery_distinct_from_install_registration() {
     let profile = PathBuf::from(r"C:\AppData\Roaming\tavern-born");
     let install = PathBuf::from(r"C:\installed game");
+    let registration = |scope| LegacyInstallation {
+        scope,
+        directory: install.clone(),
+        version: "1.1.0".to_owned(),
+    };
     assert_eq!(
         resolve(Ok(None), Ok(None), || Ok((
             profile.clone(),
@@ -268,7 +317,7 @@ fn keeps_profile_discovery_distinct_from_install_registration() {
         }
     );
     assert_eq!(
-        resolve(Ok(None), Ok(Some(install.clone())), || Ok((
+        resolve(Ok(None), Ok(Some(registration(Scope::AllUsers))), || Ok((
             profile.clone(),
             ElectronProfile::Absent
         ))),
@@ -280,10 +329,9 @@ fn keeps_profile_discovery_distinct_from_install_registration() {
         }
     );
     assert_eq!(
-        resolve(Ok(Some(install)), Ok(None), || Ok((
-            profile,
-            ElectronProfile::Uncertain
-        ))),
+        resolve(Ok(Some(registration(Scope::CurrentUser))), Ok(None), || Ok(
+            (profile, ElectronProfile::Uncertain)
+        )),
         Probe::UncertainProfile
     );
 }

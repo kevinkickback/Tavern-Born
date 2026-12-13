@@ -47,11 +47,34 @@ const TAURI_UNINSTALLER: &str = "uninstall.exe";
 const TAURI_CUTOVER_DIRECTORY: &str = "Tavern-Born-Tauri";
 const MAX_PATH_UNITS: usize = 32_768;
 
-#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum Scope {
     CurrentUser,
     AllUsers,
+}
+
+impl Scope {
+    fn registry_root(&self) -> HKEY {
+        match self {
+            Self::CurrentUser => HKEY_CURRENT_USER,
+            Self::AllUsers => HKEY_LOCAL_MACHINE,
+        }
+    }
+
+    fn uninstall_argument(&self) -> &'static str {
+        match self {
+            Self::CurrentUser => "/currentuser",
+            Self::AllUsers => "/allusers",
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct LegacyInstallation {
+    scope: Scope,
+    directory: PathBuf,
+    version: String,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -96,18 +119,8 @@ fn probe() -> Probe {
     let Ok(Some(token)) = desktop_user_token() else {
         return Probe::InteractiveUserRequired;
     };
-    let user = read_scope(
-        HKEY_CURRENT_USER,
-        INSTALL_KEY,
-        UNINSTALL_KEY,
-        &Scope::CurrentUser,
-    );
-    let machine = read_scope(
-        HKEY_LOCAL_MACHINE,
-        INSTALL_KEY,
-        UNINSTALL_KEY,
-        &Scope::AllUsers,
-    );
+    let user = installed_registration(&Scope::CurrentUser);
+    let machine = installed_registration(&Scope::AllUsers);
     resolve(user, machine, || inspect_profile(&token))
 }
 
@@ -163,14 +176,11 @@ pub(crate) fn staging_location(original: &Path) -> io::Result<PathBuf> {
 }
 
 pub(crate) fn electron_install_version(setup: &RegisteredSetup) -> io::Result<String> {
-    if setup.scope != Scope::CurrentUser {
+    let installation = registration(&setup.scope)?.ok_or_else(invalid)?;
+    if installation.directory.as_os_str() != setup.install_directory.as_os_str() {
         return Err(invalid());
     }
-    let install = RegistryKey::read(HKEY_CURRENT_USER, INSTALL_KEY)?.ok_or_else(invalid)?;
-    let uninstall = RegistryKey::read(HKEY_CURRENT_USER, UNINSTALL_KEY)?.ok_or_else(invalid)?;
-    let version = uninstall.string("DisplayVersion")?;
-    legacy_registration(&install, &uninstall, &setup.install_directory, &version)?;
-    Ok(version)
+    Ok(installation.version)
 }
 
 pub(crate) fn recovery_location() -> io::Result<Option<(PathBuf, String)>> {
@@ -186,10 +196,8 @@ pub(crate) fn recovery_location() -> io::Result<Option<(PathBuf, String)>> {
     ) else {
         return Ok(None);
     };
-    let directory = PathBuf::from(install.string("InstallLocation")?);
-    let version = uninstall.string("DisplayVersion")?;
-    legacy_registration(&install, &uninstall, &directory, &version)?;
-    Ok(Some((directory, version)))
+    let installation = registration_values(&install, &uninstall, &Scope::CurrentUser)?;
+    Ok(Some((installation.directory, installation.version)))
 }
 
 pub(crate) fn native_registration(
@@ -379,11 +387,9 @@ fn legacy_registration(
     directory: &Path,
     version: &str,
 ) -> io::Result<()> {
-    if !matches!(version, "1.0.0" | "1.1.0")
-        || install.string("InstallLocation")? != directory.display().to_string()
-        || uninstall.string("DisplayVersion")? != version
-        || uninstall.string("UninstallString")?
-            != format!("\"{}\" /currentuser", directory.join(UNINSTALLER).display())
+    let installation = registration_values(install, uninstall, &Scope::CurrentUser)?;
+    if installation.directory.as_os_str() != directory.as_os_str()
+        || installation.version != version
     {
         return Err(invalid());
     }
@@ -479,14 +485,13 @@ fn check_receiver_registration(
 }
 
 fn resolve(
-    user: io::Result<Option<PathBuf>>,
-    machine: io::Result<Option<PathBuf>>,
+    user: io::Result<Option<LegacyInstallation>>,
+    machine: io::Result<Option<LegacyInstallation>>,
     inspect: impl FnOnce() -> io::Result<(PathBuf, ElectronProfile)>,
 ) -> Probe {
     let installation = match (user, machine) {
         (Ok(None), Ok(None)) => None,
-        (Ok(Some(path)), Ok(None)) => Some((Scope::CurrentUser, path)),
-        (Ok(None), Ok(Some(path))) => Some((Scope::AllUsers, path)),
+        (Ok(Some(install)), Ok(None)) | (Ok(None), Ok(Some(install))) => Some(install),
         (Ok(Some(_)), Ok(Some(_))) => return Probe::AmbiguousRegistration,
         _ => return Probe::UncertainRegistration,
     };
@@ -497,9 +502,9 @@ fn resolve(
     };
     match installation {
         None => Probe::NoRegistration { library },
-        Some((scope, install_directory)) => Probe::Candidate {
-            scope,
-            install_directory,
+        Some(installation) => Probe::Candidate {
+            scope: installation.scope,
+            install_directory: installation.directory,
             source_profile,
             library,
         },
@@ -644,12 +649,24 @@ impl Drop for RegistryKey {
     }
 }
 
-fn read_scope(
+fn registration(scope: &Scope) -> io::Result<Option<LegacyInstallation>> {
+    read_registration(scope.registry_root(), INSTALL_KEY, UNINSTALL_KEY, scope)
+}
+
+fn installed_registration(scope: &Scope) -> io::Result<Option<LegacyInstallation>> {
+    let Some(installation) = registration(scope)? else {
+        return Ok(None);
+    };
+    require_installed_files(&installation.directory)?;
+    Ok(Some(installation))
+}
+
+fn read_registration(
     root: HKEY,
     install: &str,
     uninstall: &str,
     scope: &Scope,
-) -> io::Result<Option<PathBuf>> {
+) -> io::Result<Option<LegacyInstallation>> {
     let (install, uninstall) = match (
         RegistryKey::read(root, install)?,
         RegistryKey::read(root, uninstall)?,
@@ -658,23 +675,35 @@ fn read_scope(
         (Some(install), Some(uninstall)) => (install, uninstall),
         _ => return Err(invalid()),
     };
-    let path = PathBuf::from(install.string("InstallLocation")?);
-    let version = uninstall.string("DisplayVersion")?;
-    let command = uninstall.string("UninstallString")?;
-    validate_install(&path, scope, &version, &command)?;
-    Ok(Some(path))
+    registration_values(&install, &uninstall, scope).map(Some)
 }
 
-fn validate_install(path: &Path, scope: &Scope, version: &str, command: &str) -> io::Result<()> {
-    let argument = match scope {
-        Scope::CurrentUser => "/currentuser",
-        Scope::AllUsers => "/allusers",
-    };
+// Recovery needs a verified registration even when the old executable is temporarily absent.
+fn registration_values(
+    install: &RegistryKey,
+    uninstall: &RegistryKey,
+    scope: &Scope,
+) -> io::Result<LegacyInstallation> {
+    let directory = PathBuf::from(install.string("InstallLocation")?);
+    let version = uninstall.string("DisplayVersion")?;
+    let command = uninstall.string("UninstallString")?;
     // Verify the producer's literal command and never parse or execute it.
-    let expected = format!("\"{}\" {argument}", path.join(UNINSTALLER).display());
-    if !matches!(version, "1.0.0" | "1.1.0") || command != expected {
+    let expected = format!(
+        "\"{}\" {}",
+        directory.join(UNINSTALLER).display(),
+        scope.uninstall_argument()
+    );
+    if !matches!(version.as_str(), "1.0.0" | "1.1.0") || command != expected {
         return Err(invalid());
     }
+    Ok(LegacyInstallation {
+        scope: *scope,
+        directory,
+        version,
+    })
+}
+
+fn require_installed_files(path: &Path) -> io::Result<()> {
     let dir = open_local_dir(path)?;
     let resources = child_dir(&dir, "resources")?.ok_or_else(invalid)?;
     for (parent, name) in [
