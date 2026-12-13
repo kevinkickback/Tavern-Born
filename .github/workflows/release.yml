@@ -24,6 +24,7 @@ jobs:
       tag: ${{ steps.release.outputs.tag }}
       version: ${{ steps.release.outputs.version }}
       source_sha: ${{ steps.release.outputs.source_sha }}
+      updater_public_key: ${{ steps.updater-key.outputs.public_key }}
     steps:
       - name: Require the current main revision
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
@@ -48,6 +49,18 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 24
+      - name: Validate the production updater public key
+        id: updater-key
+        env:
+          TAVERN_BORN_UPDATER_PUBLIC_KEY: ${{ vars.TAVERN_BORN_UPDATER_PUBLIC_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs'
+          import { decodeUpdaterPublicKey } from './scripts/tauri-update-public-key.mjs'
+          const key = process.env.TAVERN_BORN_UPDATER_PUBLIC_KEY
+          decodeUpdaterPublicKey(key)
+          appendFileSync(process.env.GITHUB_OUTPUT, 'public_key=' + key.trim() + '\n')
+          NODE
       - name: Fetch published release tags
         shell: bash
         run: |
@@ -186,10 +199,50 @@ jobs:
       contents: read
     with:
       source_sha: ${{ needs.validate-source.outputs.source_sha }}
+      updater_public_key: ${{ needs.validate-source.outputs.updater_public_key }}
+
+  sign-updates:
+    name: Sign the tested native updater packages
+    needs: [validate-source, build]
+    runs-on: ubuntu-26.04
+    environment: tauri-release-signing
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.validate-source.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+      - name: Install the pinned Tauri CLI and Minisign verifier
+        run: |
+          npm ci --ignore-scripts
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: tauri-cutover-${{ needs.validate-source.outputs.source_sha }}
+          path: cutover
+      - name: Sign and verify the Windows Setup and Linux updater assets
+        env:
+          RELEASE_VERSION: ${{ needs.validate-source.outputs.version }}
+          TAVERN_BORN_UPDATER_PUBLIC_KEY: ${{ needs.validate-source.outputs.updater_public_key }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/sign-tauri-cutover.mjs "$RELEASE_VERSION" "$SOURCE_SHA" cutover
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: signed-tauri-cutover-${{ needs.validate-source.outputs.source_sha }}
+          path: cutover/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
   publish-release:
     name: Create and populate draft release
-    needs: [validate-source, release-state, build]
+    needs: [validate-source, release-state, sign-updates]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -212,7 +265,7 @@ jobs:
       - name: Download the verified cutover bundle
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: tauri-cutover-${{ env.SOURCE_SHA }}
+          name: signed-tauri-cutover-${{ env.SOURCE_SHA }}
           path: cutover
       - name: Verify the release asset inventory against the downloaded bytes
         id: cutover
@@ -220,14 +273,15 @@ jobs:
         run: |
           jq -e --arg version "$RELEASE_VERSION" --arg source "$SOURCE_SHA" '
             .version == $version and .source == $source and
-            (.files | length == 9 and (map(.name) | unique | length == 9)) and
+            (.files | length == 10 and (map(.name) | unique | length == 10)) and
+            any(.files[]; .name == "tauri-updates.json") and
             all(.files[]; (.name | test("^[A-Za-z0-9][A-Za-z0-9._-]*$")) and
               (.size | type == "number" and . > 0 and . == floor) and
               (.sha256 | test("^[a-f0-9]{64}$")))
           ' cutover/inventory.json >/dev/null
           shopt -s nullglob dotglob
           assets=(cutover/release-assets/*)
-          test "${#assets[@]}" -eq 9
+          test "${#assets[@]}" -eq 10
           entries="$(jq -r '.files[] | [.name, (.size | tostring), .sha256] | @tsv' cutover/inventory.json)"
           while IFS=$'\t' read -r name size digest; do
             path="cutover/release-assets/$name"

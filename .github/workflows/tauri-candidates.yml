@@ -7,6 +7,9 @@ on:
       source_sha:
         type: string
         required: true
+      updater_public_key:
+        type: string
+        required: true
   pull_request:
     branches: [main]
     paths:
@@ -37,6 +40,7 @@ on:
       - scripts/package-windows-cutover.mjs
       - scripts/stage-windows-setup-preflight.mjs
       - scripts/stage-tauri-cutover.mjs
+      - scripts/tauri-update-public-key.mjs
       - scripts/windows-nsis-receiver.mjs
       - build/windows-electron-upgrade.nsi
       - scripts/run-tauri.mjs
@@ -120,6 +124,7 @@ jobs:
       - name: Build Tauri packages for review
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
+          TAVERN_BORN_UPDATER_PUBLIC_KEY: ${{ inputs.updater_public_key }}
         run: npm run package:tauri:candidate
       - name: Validate the packaged renderer and bundled rules
         run: node scripts/check-bundle-budget.mjs --tauri --require-srd

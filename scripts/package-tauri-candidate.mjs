@@ -3,6 +3,7 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, unlink, writeFile } from 'no
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildDebianReader } from './package-debian-reader.mjs'
+import { updaterConfig } from './tauri-update-public-key.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const scratch = join(root, '.tmp')
@@ -42,6 +43,10 @@ if (
   throw new Error('Use a native Windows x64, macOS arm64 or Linux x64 host for this package.')
 }
 
+const key = process.env.TAVERN_BORN_UPDATER_PUBLIC_KEY
+const updates =
+  key && process.platform !== 'darwin' && flavor !== '--zip' ? ['--config', updaterConfig(key)] : []
+
 // Run candidate builds sequentially in a checkout. They share Vite's output.
 const build = ['build', '--target', triple]
 if (process.platform === 'darwin') {
@@ -50,7 +55,7 @@ if (process.platform === 'darwin') {
   await runTauri('icon', 'build/icon-mac.png', '--output', icons)
   await runTauri('--unsigned-macos-candidate', ...build, '--config', macConfig, '--', '--locked')
 } else if (process.platform === 'linux') {
-  await runTauri(...build, '--config', linuxConfig, '--', '--locked')
+  await runTauri(...build, '--config', linuxConfig, ...updates, '--', '--locked')
   const reader = await buildDebianReader()
   const shim = join(dirname(reader), 'electron-relaunch')
   await copyFile(join(root, 'build/debian/electron-relaunch'), shim)
@@ -81,6 +86,7 @@ if (process.platform === 'darwin') {
     debianConfig,
     '--config',
     readerConfig,
+    ...updates,
   )
 } else if (flavor === '--current-user-setup') {
   const override = JSON.stringify({ bundle: { windows: { nsis: { installMode: 'currentUser' } } } })
@@ -95,6 +101,7 @@ if (process.platform === 'darwin') {
       windowsSetupConfig,
       '--config',
       override,
+      ...updates,
       '--',
       '--locked',
     ],
@@ -107,6 +114,7 @@ if (process.platform === 'darwin') {
     windowsConfig,
     '--config',
     windowsSetupConfig,
+    ...updates,
     '--',
     '--locked',
   )
