@@ -16,6 +16,7 @@ use std::{
     os::windows::io::AsRawHandle,
     path::{Path, PathBuf},
 };
+use tauri::utils::{config::BundleType, platform::bundle_type};
 use windows_sys::Win32::{
     Foundation::GENERIC_READ,
     Storage::FileSystem::{
@@ -475,6 +476,9 @@ pub(super) fn recover_missing_executable(
 }
 
 fn running_publication() -> io::Result<Option<Publication>> {
+    if bundle_type() != Some(BundleType::Nsis) {
+        return Ok(None);
+    }
     let executable = std::env::current_exe()?;
     if !executable
         .file_name()
