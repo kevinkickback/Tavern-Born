@@ -48,7 +48,6 @@ done
 
 target=$rollback/$2
 reader=$rollback/$2-reader
-archive=/usr/lib/tavern-born/legacy-reader.asar
 work=$(mktemp -d "$rollback/.retaining.XXXXXXXX")
 reader_work=
 trap 'rm -rf -- "$work"; if [ -n "$reader_work" ]; then rm -rf -- "$reader_work"; fi' EXIT
@@ -57,16 +56,14 @@ trap 'exit 1' HUP INT TERM
 prepare_reader() {
   if [ -e "$reader" ] || [ -L "$reader" ]; then
     [ -d "$reader" ] && [ ! -L "$reader" ] || fail 'the migration reader is not a regular directory'
-    require_clean_tree "$reader" \( ! -uid 0 -o \( ! -type l -a -perm /6022 \) \) -print -quit
-    [ ! -L "$reader/resources" ] && [ "$(readlink -- "$reader/resources/app.asar")" = "$archive" ] || fail 'the migration reader archive is redirected'
+    require_clean_tree "$reader" \( ! -uid 0 -o -perm /6022 -o ! \( -type d -o -type f \) \) -print -quit
     [ ! -L "$reader/tavern-born" ] && [ "$reader/tavern-born" -ef "$target/opt/Tavern-Born/tavern-born" ] || fail 'the migration runtime does not match the verified copy'
   else
     # Reuse the verified runtime without modifying any files in the rollback.
-    # dpkg supplies the small reader archive when it unpacks this package.
+    # The postinst installs the physical reader archive after dpkg unpacks it.
     reader_work=$(mktemp -d "$rollback/.reader.XXXXXXXX")
     cp -al -- "$target/opt/Tavern-Born/." "$reader_work"
     rm -- "$reader_work/resources/app.asar"
-    ln -s -- "$archive" "$reader_work/resources/app.asar"
     chmod 0755 -- "$reader_work"
     sync -f "$reader_work"
     mv -T -- "$reader_work" "$reader"

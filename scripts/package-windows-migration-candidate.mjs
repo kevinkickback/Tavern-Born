@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process'
-import { constants } from 'node:fs'
+import { constants, createWriteStream } from 'node:fs'
 import {
   access,
   copyFile,
@@ -12,8 +12,10 @@ import {
 } from 'node:fs/promises'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
+import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { readWindowsSetupReceiver } from './windows-nsis-receiver.mjs'
 
 const [compilerOverride, ...extra] = process.argv.slice(2)
 const npm = process.env.npm_execpath
@@ -25,7 +27,8 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const scratch = join(root, '.tmp')
 const target = 'x86_64-pc-windows-msvc'
 const receiver = join(root, 'src-tauri/target', target, 'release', 'Tavern-Born.exe')
-if (!(await lstat(receiver).catch(() => undefined))?.isFile()) {
+const native = await lstat(receiver).catch(() => undefined)
+if (!native?.isFile() || native.size === 0) {
   throw new Error('Build the native Windows Setup candidate before assembling its upgrade package.')
 }
 const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
@@ -107,7 +110,6 @@ await run(
     'bundle',
     '--target',
     target,
-    '--no-binary-patching',
     '--config',
     'src-tauri/tauri.windows-candidate.conf.json',
     '--config',
@@ -124,8 +126,26 @@ if (setups.length !== 1 || !setups[0].startsWith(`Tavern-Born_${version}_`)) {
   throw new Error('The assembler expected one current-user Setup for this version.')
 }
 const compiler = await findCompiler(release)
+const setup = join(setupDirectory, setups[0])
 const bridgeReceiver = join(work, 'tavern-born-tauri-preview.exe')
-await copyFile(receiver, bridgeReceiver, constants.COPYFILE_EXCL)
+// Tauri adds its NSIS bundle marker to the embedded executable and restores
+// the build output afterward. Use the packaged bytes for both migration paths.
+await readWindowsSetupReceiver(setup, (input) =>
+  pipeline(
+    input,
+    async function* (chunks) {
+      let bytes = 0
+      for await (const chunk of chunks) {
+        bytes += chunk.length
+        if (bytes > native.size) throw new Error('Setup embedded an oversized native receiver.')
+        yield chunk
+      }
+      if (bytes !== native.size)
+        throw new Error('Setup did not embed the complete native receiver.')
+    },
+    createWriteStream(bridgeReceiver, { flags: 'wx' }),
+  ),
+)
 const electron = join(root, 'node_modules/electron/dist/electron.exe')
 if (!(await lstat(electron).catch(() => undefined))?.isFile()) {
   await run([npm, 'exec', '--no', '--', 'install-electron'])
@@ -140,8 +160,8 @@ const stageReport = await run(
   [
     'scripts/stage-windows-setup-preflight.mjs',
     bridgeReport.slice(bridgePrefix.length),
-    receiver,
-    join(setupDirectory, setups[0]),
+    bridgeReceiver,
+    setup,
   ],
   process.env,
   '{',

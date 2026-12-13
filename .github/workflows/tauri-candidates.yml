@@ -30,6 +30,7 @@ on:
       - scripts/package-windows-migration-candidate.mjs
       - scripts/package-windows-cutover.mjs
       - scripts/stage-windows-setup-preflight.mjs
+      - scripts/windows-nsis-receiver.mjs
       - build/windows-electron-upgrade.nsi
       - scripts/run-tauri.mjs
       - scripts/ci/prepare-posix-migration.ts
@@ -310,7 +311,8 @@ jobs:
           rollback=/var/lib/tavern-born/electron-rollback/1.1.0
           test -x "$rollback/opt/Tavern-Born/tavern-born"
           test "$rollback/opt/Tavern-Born/tavern-born" -ef "$rollback-reader/tavern-born"
-          test "$(readlink "$rollback-reader/resources/app.asar")" = /usr/lib/tavern-born/legacy-reader.asar
+          test ! -L "$rollback-reader/resources/app.asar"
+          cmp /usr/lib/tavern-born/legacy-reader.asar "$rollback-reader/resources/app.asar"
           test ! -u "$rollback/opt/Tavern-Born/chrome-sandbox"
           printf '%s  %s\n' "$legacy_binary" "$rollback/opt/Tavern-Born/tavern-born" \
             "$legacy_renderer" "$rollback/opt/Tavern-Born/resources/app.asar" | sha256sum --check

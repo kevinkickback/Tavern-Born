@@ -1,19 +1,9 @@
-import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants, createReadStream } from 'node:fs'
-import {
-  access,
-  copyFile,
-  lstat,
-  mkdir,
-  mkdtemp,
-  readdir,
-  realpath,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
+import { copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readWindowsSetupReceiver } from './windows-nsis-receiver.mjs'
 
 const bridgeName = 'electron-bridge'
 const exeName = 'Tavern-Born.exe'
@@ -47,38 +37,13 @@ async function stageInstaller(source, target, receiver) {
     throw new Error('Select a local NSIS installer within the package size limit.')
   }
   const installer = await stagedFile(path, target, maxInstallerBytes)
-  const defaultExtractor = join(process.env.ProgramFiles ?? 'C:\\Program Files', '7-Zip', '7z.exe')
-  const extractor = await access(defaultExtractor).then(
-    () => defaultExtractor,
-    () => '7z.exe',
+  const embedded = await readWindowsSetupReceiver(target, (stream) =>
+    readDigest(stream, receiver.bytes),
   )
-  const child = spawn(extractor, ['x', '-tNsis', '-so', '-bse0', target, exeName], {
-    stdio: ['ignore', 'pipe', 'ignore'],
-    timeout: 60_000,
-    windowsHide: true,
-  })
-  const completion = new Promise((resolve, reject) => {
-    let launchError
-    child.once('error', (error) => {
-      launchError = error
-    })
-    child.once('close', (code) => {
-      if (code === 0) resolve()
-      else
-        reject(launchError ?? new Error('7-Zip could not extract the native receiver from Setup.'))
-    })
-  })
-  try {
-    const [embedded] = await Promise.all([readDigest(child.stdout, receiver.bytes), completion])
-    if (embedded.bytes !== receiver.bytes || embedded.sha256 !== receiver.sha256) {
-      throw new Error('The installer does not contain the exact Setup receiver.')
-    }
-    return installer
-  } catch (error) {
-    child.kill()
-    await completion.catch(() => undefined)
-    throw error
+  if (embedded.bytes !== receiver.bytes || embedded.sha256 !== receiver.sha256) {
+    throw new Error('The installer does not contain the exact Setup receiver.')
   }
+  return installer
 }
 
 async function stageTree(source, target, prefix, depth, files, budget) {
