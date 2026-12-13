@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, fstatSync, mkdtempSync } from 'node:fs'
+import { existsSync, fstatSync, mkdtempSync, rmSync } from 'node:fs'
 import { mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -29,6 +29,7 @@ import {
 import { createCatalogService } from './catalogService'
 import {
   bindLegacySourceProfile,
+  copyLegacyLocalStorage,
   findLinuxLegacySourceProfile,
   type LegacySourceProfile,
   recheckLegacySourceProfile,
@@ -897,7 +898,8 @@ async function startPackagedHandoff(): Promise<void> {
   }
 }
 
-function preparePackagedSourceCapture(): LegacySourceProfile | undefined {
+function preparePackagedSourceCapture() {
+  let workspace: string | undefined
   try {
     if (!app.isPackaged || isDev) throw new Error('The source bridge requires the packaged app.')
     const control = fstatSync(0)
@@ -914,11 +916,15 @@ function preparePackagedSourceCapture(): LegacySourceProfile | undefined {
       : undefined
     const appData = app.getPath('appData')
     const source = bindLegacySourceProfile(appData, app.getName(), requested)
+    if (!source.indexedDb) {
+      workspace = mkdtempSync(join(app.getPath('temp'), 'tavern-born-source-'))
+    }
     app.setPath('userData', source.path)
-    app.setPath('sessionData', source.path)
-    return source
+    app.setPath('sessionData', workspace ?? source.path)
+    return { source, workspace }
   } catch (error) {
     console.warn('The packaged Electron source could not be selected.', error)
+    if (workspace) rmSync(workspace, { recursive: true, force: true })
     return undefined
   }
 }
@@ -967,7 +973,7 @@ async function startLinuxAppImageUpgrade(sha256: string) {
   }
 }
 
-async function startPackagedSourceCapture(profile: LegacySourceProfile): Promise<void> {
+async function startPackagedSourceCapture(profile: LegacySourceProfile, workspace?: string) {
   let exitCode = 1
   try {
     const [{ capturePackagedSource }, { waitForSetupRelease }] = await Promise.all([
@@ -975,9 +981,13 @@ async function startPackagedSourceCapture(profile: LegacySourceProfile): Promise
       import('./setupBridgeControl'),
     ])
     recheckLegacySourceProfile(profile)
+    const verifyLocalSource = workspace
+      ? await copyLegacyLocalStorage(profile, workspace)
+      : undefined
     const { source, entry } = await createHandoffSource()
     try {
       const result = await capturePackagedSource(profile, source.webContents, entry)
+      await verifyLocalSource?.()
       const report = Buffer.from(`${JSON.stringify(result)}\n`)
       if (report.byteLength > 32 * 1024) {
         throw new Error('The source capture report exceeds its size limit.')
@@ -994,6 +1004,7 @@ async function startPackagedSourceCapture(profile: LegacySourceProfile): Promise
   } catch (error) {
     console.warn('The packaged Electron source capture paused.', error)
   } finally {
+    if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => undefined)
     app.exit(exitCode)
   }
 }
@@ -1036,7 +1047,10 @@ if (automaticUpgrade && !capturingSource) {
   if (isDev) app.commandLine.appendSwitch('disable-http-cache')
 
   if (captureProfile) {
-    app.on('ready', () => void startPackagedSourceCapture(captureProfile))
+    app.on(
+      'ready',
+      () => void startPackagedSourceCapture(captureProfile.source, captureProfile.workspace),
+    )
   } else if (stagingTauri) {
     app.on('ready', startPackagedHandoff)
   } else if (
@@ -1082,5 +1096,6 @@ if (automaticUpgrade && !capturingSource) {
   })
   app.on('web-contents-created', (_event, contents) => configureWebContents(contents))
 } else {
+  if (captureProfile?.workspace) rmSync(captureProfile.workspace, { recursive: true, force: true })
   app.exit(stagingTauri || capturingSource ? 1 : 0)
 }

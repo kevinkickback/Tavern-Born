@@ -65,22 +65,27 @@ const RECEIPT_TIMEOUT_MS = 60_000
 const SNAPSHOT_TIMEOUT_MS = 15_000
 const MAX_RECEIPT_BYTES = 256
 const SNAPSHOT_WORLD = 1001
-const SNAPSHOT_SOURCE = snapshotScript.replace(
-  '{} /* snapshot limits */',
-  JSON.stringify({
-    MAX_PACKAGED_LIBRARY_BYTES,
-    MAX_PACKAGED_PROFILE_BYTES,
-    PLAYER_STATE_KEYS,
-    LOCAL_STORAGE_HANDOFF_KEYS,
-    PENDING_LOCAL_PREFERENCES_KEY,
-    LEGACY_CATALOG_STORAGE_KEYS,
-    GAME_DATA_SETTINGS_KEY,
-    GAME_DATA_CACHE_KEY,
-    LEGACY_LOCAL_CATALOG_PATH_KEY,
-    MAX_DECODED_CATALOG_BYTES,
-    MAX_ENCODED_CATALOG_BYTES,
-  }),
-)
+function makeSnapshotSource(readIndexedDb: boolean) {
+  return snapshotScript.replace(
+    '{} /* snapshot limits */',
+    JSON.stringify({
+      READ_INDEXED_DB: readIndexedDb,
+      MAX_PACKAGED_LIBRARY_BYTES,
+      MAX_PACKAGED_PROFILE_BYTES,
+      PLAYER_STATE_KEYS,
+      LOCAL_STORAGE_HANDOFF_KEYS,
+      PENDING_LOCAL_PREFERENCES_KEY,
+      LEGACY_CATALOG_STORAGE_KEYS,
+      GAME_DATA_SETTINGS_KEY,
+      GAME_DATA_CACHE_KEY,
+      LEGACY_LOCAL_CATALOG_PATH_KEY,
+      MAX_DECODED_CATALOG_BYTES,
+      MAX_ENCODED_CATALOG_BYTES,
+    }),
+  )
+}
+const SNAPSHOT_SOURCE = makeSnapshotSource(true)
+const LOCAL_STORAGE_SNAPSHOT_SOURCE = makeSnapshotSource(false)
 export const BUNDLED_RECEIVER_FILENAME = 'tavern-born-tauri-preview.exe'
 
 interface HandoffPreviewTarget {
@@ -286,7 +291,7 @@ async function saveBackup(directory: string, snapshot: SourceSnapshot) {
   return backup.payload
 }
 
-async function captureSource(renderer: WebContents, expectedUrl: string) {
+async function captureSource(renderer: WebContents, expectedUrl: string, readIndexedDb = true) {
   const checkOrigin = () => {
     if (renderer.isDestroyed()) throw new Error('The Electron source is unavailable.')
     const current = new URL(renderer.mainFrame.url)
@@ -304,7 +309,9 @@ async function captureSource(renderer: WebContents, expectedUrl: string) {
     })
     const snapshot: unknown = await Promise.race([
       timeout,
-      renderer.executeJavaScriptInIsolatedWorld(SNAPSHOT_WORLD, [{ code: SNAPSHOT_SOURCE }]),
+      renderer.executeJavaScriptInIsolatedWorld(SNAPSHOT_WORLD, [
+        { code: readIndexedDb ? SNAPSHOT_SOURCE : LOCAL_STORAGE_SNAPSHOT_SOURCE },
+      ]),
     ])
     checkOrigin()
     const captured = sourceSnapshot.parse(snapshot)
@@ -584,7 +591,7 @@ export async function capturePackagedSource(
 ) {
   const { path: profile, uid } = source
   recheckLegacySourceProfile(source)
-  const snapshot = await captureSource(renderer, expectedUrl)
+  const snapshot = await captureSource(renderer, expectedUrl, source.indexedDb)
   if (!snapshot.libraryPresent && snapshot.playerState === null && snapshot.catalog === null) {
     throw new Error('No saved character or player data was found in the legacy profile.')
   }
@@ -596,7 +603,7 @@ export async function capturePackagedSource(
     first && backupMatchesSource(first, snapshot)
       ? { backup: first, path: firstPath }
       : await retainPackagedBackup(directory, firstPath, first !== null, snapshot)
-  if (!sameSource(snapshot, await captureSource(renderer, expectedUrl))) {
+  if (!sameSource(snapshot, await captureSource(renderer, expectedUrl, source.indexedDb))) {
     throw new Error('The Electron library changed during source capture.')
   }
   recheckLegacySourceProfile(source)

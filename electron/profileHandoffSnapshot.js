@@ -1,5 +1,6 @@
 // Executed as static code in an isolated world at the compiled renderer's file URL.
 ;(async ({
+  READ_INDEXED_DB,
   MAX_PACKAGED_LIBRARY_BYTES,
   MAX_PACKAGED_PROFILE_BYTES,
   PLAYER_STATE_KEYS,
@@ -12,12 +13,14 @@
   MAX_DECODED_CATALOG_BYTES,
   MAX_ENCODED_CATALOG_BYTES,
 }) => {
-  const db = await new Promise((resolve, reject) => {
-    const request = indexedDB.open('keyval-store')
-    request.onupgradeneeded = () => request.transaction.abort()
-    request.onerror = () => reject(request.error)
-    request.onsuccess = () => resolve(request.result)
-  })
+  const db = READ_INDEXED_DB
+    ? await new Promise((resolve, reject) => {
+        const request = indexedDB.open('keyval-store')
+        request.onupgradeneeded = () => request.transaction.abort()
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => resolve(request.result)
+      })
+    : null
 
   function assertDenseArray(array) {
     const keys = Object.keys(array)
@@ -102,37 +105,38 @@
   }
 
   try {
-    const { library, revision, libraryKey, revisionKey, storedState, catalogRows } =
-      await new Promise((resolve, reject) => {
-        const transaction = db.transaction('keyval', 'readonly')
-        const store = transaction.objectStore('keyval')
-        const library = store.get('character-storage')
-        const revision = store.get('character-storage-revision')
-        const libraryKey = store.getKey('character-storage')
-        const revisionKey = store.getKey('character-storage-revision')
-        const readRows = (keys) =>
-          keys.map((key) => ({
-            key,
-            marker: store.getKey(key),
-            value: store.get(key),
-          }))
-        const observed = (rows) =>
-          rows
-            .filter(({ marker }) => marker.result !== undefined)
-            .map(({ key, value }) => [key, value.result])
-        const playerState = readRows(PLAYER_STATE_KEYS)
-        const catalog = readRows(LEGACY_CATALOG_STORAGE_KEYS)
-        transaction.oncomplete = () =>
-          resolve({
-            library: library.result,
-            revision: revision.result,
-            libraryKey: libraryKey.result,
-            revisionKey: revisionKey.result,
-            storedState: observed(playerState),
-            catalogRows: observed(catalog),
-          })
-        transaction.onabort = () => reject(transaction.error)
-      })
+    const { library, revision, libraryKey, revisionKey, storedState, catalogRows } = db
+      ? await new Promise((resolve, reject) => {
+          const transaction = db.transaction('keyval', 'readonly')
+          const store = transaction.objectStore('keyval')
+          const library = store.get('character-storage')
+          const revision = store.get('character-storage-revision')
+          const libraryKey = store.getKey('character-storage')
+          const revisionKey = store.getKey('character-storage-revision')
+          const readRows = (keys) =>
+            keys.map((key) => ({
+              key,
+              marker: store.getKey(key),
+              value: store.get(key),
+            }))
+          const observed = (rows) =>
+            rows
+              .filter(({ marker }) => marker.result !== undefined)
+              .map(({ key, value }) => [key, value.result])
+          const playerState = readRows(PLAYER_STATE_KEYS)
+          const catalog = readRows(LEGACY_CATALOG_STORAGE_KEYS)
+          transaction.oncomplete = () =>
+            resolve({
+              library: library.result,
+              revision: revision.result,
+              libraryKey: libraryKey.result,
+              revisionKey: revisionKey.result,
+              storedState: observed(playerState),
+              catalogRows: observed(catalog),
+            })
+          transaction.onabort = () => reject(transaction.error)
+        })
+      : { storedState: [], catalogRows: [] }
     const localPreferences = Object.fromEntries(
       LOCAL_STORAGE_HANDOFF_KEYS.flatMap((key) => {
         const value = localStorage.getItem(key)
@@ -182,6 +186,6 @@
       catalog,
     }
   } finally {
-    db.close()
+    db?.close()
   }
 })({} /* snapshot limits */)

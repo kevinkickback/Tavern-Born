@@ -6,6 +6,7 @@ import {
   access,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rename,
@@ -118,6 +119,91 @@ async function checkCapture(expected) {
   return captured
 }
 
+async function checkLocalPreferencesOnly() {
+  const savedProfile = join(config, `tavern-born-character-fixture-${randomUUID()}`)
+  await rename(profile, savedProfile)
+  try {
+    const entry = join(run, 'local-preferences.cjs')
+    await writeFile(
+      entry,
+      "const { app, BrowserWindow } = require('electron'); app.whenReady().then(() => new BrowserWindow().loadFile(require('node:path').join(__dirname, 'local-preferences.html')))",
+      { flag: 'wx' },
+    )
+    await writeFile(
+      join(run, 'local-preferences.html'),
+      '<title>Legacy local preferences</title>',
+      {
+        flag: 'wx',
+      },
+    )
+    const seed = await _electron.launch({
+      args: [entry, `--user-data-dir=${profile}`],
+      env,
+      chromiumSandbox: true,
+    })
+    try {
+      const page = await seed.firstWindow()
+      await page.waitForURL((url) => url.protocol === 'file:')
+      await page.evaluate(() => localStorage.setItem('tb.theme.accent', 'rose'))
+    } finally {
+      await seed.close()
+    }
+    const indexedDb = join(profile, 'IndexedDB', 'file__0.indexeddb.leveldb')
+    await assert.rejects(access(indexedDb), { code: 'ENOENT' })
+    const { child, close, report } = startCapture()
+    try {
+      const captured = await Promise.race([
+        report,
+        close.then(() => {
+          throw new Error('The source bridge closed before exporting standalone local preferences.')
+        }),
+      ])
+      assert.equal(captured.backup.file, 'library-backup.json')
+      const backup = await readFile(join(profile, 'tauri-migration', captured.backup.file))
+      assert.equal(digest(backup), captured.backup.sha256)
+      const saved = JSON.parse(backup)
+      assert.equal(saved.revision, null)
+      assert.equal(saved.payload.version, 3)
+      assert.deepEqual(saved.payload.characters, [])
+      assert.deepEqual(saved.payload.unsupportedCharacters, [])
+      assert.deepEqual(saved.payload.playerState, {
+        'desktop-migration-local-preferences-v1': { 'tb.theme.accent': 'rose' },
+      })
+      assert.equal(digest(JSON.stringify(saved.payload)), captured.transfer.digest)
+      child.stdin.end('TAVERN_BORN_RELEASE_SOURCE_V1\n')
+      assert.deepEqual(await close, [0, null])
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      await close.catch(() => undefined)
+    }
+    await assert.rejects(access(indexedDb), { code: 'ENOENT' })
+    const localDatabase = join(profile, 'Local Storage', 'leveldb')
+    await writeFile(join(localDatabase, 'CURRENT'), 'MANIFEST-999999\n')
+    const readFiles = async () =>
+      Promise.all(
+        (await readdir(localDatabase))
+          .sort()
+          .map(async (name) => [name, digest(await readFile(join(localDatabase, name)))]),
+      )
+    const corruptDatabase = await readFiles()
+    await checkRefusal()
+    assert.deepEqual(await readFiles(), corruptDatabase)
+    await assert.rejects(access(indexedDb), { code: 'ENOENT' })
+    console.log('Packaged Electron preserved local preferences without creating IndexedDB.')
+  } finally {
+    const ownedProfile = await realpath(profile).catch((error) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+    if (ownedProfile) {
+      assert.equal(ownedProfile, profile)
+      assert.equal(dirname(ownedProfile), config)
+      await rm(ownedProfile, { recursive: true, force: true })
+    }
+    await rename(savedProfile, profile)
+  }
+}
+
 try {
   await mkdir(profile)
   ownsProfile = true
@@ -196,6 +282,7 @@ try {
   await unlink(fifo)
   const expected = await checkCapture()
   await checkCapture(expected)
+  await checkLocalPreferencesOnly()
   console.log(
     'Packaged Electron kept the profile lock and reproduced the verified snapshot on retry.',
   )
