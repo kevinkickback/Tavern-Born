@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{ipc::Response, Manager, State, WebviewWindow};
 use uuid::Uuid;
@@ -404,10 +404,32 @@ pub fn profile_handoff_mode(state: State<'_, ProfileHandoff>) -> HandoffMode {
     state.mode
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HandoffStep {
+    Read,
+    Load,
+    Transfer,
+    Confirm,
+    StageDecode,
+    StageEnvelope,
+    StageCharacters,
+    StageDigest,
+    StageCatalog,
+    StageWrite,
+}
+
 #[tauri::command]
-pub fn abort_profile_handoff(window: WebviewWindow, state: State<'_, ProfileHandoff>) {
+pub fn abort_profile_handoff(
+    window: WebviewWindow,
+    state: State<'_, ProfileHandoff>,
+    step: HandoffStep,
+) {
     if window.label() != "main" {
         return;
+    }
+    if state.mode.terminal() {
+        eprintln!("The migration renderer stopped at {step:?}.");
     }
     let active_transfer = state
         .handoff

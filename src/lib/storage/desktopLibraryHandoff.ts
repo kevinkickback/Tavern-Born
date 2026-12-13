@@ -38,6 +38,14 @@ const coldVerificationRequest = verificationRequest.extend({
 })
 const restageRequest = z.strictObject({ payload: z.unknown(), previous: verificationRequest })
 
+export type StageStep =
+  | 'stage-decode'
+  | 'stage-envelope'
+  | 'stage-characters'
+  | 'stage-digest'
+  | 'stage-catalog'
+  | 'stage-write'
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
@@ -108,19 +116,27 @@ function readTransfer(bytes: ArrayBuffer): unknown {
   })
 }
 
-async function admitTransfer(decoded: unknown, bytes: BufferSource) {
+async function admitTransfer(
+  decoded: unknown,
+  bytes: BufferSource,
+  reportStep?: (step: StageStep) => void,
+) {
+  reportStep?.('stage-envelope')
   const handoff = libraryHandoff.parse(decoded)
+  reportStep?.('stage-characters')
   const characters = readTransferCharacters(handoff.characters)
 
+  reportStep?.('stage-digest')
   const checksum = await crypto.subtle.digest('SHA-256', bytes)
   const digest = Array.from(new Uint8Array(checksum), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('')
   const legacyState = 'playerState' in handoff ? handoff.playerState : undefined
-  const playerState: AdmittedPlayerState | undefined =
-    'catalog' in handoff
-      ? { ...legacyState, catalog: await readCatalogHandoff(handoff.catalog) }
-      : legacyState
+  let playerState: AdmittedPlayerState | undefined = legacyState
+  if ('catalog' in handoff) {
+    reportStep?.('stage-catalog')
+    playerState = { ...legacyState, catalog: await readCatalogHandoff(handoff.catalog) }
+  }
   return {
     identity: { id: handoff.id, digest },
     library: { characters, unsupportedCharacters: handoff.unsupportedCharacters },
@@ -167,7 +183,15 @@ async function saveTransfer(
   return { id: identity.id, revision: result.revision }
 }
 
-export async function stageDesktopLibraryHandoff(bytes: ArrayBuffer) {
+export function stageDesktopLibraryHandoff(bytes: ArrayBuffer) {
+  return stageDesktopLibraryHandoffWithDiagnostics(bytes)
+}
+
+export async function stageDesktopLibraryHandoffWithDiagnostics(
+  bytes: ArrayBuffer,
+  reportStep?: (step: StageStep) => void,
+) {
+  reportStep?.('stage-decode')
   if (bytes.byteLength > MAX_RESTAGE_REQUEST_BYTES) {
     throw new Error('The staged replacement exceeds the bridge size limit.')
   }
@@ -176,9 +200,12 @@ export async function stageDesktopLibraryHandoff(bytes: ArrayBuffer) {
     if (bytes.byteLength > packagedPayloadLimit(decoded)) {
       throw new Error('The staged library exceeds the bridge size limit.')
     }
-    return saveTransfer(await admitTransfer(decoded, bytes), true)
+    const transfer = await admitTransfer(decoded, bytes, reportStep)
+    reportStep?.('stage-write')
+    return saveTransfer(transfer, true)
   }
 
+  reportStep?.('stage-envelope')
   const request = restageRequest.parse(decoded)
   const current = encodePayload(request.payload)
   const prior = encodePayload(request.previous.payload)
@@ -188,11 +215,13 @@ export async function stageDesktopLibraryHandoff(bytes: ArrayBuffer) {
   ) {
     throw new Error('The staged replacement exceeds the bridge size limit.')
   }
-  const previous = await admitTransfer(request.previous.payload, prior)
-  const next = await admitTransfer(request.payload, current)
+  const previous = await admitTransfer(request.previous.payload, prior, reportStep)
+  const next = await admitTransfer(request.payload, current, reportStep)
+  reportStep?.('stage-envelope')
   if (previous.identity.id === next.identity.id) {
     throw new Error('A staged replacement requires a new transfer ID.')
   }
+  reportStep?.('stage-write')
   return saveTransfer(next, true, { ...previous, revision: request.previous.revision })
 }
 

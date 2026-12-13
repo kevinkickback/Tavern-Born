@@ -71,6 +71,22 @@ const localPreferences = {
   [BUNDLED_INTRO_KEY]: '1',
 }
 
+test('reports the stage of a malformed transfer without sending its private contents to Rust', async () => {
+  const bytes = Uint8Array.from(new TextEncoder().encode('A private malformed profile')).buffer
+  invoke.mockImplementation((command: string) => {
+    if (command === 'read_profile_handoff') return Promise.resolve(bytes)
+    if (command === 'profile_handoff_mode') return Promise.resolve('stage')
+    return Promise.resolve()
+  })
+
+  await import('@/tauri-main')
+  await vi.dynamicImportSettled()
+
+  expect(invoke).toHaveBeenCalledWith('abort_profile_handoff', { step: 'stage-decode' })
+  expect(openLibrary).not.toHaveBeenCalled()
+  expect(await indexedDB.databases()).toEqual([])
+})
+
 test('finishes a partly applied preference transfer before loading the main app', async () => {
   const { importDesktopLibraryHandoff, restorePendingDesktopLocalPreferences } = await import(
     '@/lib/storage/desktopLibraryHandoff'

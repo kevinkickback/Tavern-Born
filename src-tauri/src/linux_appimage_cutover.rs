@@ -51,7 +51,9 @@ pub(crate) fn require_held_source(control: &OwnedFd) -> Result<(), &'static str>
         revents: 0,
     };
     if unsafe { libc::poll(&mut poll, 1, 0) } != 0 {
-        return Err("The Electron source lock is no longer available.");
+        let message = "The Electron source lock is no longer available.";
+        eprintln!("{message}");
+        return Err(message);
     }
     Ok(())
 }

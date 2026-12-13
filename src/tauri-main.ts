@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { StageStep } from './lib/storage/desktopLibraryHandoff'
 
 function pauseStartup(heading: string, instruction: string) {
   const overlay = document.getElementById('tb-pre-loader')
@@ -106,19 +107,24 @@ async function canOpenWithoutTransfer(): Promise<boolean> {
 }
 
 async function startTauri() {
+  let step: 'read' | 'load' | 'transfer' | 'confirm' | StageStep = 'read'
   try {
     const bytes: unknown = await invoke('read_profile_handoff')
     if (!(bytes instanceof ArrayBuffer))
       throw new Error('The character transfer response is invalid.')
     if (bytes.byteLength) {
+      step = 'load'
       const mode = await invoke('profile_handoff_mode')
       const library = await import('./lib/storage/desktopLibraryHandoff')
+      step = 'transfer'
       if (mode === 'open') {
         const transferId = await library.importDesktopLibraryHandoff(bytes)
         if (!(await restoreTransferPreferences())) return
+        step = 'confirm'
         await invoke('finish_profile_handoff', { transferId })
       } else if (mode === 'probe') {
         const candidate = await library.probeStagedDesktopLibrary(bytes)
+        step = 'confirm'
         await invoke('finish_profile_handoff', {
           transferId: candidate?.id ?? 'empty',
           revision: candidate?.revision,
@@ -129,11 +135,15 @@ async function startTauri() {
         const { id, revision } = await library.verifyDesktopLibraryHandoff(bytes, {
           requireDigest: true,
         })
+        step = 'confirm'
         await invoke('finish_profile_handoff', { transferId: id, revision })
         return
       } else {
         const finish = {
-          stage: library.stageDesktopLibraryHandoff,
+          stage: (bytes: ArrayBuffer) =>
+            library.stageDesktopLibraryHandoffWithDiagnostics(bytes, (stageStep) => {
+              step = stageStep
+            }),
           verify: (bytes: ArrayBuffer) =>
             library.verifyDesktopLibraryHandoff(bytes, { allowCommitted: true }),
           promote: library.promoteDesktopLibraryHandoff,
@@ -142,6 +152,7 @@ async function startTauri() {
           throw new Error('Unexpected transfer mode.')
         }
         const { id, revision } = await finish[mode](bytes)
+        step = 'confirm'
         await invoke('finish_profile_handoff', { transferId: id, revision })
         return
       }
@@ -149,7 +160,7 @@ async function startTauri() {
       return
     }
   } catch {
-    void invoke('abort_profile_handoff').catch(() => undefined)
+    void invoke('abort_profile_handoff', { step }).catch(() => undefined)
     pauseStartup(
       'Character transfer paused',
       'Close this window and retry the transfer from Electron.',
