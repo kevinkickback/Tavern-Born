@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { StageStep } from './lib/storage/desktopLibraryHandoff'
 import { invokeTitleBarWindow } from './lib/tauriTitleBar'
+import './styles/tauri-title-bar.css'
 
 const userAgent = navigator.userAgent
 document.documentElement.dataset.tauriTitleBar = userAgent.includes('Windows')
@@ -213,7 +214,9 @@ async function startTauri() {
   try {
     const { installTauriWindowClose } = await import('./hooks/tauriWindowClose')
     await installTauriWindowClose()
+    const { mountTauriTitleBar } = await import('./components/layout/TauriTitleBar')
     await import('./main')
+    mountTauriTitleBar()
   } catch {
     pauseStartup('Tavern Born could not start', 'Close this window and reopen Tavern Born.')
   }

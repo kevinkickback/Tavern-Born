@@ -15,13 +15,15 @@ import {
 } from '@/lib/storage/profileStorageKeys'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
-const { invoke, openLibrary } = vi.hoisted(() => ({
+const { invoke, mountTauriTitleBar, openLibrary } = vi.hoisted(() => ({
   invoke: vi.fn(),
+  mountTauriTitleBar: vi.fn(),
   openLibrary: vi.fn(),
 }))
 
 vi.unmock('@/lib/storage/idb-storage')
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
+vi.mock('@/components/layout/TauriTitleBar', () => ({ mountTauriTitleBar }))
 vi.mock('@/lib/5etools/tauriCatalog', () => ({ installTauriCatalog: () => undefined }))
 vi.mock('@/hooks/tauriWindowClose', () => ({ installTauriWindowClose: () => undefined }))
 
@@ -48,6 +50,7 @@ beforeEach(() => {
   })
   vi.stubGlobal('indexedDB', new IDBFactory())
   localStorage.clear()
+  mountTauriTitleBar.mockClear()
   openLibrary.mockClear()
   invoke.mockReset().mockImplementation((command: string) => {
     if (command === 'read_profile_handoff') return Promise.resolve(new ArrayBuffer(0))
@@ -347,7 +350,11 @@ test('offers recovery when the saved transfer status is unreadable', async () =>
 test('checks a fresh profile without creating a database before opening the app', async () => {
   await import('@/tauri-main')
 
-  await vi.waitFor(() => expect(openLibrary).toHaveBeenCalledOnce())
+  await vi.waitFor(() => expect(mountTauriTitleBar).toHaveBeenCalledOnce())
+  expect(openLibrary).toHaveBeenCalledOnce()
+  expect(openLibrary.mock.invocationCallOrder[0]).toBeLessThan(
+    mountTauriTitleBar.mock.invocationCallOrder[0],
+  )
   expect(invoke.mock.calls).toEqual([['read_profile_handoff'], ['inspect_electron_profile']])
   expect(await indexedDB.databases()).toEqual([])
 })
