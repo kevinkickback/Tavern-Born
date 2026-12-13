@@ -123,7 +123,7 @@ pub fn reserve_default_profile(
 }
 
 impl ProfileHandoff {
-    pub fn from_launch(identifier: &str) -> Self {
+    pub fn from_launch(identifier: &str, #[cfg(windows)] allow_profile_promotion: bool) -> Self {
         let mut request = std::env::args_os()
             .skip(1)
             .filter_map(|arg| match arg.to_str()? {
@@ -136,9 +136,7 @@ impl ProfileHandoff {
                 #[cfg(unix)]
                 "--promote-electron-profile" => Some(HandoffMode::Promote),
                 #[cfg(windows)]
-                crate::windows_portable_migration::PROMOTION_FLAG
-                    if crate::windows_portable_migration::enabled() =>
-                {
+                crate::windows_portable_migration::PROMOTION_FLAG if allow_profile_promotion => {
                     Some(HandoffMode::Promote)
                 }
                 #[cfg(target_os = "macos")]
@@ -601,7 +599,7 @@ pub fn finish_profile_handoff(
     let receipt = if state.mode == HandoffMode::Probe {
         let candidate = match (transfer_id, revision, probe_digest) {
             ("empty", None, None) => String::from("empty"),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             ("transferred" | "pending", None, None)
                 if Sha256::digest(br#"{"installed":true}"#).as_slice()
                     == request_digest.as_slice() =>

@@ -1,8 +1,9 @@
 use super::{invalid, open_shared_file, payload_acl, reservation, InstalledApp, EXECUTABLE};
 use crate::{
     electron_setup::{
-        electron_install_version, hide_electron_uninstaller, native_registration,
-        recovery_location, retire_electron_registration, staging_location, RegisteredSetup, Scope,
+        electron_install_version, hide_electron_uninstaller, is_machine_native_install,
+        native_registration, recovery_location, retire_electron_registration, staging_location,
+        RegisteredSetup, Scope,
     },
     setup_preparation::sha256_file,
     windows_paths::{child_dir, metadata, open_local_dir, wide},
@@ -518,6 +519,7 @@ fn running_publication() -> io::Result<Option<Publication>> {
     if !executable
         .file_name()
         .is_some_and(|name| name.eq_ignore_ascii_case(EXECUTABLE))
+        || is_machine_native_install(&executable)
     {
         return Ok(None);
     }

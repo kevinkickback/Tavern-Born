@@ -31,7 +31,10 @@ use std::{
     ptr::{from_ref, null},
     time::{Duration, Instant},
 };
-use tauri::utils::{config::AppDirectoriesOverride, platform::bundle_type};
+use tauri::utils::{
+    config::{AppDirectoriesOverride, BundleType},
+    platform::bundle_type,
+};
 use uuid::Uuid;
 use windows_sys::Win32::{
     Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE},
@@ -53,7 +56,13 @@ const MAX_BACKUP: u32 = MAX_PAYLOAD + 1024;
 const MAX_RESTAGE: u32 = 2 * MAX_PAYLOAD + 1024;
 const TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const PROMOTION_FLAG: &str = "--commit-electron-portable-migration";
+pub(crate) const PROFILE_WORKER_FLAG: &str = "--windows-profile-migration-worker";
 pub(crate) struct EmptyLegacyProfile;
+
+pub(crate) enum Migration {
+    Portable,
+    Machine { _image: File },
+}
 
 enum Stage {
     New,
@@ -69,18 +78,60 @@ fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
 
-pub(crate) fn enabled() -> bool {
-    option_env!("TAVERN_BORN_PORTABLE_MIGRATION") == Some("1")
-        && bundle_type().is_none()
-        && !tauri::is_dev()
+pub(crate) fn authorize(config: &tauri::Config, version: &str) -> io::Result<Option<Migration>> {
+    if tauri::is_dev() || config.identifier != APP_IDENTIFIER {
+        return Ok(None);
+    }
+    match bundle_type() {
+        None if option_env!("TAVERN_BORN_PORTABLE_MIGRATION") == Some("1") => {
+            Ok(Some(Migration::Portable))
+        }
+        Some(BundleType::Nsis)
+            if option_env!("TAVERN_BORN_MACHINE_PROFILE_MIGRATION") == Some("1")
+                && config.app.app_directories_override.is_none() =>
+        {
+            crate::electron_setup::machine_profile_install(version)
+                .map(|image| image.map(|_image| Migration::Machine { _image }))
+        }
+        _ => Ok(None),
+    }
 }
 
-pub(crate) fn reader_from_launch(identifier: &str) -> Option<i32> {
-    snapshot_reader::from_launch(identifier == APP_IDENTIFIER && enabled())
+pub(crate) fn reader_from_launch(allowed: bool) -> Option<i32> {
+    snapshot_reader::from_launch(allowed)
 }
 
-pub(crate) fn on_launch(config: &tauri::Config) -> io::Result<bool> {
-    if !enabled() || config.identifier != APP_IDENTIFIER || std::env::args_os().len() != 1 {
+pub(crate) fn worker_from_launch(allowed: bool) -> io::Result<bool> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if !args.iter().any(|arg| arg == PROFILE_WORKER_FLAG) {
+        return Ok(false);
+    }
+    let [worker, mode] = args.as_slice() else {
+        return Err(invalid());
+    };
+    if !allowed
+        || worker != PROFILE_WORKER_FLAG
+        || !matches!(
+            mode.to_str(),
+            Some(
+                "--probe-electron-profile"
+                    | "--stage-electron-profile"
+                    | "--verify-electron-profile"
+                    | PROMOTION_FLAG
+            )
+        )
+    {
+        return Err(invalid());
+    }
+    Ok(true)
+}
+
+pub(crate) fn on_launch(
+    config: &tauri::Config,
+    version: &str,
+    migration: &Migration,
+) -> io::Result<bool> {
+    if std::env::args_os().len() != 1 {
         return Ok(false);
     }
     if std::env::vars_os().any(|(key, value)| {
@@ -143,14 +194,26 @@ pub(crate) fn on_launch(config: &tauri::Config) -> io::Result<bool> {
         .into_std();
     match lock.try_lock() {
         Ok(()) => (),
-        // Another ZIP launch owns the transfer. Its normal window opens after it finishes.
+        // The other launch opens the main window when it finishes the transfer.
         Err(std::fs::TryLockError::WouldBlock) => std::process::exit(0),
         Err(error) => return Err(error.into()),
+    }
+    let executable = dunce::canonicalize(std::env::current_exe()?)?;
+    let machine = matches!(migration, Migration::Machine { .. });
+    if machine {
+        match probe_destination(&executable, br#"{"installed":true}"#)?.as_str() {
+            "transferred" => {
+                let profile = child_dir(&root, APP_IDENTIFIER)?.ok_or_else(invalid)?;
+                retain_backup(&profile, &destination, COMPLETED, COMPLETED_BYTES)?;
+                return Ok(false);
+            }
+            "pending" => (),
+            _ => return Err(invalid()),
+        }
     }
     let Some(mut source) = SourceLease::open(&roaming)? else {
         return Ok(true);
     };
-    let executable = dunce::canonicalize(std::env::current_exe()?)?;
     let pending = probe(&executable)?;
     let Some(captured) = capture(&executable, &mut source)? else {
         return Ok(true);
@@ -223,7 +286,14 @@ pub(crate) fn on_launch(config: &tauri::Config) -> io::Result<bool> {
         &executable,
         PROMOTION_FLAG,
         request.as_bytes(),
-        || source.recheck(),
+        || {
+            let _image = if machine {
+                Some(crate::electron_setup::machine_profile_install(version)?.ok_or_else(invalid)?)
+            } else {
+                None
+            };
+            source.recheck()
+        },
         Some(&suffix),
     )?;
     receipt_pid(
@@ -261,6 +331,7 @@ fn run_receiver(
     let mut command = Command::new(executable);
     prepare_child_command(&mut command);
     command
+        .arg(PROFILE_WORKER_FLAG)
         .arg(flag)
         .current_dir(executable.parent().ok_or_else(invalid)?)
         .stdin(Stdio::piped())
@@ -293,16 +364,7 @@ fn canonical_uuid(value: &str) -> io::Result<Uuid> {
 }
 
 fn probe(executable: &Path) -> io::Result<Option<(Uuid, String, Uuid)>> {
-    let input = br#"{"resume":true}"#;
-    let receipt = receive(executable, "--probe-electron-profile", input)?;
-    let prefix = format!(
-        "TAVERN_BORN_HANDOFF_PROBE_V1 {} ",
-        hex_digest(&Sha256::digest(input))
-    );
-    let (candidate, _) = line(&receipt)?
-        .strip_prefix(&prefix)
-        .and_then(|line| line.rsplit_once(' '))
-        .ok_or_else(invalid)?;
+    let candidate = probe_destination(executable, br#"{"resume":true}"#)?;
     if candidate == "empty" {
         return Ok(None);
     }
@@ -323,6 +385,19 @@ fn probe(executable: &Path) -> io::Result<Option<(Uuid, String, Uuid)>> {
         digest.to_owned(),
         canonical_uuid(revision)?,
     )))
+}
+
+fn probe_destination(executable: &Path, input: &[u8]) -> io::Result<String> {
+    let receipt = receive(executable, "--probe-electron-profile", input)?;
+    let prefix = format!(
+        "TAVERN_BORN_HANDOFF_PROBE_V1 {} ",
+        hex_digest(&Sha256::digest(input))
+    );
+    line(&receipt)?
+        .strip_prefix(&prefix)
+        .and_then(|line| line.rsplit_once(' '))
+        .map(|(candidate, _)| candidate.to_owned())
+        .ok_or_else(invalid)
 }
 
 fn capture(executable: &Path, source: &mut SourceLease) -> io::Result<Option<Vec<u8>>> {

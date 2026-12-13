@@ -6,6 +6,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../scripts/check-bundle-budget.mjs");
     println!("cargo:rerun-if-changed=../src/lib/5etools/bundledManifest.ts");
     println!("cargo:rerun-if-env-changed=TAVERN_BORN_PORTABLE_MIGRATION");
+    println!("cargo:rerun-if-env-changed=TAVERN_BORN_MACHINE_PROFILE_MIGRATION");
 
     let output = env::var_os("OUT_DIR").expect("Cargo did not provide an output directory");
     let embedded = Command::new("node")
@@ -16,7 +17,9 @@ fn main() {
     assert!(embedded.success(), "Could not prepare Tauri's Included SRD");
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        if env::var("TAVERN_BORN_PORTABLE_MIGRATION").as_deref() == Ok("1") {
+        if env::var("TAVERN_BORN_PORTABLE_MIGRATION").as_deref() == Ok("1")
+            || env::var("TAVERN_BORN_MACHINE_PROFILE_MIGRATION").as_deref() == Ok("1")
+        {
             println!("cargo:rerun-if-changed=../scripts/embed-windows-snapshot-reader.mjs");
             println!("cargo:rerun-if-changed=../electron/profileHandoffSnapshot.js");
             println!("cargo:rerun-if-changed=../package-lock.json");
@@ -31,7 +34,7 @@ fn main() {
             );
         } else {
             fs::write(Path::new(&output).join("windows-snapshot-reader.html"), b"")
-                .expect("Could not prepare the non-portable Windows reader asset");
+                .expect("Could not prepare the empty Windows reader asset");
         }
     }
 

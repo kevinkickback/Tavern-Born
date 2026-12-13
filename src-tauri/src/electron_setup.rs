@@ -4,8 +4,9 @@ use crate::{
         child_dir, current_token, default_roaming_app_data, metadata, open_local_dir, open_token,
         wide,
     },
+    windows_source_snapshot::open_input,
 };
-use cap_std::fs::Dir;
+use cap_std::fs::{Dir, File};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsStr,
@@ -21,6 +22,7 @@ use windows_sys::Win32::{
         GetTokenInformation, TokenElevation, TokenStatistics, TOKEN_ELEVATION, TOKEN_QUERY,
         TOKEN_STATISTICS,
     },
+    Storage::FileSystem::FILE_SHARE_READ,
     System::{
         Registry::{
             RegCloseKey, RegCopyTreeW, RegCreateKeyExW, RegDeleteKeyExW, RegDeleteValueW,
@@ -42,6 +44,7 @@ const UNINSTALLER: &str = "Uninstall Tavern-Born.exe";
 const TAURI_UNINSTALL_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Tavern-Born";
 const TAURI_INSTALL_KEY: &str = r"Software\tavernborn\Tavern-Born";
+const MACHINE_CUTOVER_KEY: &str = r"Software\tavernborn\Tavern-Born Machine Cutover";
 const TAURI_EXECUTABLE: &str = "Tavern-Born.exe";
 const TAURI_UNINSTALLER: &str = "uninstall.exe";
 const TAURI_CUTOVER_DIRECTORY: &str = "Tavern-Born-Tauri";
@@ -158,6 +161,68 @@ pub(crate) fn require_installed_receiver(setup: &RegisteredSetup, version: &str)
     };
     let register = tauri_registration(setup)?.ok_or_else(invalid)?;
     verify_receiver_install(&register, directory, version, &running)
+}
+
+/// A machine publisher records the cutover outside the versioned NSIS keys, so
+/// every desktop account can transfer its own retained profile even after a later update.
+pub(crate) fn machine_profile_install(version: &str) -> io::Result<Option<File>> {
+    if desktop_user_token()?.is_none() {
+        return Ok(None);
+    }
+    let Some(marker) = RegistryKey::read(HKEY_LOCAL_MACHINE, MACHINE_CUTOVER_KEY)? else {
+        return Ok(None);
+    };
+    if RegistryKey::read(HKEY_CURRENT_USER, TAURI_INSTALL_KEY)?.is_some()
+        || RegistryKey::read(HKEY_CURRENT_USER, TAURI_UNINSTALL_KEY)?.is_some()
+    {
+        return Err(invalid());
+    }
+    let install = RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_INSTALL_KEY)?.ok_or_else(invalid)?;
+    let uninstall =
+        RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_UNINSTALL_KEY)?.ok_or_else(invalid)?;
+    verify_machine_profile_install(
+        &marker,
+        &install,
+        &uninstall,
+        version,
+        &std::env::current_exe()?,
+    )
+    .map(Some)
+}
+
+fn verify_machine_profile_install(
+    marker: &RegistryKey,
+    install: &RegistryKey,
+    uninstall: &RegistryKey,
+    version: &str,
+    running: &Path,
+) -> io::Result<File> {
+    let location = install.string("")?;
+    if marker.string("ProtocolVersion")? != "1" || marker.string("InstallLocation")? != location {
+        return Err(invalid());
+    }
+    let location = Path::new(&location);
+    let directory = open_local_dir(location)?;
+    let binary = open_input(&directory, TAURI_EXECUTABLE, FILE_SHARE_READ)?;
+    verify_receiver_install(uninstall, location, version, running)?;
+    if marker.string("ImageSha256")? != crate::setup_preparation::sha256_file(binary.try_clone()?)?
+    {
+        return Err(invalid());
+    }
+    Ok(binary)
+}
+
+pub(crate) fn is_machine_native_install(running: &Path) -> bool {
+    (|| -> io::Result<()> {
+        let install =
+            RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_INSTALL_KEY)?.ok_or_else(invalid)?;
+        let uninstall =
+            RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_UNINSTALL_KEY)?.ok_or_else(invalid)?;
+        let location = install.string("")?;
+        let version = uninstall.string("DisplayVersion")?;
+        verify_receiver_install(&uninstall, Path::new(&location), &version, running)
+    })()
+    .is_ok()
 }
 
 fn replacement_location(setup: &RegisteredSetup) -> io::Result<PathBuf> {

@@ -93,16 +93,30 @@ fn main() {
         return;
     }
     #[cfg(windows)]
+    let version = context.package_info().version.to_string();
+    #[cfg(windows)]
+    let profile_migration = match windows_portable_migration::authorize(context.config(), &version)
+    {
+        Ok(migration) => migration,
+        Err(error) => {
+            eprintln!("Tavern Born could not verify the Windows profile migration: {error}");
+            None
+        }
+    };
+    #[cfg(windows)]
     if let Some(status) =
-        windows_portable_migration::reader_from_launch(&context.config().identifier)
+        windows_portable_migration::reader_from_launch(profile_migration.is_some())
     {
         std::process::exit(status);
     }
     #[cfg(windows)]
-    if let Some(result) = setup_launcher::from_launch(
-        &context.config().identifier,
-        &context.package_info().version.to_string(),
-    ) {
+    let profile_worker =
+        windows_portable_migration::worker_from_launch(profile_migration.is_some())
+            .unwrap_or_else(|_| std::process::exit(1));
+    #[cfg(windows)]
+    if let Some(result) =
+        setup_launcher::from_launch(&context.config().identifier, &version, profile_worker)
+    {
         if let Err(error) = result {
             eprintln!("{error}");
             std::process::exit(1);
@@ -110,27 +124,35 @@ fn main() {
         return;
     }
     #[cfg(windows)]
-    let portable_source_empty = match windows_portable_migration::on_launch(context.config()) {
+    let windows_source_empty = match profile_migration.as_ref().map_or(Ok(false), |migration| {
+        windows_portable_migration::on_launch(context.config(), &version, migration)
+    }) {
         Ok(empty) => empty,
         Err(error) => {
-            eprintln!("Tavern Born paused the portable save transfer: {error}");
+            eprintln!("Tavern Born paused the Windows save transfer: {error}");
             false
         }
     };
     #[cfg(windows)]
-    let handoff = match setup_preparation::from_launch(
-        &context.config().identifier,
-        &context.package_info().version.to_string(),
-    ) {
+    let handoff = match setup_preparation::from_launch(&context.config().identifier, &version) {
         Some(Ok(handoff)) => handoff,
         Some(Err(error)) => {
             eprintln!("{error}");
             std::process::exit(1);
         }
-        None => ProfileHandoff::from_launch(&context.config().identifier),
+        None => ProfileHandoff::from_launch(
+            &context.config().identifier,
+            profile_worker
+                || matches!(
+                    profile_migration,
+                    Some(windows_portable_migration::Migration::Portable)
+                ),
+        ),
     };
     #[cfg(not(windows))]
     let handoff = ProfileHandoff::from_launch(&context.config().identifier);
+    #[cfg(windows)]
+    drop(profile_migration);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -180,7 +202,7 @@ fn main() {
                 }
             }
             #[cfg(windows)]
-            if portable_source_empty {
+            if windows_source_empty {
                 app.manage(windows_portable_migration::EmptyLegacyProfile);
             }
             #[cfg(windows)]

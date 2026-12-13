@@ -128,7 +128,14 @@ fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
 
-pub(crate) fn from_launch(identifier: &str, version: &str) -> Option<Result<(), &'static str>> {
+pub(crate) fn from_launch(
+    identifier: &str,
+    version: &str,
+    profile_worker: bool,
+) -> Option<Result<(), &'static str>> {
+    if profile_worker {
+        return None;
+    }
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let terminal_handoff = args.iter().any(|arg| {
         [

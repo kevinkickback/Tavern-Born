@@ -105,18 +105,27 @@ if (process.platform === 'darwin') {
       '--',
       '--locked',
     ],
-    { ...process.env, CARGO_TARGET_DIR: join(scratch, 'tauri-windows-current-user-target') },
+    {
+      ...process.env,
+      TAVERN_BORN_MACHINE_PROFILE_MIGRATION: '1',
+      CARGO_TARGET_DIR: join(scratch, 'tauri-windows-current-user-target'),
+    },
   )
 } else if (flavor === undefined) {
-  await runTauri(
-    ...build,
-    '--config',
-    windowsConfig,
-    '--config',
-    windowsSetupConfig,
-    ...updates,
-    '--',
-    '--locked',
+  await run(
+    process.execPath,
+    [
+      tauri,
+      ...build,
+      '--config',
+      windowsConfig,
+      '--config',
+      windowsSetupConfig,
+      ...updates,
+      '--',
+      '--locked',
+    ],
+    { ...process.env, TAVERN_BORN_MACHINE_PROFILE_MIGRATION: '1' },
   )
 } else {
   const target = join(scratch, 'tauri-windows-zip-target')

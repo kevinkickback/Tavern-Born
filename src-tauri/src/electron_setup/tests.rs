@@ -153,6 +153,46 @@ fn authorizes_the_registered_new_binary_and_version_only_from_its_installed_path
 }
 
 #[test]
+fn machine_profile_permission_is_bound_to_the_installed_image() {
+    let registry = RegistryFixture::new();
+    let install = DirectoryFixture::new();
+    let executable = install.0.join(TAURI_EXECUTABLE);
+    let uninstaller = install.0.join(TAURI_UNINSTALLER);
+    fs::write(&executable, b"approved").unwrap();
+    fs::write(&uninstaller, b"uninstaller").unwrap();
+    let directory = install.0.to_str().unwrap();
+    registry.set("Product", "", directory, REG_SZ);
+    registry.set("Cutover", "ProtocolVersion", "1", REG_SZ);
+    registry.set("Cutover", "InstallLocation", directory, REG_SZ);
+    let digest =
+        crate::setup_preparation::sha256_file(fs::File::open(&executable).unwrap()).unwrap();
+    registry.set("Cutover", "ImageSha256", &digest, REG_SZ);
+    for (field, value) in [
+        ("MainBinaryName", TAURI_EXECUTABLE.to_owned()),
+        ("DisplayVersion", "1.2.0".to_owned()),
+        ("InstallLocation", format!("\"{directory}\"")),
+        ("UninstallString", format!("\"{}\"", uninstaller.display())),
+    ] {
+        registry.set("Uninstall", field, &value, REG_SZ);
+    }
+    let read = |key| {
+        RegistryKey::read(HKEY_CURRENT_USER, &registry.path(key))
+            .unwrap()
+            .unwrap()
+    };
+    let marker = read("Cutover");
+    let product = read("Product");
+    let uninstall = read("Uninstall");
+    let verify =
+        || verify_machine_profile_install(&marker, &product, &uninstall, "1.2.0", &executable);
+    let image = verify().unwrap();
+    assert!(fs::write(&executable, b"different").is_err());
+    drop(image);
+    fs::write(&executable, b"tampered").unwrap();
+    assert_eq!(verify().unwrap_err().kind(), io::ErrorKind::InvalidData);
+}
+
+#[test]
 fn selects_a_separate_destination_and_requires_exact_replacement_registration() {
     let sandbox = DirectoryFixture::new();
     let parent = open_local_dir(&sandbox.0).unwrap();
