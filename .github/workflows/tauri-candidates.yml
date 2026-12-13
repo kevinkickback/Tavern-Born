@@ -11,6 +11,7 @@ on:
       - electron/main.ts
       - electron/legacySourceProfile.ts
       - electron/macosBundleStaging.ts
+      - electron/macosUpgradeInstaller.ts
       - electron/posixHandoffReceiver.ts
       - electron/profileHandoffPreview.ts
       - electron/profileHandoffSnapshot.js
@@ -24,6 +25,7 @@ on:
       - scripts/ci/smoke-electron-source-bridge.mjs
       - scripts/ci/seed-released-electron-save.mjs
       - scripts/ci/smoke-appimage-upgrade.mjs
+      - scripts/ci/smoke-macos-upgrade-entry.mjs
       - scripts/package-windows-bridge.mjs
       - src-tauri/**
       - src/tauri-main.ts
@@ -135,26 +137,44 @@ jobs:
           images=(src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg)
           test "${#images[@]}" -eq 1
           shasum -a 256 "${images[0]}"
-          npm run package:electron-migration-source
-          helpers=(.tmp/electron-source-bridge-*/package/mac-arm64/Tavern-Born.app/Contents/MacOS/Tavern-Born)
-          test "${#helpers[@]}" -eq 1
           mount="$RUNNER_TEMP/tavern-born-tauri-dmg"
           legacy_mount="$RUNNER_TEMP/tavern-born-released-dmg"
+          installer_mount="$RUNNER_TEMP/tavern-born-migration-installer"
           legacy="$RUNNER_TEMP/Tavern-Born-1.1.0-arm64.dmg"
           curl --proto '=https' --fail --location --retry 3 --max-time 120 \
             'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.1.0/Tavern-Born-1.1.0-arm64.dmg' \
             --output "$legacy"
           printf '%s  %s\n' 84cb84ead605b9701d1056b2b431fd2e51095b89b89332caf1eafac40d34045e "$legacy" | shasum -a 256 -c
-          mkdir -p "$mount" "$legacy_mount"
+          mkdir -p "$mount" "$legacy_mount" "$installer_mount"
           hdiutil attach "${images[0]}" -mountpoint "$mount" -readonly -nobrowse
-          trap 'hdiutil detach "$legacy_mount" 2>/dev/null || true; hdiutil detach "$mount"' EXIT
+          trap 'hdiutil detach "$installer_mount" 2>/dev/null || true; hdiutil detach "$legacy_mount" 2>/dev/null || true; hdiutil detach "$mount"' EXIT
           hdiutil attach "$legacy" -mountpoint "$legacy_mount" -readonly -nobrowse
           test "$(lipo -archs "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born")" = arm64
           codesign --verify --deep --strict "$mount/Tavern-Born.app"
-          codesign --verify --deep --strict "${helpers[0]%/Contents/MacOS/*}"
-          node scripts/ci/smoke-electron-source-bridge.mjs "${helpers[0]}" \
+          legacy_renderer="$(shasum -a 256 "$legacy_mount/Tavern-Born.app/Contents/Resources/app.asar")"
+          npm run package:electron-macos-upgrade -- "$mount/Tavern-Born.app" "${legacy_renderer%% *}"
+          installers=(.tmp/macos-upgrade-*/package/*.dmg)
+          test "${#installers[@]}" -eq 1
+          hdiutil attach "${installers[0]}" -mountpoint "$installer_mount" -readonly -nobrowse
+          apps=("$installer_mount"/*.app)
+          installer="$installer_mount/Tavern Born Installer.app"
+          test "${#apps[@]}" -eq 1
+          test "${apps[0]}" = "$installer"
+          test ! -e "$installer_mount/Applications"
+          test ! -L "$installer_mount/Applications"
+          codesign --verify --deep --strict "$installer"
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$installer/Contents/Info.plist")" = com.tavernborn.macos-installer
+          unpacked="$(mktemp -d "$RUNNER_TEMP/tavern-born-mac-payload.XXXXXX")"
+          ditto -x -k "$installer/Contents/Resources/tauri-migration/Tavern-Born.app.zip" "$unpacked"
+          codesign --verify --deep --strict "$unpacked/Tavern-Born.app"
+          cmp "$unpacked/Tavern-Born.app/Contents/MacOS/Tavern-Born" "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
+          helper="$(plutil -extract CFBundleExecutable raw -o - "$installer/Contents/Info.plist")"
+          node scripts/ci/smoke-electron-source-bridge.mjs "$installer/Contents/MacOS/$helper" \
             "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born" \
             "$legacy_mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
+          node scripts/ci/smoke-macos-upgrade-entry.mjs "$installer/Contents/MacOS/$helper" \
+            "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born" \
+            "$legacy_mount/Tavern-Born.app"
       - if: runner.os == 'Linux'
         name: Inspect the x64 AppImage and Debian package
         shell: bash
@@ -222,6 +242,7 @@ jobs:
             src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
             .tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip
             .tmp/appimage-upgrade-*/package/Tavern-Born-Electron-Upgrade-*.AppImage
+            .tmp/macos-upgrade-*/package/*.dmg
           retention-days: 7
           if-no-files-found: error
           include-hidden-files: true

@@ -52,6 +52,13 @@ export async function verifyMacBundleFile(path: string, expected: string) {
   }
 }
 
+export async function verifyMacNativeBundle(bundle: string, executableSha256: string) {
+  const executable = join(bundle, EXECUTABLE)
+  await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle], { timeout: 60_000 })
+  await verifyMacBundleFile(executable, executableSha256)
+  return executable
+}
+
 export async function requireMacInstallLocation(installed: string) {
   const uid = process.getuid?.()
   if (
@@ -74,7 +81,7 @@ export async function requireMacInstallLocation(installed: string) {
   if (
     !original.isDirectory() ||
     original.dev !== parentIdentity.dev ||
-    (!privateParent && !systemApplications)
+    (!systemApplications && (!privateParent || original.uid !== BigInt(uid)))
   ) {
     throw new Error('The installed macOS app location is unsuitable for an in-place upgrade.')
   }
@@ -118,10 +125,7 @@ export async function stageMacBundleUpgrade(
   try {
     await requireNoMacDirectoryAcl(staging)
     await run('/usr/bin/ditto', [candidate, replacement], { timeout: 120_000 })
-    await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', replacement], {
-      timeout: 60_000,
-    })
-    await verifyMacBundleFile(receiver, nativeExecutableSha256)
+    await verifyMacNativeBundle(replacement, nativeExecutableSha256)
     await requireNoMacDirectoryAcl(staging)
     if (!systemApplications) await requireNoMacDirectoryAcl(parent)
     const [currentOriginal, native, directory, currentParent] = await Promise.all([
