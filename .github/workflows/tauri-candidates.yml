@@ -10,6 +10,7 @@ on:
       - config/vite.tauri.ts
       - electron/main.ts
       - electron/legacySourceProfile.ts
+      - electron/macosBundleStaging.ts
       - electron/posixHandoffReceiver.ts
       - electron/profileHandoffPreview.ts
       - electron/profileHandoffSnapshot.js

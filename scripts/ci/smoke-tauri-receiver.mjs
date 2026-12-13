@@ -9,6 +9,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rename,
@@ -48,7 +49,7 @@ assert(
       isAbsolute(initialStagePath) &&
       (phase === 'prepare-only' || phase === 'retry')),
 )
-const executable = resolve(argument)
+const executable = await realpath(resolve(argument))
 await access(executable, constants.X_OK)
 
 const fixture = fileURLToPath(new URL('../../tests/fixtures/equipment-e2e.tbc', import.meta.url))
@@ -246,6 +247,7 @@ async function prepareCapturedMacLibrary() {
     prepareHeldPosixLibrary,
     resumeHeldMacPublication,
     inspectMacBundlePublication,
+    stageMacBundleUpgrade,
   } = await import(`data:text/javascript;base64,${module}`)
   const sourceProfile = findPosixLegacySourceProfile(dirname(dirname(dirname(backupPath))))
   const held = {
@@ -268,6 +270,7 @@ async function prepareCapturedMacLibrary() {
   return {
     ...prepared,
     inspectMacBundle: inspectMacBundlePublication,
+    stageMacBundle: stageMacBundleUpgrade,
     resumeMacBundle: (receiver, bundles, nativeExecutableSha256) =>
       resumeHeldMacPublication(receiver, sourceProfile, held, bundles, nativeExecutableSha256),
     reopenPublishedMacBundle: (receiver, bundles, nativeExecutableSha256) =>
@@ -278,24 +281,60 @@ async function prepareCapturedMacLibrary() {
 async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
   const run = promisify(execFile)
   const original = join(scratch, 'Tavern-Born.app')
-  const staging = join(scratch, `.tavern-born-upgrade-${randomUUID()}`)
-  const replacement = join(staging, 'Tavern-Born.app')
   const binary = 'Contents/MacOS/Tavern-Born'
   const renderer = 'Contents/Resources/app.asar'
-  await mkdir(staging, { mode: 0o700 })
   const oldBundle = dirname(dirname(dirname(releasedMac)))
   const newBundle = dirname(dirname(dirname(executable)))
   await run('/usr/bin/ditto', [oldBundle, original])
-  await run('/usr/bin/ditto', [newBundle, replacement])
-  await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', replacement])
   const oldRenderer = createHash('sha256')
     .update(await readFile(join(oldBundle, renderer)))
     .digest('hex')
+  const nativeExecutable = createHash('sha256')
+    .update(await readFile(executable))
+    .digest('hex')
   const inode = async (path) => (await lstat(path, { bigint: true })).ino.toString()
-  const electronInode = await inode(original)
-  const nativeInode = await inode(replacement)
-  const stagedReceiver = join(replacement, binary)
-  const bundles = { electronInode, nativeInode, electronRendererSha256: oldRenderer }
+  const originalInode = await inode(original)
+  const originalFiles = (await readdir(scratch)).sort()
+  await run('/bin/chmod', ['+a', 'group:everyone allow search,directory_inherit', scratch])
+  try {
+    await assert.rejects(
+      prepared.stageMacBundle(original, newBundle, oldRenderer, nativeExecutable),
+      /unsupported access control list/,
+    )
+  } finally {
+    await run('/bin/chmod', ['-N', scratch])
+  }
+  await assert.rejects(
+    prepared.stageMacBundle(original, newBundle, '0'.repeat(64), nativeExecutable),
+    /did not match the expected SHA-256/,
+  )
+  await assert.rejects(
+    prepared.stageMacBundle(original, newBundle, oldRenderer, '0'.repeat(64)),
+    /did not match the expected SHA-256/,
+  )
+  const damaged = join(scratch, 'damaged-candidate')
+  const damagedBundle = join(damaged, 'Tavern-Born.app')
+  await mkdir(damaged, { mode: 0o700 })
+  try {
+    await run('/usr/bin/ditto', [newBundle, damagedBundle])
+    const info = join(damagedBundle, 'Contents/Info.plist')
+    await writeFile(info, Buffer.concat([await readFile(info), Buffer.from('\n')]))
+    await assert.rejects(
+      prepared.stageMacBundle(original, damagedBundle, oldRenderer, nativeExecutable),
+      /Command failed: \/usr\/bin\/codesign/,
+    )
+  } finally {
+    await rm(damaged, { recursive: true, force: true })
+  }
+  assert.deepEqual((await readdir(scratch)).sort(), originalFiles)
+  const {
+    staging,
+    receiver: stagedReceiver,
+    bundles,
+  } = await prepared.stageMacBundle(original, newBundle, oldRenderer, nativeExecutable)
+  const replacement = join(staging, 'Tavern-Born.app')
+  const { electronInode, nativeInode } = bundles
+  assert.equal(electronInode, originalInode)
   const proof = JSON.parse(verification)
   await assert.rejects(
     prepared.publishMacBundle(stagedReceiver, { ...bundles, electronInode: '0' }),
@@ -363,9 +402,6 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
     ),
     stagedReceiver,
   )
-  const nativeExecutable = createHash('sha256')
-    .update(await readFile(executable))
-    .digest('hex')
   await assert.rejects(
     prepared.resumeMacBundle(stagedReceiver, bundles, '0'.repeat(64)),
     /copied Tauri executable did not match/,
