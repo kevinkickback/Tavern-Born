@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreBinaries": ["flock", "mkfifo"],
   "entry": [
     "electron/main.ts!",
     "electron/catalogWorker.ts!",

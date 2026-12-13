@@ -55,20 +55,30 @@ export function bindLegacySourceProfile(
   return { path, uid, device: stat.dev, inode: stat.ino, ...inspectLegacyStorage(path, uid) }
 }
 
-export function findLinuxLegacySourceProfile(appData: string) {
-  const candidates = PROFILE_NAMES.filter((name) => {
+export function findPosixLegacySourceProfile(appData: string) {
+  const candidates = PROFILE_NAMES.flatMap((name) => {
     try {
-      lstatSync(join(appData, name))
-      return true
+      const { dev, ino } = lstatSync(join(appData, name), { bigint: true })
+      return [{ name, dev, ino }]
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
       throw error
     }
   })
-  if (candidates.length !== 1) {
+  const selected = candidates[0]
+  // Both released names can resolve to the same directory on case-insensitive APFS.
+  if (
+    !selected ||
+    candidates.some(({ dev, ino }) => dev !== selected.dev || ino !== selected.ino)
+  ) {
     throw new Error('Tavern Born could not identify a single existing Electron profile.')
   }
-  return bindLegacySourceProfile(appData, candidates[0])
+  const profile = bindLegacySourceProfile(appData, selected.name)
+  const current = lstatSync(profile.path, { bigint: true })
+  if (current.dev !== selected.dev || current.ino !== selected.ino) {
+    throw new Error('The Electron profile changed while selecting it.')
+  }
+  return profile
 }
 
 export function recheckLegacySourceProfile(source: LegacySourceProfile) {

@@ -105,9 +105,13 @@ async function checkCapture(expected) {
     await checkRefusal()
     if (deployedReceiver) {
       const rehearsal = fileURLToPath(new URL('./smoke-tauri-receiver.mjs', import.meta.url))
+      const captureReport = join(run, 'released-electron-capture.json')
+      const coordinator = mac && publishedSource ? [captureReport] : []
+      if (coordinator.length)
+        await writeFile(captureReport, JSON.stringify(captured), { flag: 'wx', mode: 0o600 })
       const receiver = spawn(
         process.execPath,
-        [rehearsal, deployedReceiver, backupPath, '--held-source'],
+        [rehearsal, deployedReceiver, backupPath, '--held-source', ...coordinator],
         { stdio: ['inherit', 'inherit', 'inherit', child.stdin] },
       )
       assert.deepEqual(await once(receiver, 'close'), [0, null])

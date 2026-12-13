@@ -52,12 +52,12 @@ import {
   requireOwnedLegacyDirectory,
 } from './legacySourceProfile'
 import {
-  holdLinuxAppImageSource,
+  holdPosixElectronSource,
   launchInstalledAppImage,
-  runLinuxAppImageReceiver,
+  runPosixHandoffReceiver,
   transferHash,
   verifyLinuxAppImage,
-} from './linuxAppImageReceiver'
+} from './posixHandoffReceiver'
 import snapshotScript from './profileHandoffSnapshot.js?raw'
 import { isPathWithinRoot } from './security'
 
@@ -627,7 +627,7 @@ const appImageRecord = z.strictObject({
   digest: z.string().regex(/^[a-f0-9]{64}$/),
   receiver: z.string().regex(/^[a-f0-9]{64}$/),
 })
-const appImageSourceReport = z.strictObject({
+const posixSourceReport = z.strictObject({
   kind: z.literal('tavern-born-electron-source-capture'),
   version: z.literal(1),
   source: z.strictObject({ profile: z.string(), revision: z.string().nullable() }),
@@ -651,7 +651,7 @@ export async function upgradePackagedLinuxAppImage(
   source: LegacySourceProfile,
 ) {
   const bundled = await verifyLinuxAppImage(bundledImage, receiverSha256)
-  const held = await holdLinuxAppImageSource(process.execPath, basename(source.path))
+  const held = await holdPosixElectronSource(process.execPath, basename(source.path))
   let installed: string
   try {
     installed = await transferLinuxProfile(bundled, receiverSha256, home, source, held)
@@ -666,18 +666,15 @@ export async function upgradePackagedLinuxAppImage(
   await launchInstalledAppImage(installed)
 }
 
-/** Run only in the one-time upgrade package, with the Electron profile lock held. */
-async function transferLinuxProfile(
-  bundled: string,
-  receiverSha256: string,
-  home: string,
-  source: LegacySourceProfile,
-  held: Awaited<ReturnType<typeof holdLinuxAppImageSource>>,
-) {
-  const xdgData = process.env.XDG_DATA_HOME
-  const data = xdgData && isAbsolute(xdgData) ? xdgData : join(home, '.local', 'share')
-  const installed = join(data, 'tavern-born', 'Tavern-Born.AppImage')
-  const captured = appImageSourceReport.parse(JSON.parse(held.bytes))
+interface HeldPosixSource {
+  bytes: string
+  control: Parameters<typeof runPosixHandoffReceiver>[3]
+  requireRunning(): void
+}
+
+/** Read the exact retained backup while the Electron profile lock is held. */
+async function readHeldPosixBackup(source: LegacySourceProfile, held: HeldPosixSource) {
+  const captured = posixSourceReport.parse(JSON.parse(held.bytes))
   const { id, digest } = captured.transfer
   if (
     captured.source.profile !== source.path ||
@@ -687,8 +684,6 @@ async function transferLinuxProfile(
     throw new Error('The source report does not match the active Electron profile.')
   }
   const directory = join(source.path, 'tauri-migration')
-  await syncLinuxDirectory(directory)
-  await syncLinuxDirectory(source.path)
   const path = join(directory, captured.backup.file)
   const backup = await readSavedBackup(path)
   if (
@@ -702,11 +697,147 @@ async function transferLinuxProfile(
   if (transferHash(backupBytes) !== captured.backup.sha256) {
     throw new Error('The Electron backup digest changed.')
   }
+  return {
+    backup,
+    directory,
+    digest,
+    id,
+    async recheck() {
+      recheckLegacySourceProfile(source)
+      await verifyBackupFile(path, backupBytes)
+      held.requireRunning()
+    },
+    verification: (revision: string) =>
+      Buffer.from(JSON.stringify({ revision, payload: backup.payload, expectedDigest: digest })),
+  }
+}
+
+type HeldPosixBackup = Awaited<ReturnType<typeof readHeldPosixBackup>>
+
+async function stageHeldPosixLibrary(
+  receiver: string,
+  { backup, directory, digest, id }: HeldPosixBackup,
+  held: HeldPosixSource,
+) {
+  const probe = Buffer.from('{}')
+  const prefix = `TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${transferHash(probe)} `
+  held.requireRunning()
+  const receipt = await runPosixHandoffReceiver(
+    receiver,
+    '--probe-electron-profile',
+    probe,
+    held.control,
+  )
+  if (!receipt.startsWith(prefix) || !receipt.endsWith('\n')) {
+    throw new Error('The Tauri profile probe did not match this upgrade.')
+  }
+  const previous = probeReceipt(receipt.slice(prefix.length, -1).split(' '))
+  if (previous?.id === id && previous.digest === digest) {
+    return previous.revision
+  }
+  let request = Buffer.from(JSON.stringify(backup.payload))
+  if (previous) {
+    const firstPath = join(directory, 'library-backup.json')
+    const prior = await findStagedBackup(
+      directory,
+      firstPath,
+      await readSavedBackup(firstPath),
+      previous,
+    )
+    request = Buffer.from(
+      JSON.stringify({
+        payload: backup.payload,
+        previous: { revision: previous.revision, payload: prior.backup.payload },
+      }),
+    )
+  }
+  if (request.length > MAX_RESTAGE_REQUEST_BYTES) {
+    throw new Error('The staged replacement exceeds the bridge size limit.')
+  }
+  held.requireRunning()
+  const staged = await runPosixHandoffReceiver(
+    receiver,
+    '--stage-electron-profile',
+    request,
+    held.control,
+  )
+  const stagePrefix = `TAVERN_BORN_POSIX_HANDOFF_STAGE_V1 ${id} ${transferHash(request)} `
+  if (!staged.startsWith(stagePrefix) || !staged.endsWith('\n')) {
+    throw new Error('The Tauri staging receipt did not match this upgrade.')
+  }
+  return receiptRevision(staged.slice(stagePrefix.length, -1).split(' '))
+}
+
+async function promoteHeldPosixLibrary(
+  receiver: string,
+  backup: HeldPosixBackup,
+  revision: string,
+  held: HeldPosixSource,
+) {
+  const { id } = backup
+  await backup.recheck()
+  const request = backup.verification(revision)
+  const committed = await runPosixHandoffReceiver(
+    receiver,
+    '--promote-electron-profile',
+    request,
+    held.control,
+    { id, revision, requireSource: held.requireRunning },
+  )
+  if (
+    committed !== `TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1 ${id} ${transferHash(request)} ${revision}\n`
+  ) {
+    throw new Error('Tavern Born could not confirm the transferred save files.')
+  }
+}
+
+/** Cold-verify the staged library before an installer changes an existing app bundle. */
+export async function prepareHeldPosixLibrary(
+  receiver: string,
+  source: LegacySourceProfile,
+  held: HeldPosixSource,
+) {
+  const backup = await readHeldPosixBackup(source, held)
+  const revision = await stageHeldPosixLibrary(receiver, backup, held)
+  await backup.recheck()
+  const proof = backup.verification(revision)
+  const verified = await runPosixHandoffReceiver(
+    receiver,
+    '--verify-electron-profile',
+    proof,
+    held.control,
+  )
+  if (
+    verified !==
+    `TAVERN_BORN_POSIX_HANDOFF_VERIFY_V1 ${backup.id} ${transferHash(proof)} ${revision}\n`
+  ) {
+    throw new Error('Tavern Born could not verify the staged library.')
+  }
+  return {
+    revision,
+    promote: (installedReceiver: string) =>
+      promoteHeldPosixLibrary(installedReceiver, backup, revision, held),
+  }
+}
+
+/** Run only in the one-time upgrade package, with the Electron profile lock held. */
+async function transferLinuxProfile(
+  bundled: string,
+  receiverSha256: string,
+  home: string,
+  source: LegacySourceProfile,
+  held: HeldPosixSource,
+) {
+  const xdgData = process.env.XDG_DATA_HOME
+  const data = xdgData && isAbsolute(xdgData) ? xdgData : join(home, '.local', 'share')
+  const installed = join(data, 'tavern-born', 'Tavern-Born.AppImage')
+  await syncLinuxDirectory(join(source.path, 'tauri-migration'))
+  await syncLinuxDirectory(source.path)
+  const backup = await readHeldPosixBackup(source, held)
+  const { id, digest, directory } = backup
   const marker = join(directory, `appimage-${digest}.json`)
   const completed = await readBackup(marker, 512)
   let revision: string
-  const verification = () =>
-    Buffer.from(JSON.stringify({ revision, payload: backup.payload, expectedDigest: digest }))
   if (completed) {
     const checkpoint = appImageRecord.parse(JSON.parse(completed.toString('utf8')))
     if (checkpoint.digest !== digest || checkpoint.receiver !== receiverSha256) {
@@ -714,65 +845,16 @@ async function transferLinuxProfile(
     }
     revision = checkpoint.revision
   } else {
-    const probe = Buffer.from('{}')
-    const prefix = `TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${transferHash(probe)} `
-    held.requireRunning()
-    const receipt = await runLinuxAppImageReceiver(
-      bundled,
-      '--probe-electron-profile',
-      probe,
-      held.control,
-    )
-    if (!receipt.startsWith(prefix) || !receipt.endsWith('\n')) {
-      throw new Error('The Tauri profile probe did not match this upgrade.')
-    }
-    const previous = probeReceipt(receipt.slice(prefix.length, -1).split(' '))
-    if (previous?.id === id && previous.digest === digest) {
-      revision = previous.revision
-    } else {
-      let request = Buffer.from(JSON.stringify(backup.payload))
-      if (previous) {
-        const firstPath = join(directory, 'library-backup.json')
-        const prior = await findStagedBackup(
-          directory,
-          firstPath,
-          await readSavedBackup(firstPath),
-          previous,
-        )
-        request = Buffer.from(
-          JSON.stringify({
-            payload: backup.payload,
-            previous: { revision: previous.revision, payload: prior.backup.payload },
-          }),
-        )
-      }
-      if (request.length > MAX_RESTAGE_REQUEST_BYTES) {
-        throw new Error('The staged replacement exceeds the bridge size limit.')
-      }
-      held.requireRunning()
-      const staged = await runLinuxAppImageReceiver(
-        bundled,
-        '--stage-electron-profile',
-        request,
-        held.control,
-      )
-      const stagePrefix = `TAVERN_BORN_POSIX_HANDOFF_STAGE_V1 ${id} ${transferHash(request)} `
-      if (!staged.startsWith(stagePrefix) || !staged.endsWith('\n')) {
-        throw new Error('The Tauri staging receipt did not match this upgrade.')
-      }
-      revision = receiptRevision(staged.slice(stagePrefix.length, -1).split(' '))
-    }
-    recheckLegacySourceProfile(source)
-    await verifyBackupFile(path, backupBytes)
-    const proof = verification()
+    revision = await stageHeldPosixLibrary(bundled, backup, held)
+    await backup.recheck()
+    const proof = backup.verification(revision)
     const publication = Buffer.from(
       JSON.stringify({
         appImageSha256: receiverSha256,
         verification: JSON.parse(proof.toString()),
       }),
     )
-    held.requireRunning()
-    const published = await runLinuxAppImageReceiver(
+    const published = await runPosixHandoffReceiver(
       bundled,
       '--publish-electron-appimage',
       publication,
@@ -787,22 +869,7 @@ async function transferLinuxProfile(
   }
 
   const next = await verifyLinuxAppImage(installed, receiverSha256)
-  recheckLegacySourceProfile(source)
-  await verifyBackupFile(path, backupBytes)
-  const request = verification()
-  held.requireRunning()
-  const committed = await runLinuxAppImageReceiver(
-    next,
-    '--promote-electron-profile',
-    request,
-    held.control,
-    { id, revision, requireSource: held.requireRunning },
-  )
-  if (
-    committed !== `TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1 ${id} ${transferHash(request)} ${revision}\n`
-  ) {
-    throw new Error('Tavern Born could not confirm the transferred save files.')
-  }
+  await promoteHeldPosixLibrary(next, backup, revision, held)
   return next
 }
 

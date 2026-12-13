@@ -56,7 +56,7 @@ export async function verifyLinuxAppImage(path: string, sha256: string) {
   return resolved
 }
 
-export async function holdLinuxAppImageSource(executable: string, profile: string) {
+export async function holdPosixElectronSource(executable: string, profile: string) {
   const child = spawn(
     executable,
     ['--capture-electron-profile', `--legacy-profile-name=${profile}`],
@@ -139,15 +139,16 @@ function receiverOptions(executable: string) {
   return { cwd: dirname(executable), env, detached: true }
 }
 
-export function runLinuxAppImageReceiver(
+export function runPosixHandoffReceiver(
   executable: string,
   mode:
     | '--probe-electron-profile'
     | '--stage-electron-profile'
+    | '--verify-electron-profile'
     | '--publish-electron-appimage'
     | '--promote-electron-profile',
   bytes: Buffer,
-  sourceControl: ChildProcessWithoutNullStreams['stdin'],
+  sourceControl: ChildProcessWithoutNullStreams['stdin'] | number,
   approval?: { id: string; revision: string; requireSource: () => void },
 ) {
   return new Promise<string>((resolve, reject) => {

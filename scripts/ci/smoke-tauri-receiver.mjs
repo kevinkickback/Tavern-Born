@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { fstatSync } from 'node:fs'
 import {
   access,
   constants,
@@ -15,8 +16,9 @@ import {
 } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
 
-const [argument, backupPath, source, ...extra] = process.argv.slice(2)
+const [argument, backupPath, source, captureReport, ...extra] = process.argv.slice(2)
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert(
   GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted',
@@ -25,6 +27,7 @@ assert(
 assert(process.platform === 'darwin' || process.platform === 'linux')
 assert(argument && !extra.length && RUNNER_TEMP && isAbsolute(RUNNER_TEMP))
 assert(source === undefined || (source === '--held-source' && backupPath))
+assert(captureReport === undefined || (process.platform === 'darwin' && source === '--held-source'))
 const executable = resolve(argument)
 await access(executable, constants.X_OK)
 
@@ -178,6 +181,47 @@ async function checkLinuxLease(env, frame) {
   }
 }
 
+async function prepareCapturedMacLibrary() {
+  const root = fileURLToPath(new URL('../../', import.meta.url))
+  const { outputFiles } = await build({
+    entryPoints: [join(root, 'scripts', 'ci', 'prepare-posix-migration.ts')],
+    alias: { '@': join(root, 'src') },
+    define: { 'import.meta.env': '{}' },
+    plugins: [
+      {
+        name: 'migration-snapshot',
+        setup(builder) {
+          builder.onResolve({ filter: /profileHandoffSnapshot\.js\?raw$/ }, (args) => ({
+            path: resolve(args.resolveDir, args.path.slice(0, -4)),
+            namespace: 'snapshot-source',
+          }))
+          builder.onLoad({ filter: /.*/, namespace: 'snapshot-source' }, async (args) => ({
+            contents: await readFile(args.path, 'utf8'),
+            loader: 'text',
+          }))
+        },
+      },
+    ],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'node',
+  })
+  const module = Buffer.from(outputFiles[0].contents).toString('base64')
+  const { findPosixLegacySourceProfile, prepareHeldPosixLibrary } = await import(
+    `data:text/javascript;base64,${module}`
+  )
+  const sourceProfile = findPosixLegacySourceProfile(dirname(dirname(dirname(backupPath))))
+  return prepareHeldPosixLibrary(executable, sourceProfile, {
+    bytes: await readFile(captureReport, 'utf8'),
+    control: 3,
+    requireRunning() {
+      const fd = fstatSync(3)
+      assert(fd.isSocket() || fd.isFIFO())
+    },
+  })
+}
+
 const scratch = await realpath(RUNNER_TEMP)
 const profile = await mkdtemp(join(scratch, 'tavern-born-tauri-receiver-'))
 try {
@@ -210,15 +254,19 @@ try {
   )
   const revisionPattern = '[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'
   const originalDigest = hash(original)
-  const staged = await runReceiver(
-    original,
-    env,
-    'stage',
-    new RegExp(
-      `^TAVERN_BORN_POSIX_HANDOFF_STAGE_V1 ${id} ${originalDigest} ${revisionPattern}\\n$`,
-    ),
-  )
-  const revision = staged.split(' ').at(-1)
+  const prepared = captureReport ? await prepareCapturedMacLibrary() : null
+  let revision = prepared?.revision
+  if (!prepared) {
+    const staged = await runReceiver(
+      original,
+      env,
+      'stage',
+      new RegExp(
+        `^TAVERN_BORN_POSIX_HANDOFF_STAGE_V1 ${id} ${originalDigest} ${revisionPattern}\\n$`,
+      ),
+    )
+    revision = staged.split(' ').at(-1)
+  }
   assert(revision)
   await runReceiver(conflict, env, 'stage')
   const verification = Buffer.from(
@@ -228,12 +276,15 @@ try {
       expectedDigest: originalDigest,
     }),
   )
-  await runReceiver(
-    verification,
-    env,
-    'verify',
-    new RegExp(`^TAVERN_BORN_POSIX_HANDOFF_VERIFY_V1 ${id} ${hash(verification)} ${revision}\\n$`),
-  )
+  if (!prepared)
+    await runReceiver(
+      verification,
+      env,
+      'verify',
+      new RegExp(
+        `^TAVERN_BORN_POSIX_HANDOFF_VERIFY_V1 ${id} ${hash(verification)} ${revision}\\n$`,
+      ),
+    )
   let completedApp = executable
   if (process.platform === 'linux' && executable.endsWith('.AppImage')) {
     const image = await readFile(executable)
@@ -296,14 +347,18 @@ try {
     ),
     completedApp,
   )
-  await runReceiver(
-    verification,
-    env,
-    'promote',
-    new RegExp(`^TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1 ${id} ${hash(verification)} ${revision}\\n$`),
-    completedApp,
-    { revision },
-  )
+  if (prepared) await prepared.promote(completedApp)
+  else
+    await runReceiver(
+      verification,
+      env,
+      'promote',
+      new RegExp(
+        `^TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1 ${id} ${hash(verification)} ${revision}\\n$`,
+      ),
+      completedApp,
+      { revision },
+    )
   await runReceiver(original, env, 'receive', true, completedApp)
   console.log(
     'The packaged receiver staged the library, declined a conflicting transfer, verified a cold reopen, and opened the committed receipt.',

@@ -30,7 +30,7 @@ import { createCatalogService } from './catalogService'
 import {
   bindLegacySourceProfile,
   copyLegacyLocalStorage,
-  findLinuxLegacySourceProfile,
+  findPosixLegacySourceProfile,
   type LegacySourceProfile,
   recheckLegacySourceProfile,
 } from './legacySourceProfile'
@@ -945,7 +945,7 @@ async function startLinuxAppImageUpgrade(sha256: string) {
     app.setPath('userData', workspace)
     app.setPath('sessionData', workspace)
     await app.whenReady()
-    const profile = findLinuxLegacySourceProfile(app.getPath('appData'))
+    const profile = findPosixLegacySourceProfile(app.getPath('appData'))
     const { upgradePackagedLinuxAppImage } = await import('./profileHandoffPreview')
     recheckLegacySourceProfile(profile)
     await upgradePackagedLinuxAppImage(
