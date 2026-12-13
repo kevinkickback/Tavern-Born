@@ -292,8 +292,9 @@ export async function promoteDesktopLibraryHandoff(bytes: ArrayBuffer) {
 
 export async function probeStagedDesktopLibrary(bytes: ArrayBuffer) {
   const resume = '{"resume":true}'
-  const request = bytes.byteLength <= resume.length ? new TextDecoder().decode(bytes) : ''
-  if (request !== '{}' && request !== resume) {
+  const committed = '{"committed":true}'
+  const request = bytes.byteLength <= committed.length ? new TextDecoder().decode(bytes) : ''
+  if (request !== '{}' && request !== resume && request !== committed) {
     throw new Error('The destination probe request is invalid.')
   }
   const saved = await readExistingDesktopLibraryTransferState()
@@ -303,7 +304,10 @@ export async function probeStagedDesktopLibrary(bytes: ArrayBuffer) {
   if (revision === undefined && receipt === undefined && snapshot === undefined) return null
   if (
     !isRecord(receipt) ||
-    (receipt.staged !== true && !(request === resume && receipt.staged === undefined)) ||
+    !(
+      (request !== committed && receipt.staged === true) ||
+      (request !== '{}' && receipt.staged === undefined)
+    ) ||
     revision !== receipt.revision ||
     !snapshot
   ) {

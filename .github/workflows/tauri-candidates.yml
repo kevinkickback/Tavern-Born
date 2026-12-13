@@ -29,6 +29,7 @@ on:
       - scripts/ci/seed-released-electron-save.mjs
       - scripts/ci/smoke-appimage-upgrade.mjs
       - scripts/ci/smoke-macos-upgrade-entry.mjs
+      - scripts/ci/smoke-windows-portable-migration.mjs
       - scripts/package-windows-bridge.mjs
       - scripts/package-windows-snapshot-reader.mjs
       - src-tauri/**
@@ -111,8 +112,12 @@ jobs:
           if ($zip.Count -ne 1 -or $setup.Count -ne 1) { throw 'Expected one Setup and one no-install ZIP.' }
           $entries = @(tar.exe -tf $zip[0].FullName)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (Compare-Object @('LICENSE', 'Read me.txt', 'Tavern-Born.exe') ($entries | Sort-Object)) {
+          $rootEntries = @($entries | Where-Object { $_ -notlike 'migration-reader/*' } | Sort-Object)
+          if (Compare-Object @('LICENSE', 'migration-reader.json', 'Read me.txt', 'Tavern-Born.exe') $rootEntries) {
             throw 'The Windows no-install ZIP contains unexpected files.'
+          }
+          if ('migration-reader/tavern-born-snapshot-reader.exe' -cnotin $entries -or 'migration-reader/resources/app.asar' -cnotin $entries) {
+            throw 'The Windows no-install ZIP does not contain the migration reader.'
           }
           $sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
           $sevenZipPath = if ($sevenZip) { $sevenZip.Source } else { Join-Path $env:ProgramFiles '7-Zip/7z.exe' }
@@ -122,6 +127,13 @@ jobs:
             throw 'The Setup package does not contain the Tavern Born NSIS payload.'
           }
           Get-FileHash -LiteralPath $setup[0].FullName, $zip[0].FullName
+      - if: runner.os == 'Windows'
+        name: Back up and reopen an Electron save through the normal Windows ZIP launch
+        shell: pwsh
+        run: |
+          $zip = @(Get-ChildItem -Path '.tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip')
+          if ($zip.Count -ne 1) { throw 'Expected one no-install ZIP.' }
+          node scripts/ci/smoke-windows-portable-migration.mjs $zip[0].FullName
       - if: runner.os == 'Windows'
         name: Check the Windows desktop session for installed migration rehearsal
         shell: pwsh

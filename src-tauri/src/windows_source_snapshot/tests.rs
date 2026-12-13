@@ -270,8 +270,10 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
           };
           if (mode === 'corrupt') {
             const result = await read();
-            if (result.error !== 'AbortError' || result.upgrade !== 'total' || result.opened) {
-              throw Error('The reader did not reject an IndexedDB reinitialization: ' + JSON.stringify(result));
+            const repairAborted = result.error === 'AbortError' && result.upgrade === 'total';
+            const openRefused = result.error === 'UnknownError' && result.upgrade === undefined;
+            if (result.opened || (!repairAborted && !openRefused)) {
+              throw Error('The reader did not reject a damaged IndexedDB before opening it: ' + JSON.stringify(result));
             }
             fs.writeFileSync(join(__dirname, mode + '.ready'), 'refused');
             return app.quit();
@@ -414,6 +416,10 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
         assert_eq!(run_packaged(Some(&redirected), "indexeddb"), Some(2));
         fs::remove_dir(redirected).unwrap();
         assert!(!source.join("reader-backup.json").exists());
+        let empty = Workspace::create(root).unwrap();
+        assert_eq!(run_packaged(Some(&empty.path), "preferences-only"), Some(3));
+        assert!(!empty.path.join("reader-backup.json").exists());
+        empty.remove().unwrap();
 
         let mut snapshot = Snapshot::open(&profile).unwrap().unwrap();
         let packaged = Workspace::create(root).unwrap();

@@ -95,9 +95,13 @@ export function createBackup(snapshot: SourceSnapshot): SavedBackup {
 }
 
 export function requireSavedSource(snapshot: SourceSnapshot) {
-  if (!snapshot.libraryPresent && snapshot.playerState === null && snapshot.catalog === null) {
+  if (!hasSavedSource(snapshot)) {
     throw new Error('No saved character or player data was found in the legacy profile.')
   }
+}
+
+export function hasSavedSource(snapshot: SourceSnapshot) {
+  return snapshot.libraryPresent || snapshot.playerState !== null || snapshot.catalog !== null
 }
 
 export async function captureSource(

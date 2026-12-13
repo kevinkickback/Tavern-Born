@@ -2,7 +2,7 @@ import { lstatSync, realpathSync } from 'node:fs'
 import { lstat, open } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
-import { captureSource, createBackup, requireSavedSource } from './profileHandoffCapture'
+import { captureSource, createBackup, hasSavedSource } from './profileHandoffCapture'
 import { createHandoffSource } from './profileHandoffRenderer'
 
 const FLAG = '--read-windows-electron-snapshot-v1'
@@ -50,7 +50,6 @@ async function captureSnapshot({
   const { source, entry } = await createHandoffSource(join(app.getAppPath(), 'snapshot.html'))
   try {
     const snapshot = await captureSource(source.webContents, entry, indexedDb)
-    requireSavedSource(snapshot)
     if (preferences) {
       // Chromium can recreate a corrupt Local Storage database without a renderer error.
       const current = await lstat(preferencesPath, { bigint: true })
@@ -62,6 +61,7 @@ async function captureSnapshot({
         throw new Error('The reader replaced the copied preferences directory.')
       }
     }
+    if (!hasSavedSource(snapshot)) return false
     const bytes = JSON.stringify(createBackup(snapshot))
     // The supervising process reads this file only after a successful child exit.
     const output = await open(join(workspace, 'reader-backup.json'), 'wx')
@@ -71,6 +71,7 @@ async function captureSnapshot({
     } finally {
       await output.close()
     }
+    return true
   } finally {
     source.destroy()
   }
@@ -85,7 +86,7 @@ try {
     .whenReady()
     .then(() => captureSnapshot(prepared))
     .then(
-      () => app.exit(0),
+      (saved) => app.exit(saved ? 0 : 3),
       () => app.exit(1),
     )
 } catch {

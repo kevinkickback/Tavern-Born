@@ -59,6 +59,7 @@ use windows_sys::Win32::{
 mod installer_manifest;
 mod publication;
 mod reservation;
+pub(crate) use publication::rename as publish_without_replacing;
 
 const MANIFEST_FILE: &str = "bridge-manifest.json";
 const BRIDGE_DIR: &str = "electron-bridge";
@@ -373,11 +374,12 @@ fn prepare(request: Request, packaged_version: Option<&str>) -> Result<(), &'sta
     .map_err(|_| "Setup could not bind the migration preparation result.")?;
     let (_backup, expected) = expected_verification_receipt(&verification, &source)?;
     let confirmed = run_child(
-        &current,
-        &[SETUP_VERIFICATION_FLAG],
+        spawn_child(&current, &[SETUP_VERIFICATION_FLAG], true)
+            .map_err(|_| "Setup could not open the verification process.")?,
         &verification,
         Duration::from_secs(120),
-        &mut sender,
+        MAX_REQUEST,
+        || sender.require_running().map_err(|_| invalid()),
         None,
     )
     .map_err(|_| "Setup could not reopen and verify the staged library.")?;
@@ -520,11 +522,12 @@ fn install_replacement(
         .strip_prefix("TAVERN_BORN_HANDOFF_V2 ")
         .ok_or(refused)?;
     let committed = run_child(
-        &installed,
-        &[SETUP_PROMOTION_FLAG],
+        spawn_child(&installed, &[SETUP_PROMOTION_FLAG], true)
+            .map_err(|_| "Setup could not open the installed migration process.")?,
         verification,
         Duration::from_secs(120),
-        sender,
+        MAX_REQUEST,
+        || sender.require_running().map_err(|_| invalid()),
         Some(suffix),
     )
     .map_err(|_| "The installed application could not open the verified library.")?;
@@ -719,6 +722,39 @@ fn attest_artifact(directory: &Dir, name: &str, artifact: &Artifact) -> io::Resu
     Ok(file)
 }
 
+pub(crate) fn attest_portable_reader(directory: &Dir, digest: &str) -> io::Result<Vec<File>> {
+    payload_acl::require_private(directory)?;
+    let manifest = open_shared_file(directory, "migration-reader.json")?;
+    let mut bytes = Vec::new();
+    (&manifest).take(MAX_MANIFEST + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_MANIFEST || hex_digest(&Sha256::digest(&bytes)) != digest {
+        return Err(invalid());
+    }
+    let Manifest {
+        version,
+        mut files,
+        installer,
+    } = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    if version != 1
+        || installer.is_some()
+        || !files.contains_key("tavern-born-snapshot-reader.exe")
+        || !files.contains_key(BRIDGE_RENDERER)
+    {
+        return Err(invalid());
+    }
+    let reader = child_dir(directory, "migration-reader")?.ok_or_else(invalid)?;
+    let mut pinned = vec![manifest];
+    let mut budget = InspectionBudget {
+        entries: MAX_FILES,
+        bytes: MAX_TREE_BYTES,
+    };
+    attest_tree(&reader, "", 0, &mut files, &mut pinned, &mut budget)?;
+    if !files.is_empty() {
+        return Err(invalid());
+    }
+    Ok(pinned)
+}
+
 fn spawn_child(executable: &Path, args: &[&str], piped_stdin: bool) -> io::Result<Child> {
     let mut command = Command::new(executable);
     command
@@ -736,7 +772,7 @@ fn spawn_child(executable: &Path, args: &[&str], piped_stdin: bool) -> io::Resul
     command.spawn()
 }
 
-fn prepare_child_command(command: &mut Command) {
+pub(crate) fn prepare_child_command(command: &mut Command) {
     for (key, _) in std::env::vars_os() {
         let uppercase = key.to_string_lossy().to_ascii_uppercase();
         if matches!(uppercase.as_str(), "PATH" | "VITE_DEV_SERVER_URL")
@@ -850,7 +886,7 @@ impl HeldSource {
     }
 }
 
-fn wait_for_success(child: &mut Child, deadline: Instant) -> io::Result<()> {
+pub(crate) fn wait_for_success(child: &mut Child, deadline: Instant) -> io::Result<()> {
     wait_for_success_while(child, deadline, || Ok(()))
 }
 
@@ -873,16 +909,19 @@ fn wait_for_success_while(
     Err(io::ErrorKind::TimedOut.into())
 }
 
-fn run_child(
-    executable: &Path,
-    args: &[&str],
+pub(crate) fn run_child(
+    mut child: Child,
     input: &[u8],
     timeout: Duration,
-    sender: &mut HeldSource,
+    max_input: u32,
+    mut require_source: impl FnMut() -> io::Result<()>,
     promotion: Option<&str>,
 ) -> io::Result<Vec<u8>> {
-    let mut child = spawn_child(executable, args, true)?;
-    let stdout = child.stdout.take().ok_or_else(invalid)?;
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(invalid());
+    };
     let (send, recv) = sync_channel(1);
     let (ready_send, ready_receive) = sync_channel(1);
     let needs_grant = promotion.is_some();
@@ -904,7 +943,7 @@ fn run_child(
     let result = (|| {
         let mut stdin = child.stdin.take().ok_or_else(invalid)?;
         let length = u32::try_from(input.len()).map_err(|_| invalid())?;
-        if length > MAX_REQUEST {
+        if length > max_input {
             return Err(invalid());
         }
         let data = input.to_vec();
@@ -925,7 +964,7 @@ fn run_child(
                 .ok_or_else(invalid)?;
             let ready = read_child_output(&ready_receive, deadline)?;
             let (challenge, pid) = promotion_challenge(&ready, suffix).ok_or_else(invalid)?;
-            sender.require_running().map_err(|_| invalid())?;
+            require_source()?;
             let grant = format!("{PROMOTION_GRANT} {challenge}");
             stdin.write_all(&(grant.len() as u32).to_be_bytes())?;
             stdin.write_all(grant.as_bytes())?;
@@ -940,9 +979,7 @@ fn run_child(
                 Err(invalid())
             };
         }
-        wait_for_success_while(&mut child, deadline, || {
-            sender.require_running().map_err(|_| invalid())
-        })?;
+        wait_for_success_while(&mut child, deadline, require_source)?;
         input_finished
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
@@ -963,19 +1000,19 @@ fn promotion_challenge(stdout: &[u8], suffix: &str) -> Option<(uuid::Uuid, u32)>
     (uuid.to_string() == challenge).then_some((uuid, canonical_pid(pid)?))
 }
 
-fn receipt_pid(stdout: &[u8], expected: &str) -> Option<u32> {
+pub(crate) fn receipt_pid(stdout: &[u8], expected: &str) -> Option<u32> {
     let receipt = std::str::from_utf8(stdout).ok()?;
     let line = receipt.strip_suffix('\n')?;
     let token = line.strip_prefix(expected)?;
     canonical_pid(token)
 }
 
-fn canonical_pid(token: &str) -> Option<u32> {
+pub(crate) fn canonical_pid(token: &str) -> Option<u32> {
     let pid = token.parse::<u32>().ok()?;
     (pid != 0 && pid.to_string() == token).then_some(pid)
 }
 
-fn wait_for_browser_exit(pid: u32) -> io::Result<()> {
+pub(crate) fn wait_for_browser_exit(pid: u32) -> io::Result<()> {
     let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
     if process.is_null() {
         let error = io::Error::last_os_error();

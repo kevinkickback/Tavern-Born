@@ -417,6 +417,8 @@ test('resumes an exact committed transfer after a lost Setup acknowledgement', a
   const bytes = transfer([makeCharacterFixture({ name: 'Setup Resume' })])
   const staged = await stageDesktopLibraryHandoff(bytes)
   const receipt = await probeStagedDesktopLibrary(encodeText('{}'))
+  const committed = encodeText('{"committed":true}')
+  await expect(probeStagedDesktopLibrary(committed)).rejects.toThrow('untouched')
   const request = encodeText(
     JSON.stringify({
       revision: staged.revision,
@@ -428,6 +430,7 @@ test('resumes an exact committed transfer after a lost Setup acknowledgement', a
   const recovered = encodeText('{"resume":true}')
   await expect(probeStagedDesktopLibrary(encodeText('{}'))).rejects.toThrow('untouched')
   await expect(probeStagedDesktopLibrary(recovered)).resolves.toMatchObject(staged)
+  await expect(probeStagedDesktopLibrary(committed)).resolves.toMatchObject(staged)
   await expect(verifyDesktopLibraryHandoff(request)).rejects.toThrow('does not match')
   await expect(verifyDesktopLibraryHandoff(request, { allowCommitted: true })).resolves.toEqual(
     staged,

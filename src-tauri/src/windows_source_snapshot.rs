@@ -63,23 +63,14 @@ pub fn from_launch() -> Option<i32> {
 }
 
 fn snapshot_for_reader() -> io::Result<()> {
-    let roaming = default_roaming_app_data(&current_token()?)?;
-    let root = open_local_dir(&roaming)?;
-    let source = roaming.join(ELECTRON_PROFILE);
-    let Some(profile) = child_dir(&root, ELECTRON_PROFILE)? else {
+    let Some(mut source) = SourceLease::open_default()? else {
         return report(&SnapshotReport::Absent);
     };
-    let Some(mut snapshot) = Snapshot::open(&profile)? else {
-        return report(&SnapshotReport::Absent);
-    };
-    let workspace = Workspace::create(&local_app_data()?)?;
-    snapshot.copy_to(workspace.directory())?;
-    snapshot.recheck(&open_local_dir(&source)?)?;
-    require_same_directory(workspace.directory(), &open_local_dir(&workspace.path)?)?;
+    let workspace = source.copy()?;
     report(&SnapshotReport::Ready {
-        profile: &source,
+        profile: &source.path,
         session_data: &workspace.path,
-        indexed_db: snapshot.indexed_db,
+        indexed_db: source.indexed_db(),
     })?;
     // Keep the database handles and the scratch directory alive while the reader runs.
     let mut input = [0; RELEASE.len()];
@@ -87,8 +78,46 @@ fn snapshot_for_reader() -> io::Result<()> {
     if input != RELEASE {
         return Err(invalid());
     }
-    snapshot.recheck(&open_local_dir(&source)?)?;
+    source.recheck()?;
     workspace.remove()
+}
+
+pub(crate) struct SourceLease {
+    path: PathBuf,
+    snapshot: Snapshot,
+}
+
+impl SourceLease {
+    pub(crate) fn open_default() -> io::Result<Option<Self>> {
+        Self::open(&default_roaming_app_data(&current_token()?)?)
+    }
+
+    pub(crate) fn open(roaming: &Path) -> io::Result<Option<Self>> {
+        let root = open_local_dir(&roaming)?;
+        let Some(profile) = child_dir(&root, ELECTRON_PROFILE)? else {
+            return Ok(None);
+        };
+        Ok(Snapshot::open(&profile)?.map(|snapshot| Self {
+            path: roaming.join(ELECTRON_PROFILE),
+            snapshot,
+        }))
+    }
+
+    pub(crate) fn copy(&mut self) -> io::Result<Workspace> {
+        let workspace = Workspace::create(&local_app_data()?)?;
+        self.snapshot.copy_to(workspace.directory())?;
+        self.recheck()?;
+        workspace.recheck()?;
+        Ok(workspace)
+    }
+
+    pub(crate) fn indexed_db(&self) -> bool {
+        self.snapshot.indexed_db
+    }
+
+    pub(crate) fn recheck(&self) -> io::Result<()> {
+        self.snapshot.recheck(&open_local_dir(&self.path)?)
+    }
 }
 
 fn report(report: &SnapshotReport<'_>) -> io::Result<()> {
@@ -98,8 +127,8 @@ fn report(report: &SnapshotReport<'_>) -> io::Result<()> {
     out.flush()
 }
 
-struct Workspace {
-    path: PathBuf,
+pub(crate) struct Workspace {
+    pub(crate) path: PathBuf,
     directory: Option<Dir>,
 }
 
@@ -119,11 +148,17 @@ impl Workspace {
         Ok(workspace)
     }
 
-    fn directory(&self) -> &Dir {
+    pub(crate) fn directory(&self) -> &Dir {
         self.directory.as_ref().expect("snapshot workspace is open")
     }
 
-    fn remove(mut self) -> io::Result<()> {
+    pub(crate) fn recheck(&self) -> io::Result<()> {
+        let current = open_local_dir(&self.path)?;
+        require_user_workspace(&current)?;
+        require_same_directory(self.directory(), &current)
+    }
+
+    pub(crate) fn remove(mut self) -> io::Result<()> {
         self.directory
             .take()
             .ok_or_else(invalid)?
@@ -245,7 +280,7 @@ fn find_dir(root: &Dir, parts: &[&str]) -> io::Result<Option<Dir>> {
     Ok(Some(current))
 }
 
-fn require_same_directory(before: &Dir, after: &Dir) -> io::Result<()> {
+pub(crate) fn require_same_directory(before: &Dir, after: &Dir) -> io::Result<()> {
     let before = before.dir_metadata()?;
     let after = after.dir_metadata()?;
     if (before.dev(), before.ino()) != (after.dev(), after.ino()) {
@@ -286,7 +321,7 @@ fn database_file(name: &OsStr) -> bool {
         })
 }
 
-fn open_input(dir: &Dir, name: impl AsRef<Path>, share_mode: u32) -> io::Result<File> {
+pub(crate) fn open_input(dir: &Dir, name: impl AsRef<Path>, share_mode: u32) -> io::Result<File> {
     let file = dir.open_with(
         name,
         OpenOptions::new()

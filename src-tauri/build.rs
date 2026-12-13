@@ -5,6 +5,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../scripts/embed-tauri-srd.mjs");
     println!("cargo:rerun-if-changed=../scripts/check-bundle-budget.mjs");
     println!("cargo:rerun-if-changed=../src/lib/5etools/bundledManifest.ts");
+    println!("cargo:rerun-if-env-changed=TAVERN_BORN_PORTABLE_READER_DIGEST");
 
     let output = env::var_os("OUT_DIR").expect("Cargo did not provide an output directory");
     let embedded = Command::new("node")

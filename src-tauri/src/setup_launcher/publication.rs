@@ -562,7 +562,7 @@ fn save_copy(
     identity.require(backup, name)
 }
 
-fn rename(source: &Path, destination: &Path) -> io::Result<()> {
+pub(crate) fn rename(source: &Path, destination: &Path) -> io::Result<()> {
     if unsafe {
         MoveFileExW(
             wide(source).as_ptr(),

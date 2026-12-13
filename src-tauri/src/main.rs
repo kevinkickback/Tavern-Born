@@ -28,6 +28,8 @@ mod windows_destination;
 #[cfg(windows)]
 mod windows_paths;
 #[cfg(windows)]
+mod windows_portable_migration;
+#[cfg(windows)]
 mod windows_source_snapshot;
 
 use app_updates::{
@@ -85,6 +87,14 @@ fn main() {
         return;
     }
     #[cfg(windows)]
+    let portable_source_empty = match windows_portable_migration::on_launch(context.config()) {
+        Ok(empty) => empty,
+        Err(error) => {
+            eprintln!("Tavern Born paused the portable save transfer: {error}");
+            false
+        }
+    };
+    #[cfg(windows)]
     let handoff = match setup_preparation::from_launch(
         &context.config().identifier,
         &context.package_info().version.to_string(),
@@ -132,7 +142,11 @@ fn main() {
             install_app_update,
             open_app_releases
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            #[cfg(windows)]
+            if portable_source_empty {
+                app.manage(windows_portable_migration::EmptyLegacyProfile);
+            }
             #[cfg(windows)]
             let cutover_profile = profile_handoff::reserve_default_profile(app.handle())?;
             #[cfg(unix)]

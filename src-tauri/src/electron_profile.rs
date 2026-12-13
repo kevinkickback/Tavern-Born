@@ -28,6 +28,13 @@ pub async fn inspect_electron_profile(app: AppHandle) -> ElectronProfile {
     if tauri::is_dev() {
         return ElectronProfile::Absent;
     }
+    #[cfg(windows)]
+    if app
+        .try_state::<crate::windows_portable_migration::EmptyLegacyProfile>()
+        .is_some()
+    {
+        return ElectronProfile::Absent;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         // Electron uses the per-user config root, including XDG_CONFIG_HOME on Linux.
         #[cfg(target_os = "linux")]

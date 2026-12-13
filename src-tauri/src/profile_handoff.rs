@@ -135,6 +135,12 @@ impl ProfileHandoff {
                 "--verify-electron-profile" => Some(HandoffMode::Verify),
                 #[cfg(unix)]
                 "--promote-electron-profile" => Some(HandoffMode::Promote),
+                #[cfg(windows)]
+                crate::windows_portable_migration::PROMOTION_FLAG
+                    if crate::windows_portable_migration::enabled() =>
+                {
+                    Some(HandoffMode::Promote)
+                }
                 #[cfg(target_os = "macos")]
                 crate::macos_bundle_cutover::PUBLISH_FLAG => Some(HandoffMode::Promote),
                 #[cfg(target_os = "linux")]
