@@ -55,7 +55,7 @@ pub struct ProfileHandoff {
     handoff: Mutex<Handoff>,
     #[cfg(target_os = "linux")]
     appimage_sha256: Option<String>,
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     source_control: Option<std::os::fd::OwnedFd>,
     #[cfg(windows)]
     browser_pid: std::sync::atomic::AtomicU32,
@@ -131,13 +131,13 @@ impl ProfileHandoff {
             });
         let requested = request.next();
         let mode = requested.unwrap_or(HandoffMode::Open);
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         let source_control = if std::env::args_os()
             .skip(1)
-            .any(|arg| arg == crate::linux_appimage_cutover::RETAIN_SOURCE_FLAG)
+            .any(|arg| arg == crate::posix_source::RETAIN_SOURCE_FLAG)
         {
             let control = if mode.terminal() {
-                crate::linux_appimage_cutover::retain_source_control()
+                crate::posix_source::retain_source_control()
             } else {
                 Err("Retaining the Electron source requires a terminal transfer mode.")
             };
@@ -176,7 +176,7 @@ impl ProfileHandoff {
             }
         }
         Self {
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             source_control,
             ..Self::new(mode, handoff)
         }
@@ -188,7 +188,7 @@ impl ProfileHandoff {
             handoff: Mutex::new(handoff),
             #[cfg(target_os = "linux")]
             appimage_sha256: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             source_control: None,
             #[cfg(windows)]
             browser_pid: std::sync::atomic::AtomicU32::new(0),
@@ -356,9 +356,9 @@ pub async fn read_profile_handoff(
     if window.label() != "main" {
         return Err("The character transfer is restricted to the main window.");
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     if let Some(control) = &state.source_control {
-        crate::linux_appimage_cutover::require_held_source(control)?;
+        crate::posix_source::require_held_source(control)?;
     }
     #[cfg(windows)]
     {
@@ -457,9 +457,9 @@ pub fn finish_profile_handoff(
     if window.label() != "main" {
         return Err("The character transfer is restricted to the main window.");
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     if let Some(control) = &state.source_control {
-        crate::linux_appimage_cutover::require_held_source(control)?;
+        crate::posix_source::require_held_source(control)?;
     }
     let mut handoff = state
         .handoff

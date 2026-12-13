@@ -11,6 +11,8 @@ mod linux_appimage_cutover;
 mod local_catalog;
 #[cfg(unix)]
 mod posix_destination;
+#[cfg(unix)]
+mod posix_source;
 mod profile_handoff;
 #[cfg(windows)]
 mod setup_launcher;

@@ -16,7 +16,7 @@ import {
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const [argument, backupPath, ...extra] = process.argv.slice(2)
+const [argument, backupPath, source, ...extra] = process.argv.slice(2)
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert(
   GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted',
@@ -24,6 +24,7 @@ assert(
 )
 assert(process.platform === 'darwin' || process.platform === 'linux')
 assert(argument && !extra.length && RUNNER_TEMP && isAbsolute(RUNNER_TEMP))
+assert(source === undefined || (source === '--held-source' && backupPath))
 const executable = resolve(argument)
 await access(executable, constants.X_OK)
 
@@ -46,15 +47,17 @@ function runReceiver(bytes, env, mode, receipt, application = executable) {
   header.writeUInt32BE(bytes.length)
   const digest = createHash('sha256').update(bytes).digest('hex')
   const isOpen = mode === 'receive'
+  const retainSource = source === '--held-source' && !isOpen
   const openReceipt = `TAVERN_BORN_HANDOFF_V1 ${id} ${digest}\n`
   return new Promise((resolve, reject) => {
+    const flag = mode === 'publish' ? '--publish-electron-appimage' : `--${mode}-electron-profile`
     const child = spawn(
       application,
-      [mode === 'publish' ? '--publish-electron-appimage' : `--${mode}-electron-profile`],
+      retainSource ? [flag, '--retain-electron-source-fd'] : [flag],
       {
         env,
         detached: true,
-        stdio: ['pipe', 'pipe', 'inherit'],
+        stdio: retainSource ? ['pipe', 'pipe', 'inherit', 3] : ['pipe', 'pipe', 'inherit'],
       },
     )
     let output = ''

@@ -104,9 +104,11 @@ async function checkCapture(expected) {
     await checkRefusal()
     if (deployedReceiver) {
       const rehearsal = fileURLToPath(new URL('./smoke-tauri-receiver.mjs', import.meta.url))
-      const receiver = spawn(process.execPath, [rehearsal, deployedReceiver, backupPath], {
-        stdio: 'inherit',
-      })
+      const receiver = spawn(
+        process.execPath,
+        [rehearsal, deployedReceiver, backupPath, '--held-source'],
+        { stdio: ['inherit', 'inherit', 'inherit', child.stdin] },
+      )
       assert.deepEqual(await once(receiver, 'close'), [0, null])
     }
     assert.equal(child.exitCode, null)
