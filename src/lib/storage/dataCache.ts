@@ -149,14 +149,17 @@ function createSourceSnapshot(
   }
 }
 
-export function computeGameDataFingerprint(data: GameData): string {
+export function computeGameDataFingerprint(
+  data: GameData,
+  compareFields: (a: string, b: string) => number = (a, b) => a.localeCompare(b),
+): string {
   // Exclude runtime-only lookups from fingerprint. Sort top-level keys before
   // serializing to guard against insertion-order differences across parser versions.
   const { lookups: _lookups, ...fingerprintData } = data as GameData & {
     lookups?: unknown
   }
   const sorted = Object.fromEntries(
-    Object.entries(fingerprintData).sort(([a], [b]) => a.localeCompare(b)),
+    Object.entries(fingerprintData).sort(([a], [b]) => compareFields(a, b)),
   )
   return bytesToHex(sha256(utf8ToBytes(JSON.stringify(sorted))))
 }

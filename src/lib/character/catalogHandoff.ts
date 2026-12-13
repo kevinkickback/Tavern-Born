@@ -168,6 +168,28 @@ export type CatalogAdmissionStep =
   | 'stage-catalog-fingerprint'
   | 'stage-catalog-lookups'
 
+function compareAscii(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function matchesReleasedCatalogOrder(data: GameData, expected: string): boolean {
+  const fields = Object.keys(data)
+  if (
+    fields.some((field) => !/^[A-Za-z][A-Za-z0-9]*$/.test(field)) ||
+    new Set(fields.map((field) => field.toLowerCase())).size !== fields.length
+  ) {
+    return false
+  }
+  // Released Electron builds sort field names using their default collation.
+  // For these ASCII fields, the observed English and POSIX orders have
+  // deterministic equivalents even when the destination's Intl differs.
+  return (
+    computeGameDataFingerprint(data, compareAscii) === expected ||
+    computeGameDataFingerprint(data, (a, b) => compareAscii(a.toLowerCase(), b.toLowerCase())) ===
+      expected
+  )
+}
+
 function checkCatalogIdentity(
   values: z.infer<typeof persistedCatalog>,
   reportStep?: (step: CatalogAdmissionStep) => void,
@@ -212,7 +234,11 @@ function checkCatalogIdentity(
     throw new Error('The saved catalog source could not be verified.')
   }
   reportStep?.('stage-catalog-fingerprint')
-  if (computeGameDataFingerprint(data) !== entry.contentFingerprint) {
+  const fingerprint = computeGameDataFingerprint(data)
+  if (
+    fingerprint !== entry.contentFingerprint &&
+    !matchesReleasedCatalogOrder(data, entry.contentFingerprint)
+  ) {
     throw new Error('The saved catalog content fingerprint could not be verified.')
   }
   reportStep?.('stage-catalog-lookups')
@@ -221,6 +247,9 @@ function checkCatalogIdentity(
   } catch {
     throw new Error('The saved catalog could not be searched or opened.')
   }
+  // Startup and refresh compare both values using the destination engine.
+  entry.contentFingerprint = fingerprint
+  configured.lastContentFingerprint = fingerprint
 }
 
 export async function readCatalogHandoff(

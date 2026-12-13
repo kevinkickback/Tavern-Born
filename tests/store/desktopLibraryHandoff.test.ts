@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { clear, del, getMany, set } from 'idb-keyval'
 import { beforeEach, expect, test, vi } from 'vitest'
@@ -85,9 +86,13 @@ function profileTransfer(playerState: object, characters = [makeCharacterFixture
   )
 }
 
-function coldRequest(bytes: ArrayBuffer, revision: string) {
+function coldRequest(bytes: ArrayBuffer, revision: string, expectedDigest?: string) {
   return encodeText(
-    JSON.stringify({ revision, payload: JSON.parse(new TextDecoder().decode(bytes)) }),
+    JSON.stringify({
+      revision,
+      payload: JSON.parse(new TextDecoder().decode(bytes)),
+      expectedDigest,
+    }),
   )
 }
 
@@ -214,6 +219,47 @@ test('cold-verifies a coherent offline cache and never restages across an indepe
     undefined,
     'C:\\Catalog',
   ])
+})
+
+test('reopens a compatible released catalog hashed under another default collation', async () => {
+  const tuple = await releasedCatalogTuple()
+  const expected = structuredClone(tuple)
+  const keys = Object.keys(tuple[GAME_DATA_CACHE_KEY].data)
+  const digest = (ordered: string[]) =>
+    createHash('sha256')
+      .update(
+        JSON.stringify(
+          Object.fromEntries(ordered.map((key) => [key, tuple[GAME_DATA_CACHE_KEY].data[key]])),
+        ),
+      )
+      .digest('hex')
+  const ascii = digest([...keys].sort())
+  const english = digest([...keys].sort((a, b) => a.localeCompare(b, 'en-US')))
+  expect(ascii).not.toBe(english)
+  const local = expected[GAME_DATA_CACHE_KEY].contentFingerprint
+  const released = local === english ? ascii : english
+  tuple[GAME_DATA_CACHE_KEY].contentFingerprint = released
+  tuple[GAME_DATA_SETTINGS_KEY].state.lastContentFingerprint = released
+
+  const wrongSource = structuredClone(tuple)
+  wrongSource[GAME_DATA_CACHE_KEY].sourceSnapshot.path = 'https://example.test/other-source'
+  await expect(stageDesktopLibraryHandoff(catalogTransfer(wrongSource))).rejects.toThrow(/source/i)
+
+  const bytes = catalogTransfer(tuple)
+  const { revision } = await stageDesktopLibraryHandoff(bytes)
+  const verification = coldRequest(
+    bytes,
+    revision,
+    createHash('sha256').update(new Uint8Array(bytes)).digest('hex'),
+  )
+  await expect(verifyDesktopLibraryHandoff(verification)).resolves.toMatchObject({ revision })
+  await expect(promoteDesktopLibraryHandoff(verification)).resolves.toMatchObject({ revision })
+  await expect(
+    verifyDesktopLibraryHandoff(verification, { requireDigest: true, allowCommitted: true }),
+  ).resolves.toMatchObject({ revision })
+  expect(await getMany([...LEGACY_CATALOG_STORAGE_KEYS])).toEqual(
+    LEGACY_CATALOG_STORAGE_KEYS.map((key) => expected[key]),
+  )
 })
 
 test('preserves an existing catalog and refuses a mismatched source or generation before writing', async () => {
