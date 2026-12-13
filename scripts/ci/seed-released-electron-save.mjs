@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import { chromium, expect } from '@playwright/test'
 
 export async function seedReleasedElectronSave(
@@ -12,7 +13,13 @@ export async function seedReleasedElectronSave(
   fixture,
   env,
   prior,
-  { portableWindows = false, reopenOnly = false, offline = false, fixtureName } = {},
+  {
+    portableWindows = false,
+    reopenOnly = false,
+    offline = false,
+    fixtureName,
+    macQuit = false,
+  } = {},
 ) {
   const readDevToolsReport = () =>
     readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch((error) => {
@@ -176,8 +183,34 @@ export async function seedReleasedElectronSave(
     if (portableWindows && !reopenOnly) {
       await page.evaluate(() => localStorage.setItem('tb.theme.accent', 'rose'))
     }
-    const devtools = await browser.newBrowserCDPSession()
-    void devtools.send('Browser.close').catch(() => undefined)
+    if (macQuit) {
+      // The shared Mac fixture can close its browser window while the
+      // application still runs. Quit the same application through AppKit.
+      assert.equal(process.platform, 'darwin')
+      await page.evaluate(() => window.electronAPI.setUnsavedChanges(false))
+      await promisify(execFile)(
+        '/usr/bin/swift',
+        [
+          '-e',
+          `import AppKit
+           import Darwin
+           let args = Array(CommandLine.arguments.suffix(2))
+           guard args.count == 2,
+                 let pid = Int32(args[0]),
+                 let app = NSRunningApplication(processIdentifier: pid),
+                 app.executableURL?.resolvingSymlinksInPath().path == args[1],
+                 app.terminate()
+           else { exit(1) }`,
+          '--',
+          String(boot.pid),
+          executable,
+        ],
+        { timeout: 45_000 },
+      )
+    } else {
+      const devtools = await browser.newBrowserCDPSession()
+      void devtools.send('Browser.close').catch(() => undefined)
+    }
     assert.deepEqual(await closed, [0, null])
     return { fixture: saved.characters[0], revision: saved.revision }
   } finally {

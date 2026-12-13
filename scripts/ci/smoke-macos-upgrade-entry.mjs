@@ -107,7 +107,7 @@ async function seed(bundle, schemaVersion) {
       { ...original, schemaVersion },
       process.env,
       undefined,
-      { offline: true },
+      { offline: true, macQuit: bundle === shared },
     )
   ).fixture
 }
