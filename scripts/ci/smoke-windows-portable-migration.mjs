@@ -22,6 +22,7 @@ import { seedReleasedElectronSave } from './seed-released-electron-save.mjs'
 
 const run = promisify(execFile)
 const backupFolder = 'Tavern Born Electron Backups'
+const pausedTransfer = 'Tavern Born paused the Windows save transfer'
 
 const releases = [
   {
@@ -57,7 +58,7 @@ async function checkLaunch(executable, destination, name) {
   try {
     const deadline = Date.now() + 120_000
     while (Date.now() < deadline && child.exitCode === null && child.signalCode === null) {
-      if (diagnostics.includes('Tavern Born paused the portable save transfer')) {
+      if (diagnostics.includes(pausedTransfer)) {
         throw new Error(diagnostics)
       }
       if (
@@ -127,15 +128,18 @@ async function checkLaunch(executable, destination, name) {
   }
 }
 
-async function probe(executable) {
-  const child = spawn(executable, ['--probe-electron-profile'], {
+async function probe(executable, installed = false) {
+  const args = installed
+    ? ['--windows-profile-migration-worker', '--probe-electron-profile']
+    : ['--probe-electron-profile']
+  const child = spawn(executable, args, {
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'inherit'],
   })
   const closed = once(child, 'close')
   void closed.catch(() => {})
   child.stdin.on('error', () => {})
-  const frame = Buffer.from('{"committed":true}')
+  const frame = Buffer.from(installed ? '{"installed":true}' : '{"committed":true}')
   const header = Buffer.alloc(4)
   header.writeUInt32BE(frame.length)
   child.stdin.end(Buffer.concat([header, frame]))
@@ -145,21 +149,23 @@ async function probe(executable) {
     for await (const chunk of child.stdout) parts.push(chunk)
     assert.deepEqual(await closed, [0, null])
     const digest = createHash('sha256').update(frame).digest('hex')
+    const result = installed ? '(transferred)' : '([a-f0-9-]{36}) ([a-f0-9]{64}) ([a-f0-9-]{36})'
     const receipt = new RegExp(
-      `^TAVERN_BORN_HANDOFF_PROBE_V1 ${digest} ([a-f0-9-]{36}) ([a-f0-9]{64}) ([a-f0-9-]{36}) ([1-9][0-9]*)\\n$`,
+      `^TAVERN_BORN_HANDOFF_PROBE_V1 ${digest} ${result} ([1-9][0-9]*)\\n$`,
     ).exec(Buffer.concat(parts).toString())
     assert(receipt, 'The native receiver did not reopen the committed transfer')
+    const browser = receipt.at(-1)
     await run(
       'powershell.exe',
       [
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        `$wait = [Diagnostics.Stopwatch]::StartNew(); while ((Get-Process -Id ${receipt[4]} -ErrorAction SilentlyContinue).ProcessName -eq 'msedgewebview2') { if ($wait.Elapsed.TotalSeconds -ge 15) { throw 'The WebView2 process did not exit.' }; Start-Sleep -Milliseconds 100 }`,
+        `$wait = [Diagnostics.Stopwatch]::StartNew(); while ((Get-Process -Id ${browser} -ErrorAction SilentlyContinue).ProcessName -eq 'msedgewebview2') { if ($wait.Elapsed.TotalSeconds -ge 15) { throw 'The WebView2 process did not exit.' }; Start-Sleep -Milliseconds 100 }`,
       ],
       { windowsHide: true, timeout: 20_000 },
     )
-    return receipt.slice(1, 4)
+    return receipt.slice(1, -1)
   } finally {
     clearTimeout(timeout)
   }
@@ -210,6 +216,17 @@ async function smokePortableMigration(
   assert.deepEqual(first.slice(0, 2), [backup.payload.id, digest])
   await checkLaunch(executable, destination, expected.fixture.name)
   assert.deepEqual(await probe(executable), first)
+  if (release === releases[0]) {
+    // A library already migrated by the installer can lack the ZIP's completion marker.
+    const marker = join(destination, '.electron-portable-migrated-v1')
+    const heldMarker = join(destination, 'held-completion-for-installed-probe')
+    await rename(marker, heldMarker)
+    try {
+      assert.deepEqual(await probe(executable, true), ['transferred'])
+    } finally {
+      await rename(heldMarker, marker)
+    }
+  }
   assert.deepEqual(
     (await readdir(backups)).filter((file) => file.startsWith('library-backup-')),
     saved,
@@ -280,11 +297,11 @@ async function rejectRecreatedPreferences(executable, preservedProfile, profiles
   try {
     const deadline = Date.now() + 65_000
     while (Date.now() < deadline && child.exitCode === null && child.signalCode === null) {
-      if (diagnostics.includes('Tavern Born paused the portable save transfer')) break
+      if (diagnostics.includes(pausedTransfer)) break
       await delay(200)
     }
     assert.match(diagnostics, /WebView2 reset the copied Electron preferences store/)
-    assert.match(diagnostics, /Tavern Born paused the portable save transfer/)
+    assert(diagnostics.includes(pausedTransfer), diagnostics)
     assert.deepEqual(
       (await readdir(backups)).filter((name) => name.startsWith('library-backup-')),
       [],
