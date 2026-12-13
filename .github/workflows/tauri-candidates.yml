@@ -241,6 +241,12 @@ jobs:
             printf '%s\n' 'Expected a disposable runner without Tavern Born installed.' >&2
             exit 1
           fi
+          # The hosted Jammy image opens /opt for its tool cache. Restore the
+          # normal package parent modes without touching the tools inside it.
+          test "$(realpath -e /opt)" = /opt
+          sudo -n chown root:root -- /opt
+          sudo -n chmod 0755 -- /opt
+          test "$(stat -c '%u:%a' /opt)" = 0:755
           shopt -s nullglob
           debs=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/tavern-born_*_amd64.deb)
           test "${#debs[@]}" -eq 1
