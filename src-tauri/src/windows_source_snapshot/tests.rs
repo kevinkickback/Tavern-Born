@@ -191,7 +191,10 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
         fn wait_for(&mut self, ready: &Path) {
             let deadline = Instant::now() + Duration::from_secs(30);
             while !ready.is_file() {
-                assert!(self.0.try_wait().unwrap().is_none());
+                if let Some(status) = self.0.try_wait().unwrap() {
+                    assert!(status.success() && ready.is_file());
+                    break;
+                }
                 assert!(
                     Instant::now() < deadline,
                     "Chromium did not open the fixture"
@@ -200,8 +203,12 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
             }
         }
 
-        fn close(mut self) {
+        fn close(self) {
             fs::write(&self.1, b"quit").unwrap();
+            self.wait_for_exit();
+        }
+
+        fn wait_for_exit(mut self) {
             let deadline = Instant::now() + Duration::from_secs(15);
             loop {
                 if let Some(status) = self.0.try_wait().unwrap() {
@@ -222,6 +229,18 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
         "<!doctype html><title>Storage fixture</title>",
     )
     .unwrap();
+    let limits = serde_json::json!({
+        "READ_INDEXED_DB": true,
+        "MAX_PACKAGED_LIBRARY_BYTES": 1024 * 1024,
+        "MAX_PACKAGED_PROFILE_BYTES": 1024 * 1024,
+        "PLAYER_STATE_KEYS": [],
+        "LOCAL_STORAGE_HANDOFF_KEYS": ["tb.theme.accent"],
+        "PENDING_LOCAL_PREFERENCES_KEY": "desktop-migration-local-preferences-v1",
+        "LEGACY_CATALOG_STORAGE_KEYS": [],
+    });
+    let script = include_str!("../../../electron/profileHandoffSnapshot.js")
+        .replace("{} /* snapshot limits */", &limits.to_string());
+    fs::write(root.join("production-reader.js"), script).unwrap();
     fs::write(root.join("main.cjs"), r#"
         const { app, BrowserWindow } = require('electron');
         const fs = require('node:fs');
@@ -230,6 +249,33 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
         app.whenReady().then(async () => {
           const window = new BrowserWindow({show: false});
           await window.loadFile(join(__dirname, 'fixture.html'));
+          const read = () => {
+            const script = fs.readFileSync(join(__dirname, 'production-reader.js'), 'utf8');
+            const expression = script.replace(/^(\s*\/\/[^\n]*\n\s*);/, '$1');
+            return window.webContents.executeJavaScriptInIsolatedWorld(1001, [{ code: `(() => {
+              let upgrade;
+              let opened = false;
+              const originalOpen = indexedDB.open.bind(indexedDB);
+              indexedDB.open = (...args) => {
+                const request = originalOpen(...args);
+                request.addEventListener('upgradeneeded', event => { upgrade = event.dataLoss; });
+                request.addEventListener('success', () => { opened = true; });
+                return request;
+              };
+              return (${expression}).then(
+                payload => ({ payload, upgrade, opened }),
+                error => ({ error: error.name, upgrade, opened }),
+              );
+            })()` }]);
+          };
+          if (mode === 'corrupt') {
+            const result = await read();
+            if (result.error !== 'AbortError' || result.upgrade !== 'total' || result.opened) {
+              throw Error('The reader did not reject an IndexedDB reinitialization: ' + JSON.stringify(result));
+            }
+            fs.writeFileSync(join(__dirname, mode + '.ready'), 'refused');
+            return app.quit();
+          }
           const result = await window.webContents.executeJavaScript(`(async (mode) => {
             const open = indexedDB.open('keyval-store');
             open.onupgradeneeded = () => open.result.createObjectStore('keyval');
@@ -239,9 +285,11 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
             });
             if (mode === 'write') {
               const tx = db.transaction('keyval', 'readwrite');
-              tx.objectStore('keyval').put({ name: 'Snapshot Hero', portrait: new Blob([new Uint8Array(262144).fill(31)]) }, 'character');
+              const store = tx.objectStore('keyval');
+              store.put({ name: 'Snapshot Hero', portrait: new Blob([new Uint8Array(262144).fill(31)]) }, 'character');
+              store.put({ version: 0, state: { characters: [{ name: 'Snapshot Hero' }] } }, 'character-storage');
               await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = reject; });
-              localStorage.setItem('accent', 'rose');
+              localStorage.setItem('tb.theme.accent', 'rose');
             }
             const tx = db.transaction('keyval');
             const request = tx.objectStore('keyval').get('character');
@@ -251,9 +299,16 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
             });
             const portrait = new Uint8Array(await value.portrait.arrayBuffer());
             db.close();
-            return [value.name, localStorage.getItem('accent'), portrait.length, portrait[0], portrait.at(-1)];
+            return [value.name, localStorage.getItem('tb.theme.accent'), portrait.length, portrait[0], portrait.at(-1)];
           })(${JSON.stringify(mode)})`);
           if (JSON.stringify(result) !== '["Snapshot Hero","rose",262144,31,31]') throw Error(JSON.stringify(result));
+          if (mode === 'read') {
+            const result = await read();
+            const preferences = result.payload && JSON.parse(result.payload.playerState)['desktop-migration-local-preferences-v1'];
+            if (!result.opened || result.upgrade || JSON.parse(result.payload.records).characters[0].name !== 'Snapshot Hero' || preferences['tb.theme.accent'] !== 'rose') {
+              throw Error('The production reader did not reopen the saved character and preference');
+            }
+          }
           fs.writeFileSync(join(__dirname, mode + '.ready'), 'ready');
           const poll = setInterval(() => {
             if (fs.existsSync(join(__dirname, mode + '.quit'))) {
@@ -287,6 +342,11 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
     }
     writer.close();
 
+    let leveldb = PathBuf::from_iter(INDEXED_DB);
+    let current = fs::read_to_string(source.join(&leveldb).join("CURRENT")).unwrap();
+    let manifest = leveldb.join(current.strip_suffix('\n').unwrap());
+    let original = fs::read(source.join(&manifest)).unwrap();
+
     let mut snapshot = Snapshot::open(&profile).unwrap().unwrap();
     assert!(snapshot.storage.iter().any(|(path, _)| *path == BLOBS));
     let target = Workspace::create(root).unwrap();
@@ -295,4 +355,17 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
     reader.wait_for(&root.join("read.ready"));
     reader.close();
     snapshot.recheck(&profile).unwrap();
+    target.remove().unwrap();
+    drop(snapshot);
+
+    let mut snapshot = Snapshot::open(&profile).unwrap().unwrap();
+    let damaged = Workspace::create(root).unwrap();
+    snapshot.copy_to(damaged.directory()).unwrap();
+    fs::write(damaged.path.join(&manifest), b"garbled Chromium manifest").unwrap();
+    let mut reader = start(&damaged.path, "corrupt");
+    reader.wait_for(&root.join("corrupt.ready"));
+    reader.wait_for_exit();
+    snapshot.recheck(&profile).unwrap();
+    damaged.remove().unwrap();
+    assert_eq!(fs::read(source.join(manifest)).unwrap(), original);
 }
