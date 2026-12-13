@@ -2,6 +2,7 @@ import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, createReadStream } from 'node:fs'
 import {
+  access,
   copyFile,
   type FileHandle,
   link,
@@ -867,41 +868,48 @@ const macBundleIntent = z.strictObject({
   verificationSha256: stagedLibraryReceipt.shape.digest,
 })
 
-/** Retry a recorded, still-unpublished macOS exchange with the same source save. */
-export async function resumeHeldMacPublication(
+/** Identify whether the recorded exchange reached the original install path. */
+export async function inspectMacBundlePublication(
   receiver: string,
-  source: LegacySourceProfile,
-  held: HeldPosixSource,
   bundles: MacBundleIdentity,
   nativeExecutableSha256: string,
 ) {
+  const uid = process.getuid?.()
   const staged = dirname(dirname(dirname(receiver)))
   const directory = dirname(staged)
   const directoryId = basename(directory).replace(/^\.tavern-born-upgrade-/, '')
   if (
     process.platform !== 'darwin' ||
+    uid === undefined ||
+    uid === 0 ||
     basename(directory) !== `.tavern-born-upgrade-${directoryId}` ||
     !z.uuid().safeParse(directoryId).success ||
     staged !== join(directory, 'Tavern-Born.app') ||
     receiver !== join(staged, 'Contents/MacOS/Tavern-Born') ||
-    (await realpath(receiver)) !== receiver ||
-    (requireOwnedLegacyDirectory(directory, source.uid).mode & 0o077) !== 0
+    (await realpath(directory)) !== directory ||
+    (requireOwnedLegacyDirectory(directory, uid).mode & 0o077) !== 0
   ) {
     throw new Error('The macOS update staging location is invalid.')
   }
-  const [before, candidate, saved] = await Promise.all([
-    lstat(join(dirname(directory), 'Tavern-Born.app'), { bigint: true }),
+  const original = join(dirname(directory), 'Tavern-Born.app')
+  const [atOriginal, atStaging, saved] = await Promise.all([
+    lstat(original, { bigint: true }),
     lstat(staged, { bigint: true }),
     readBackup(join(directory, 'bundle-swap.json'), 512),
   ])
   if (
-    !before.isDirectory() ||
-    !candidate.isDirectory() ||
-    before.dev !== candidate.dev ||
-    before.ino.toString() !== bundles.electronInode ||
-    candidate.ino.toString() !== bundles.nativeInode ||
+    !atOriginal.isDirectory() ||
+    !atStaging.isDirectory() ||
+    atOriginal.dev !== atStaging.dev ||
+    atOriginal.ino === atStaging.ino ||
     !saved
   ) {
+    throw new Error('The macOS update bundles no longer match the recorded exchange.')
+  }
+  const inPlace = atOriginal.ino.toString()
+  const archived = atStaging.ino.toString()
+  const published = inPlace === bundles.nativeInode && archived === bundles.electronInode
+  if (!published && (inPlace !== bundles.electronInode || archived !== bundles.nativeInode)) {
     throw new Error('The macOS update bundles no longer match the recorded exchange.')
   }
   const intent = macBundleIntent.parse(JSON.parse(saved.toString('utf8')))
@@ -912,25 +920,108 @@ export async function resumeHeldMacPublication(
   ) {
     throw new Error('The macOS update does not match the recorded exchange.')
   }
-  if (!(await lstat(receiver)).isFile()) {
-    throw new Error('The staged macOS executable is missing.')
+  const native = published ? original : staged
+  const executable = join(native, 'Contents/MacOS/Tavern-Born')
+  if (!(await lstat(executable)).isFile() || (await realpath(executable)) !== executable) {
+    throw new Error('The verified macOS executable is missing.')
   }
-  await verifyExecutable(receiver, nativeExecutableSha256)
-  await promisify(execFile)('/usr/bin/codesign', ['--verify', '--deep', '--strict', staged], {
+  await verifyExecutable(executable, nativeExecutableSha256)
+  const run = promisify(execFile)
+  await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', native], {
     timeout: RECEIPT_TIMEOUT_MS,
   })
+  if (published) {
+    const previousExecutable = join(staged, 'Contents/MacOS/Tavern-Born')
+    const previousInfo = join(staged, 'Contents/Info.plist')
+    for (const file of [previousExecutable, previousInfo]) {
+      const metadata = await lstat(file)
+      if (
+        !metadata.isFile() ||
+        (file === previousInfo && metadata.size > 64 * 1024) ||
+        (await realpath(file)) !== file
+      ) {
+        throw new Error('The archived Electron bundle is incomplete.')
+      }
+    }
+    await access(previousExecutable, constants.X_OK)
+    const info = await run(
+      '/usr/bin/plutil',
+      ['-extract', 'CFBundleIdentifier', 'xml1', '-o', '-', previousInfo],
+      { timeout: RECEIPT_TIMEOUT_MS },
+    )
+    const identifier =
+      /<plist version="1\.0">\s*<string>com\.tavernborn\.app<\/string>\s*<\/plist>\s*$/
+    if (!identifier.test(info.stdout)) {
+      throw new Error('The archived Electron bundle identifier has changed.')
+    }
+    const renderer = join(staged, 'Contents/Resources/app.asar')
+    if ((await realpath(renderer)) !== renderer) {
+      throw new Error('The archived Electron renderer is no longer in the rollback bundle.')
+    }
+    const backup = await open(
+      renderer,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    )
+    try {
+      const metadata = await backup.stat()
+      if (!metadata.isFile() || metadata.size > 512 * 1024 * 1024) {
+        throw new Error('The archived Electron renderer is invalid.')
+      }
+      const hash = createHash('sha256')
+      for await (const chunk of backup.createReadStream({ autoClose: false, end: metadata.size }))
+        hash.update(chunk)
+      if (hash.digest('hex') !== bundles.electronRendererSha256) {
+        throw new Error('The archived Electron renderer has changed.')
+      }
+    } finally {
+      await backup.close()
+    }
+  }
+  const [currentOriginal, currentStaging] = await Promise.all([
+    lstat(original, { bigint: true }),
+    lstat(staged, { bigint: true }),
+  ])
+  if (
+    !currentOriginal.isDirectory() ||
+    !currentStaging.isDirectory() ||
+    currentOriginal.dev !== atOriginal.dev ||
+    currentStaging.dev !== atStaging.dev ||
+    currentOriginal.ino !== atOriginal.ino ||
+    currentStaging.ino !== atStaging.ino
+  ) {
+    throw new Error('The macOS app bundle locations changed during verification.')
+  }
+  return {
+    published,
+    executable,
+    installedExecutable: join(original, 'Contents/MacOS/Tavern-Born'),
+    verificationSha256: intent.verificationSha256,
+  }
+}
+
+/** Retry a recorded, still-unpublished macOS exchange with the same source save. */
+export async function resumeHeldMacPublication(
+  receiver: string,
+  source: LegacySourceProfile,
+  held: HeldPosixSource,
+  bundles: MacBundleIdentity,
+  nativeExecutableSha256: string,
+) {
+  const state = await inspectMacBundlePublication(receiver, bundles, nativeExecutableSha256)
+  if (state.published) return state.executable
   const backup = await readHeldPosixBackup(source, held)
   const previous = await probeHeldPosixLibrary(receiver, held, true)
   if (
     !previous ||
     previous.id !== backup.id ||
     previous.digest !== backup.digest ||
-    transferHash(backup.verification(previous.revision)) !== intent.verificationSha256
+    transferHash(backup.verification(previous.revision)) !== state.verificationSha256
   ) {
     throw new Error('The Electron or Tauri library changed after the interrupted update.')
   }
   await verifyHeldPosixLibrary(receiver, backup, previous.revision, held)
   await promoteHeldPosixLibrary(receiver, backup, previous.revision, held, bundles)
+  return state.installedExecutable
 }
 
 /** Run only in the one-time upgrade package, with the Electron profile lock held. */

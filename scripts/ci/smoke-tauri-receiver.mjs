@@ -11,6 +11,7 @@ import {
   mkdtemp,
   readFile,
   realpath,
+  rename,
   rm,
   unlink,
   writeFile,
@@ -240,8 +241,12 @@ async function prepareCapturedMacLibrary() {
     platform: 'node',
   })
   const module = Buffer.from(outputFiles[0].contents).toString('base64')
-  const { findPosixLegacySourceProfile, prepareHeldPosixLibrary, resumeHeldMacPublication } =
-    await import(`data:text/javascript;base64,${module}`)
+  const {
+    findPosixLegacySourceProfile,
+    prepareHeldPosixLibrary,
+    resumeHeldMacPublication,
+    inspectMacBundlePublication,
+  } = await import(`data:text/javascript;base64,${module}`)
   const sourceProfile = findPosixLegacySourceProfile(dirname(dirname(dirname(backupPath))))
   const held = {
     bytes: await readFile(captureReport, 'utf8'),
@@ -252,10 +257,21 @@ async function prepareCapturedMacLibrary() {
     },
   }
   const prepared = await prepareHeldPosixLibrary(executable, sourceProfile, held)
+  const unavailable = new Proxy(
+    {},
+    {
+      get() {
+        throw new Error('A published update must not reopen the Electron source.')
+      },
+    },
+  )
   return {
     ...prepared,
+    inspectMacBundle: inspectMacBundlePublication,
     resumeMacBundle: (receiver, bundles, nativeExecutableSha256) =>
       resumeHeldMacPublication(receiver, sourceProfile, held, bundles, nativeExecutableSha256),
+    reopenPublishedMacBundle: (receiver, bundles, nativeExecutableSha256) =>
+      resumeHeldMacPublication(receiver, unavailable, unavailable, bundles, nativeExecutableSha256),
   }
 }
 
@@ -354,7 +370,42 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
     prepared.resumeMacBundle(stagedReceiver, bundles, '0'.repeat(64)),
     /copied Tauri executable did not match/,
   )
-  await prepared.resumeMacBundle(stagedReceiver, bundles, nativeExecutable)
+  const installedReceiver = await prepared.resumeMacBundle(
+    stagedReceiver,
+    bundles,
+    nativeExecutable,
+  )
+  assert.equal(installedReceiver, join(original, binary))
+  const published = await prepared.inspectMacBundle(stagedReceiver, bundles, nativeExecutable)
+  assert.equal(published.published, true)
+  assert.equal(published.executable, installedReceiver)
+  assert.equal(
+    await prepared.reopenPublishedMacBundle(stagedReceiver, bundles, nativeExecutable),
+    installedReceiver,
+  )
+  const keptExecutable = join(staging, 'temporarily-detached-electron')
+  await rename(stagedReceiver, keptExecutable)
+  try {
+    await assert.rejects(prepared.inspectMacBundle(stagedReceiver, bundles, nativeExecutable), {
+      code: 'ENOENT',
+    })
+  } finally {
+    await rename(keptExecutable, stagedReceiver)
+  }
+  const archivedInfo = join(replacement, 'Contents/Info.plist')
+  const savedInfo = await readFile(archivedInfo)
+  try {
+    await writeFile(
+      archivedInfo,
+      '<plist version="1.0"><dict><key>CFBundleIdentifier</key><array><string>com.tavernborn.app</string></array></dict></plist>',
+    )
+    await assert.rejects(
+      prepared.inspectMacBundle(stagedReceiver, bundles, nativeExecutable),
+      /archived Electron bundle identifier has changed/,
+    )
+  } finally {
+    await writeFile(archivedInfo, savedInfo)
+  }
   assert.equal(await inode(intent), intentInode)
   assert.deepEqual(await readFile(intent), intentBytes)
   assert.equal(await inode(original), nativeInode)
@@ -367,7 +418,7 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
   console.log(
     'The installed macOS bundle was exchanged in place, and the full Electron bundle is retained.',
   )
-  return join(original, binary)
+  return installedReceiver
 }
 
 async function exerciseTransfer(env, scratch) {
