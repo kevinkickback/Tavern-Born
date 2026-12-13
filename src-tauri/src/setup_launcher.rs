@@ -722,39 +722,6 @@ fn attest_artifact(directory: &Dir, name: &str, artifact: &Artifact) -> io::Resu
     Ok(file)
 }
 
-pub(crate) fn attest_portable_reader(directory: &Dir, digest: &str) -> io::Result<Vec<File>> {
-    payload_acl::require_private(directory)?;
-    let manifest = open_shared_file(directory, "migration-reader.json")?;
-    let mut bytes = Vec::new();
-    (&manifest).take(MAX_MANIFEST + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_MANIFEST || hex_digest(&Sha256::digest(&bytes)) != digest {
-        return Err(invalid());
-    }
-    let Manifest {
-        version,
-        mut files,
-        installer,
-    } = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    if version != 1
-        || installer.is_some()
-        || !files.contains_key("tavern-born-snapshot-reader.exe")
-        || !files.contains_key(BRIDGE_RENDERER)
-    {
-        return Err(invalid());
-    }
-    let reader = child_dir(directory, "migration-reader")?.ok_or_else(invalid)?;
-    let mut pinned = vec![manifest];
-    let mut budget = InspectionBudget {
-        entries: MAX_FILES,
-        bytes: MAX_TREE_BYTES,
-    };
-    attest_tree(&reader, "", 0, &mut files, &mut pinned, &mut budget)?;
-    if !files.is_empty() {
-        return Err(invalid());
-    }
-    Ok(pinned)
-}
-
 fn spawn_child(executable: &Path, args: &[&str], piped_stdin: bool) -> io::Result<Child> {
     let mut command = Command::new(executable);
     command

@@ -1,8 +1,10 @@
+mod snapshot_reader;
+
 use crate::{
     electron_profile::ELECTRON_PROFILE,
     setup_launcher::{
-        attest_portable_reader, canonical_pid, prepare_child_command, publish_without_replacing,
-        receipt_pid, run_child, wait_for_browser_exit, wait_for_success,
+        canonical_pid, prepare_child_command, publish_without_replacing, receipt_pid, run_child,
+        wait_for_browser_exit, wait_for_success,
     },
     setup_preparation::hex_digest,
     windows_acl::{create_user_workspace, require_private, require_user_workspace},
@@ -10,7 +12,7 @@ use crate::{
         child_dir, current_token, default_roaming_app_data, local_app_data, metadata,
         open_local_dir,
     },
-    windows_source_snapshot::{open_input, require_same_directory, SourceLease},
+    windows_source_snapshot::{open_input, require_same_directory, SourceLease, WEBVIEW2_PROFILE},
     APP_IDENTIFIER,
 };
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
@@ -43,7 +45,6 @@ use windows_sys::Win32::{
     },
 };
 
-const READER_DIGEST: Option<&str> = option_env!("TAVERN_BORN_PORTABLE_READER_DIGEST");
 const BACKUPS: &str = "Tavern Born Electron Backups";
 const COMPLETED: &str = ".electron-portable-migrated-v1";
 const COMPLETED_BYTES: &[u8] = b"completed\n";
@@ -69,7 +70,13 @@ fn invalid() -> io::Error {
 }
 
 pub(crate) fn enabled() -> bool {
-    READER_DIGEST.is_some() && bundle_type().is_none() && !tauri::is_dev()
+    option_env!("TAVERN_BORN_PORTABLE_MIGRATION") == Some("1")
+        && bundle_type().is_none()
+        && !tauri::is_dev()
+}
+
+pub(crate) fn reader_from_launch(identifier: &str) -> Option<i32> {
+    snapshot_reader::from_launch(identifier == APP_IDENTIFIER && enabled())
 }
 
 pub(crate) fn on_launch(config: &tauri::Config) -> io::Result<bool> {
@@ -319,29 +326,22 @@ fn probe(executable: &Path) -> io::Result<Option<(Uuid, String, Uuid)>> {
 }
 
 fn capture(executable: &Path, source: &mut SourceLease) -> io::Result<Option<Vec<u8>>> {
-    let root = executable.parent().ok_or_else(invalid)?;
-    let directory = open_local_dir(root)?;
-    let _pinned = attest_portable_reader(&directory, READER_DIGEST.ok_or_else(invalid)?)?;
-    let reader = root
-        .join("migration-reader")
-        .join("tavern-born-snapshot-reader.exe");
-    let workspace = source.copy()?;
-    let mut command = Command::new(&reader);
+    let workspace = source.copy_to_profile(WEBVIEW2_PROFILE)?;
+    let mut command = Command::new(executable);
     prepare_child_command(&mut command);
     command
-        .current_dir(reader.parent().ok_or_else(invalid)?)
-        .args(["--read-windows-electron-snapshot-v1"])
+        .current_dir(executable.parent().ok_or_else(invalid)?)
+        .arg(snapshot_reader::FLAG)
         .arg(&workspace.path)
+        .env(snapshot_reader::USER_DATA_FOLDER, &workspace.path)
         .arg(if source.indexed_db() {
             "indexeddb"
         } else {
             "preferences-only"
         })
-        .env("LOCALAPPDATA", dunce::canonicalize(local_app_data()?)?)
-        .env("ELECTRON_NO_ATTACH_CONSOLE", "true")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(Stdio::inherit());
     let (job, mut child) = spawn_contained(command)?;
     let status = wait_for_success(&mut child, Instant::now() + Duration::from_secs(45));
     let empty = status.is_err() && child.try_wait()?.and_then(|status| status.code()) == Some(3);
@@ -349,13 +349,13 @@ fn capture(executable: &Path, source: &mut SourceLease) -> io::Result<Option<Vec
     workspace.recheck()?;
     source.recheck()?;
     let backup = if empty {
-        if metadata(workspace.directory(), "reader-backup.json")?.is_some() {
+        if metadata(workspace.directory(), snapshot_reader::OUTPUT)?.is_some() {
             return Err(invalid());
         }
         None
     } else {
         status?;
-        Some(read_backup(workspace.directory(), "reader-backup.json")?.1)
+        Some(read_backup(workspace.directory(), snapshot_reader::OUTPUT)?.1)
     };
     workspace.remove()?;
     Ok(backup)

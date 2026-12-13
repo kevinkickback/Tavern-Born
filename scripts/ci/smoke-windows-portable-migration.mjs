@@ -3,7 +3,18 @@ import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { createReadStream } from 'node:fs'
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, stat } from 'node:fs/promises'
+import {
+  cp,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
@@ -218,14 +229,76 @@ async function smokePortableMigration(
   )
 }
 
-async function archiveProfiles(profiles, work, version) {
+async function archiveProfiles(profiles, work, version, allowMissing = false) {
   const archive = join(work, `profiles-from-${version}`)
   await mkdir(archive)
   for (const [name, path] of Object.entries(profiles)) {
-    const info = await lstat(path)
+    const info = await lstat(path).catch((error) => {
+      if (allowMissing && error.code === 'ENOENT') return null
+      throw error
+    })
+    if (!info) continue
     assert(info.isDirectory() && !info.isSymbolicLink())
     assert.equal((await realpath(path)).toLowerCase(), path.toLowerCase())
-    await rename(path, join(archive, name))
+    const deadline = Date.now() + 15_000
+    while (true) {
+      try {
+        await rename(path, join(archive, name))
+        break
+      } catch (error) {
+        if (!['EBUSY', 'EPERM'].includes(error.code) || Date.now() >= deadline) throw error
+        await delay(200)
+      }
+    }
+  }
+  return archive
+}
+
+async function rejectRecreatedPreferences(executable, preservedProfile, profiles, work) {
+  const { source, destination, backups } = profiles
+  for (const path of [source, destination, backups]) {
+    await assert.rejects(lstat(path), { code: 'ENOENT' })
+  }
+  await cp(preservedProfile, source, { recursive: true, errorOnExist: true, force: false })
+  const leveldb = join(source, 'Local Storage', 'leveldb')
+  const manifest = (await readFile(join(leveldb, 'CURRENT'), 'utf8')).trim()
+  assert.match(manifest, /^MANIFEST-[0-9]+$/)
+  const evidence = Buffer.from('damaged test preferences manifest')
+  await writeFile(join(leveldb, manifest), evidence)
+
+  const child = spawn(executable, [], {
+    cwd: dirname(executable),
+    stdio: ['ignore', 'ignore', 'pipe'],
+  })
+  const closed = once(child, 'close')
+  void closed.catch(() => {})
+  let diagnostics = ''
+  child.stderr.on('data', (bytes) => {
+    diagnostics = (diagnostics + bytes).slice(-4096)
+  })
+  try {
+    const deadline = Date.now() + 65_000
+    while (Date.now() < deadline && child.exitCode === null && child.signalCode === null) {
+      if (diagnostics.includes('Tavern Born paused the portable save transfer')) break
+      await delay(200)
+    }
+    assert.match(diagnostics, /WebView2 reset the copied Electron preferences store/)
+    assert.match(diagnostics, /Tavern Born paused the portable save transfer/)
+    assert.deepEqual(
+      (await readdir(backups)).filter((name) => name.startsWith('library-backup-')),
+      [],
+    )
+    await assert.rejects(stat(join(destination, '.electron-portable-migrated-v1')), {
+      code: 'ENOENT',
+    })
+    assert.deepEqual(await readFile(join(leveldb, manifest)), evidence)
+    console.log(
+      'The Windows ZIP refused a partially readable Electron save after the copied preferences store was reset.',
+    )
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill()
+    await closed.catch(() => {})
+    await archiveProfiles(profiles, work, 'damaged-preferences', true)
   }
 }
 
@@ -253,6 +326,8 @@ const profiles = {
   destination: join(local, 'com.tavernborn.app'),
   backups: join(local, backupFolder),
 }
+const executable = join(extracted, 'Tavern-Born.exe')
+let recentSource
 for (const release of releases) {
   const name = `Tavern-Born-${release.version}-portable.exe`
   const portable = join(work, name)
@@ -277,7 +352,10 @@ for (const release of releases) {
   )
   assert.equal(await checksum(portable), release.sha256)
   console.log(`Starting released Windows Portable v${release.version} with a fresh profile.`)
-  await smokePortableMigration(join(extracted, 'Tavern-Born.exe'), portable, release, profiles)
+  await smokePortableMigration(executable, portable, release, profiles)
   assert.equal(await checksum(portable), release.sha256)
-  await archiveProfiles(profiles, work, release.version)
+  const archived = await archiveProfiles(profiles, work, release.version)
+  if (release === releases[0]) recentSource = join(archived, 'source')
 }
+assert(recentSource, 'The published preferences fixture was not preserved.')
+await rejectRecreatedPreferences(executable, recentSource, profiles, work)

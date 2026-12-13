@@ -76,6 +76,12 @@ fn main() {
 
     let context = tauri::generate_context!();
     #[cfg(windows)]
+    if let Some(status) =
+        windows_portable_migration::reader_from_launch(&context.config().identifier)
+    {
+        std::process::exit(status);
+    }
+    #[cfg(windows)]
     if let Some(result) = setup_launcher::from_launch(
         &context.config().identifier,
         &context.package_info().version.to_string(),

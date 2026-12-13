@@ -1,4 +1,4 @@
-// Executed as static code in an isolated world at the compiled renderer's file URL.
+// Executed as static code at the isolated legacy storage file URL.
 ;(async ({
   READ_INDEXED_DB,
   MAX_PACKAGED_LIBRARY_BYTES,

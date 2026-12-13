@@ -1,19 +1,39 @@
-use std::{env, process::Command};
+use std::{env, fs, path::Path, process::Command};
 
 fn main() {
     println!("cargo:rerun-if-changed=../resources/srd");
     println!("cargo:rerun-if-changed=../scripts/embed-tauri-srd.mjs");
     println!("cargo:rerun-if-changed=../scripts/check-bundle-budget.mjs");
     println!("cargo:rerun-if-changed=../src/lib/5etools/bundledManifest.ts");
-    println!("cargo:rerun-if-env-changed=TAVERN_BORN_PORTABLE_READER_DIGEST");
+    println!("cargo:rerun-if-env-changed=TAVERN_BORN_PORTABLE_MIGRATION");
 
     let output = env::var_os("OUT_DIR").expect("Cargo did not provide an output directory");
     let embedded = Command::new("node")
         .arg("../scripts/embed-tauri-srd.mjs")
-        .arg(output)
+        .arg(&output)
         .status()
         .expect("Node is required to prepare the Included SRD during the Tauri build");
     assert!(embedded.success(), "Could not prepare Tauri's Included SRD");
+
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        if env::var("TAVERN_BORN_PORTABLE_MIGRATION").as_deref() == Ok("1") {
+            println!("cargo:rerun-if-changed=../scripts/embed-windows-snapshot-reader.mjs");
+            println!("cargo:rerun-if-changed=../electron/profileHandoffSnapshot.js");
+            println!("cargo:rerun-if-changed=../package-lock.json");
+            let reader = Command::new("node")
+                .arg("../scripts/embed-windows-snapshot-reader.mjs")
+                .arg(&output)
+                .status()
+                .expect("Node is required to compile the Windows migration reader");
+            assert!(
+                reader.success(),
+                "Could not prepare the Windows migration reader"
+            );
+        } else {
+            fs::write(Path::new(&output).join("windows-snapshot-reader.html"), b"")
+                .expect("Could not prepare the non-portable Windows reader asset");
+        }
+    }
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[

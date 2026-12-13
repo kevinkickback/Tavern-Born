@@ -16,7 +16,7 @@ export async function seedReleasedElectronSave(
 ) {
   const readDevToolsReport = () =>
     readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch((error) => {
-      if (error.code !== 'ENOENT') throw error
+      if (error.code !== 'ENOENT' && !(portableWindows && error.code === 'EBUSY')) throw error
       return ''
     })
   const previousEndpoint = await readDevToolsReport()

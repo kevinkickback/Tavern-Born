@@ -20,7 +20,9 @@ const FLAG: &str = "--snapshot-windows-electron-profile";
 const RELEASE: &[u8] = b"TAVERN_BORN_RELEASE_SOURCE_V1\n";
 const INDEXED_DB: &[&str] = &["IndexedDB", FILE_ORIGIN];
 const BLOBS: &[&str] = &["IndexedDB", BLOB_ORIGIN];
-const LOCAL_STORAGE: &[&str] = &["Local Storage", "leveldb"];
+pub(crate) const LOCAL_STORAGE: &[&str] = &["Local Storage", "leveldb"];
+pub(crate) const WEBVIEW2_PROFILE: &[&str] = &["EBWebView", "Default"];
+pub(crate) const WORKSPACE_PREFIX: &str = "tavern-born-electron-snapshot-";
 const MAX_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_ENTRIES: usize = 4096;
 const MAX_DEPTH: usize = 8;
@@ -104,8 +106,17 @@ impl SourceLease {
     }
 
     pub(crate) fn copy(&mut self) -> io::Result<Workspace> {
+        self.copy_to_profile(&[])
+    }
+
+    pub(crate) fn copy_to_profile(&mut self, profile: &[&str]) -> io::Result<Workspace> {
         let workspace = Workspace::create(&local_app_data()?)?;
-        self.snapshot.copy_to(workspace.directory())?;
+        if !profile.is_empty() {
+            let relative: PathBuf = profile.iter().collect();
+            workspace.directory().create_dir_all(relative)?;
+        }
+        let target = find_dir(workspace.directory(), profile)?.ok_or_else(invalid)?;
+        self.snapshot.copy_to(&target)?;
         self.recheck()?;
         workspace.recheck()?;
         Ok(workspace)
@@ -136,7 +147,7 @@ impl Workspace {
     fn create(local: &Path) -> io::Result<Self> {
         let root = open_local_dir(local)?;
         require_private(&root)?;
-        let name = format!("tavern-born-electron-snapshot-{}", Uuid::new_v4());
+        let name = format!("{WORKSPACE_PREFIX}{}", Uuid::new_v4());
         let path = local.join(&name);
         create_user_workspace(&path)?;
         let directory = child_dir(&root, &name)?.ok_or_else(invalid)?;
@@ -269,7 +280,7 @@ impl Snapshot {
     }
 }
 
-fn find_dir(root: &Dir, parts: &[&str]) -> io::Result<Option<Dir>> {
+pub(crate) fn find_dir(root: &Dir, parts: &[&str]) -> io::Result<Option<Dir>> {
     let mut current = root.try_clone()?;
     for part in parts {
         let Some(child) = child_dir(&current, part)? else {

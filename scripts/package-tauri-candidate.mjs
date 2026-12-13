@@ -1,7 +1,5 @@
 import { spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { cp, mkdir, mkdtemp, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -25,28 +23,6 @@ function run(file, args, env = process.env) {
 }
 
 const runTauri = (...args) => run(process.execPath, [tauri, ...args])
-
-async function portableReaderManifest(directory) {
-  const files = Object.create(null)
-  async function addTree(path, prefix) {
-    const entries = await readdir(path, { withFileTypes: true })
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      const file = join(path, entry.name)
-      const name = `${prefix}${entry.name}`
-      if (entry.isDirectory()) {
-        await addTree(file, `${name}/`)
-      } else if (entry.isFile()) {
-        const hash = createHash('sha256')
-        for await (const chunk of createReadStream(file)) hash.update(chunk)
-        files[name] = { bytes: (await stat(file)).size, sha256: hash.digest('hex') }
-      } else {
-        throw new Error('The portable migration reader contains a nonregular entry.')
-      }
-    }
-  }
-  await addTree(directory, '')
-  return JSON.stringify({ version: 1, files })
-}
 
 const [flavor, ...extraArgs] = process.argv.slice(2)
 const windowsFlavor = ['--zip', '--current-user-setup'].includes(flavor)
@@ -103,16 +79,13 @@ if (process.platform === 'darwin') {
   )
 } else {
   const target = join(scratch, 'tauri-windows-zip-target')
-  const { buildWindowsSnapshotReader } = await import('./package-windows-snapshot-reader.mjs')
-  const reader = await buildWindowsSnapshotReader()
-  const manifest = await portableReaderManifest(reader)
   await run(
     process.execPath,
     [tauri, ...build, '--config', windowsConfig, '--no-bundle', '--', '--locked'],
     {
       ...process.env,
       CARGO_TARGET_DIR: target,
-      TAVERN_BORN_PORTABLE_READER_DIGEST: createHash('sha256').update(manifest).digest('hex'),
+      TAVERN_BORN_PORTABLE_MIGRATION: '1',
     },
   )
   await mkdir(scratch, { recursive: true })
@@ -120,16 +93,10 @@ if (process.platform === 'darwin') {
   const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
   const archive = join(output, `Tavern-Born-${version}-windows-x64.zip`)
   const instructions = join(output, 'Read me.txt')
-  await cp(reader, join(output, 'migration-reader'), {
-    recursive: true,
-    errorOnExist: true,
-    force: false,
-  })
-  await writeFile(join(output, 'migration-reader.json'), manifest, { flag: 'wx' })
   await writeFile(
     instructions,
     'Extract the ZIP and open Tavern-Born.exe. Tavern Born requires the Microsoft Edge WebView2 Runtime.\r\n' +
-      'Keep the migration-reader folder and migration-reader.json beside the app for automatic backup and transfer of Electron saves.\r\n' +
+      'On first launch, Tavern Born automatically backs up and transfers supported Electron saves.\r\n' +
       'This build stores saves in your Windows user profile, so replacing the extracted files keeps your saves.\r\n' +
       'This package is a migration candidate for testing.\r\n',
   )
@@ -147,8 +114,6 @@ if (process.platform === 'darwin') {
       '-C',
       output,
       'Read me.txt',
-      'migration-reader.json',
-      'migration-reader',
     ])
   } catch (error) {
     await unlink(archive).catch(() => undefined)

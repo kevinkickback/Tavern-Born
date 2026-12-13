@@ -14,13 +14,14 @@ on:
       - electron/macosUpgradeInstaller.ts
       - electron/posixHandoffReceiver.ts
       - electron/profileHandoffCapture.ts
+      - electron/profileHandoffSnapshot.js
       - electron/profileHandoffPreview.ts
       - electron/profileHandoffRenderer.ts
-      - electron/profileHandoffSnapshot.js
       - electron/windowsSnapshotReader.ts
       - package.json
       - package-lock.json
       - scripts/embed-tauri-srd.mjs
+      - scripts/embed-windows-snapshot-reader.mjs
       - scripts/package-tauri-candidate.mjs
       - scripts/run-tauri.mjs
       - scripts/ci/prepare-posix-migration.ts
@@ -35,6 +36,7 @@ on:
       - src-tauri/**
       - src/tauri-main.ts
       - src/lib/storage/desktopLibraryHandoff.ts
+      - src/lib/storage/legacyDesktopSnapshot.ts
       - src/hooks/useTauriAppUpdates.ts
 
 permissions:
@@ -112,12 +114,8 @@ jobs:
           if ($zip.Count -ne 1 -or $setup.Count -ne 1) { throw 'Expected one Setup and one no-install ZIP.' }
           $entries = @(tar.exe -tf $zip[0].FullName)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $rootEntries = @($entries | Where-Object { $_ -notlike 'migration-reader/*' } | Sort-Object)
-          if (Compare-Object @('LICENSE', 'migration-reader.json', 'Read me.txt', 'Tavern-Born.exe') $rootEntries) {
+          if (Compare-Object @('LICENSE', 'Read me.txt', 'Tavern-Born.exe') @($entries | Sort-Object)) {
             throw 'The Windows no-install ZIP contains unexpected files.'
-          }
-          if ('migration-reader/tavern-born-snapshot-reader.exe' -cnotin $entries -or 'migration-reader/resources/app.asar' -cnotin $entries) {
-            throw 'The Windows no-install ZIP does not contain the migration reader.'
           }
           $sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
           $sevenZipPath = if ($sevenZip) { $sevenZip.Source } else { Join-Path $env:ProgramFiles '7-Zip/7z.exe' }
