@@ -20,6 +20,7 @@ import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron } from '@playwright/test'
+import { runPosixHandoffReceiver } from '../../electron/posixHandoffReceiver.ts'
 import { seedReleasedElectronSave } from './seed-released-electron-save.mjs'
 
 const [argument, deployedReceiver, publishedSource, linuxFixture, ...extra] = process.argv.slice(2)
@@ -40,7 +41,13 @@ const run = await mkdtemp(join(scratch, 'tavern-born-source-bridge-'))
 const stagedReceiptPath = join(run, 'verified-initial-tauri-stage.json')
 const config = macConfig ?? installedFixture ?? run
 const profile = join(config, 'tavern-born')
-const env = mac ? process.env : { ...process.env, XDG_CONFIG_HOME: config }
+const env = mac
+  ? process.env
+  : {
+      ...process.env,
+      XDG_CONFIG_HOME: config,
+      ...(installedFixture && { XDG_DATA_HOME: run }),
+    }
 let fixture = JSON.parse(
   await readFile(new URL('../../tests/fixtures/equipment-e2e.tbc', import.meta.url), 'utf8'),
 )
@@ -110,7 +117,7 @@ async function checkCapture(expected, phase) {
   if (expected) assert.deepEqual(captured, expected)
   else {
     await checkRefusal()
-    if (deployedReceiver) {
+    if (deployedReceiver && !installedFixture) {
       const rehearsal = fileURLToPath(new URL('./smoke-tauri-receiver.mjs', import.meta.url))
       const captureReport = join(run, `released-electron-capture-${phase ?? 'current'}.json`)
       const coordinator =
@@ -244,6 +251,110 @@ async function checkCorruptIndexedDb() {
   }
 }
 
+async function exerciseInstalledDebianTransfer(expected) {
+  assert.equal(deployedReceiver, '/usr/bin/tavern-born')
+  const { payload } = JSON.parse(
+    await readFile(join(profile, 'tauri-migration', expected.backup.file)),
+  )
+  const previousDataHome = process.env.XDG_DATA_HOME
+
+  async function withHeldSource(runReceiver) {
+    const { child, report, close } = startCapture()
+    try {
+      assert.deepEqual(
+        await Promise.race([
+          report,
+          close.then(() => {
+            throw new Error('The Debian source bridge exited before the transfer.')
+          }),
+        ]),
+        expected,
+      )
+      return await runReceiver((mode, bytes) =>
+        runPosixHandoffReceiver(deployedReceiver, mode, bytes, child.stdin),
+      )
+    } finally {
+      child.stdin.end('TAVERN_BORN_RELEASE_SOURCE_V1\n')
+      assert.deepEqual(await close, [0, null])
+    }
+  }
+
+  async function stage(library) {
+    const bytes = Buffer.from(JSON.stringify(library))
+    const result = await withHeldSource((receive) => receive('--stage-electron-profile', bytes))
+    const prefix = `TAVERN_BORN_POSIX_HANDOFF_STAGE_V1 ${library.id} ${digest(bytes)} `
+    assert(result.startsWith(prefix) && result.endsWith('\n'))
+    const revision = result.slice(prefix.length, -1)
+    assert.match(revision, /^[0-9a-f-]{36}$/)
+    return revision
+  }
+
+  async function verify(library, revision, committed) {
+    const expectedDigest = digest(Buffer.from(JSON.stringify(library)))
+    await withHeldSource(async (receive) => {
+      const probe = Buffer.from(committed ? '{"committed":true}' : '{}')
+      const receipt = await receive('--probe-electron-profile', probe)
+      const prefix = `TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${digest(probe)} ${library.id} ${expectedDigest} `
+      assert(receipt.startsWith(prefix) && receipt.endsWith('\n'))
+      const observed = receipt.slice(prefix.length, -1)
+      assert.match(observed, /^[0-9a-f-]{36}$/)
+      if (revision) assert.equal(observed, revision)
+      const proof = Buffer.from(
+        JSON.stringify({ payload: library, revision: observed, expectedDigest }),
+      )
+      const cold = await receive('--verify-electron-profile', proof)
+      assert.equal(
+        cold,
+        `TAVERN_BORN_POSIX_HANDOFF_VERIFY_V1 ${library.id} ${digest(proof)} ${observed}\n`,
+      )
+    })
+  }
+
+  async function transfer(expectedExit) {
+    const importer = spawn(executable, ['--migrate-installed-debian'], {
+      env: { ...env, XDG_DATA_HOME: process.env.XDG_DATA_HOME },
+      stdio: 'inherit',
+    })
+    children.add(importer)
+    const timeout = setTimeout(() => importer.kill('SIGKILL'), 150_000)
+    try {
+      assert.deepEqual(await once(importer, 'close'), [expectedExit, null])
+    } finally {
+      clearTimeout(timeout)
+      children.delete(importer)
+    }
+  }
+
+  try {
+    const fresh = join(run, 'fresh-debian-profile')
+    await mkdir(fresh)
+    process.env.XDG_DATA_HOME = fresh
+    await transfer(0)
+    await verify(payload, undefined, true)
+
+    process.env.XDG_DATA_HOME = run
+    const revision = await stage(payload)
+    await transfer(0)
+    await transfer(0)
+    await verify(payload, revision, true)
+    console.log(
+      'The installed Debian transfer resumed a staged save, committed it, and reopened the same library on retry.',
+    )
+
+    const separate = join(run, 'independent-debian-profile')
+    await mkdir(separate)
+    process.env.XDG_DATA_HOME = separate
+    const foreign = { ...payload, id: randomUUID() }
+    const independentRevision = await stage(foreign)
+    await transfer(1)
+    await verify(foreign, independentRevision, false)
+    console.log('The installed Debian transfer left the unrelated staged library intact.')
+  } finally {
+    if (previousDataHome === undefined) delete process.env.XDG_DATA_HOME
+    else process.env.XDG_DATA_HOME = previousDataHome
+  }
+}
+
 try {
   const testReleasedRetry = mac && Boolean(publishedSource && deployedReceiver)
   // The two launches share a native macOS profile on this disposable runner.
@@ -344,6 +455,7 @@ try {
   await unlink(fifo)
   const expected = await checkCapture(undefined, testReleasedRetry ? 'prepare-only' : undefined)
   await checkCapture(expected)
+  if (installedFixture) await exerciseInstalledDebianTransfer(expected)
   if (testReleasedRetry) {
     const revised = await seedReleasedElectronSave(
       await realpath(publishedSource),

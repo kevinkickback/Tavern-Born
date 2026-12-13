@@ -734,6 +734,43 @@ async function verifyHeldPosixLibrary(
   }
 }
 
+/** Transfer into the installed Debian receiver as the desktop user. */
+export async function transferInstalledDebianProfile(source: LegacySourceProfile) {
+  const receiver = '/usr/bin/tavern-born'
+  const executable = await lstat(receiver)
+  if (
+    !executable.isFile() ||
+    executable.uid !== 0 ||
+    (executable.mode & 0o6022) !== 0 ||
+    (executable.mode & 0o111) === 0 ||
+    (await realpath(receiver)) !== receiver
+  ) {
+    throw new Error('The installed Debian receiver is missing or cannot be verified.')
+  }
+  const held = await holdPosixElectronSource(process.execPath, basename(source.path))
+  try {
+    const backup = await readHeldPosixBackup(source, held)
+    const previous = await probeHeldPosixLibrary(receiver, held, true)
+    const matching = previous?.id === backup.id && previous.digest === backup.digest
+    const revision = matching
+      ? previous.revision
+      : await stageHeldPosixLibrary(receiver, backup, held)
+    await verifyHeldPosixLibrary(receiver, backup, revision, held)
+    await syncPosixDirectory(backup.directory)
+    await syncPosixDirectory(source.path)
+    await promoteHeldPosixLibrary(receiver, backup, revision, held)
+  } catch (error) {
+    await held.abort()
+    throw error
+  }
+  await held.release().catch((error: unknown) => {
+    console.warn(
+      'The verified Debian library was installed. Electron source release failed:',
+      error,
+    )
+  })
+}
+
 /** Cold-verify the staged library before an installer changes an existing app bundle. */
 export async function prepareHeldPosixLibrary(
   receiver: string,

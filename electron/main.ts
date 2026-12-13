@@ -974,9 +974,7 @@ async function startPackagedSourceCapture(profile: LegacySourceProfile, workspac
       await pipeline([report], process.stdout)
       await waitForSetupRelease(
         process.stdin,
-        __TAVERN_BORN_LINUX_APPIMAGE_SHA256__ || __TAVERN_BORN_MAC_INSTALLER__
-          ? 900_000
-          : undefined,
+        process.platform === 'linux' || __TAVERN_BORN_MAC_INSTALLER__ ? 900_000 : undefined,
       )
     } finally {
       source.destroy()
@@ -1032,6 +1030,36 @@ async function startPackagedMacUpgrade(digests: MacInstallerDigests) {
   }
 }
 
+async function startInstalledDebianTransfer() {
+  if (
+    process.platform !== 'linux' ||
+    !process.getuid?.() ||
+    !app.isPackaged ||
+    isDev ||
+    app.commandLine.hasSwitch('user-data-dir')
+  ) {
+    app.exit(1)
+    return
+  }
+  let code = 1
+  let workspace: string | undefined
+  try {
+    workspace = mkdtempSync(join(app.getPath('temp'), 'tavern-born-debian-transfer-'))
+    app.setPath('userData', workspace)
+    app.setPath('sessionData', workspace)
+    await app.whenReady()
+    const source = findPosixLegacySourceProfile(app.getPath('appData'))
+    const { transferInstalledDebianProfile } = await import('./profileHandoffPreview')
+    await transferInstalledDebianProfile(source)
+    code = 0
+  } catch (error) {
+    console.warn('The Debian library transfer paused.', error)
+  } finally {
+    if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => undefined)
+    app.exit(code)
+  }
+}
+
 function configureWebContents(contents: Electron.WebContents): void {
   if (!isDev) {
     contents.on('before-input-event', (event, input) => {
@@ -1061,10 +1089,17 @@ const capturingSource =
   __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ && app.commandLine.hasSwitch('capture-electron-profile')
 const automaticUpgrade = __TAVERN_BORN_LINUX_APPIMAGE_SHA256__
 const captureProfile = capturingSource ? preparePackagedSourceCapture() : undefined
+const transferInstalledDebian =
+  __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ &&
+  !automaticUpgrade &&
+  !__TAVERN_BORN_MAC_INSTALLER__ &&
+  app.commandLine.hasSwitch('migrate-installed-debian')
 if (__TAVERN_BORN_MAC_INSTALLER__ && !capturingSource) {
   void startPackagedMacUpgrade(__TAVERN_BORN_MAC_INSTALLER__)
 } else if (automaticUpgrade && !capturingSource) {
   void startLinuxAppImageUpgrade(automaticUpgrade)
+} else if (transferInstalledDebian && !capturingSource) {
+  void startInstalledDebianTransfer()
 } else if (__TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ && !captureProfile) {
   app.exit(1)
 } else if (app.requestSingleInstanceLock()) {
