@@ -170,6 +170,7 @@ async function smokePortableMigration(
   portable,
   release,
   { source, destination, backups },
+  producerEnv,
 ) {
   for (const path of [source, destination, backups]) {
     await assert.rejects(lstat(path), { code: 'ENOENT' })
@@ -182,7 +183,7 @@ async function smokePortableMigration(
     portable,
     source,
     { ...character, schemaVersion: release.schemaVersion },
-    process.env,
+    producerEnv,
     undefined,
     { portableWindows: true },
   )
@@ -219,7 +220,7 @@ async function smokePortableMigration(
     portable,
     source,
     expected.fixture,
-    process.env,
+    producerEnv,
     undefined,
     { portableWindows: true, reopenOnly: true },
   )
@@ -303,17 +304,23 @@ async function rejectRecreatedPreferences(executable, preservedProfile, profiles
 }
 
 const [archive, ...extra] = process.argv.slice(2)
-const { APPDATA, GITHUB_ACTIONS, LOCALAPPDATA, RUNNER_ENVIRONMENT } = process.env
+const { APPDATA, GITHUB_ACTIONS, LOCALAPPDATA, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert(
   process.platform === 'win32' &&
     GITHUB_ACTIONS === 'true' &&
     RUNNER_ENVIRONMENT === 'github-hosted',
 )
 assert(
-  archive && !extra.length && [APPDATA, LOCALAPPDATA].every((path) => path && isAbsolute(path)),
+  archive &&
+    !extra.length &&
+    [APPDATA, LOCALAPPDATA, RUNNER_TEMP].every((path) => path && isAbsolute(path)),
 )
 const roaming = await realpath(APPDATA)
 const local = await realpath(LOCALAPPDATA)
+// The released Portable self-extracts via TEMP. Use the hosted desktop package
+// smoke's canonical scratch volume while leaving both Windows save paths at their defaults.
+const portableTemp = await mkdtemp(join(await realpath(RUNNER_TEMP), 'tb-portable-'))
+const producerEnv = { ...process.env, TEMP: portableTemp, TMP: portableTemp }
 const work = await mkdtemp(join(local, 'tavern-born-portable-'))
 const extracted = join(work, 'archive')
 await mkdir(extracted)
@@ -352,7 +359,7 @@ for (const release of releases) {
   )
   assert.equal(await checksum(portable), release.sha256)
   console.log(`Starting released Windows Portable v${release.version} with a fresh profile.`)
-  await smokePortableMigration(executable, portable, release, profiles)
+  await smokePortableMigration(executable, portable, release, profiles, producerEnv)
   assert.equal(await checksum(portable), release.sha256)
   const archived = await archiveProfiles(profiles, work, release.version)
   if (release === releases[0]) recentSource = join(archived, 'source')

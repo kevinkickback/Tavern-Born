@@ -87,6 +87,13 @@ export async function seedReleasedElectronSave(
               .evaluate(async () => ({
                 visibility: document.visibilityState,
                 desktopBridge: Boolean(window.electronAPI),
+                bundledManifest: await Promise.race([
+                  window.electronAPI?.getBundledManifest().then(
+                    (manifest) => manifest.packId,
+                    (error) => String(error).slice(0, 300),
+                  ),
+                  new Promise((resolve) => setTimeout(() => resolve('unavailable'), 500)),
+                ]),
                 databaseNames: (await indexedDB.databases()).map(({ name }) => name),
                 welcomeSeen: localStorage.getItem('tb:bundled-srd-intro:v1') === '1',
                 dialogs: [...document.querySelectorAll('[role="dialog"]')].map((dialog) => ({
