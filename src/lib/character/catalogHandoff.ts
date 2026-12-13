@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseRemoteDataSourceUrl } from '@/lib/5etools/urlUtils'
-import { decodeCatalogHandoff } from '@/lib/character/catalogHandoffEncoding'
+import { inflateCatalogHandoff } from '@/lib/character/catalogHandoffEncoding'
 import {
   GAME_DATA_CACHE_GENERATION_KEY,
   GAME_DATA_CACHE_KEY,
@@ -158,8 +158,20 @@ const localPath = z.strictObject({ [LEGACY_LOCAL_CATALOG_PATH_KEY]: z.string().m
 const catalogRecord = z.union([localPath, catalogEnvelope])
 
 export type CatalogHandoff = Partial<z.infer<typeof persistedCatalog> & z.infer<typeof localPath>>
+export type CatalogAdmissionStep =
+  | 'stage-catalog-stream-unavailable'
+  | 'stage-catalog-inflate'
+  | 'stage-catalog-json'
+  | 'stage-catalog-shape'
+  | 'stage-catalog-settings'
+  | 'stage-catalog-fingerprint'
+  | 'stage-catalog-lookups'
 
-function checkCatalogIdentity(values: z.infer<typeof persistedCatalog>) {
+function checkCatalogIdentity(
+  values: z.infer<typeof persistedCatalog>,
+  reportStep?: (step: CatalogAdmissionStep) => void,
+) {
+  reportStep?.('stage-catalog-settings')
   const configured = values[GAME_DATA_SETTINGS_KEY].state
   const config: DataSourceConfig | null = configured.dataSourceConfig
   const entry = values[GAME_DATA_CACHE_KEY]
@@ -194,12 +206,14 @@ function checkCatalogIdentity(values: z.infer<typeof persistedCatalog>) {
         : config
   // Catalog admission checks the persisted shape, then exercises the same lookup builder as startup.
   const data = entry.data as unknown as GameData
+  reportStep?.('stage-catalog-fingerprint')
   if (
     !isCacheForSource(entry, identity) ||
     computeGameDataFingerprint(data) !== entry.contentFingerprint
   ) {
     throw new Error('The saved catalog source or content fingerprint could not be verified.')
   }
+  reportStep?.('stage-catalog-lookups')
   try {
     buildGameDataLookups(data)
   } catch {
@@ -207,8 +221,25 @@ function checkCatalogIdentity(values: z.infer<typeof persistedCatalog>) {
   }
 }
 
-export async function readCatalogHandoff(encoded: string): Promise<CatalogHandoff> {
-  const record = catalogRecord.parse(await decodeCatalogHandoff(encoded))
+export async function readCatalogHandoff(
+  encoded: string,
+  reportStep?: (step: CatalogAdmissionStep) => void,
+): Promise<CatalogHandoff> {
+  if (typeof DecompressionStream !== 'function') {
+    reportStep?.('stage-catalog-stream-unavailable')
+    throw new Error('This webview cannot decompress the catalog backup.')
+  }
+  reportStep?.('stage-catalog-inflate')
+  const text = await inflateCatalogHandoff(encoded)
+  reportStep?.('stage-catalog-json')
+  const decoded: unknown = JSON.parse(text, (_key, value: unknown) => {
+    if (typeof value === 'number' && !Number.isFinite(value)) {
+      throw new Error('The catalog backup contains an invalid number.')
+    }
+    return value
+  })
+  reportStep?.('stage-catalog-shape')
+  const record = catalogRecord.parse(decoded)
   if (!(GAME_DATA_SETTINGS_KEY in record)) return record
   const {
     [GAME_DATA_CACHE_KEY]: body,
@@ -222,6 +253,6 @@ export async function readCatalogHandoff(encoded: string): Promise<CatalogHandof
       ? retained
       : { ...retained, [GAME_DATA_CACHE_KEY]: body, [GAME_DATA_CACHE_GENERATION_KEY]: stamp },
   )
-  checkCatalogIdentity(admitted)
+  checkCatalogIdentity(admitted, reportStep)
   return admitted
 }

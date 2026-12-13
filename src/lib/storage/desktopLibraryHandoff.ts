@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { readCatalogHandoff } from '@/lib/character/catalogHandoff'
+import { type CatalogAdmissionStep, readCatalogHandoff } from '@/lib/character/catalogHandoff'
 import { MAX_LIBRARY_BACKUP_SIZE } from '@/lib/character/characterTransfer'
 import {
   libraryHandoff,
@@ -43,7 +43,7 @@ export type StageStep =
   | 'stage-envelope'
   | 'stage-characters'
   | 'stage-digest'
-  | 'stage-catalog'
+  | CatalogAdmissionStep
   | 'stage-write'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -134,8 +134,7 @@ async function admitTransfer(
   const legacyState = 'playerState' in handoff ? handoff.playerState : undefined
   let playerState: AdmittedPlayerState | undefined = legacyState
   if ('catalog' in handoff) {
-    reportStep?.('stage-catalog')
-    playerState = { ...legacyState, catalog: await readCatalogHandoff(handoff.catalog) }
+    playerState = { ...legacyState, catalog: await readCatalogHandoff(handoff.catalog, reportStep) }
   }
   return {
     identity: { id: handoff.id, digest },

@@ -415,7 +415,13 @@ pub enum HandoffStep {
     StageEnvelope,
     StageCharacters,
     StageDigest,
-    StageCatalog,
+    StageCatalogStreamUnavailable,
+    StageCatalogInflate,
+    StageCatalogJson,
+    StageCatalogShape,
+    StageCatalogSettings,
+    StageCatalogFingerprint,
+    StageCatalogLookups,
     StageWrite,
 }
 

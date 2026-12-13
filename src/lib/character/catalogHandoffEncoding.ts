@@ -2,7 +2,7 @@ export const MAX_ENCODED_CATALOG_BYTES = 12 * 1024 * 1024
 export const MAX_DECODED_CATALOG_BYTES = 48 * 1024 * 1024
 const GZIP_INPUT_CHUNK_BYTES = 4 * 1024
 
-export async function decodeCatalogHandoff(encoded: string): Promise<unknown> {
+export async function inflateCatalogHandoff(encoded: string): Promise<string> {
   if (
     !encoded ||
     encoded.length > MAX_ENCODED_CATALOG_BYTES ||
@@ -41,10 +41,5 @@ export async function decodeCatalogHandoff(encoded: string): Promise<unknown> {
     await reader.cancel().catch(() => undefined)
     reader.releaseLock()
   }
-  return JSON.parse(chunks.join(''), (_key, value: unknown) => {
-    if (typeof value === 'number' && !Number.isFinite(value)) {
-      throw new Error('The catalog backup contains an invalid number.')
-    }
-    return value
-  })
+  return chunks.join('')
 }
