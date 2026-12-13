@@ -55,6 +55,8 @@ use tauri::{
     webview::{NewWindowResponse, PageLoadEvent},
     Manager, Url, WebviewUrl, WebviewWindowBuilder,
 };
+#[cfg(windows)]
+use tauri_plugin_window_controls::WindowControlsBuilderExt;
 use window_close::{resolve_window_close, watch_window_close, WindowClose};
 
 pub(crate) const APP_IDENTIFIER: &str = "com.tavernborn.app";
@@ -154,13 +156,27 @@ fn main() {
     #[cfg(windows)]
     drop(profile_migration);
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_window_controls::init());
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(handoff)
         .manage(FileExports::default())
         .manage(WindowClose::default())
         .manage(AppUpdates::default())
+        .on_page_load(|webview, event| {
+            if webview.label() == "main" && event.event() == PageLoadEvent::Started {
+                #[cfg(target_os = "linux")]
+                if let Err(error) = webview.window().set_decorations(true) {
+                    eprintln!("Tavern Born could not restore the Linux title bar: {error}");
+                }
+                webview.state::<LocalCatalog>().reset();
+                webview.state::<FileExports>().reset();
+                webview.state::<WindowClose>().reset();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             read_profile_handoff,
             finish_profile_handoff,
@@ -253,14 +269,13 @@ fn main() {
                             && url.username().is_empty()
                             && url.password().is_none()
                     })
-                    .on_new_window(|_, _| NewWindowResponse::Deny)
-                    .on_page_load(|window, event| {
-                        if event.event() == PageLoadEvent::Started {
-                            window.state::<LocalCatalog>().reset();
-                            window.state::<FileExports>().reset();
-                            window.state::<WindowClose>().reset();
-                        }
-                    });
+                    .on_new_window(|_, _| NewWindowResponse::Deny);
+            #[cfg(windows)]
+            let window = window.window_controls_height(32);
+            #[cfg(target_os = "macos")]
+            let window = window
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true);
             #[cfg(windows)]
             let window = match cutover_profile {
                 Some(profile) => window.data_directory(profile).use_https_scheme(false),

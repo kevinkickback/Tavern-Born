@@ -8,6 +8,38 @@ body:has([data-notification-center]) [data-sonner-toaster] {
   --app-toast-right: 24px;
 }
 
+:root[data-tauri-title-bar] {
+  --workspace-titlebar-height: max(32px, 2rem);
+}
+
+.app-title-bar {
+  position: fixed;
+  inset: 0 0 auto 4rem;
+  z-index: 10000;
+  pointer-events: auto;
+}
+
+[data-tauri-title-bar="windows"] .app-title-bar {
+  padding-inline-end: 140px;
+}
+
+[data-tauri-title-bar="windows"] .app-title-drag {
+  app-region: drag;
+}
+
+[data-tauri-title-bar="macos"] .app-title-bar {
+  inset-inline-start: 0;
+  padding-inline-start: max(88px, 4rem);
+}
+
+[data-tauri-title-bar="macos"] .app-primary-rail {
+  grid-row-start: 2;
+}
+
+[data-tauri-title-bar="linux"] .app-title-bar {
+  inset-inline-start: clamp(0px, calc(100vw - 132px), 4rem);
+}
+
 @media (max-width: 600px) {
   :root {
     --app-toast-right: 16px;

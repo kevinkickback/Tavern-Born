@@ -7,6 +7,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../src/lib/5etools/bundledManifest.ts");
     println!("cargo:rerun-if-env-changed=TAVERN_BORN_PORTABLE_MIGRATION");
     println!("cargo:rerun-if-env-changed=TAVERN_BORN_MACHINE_PROFILE_MIGRATION");
+    println!("cargo:rerun-if-changed=windows-app.manifest");
 
     let output = env::var_os("OUT_DIR").expect("Cargo did not provide an output directory");
     let embedded = Command::new("node")
@@ -38,8 +39,12 @@ fn main() {
         }
     }
 
-    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(&[
+    let attributes = tauri_build::Attributes::new()
+        .windows_attributes(
+            tauri_build::WindowsAttributes::new()
+                .app_manifest(include_str!("windows-app.manifest")),
+        )
+        .app_manifest(tauri_build::AppManifest::new().commands(&[
             "read_profile_handoff",
             "finish_profile_handoff",
             "profile_handoff_mode",
@@ -64,7 +69,7 @@ fn main() {
             "cancel_app_update",
             "install_app_update",
             "open_app_releases",
-        ]),
-    ))
-    .expect("Tavern Born's Tauri application manifest could not be built");
+        ]));
+    tauri_build::try_build(attributes)
+        .expect("Tavern Born's Tauri application manifest could not be built");
 }

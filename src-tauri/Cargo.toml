@@ -34,6 +34,7 @@ libc = "0.2"
 plist = "1"
 
 [target.'cfg(windows)'.dependencies]
+tauri-plugin-window-controls = "=0.2.1"
 webview2-com = "0.39.1"
 windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_UI_WindowsAndMessaging"] }
 windows-core = "0.62.2"

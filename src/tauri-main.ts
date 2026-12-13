@@ -1,5 +1,26 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { StageStep } from './lib/storage/desktopLibraryHandoff'
+import { invokeTitleBarWindow } from './lib/tauriTitleBar'
+
+const userAgent = navigator.userAgent
+document.documentElement.dataset.tauriTitleBar = userAgent.includes('Windows')
+  ? 'windows'
+  : userAgent.includes('Macintosh')
+    ? 'macos'
+    : 'linux'
+
+if (document.documentElement.dataset.tauriTitleBar === 'windows') {
+  const appearance = document.documentElement.dataset.appearance === 'light' ? 'light' : 'dark'
+  void invokeTitleBarWindow('set_theme', appearance).catch(() => {})
+}
+
+if (document.documentElement.dataset.tauriTitleBar !== 'linux') {
+  const dragRegion = document.createElement('div')
+  dragRegion.className = 'startup-title-bar'
+  dragRegion.setAttribute('data-tauri-drag-region', '')
+  dragRegion.setAttribute('aria-hidden', 'true')
+  document.getElementById('tb-pre-loader')?.prepend(dragRegion)
+}
 
 function pauseStartup(heading: string, instruction: string) {
   const overlay = document.getElementById('tb-pre-loader')

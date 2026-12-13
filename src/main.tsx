@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { ErrorBoundary } from 'react-error-boundary'
+import { AppTitleBar } from '@/components/layout/AppTitleBar'
 import { initThemeFromStorage } from '@/lib/themeManager'
 import { useCharacterStore } from '@/store/characterStore'
 import App from './App.tsx'
@@ -24,7 +25,10 @@ if (!rootElement) {
 }
 
 createRoot(rootElement).render(
-  <ErrorBoundary FallbackComponent={ErrorFallback}>
-    <App />
-  </ErrorBoundary>,
+  <>
+    {import.meta.env.TAURI_DESKTOP && <AppTitleBar />}
+    <ErrorBoundary FallbackComponent={ErrorFallback}>
+      <App />
+    </ErrorBoundary>
+  </>,
 )
