@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { fstatSync } from 'node:fs'
+import { chmodSync, fstatSync } from 'node:fs'
 import {
   access,
   constants,
@@ -142,6 +142,13 @@ function runReceiver(bytes, env, mode, receipt, application = executable, promot
           child.stdin.end()
           return
         }
+        try {
+          promotion.beforeGrant?.()
+        } catch (error) {
+          failure = error
+          stop()
+          return
+        }
         const grant = frame(
           Buffer.from(
             `TAVERN_BORN_HANDOFF_GRANT_V1 ${promotion.action === 'wrong-grant' ? randomUUID() : challenge}`,
@@ -233,18 +240,23 @@ async function prepareCapturedMacLibrary() {
     platform: 'node',
   })
   const module = Buffer.from(outputFiles[0].contents).toString('base64')
-  const { findPosixLegacySourceProfile, prepareHeldPosixLibrary } = await import(
-    `data:text/javascript;base64,${module}`
-  )
+  const { findPosixLegacySourceProfile, prepareHeldPosixLibrary, resumeHeldMacPublication } =
+    await import(`data:text/javascript;base64,${module}`)
   const sourceProfile = findPosixLegacySourceProfile(dirname(dirname(dirname(backupPath))))
-  return prepareHeldPosixLibrary(executable, sourceProfile, {
+  const held = {
     bytes: await readFile(captureReport, 'utf8'),
     control: 3,
     requireRunning() {
       const fd = fstatSync(3)
       assert(fd.isSocket() || fd.isFIFO())
     },
-  })
+  }
+  const prepared = await prepareHeldPosixLibrary(executable, sourceProfile, held)
+  return {
+    ...prepared,
+    resumeMacBundle: (receiver, bundles, nativeExecutableSha256) =>
+      resumeHeldMacPublication(receiver, sourceProfile, held, bundles, nativeExecutableSha256),
+  }
 }
 
 async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
@@ -290,6 +302,14 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
   assert.equal(await inode(replacement), nativeInode)
   const probe = Buffer.from('{}')
   const probeHash = createHash('sha256').update(probe).digest('hex')
+  const intent = join(staging, 'bundle-swap.json')
+  const intentInode = await inode(intent)
+  const intentBytes = await readFile(intent)
+  assert.deepEqual(JSON.parse(intentBytes), {
+    version: 1,
+    ...bundles,
+    verificationSha256: createHash('sha256').update(verification).digest('hex'),
+  })
   await runReceiver(
     probe,
     env,
@@ -299,7 +319,44 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
     ),
     stagedReceiver,
   )
-  await prepared.publishMacBundle(stagedReceiver, bundles)
+  // Deny the directory exchange after the receiver has accepted the
+  // private intent. The ordinary user can still commit the library.
+  try {
+    await runReceiver(
+      Buffer.from(JSON.stringify({ ...bundles, verification: proof })),
+      env,
+      'publish-mac',
+      undefined,
+      stagedReceiver,
+      { revision: prepared.revision, verification, beforeGrant: () => chmodSync(scratch, 0o500) },
+    )
+  } finally {
+    chmodSync(scratch, 0o700)
+  }
+  assert.equal(await inode(original), electronInode)
+  assert.equal(await inode(replacement), nativeInode)
+  await runReceiver(probe, env, 'probe', undefined, stagedReceiver)
+  const resumeProbe = Buffer.from('{"resume":true}')
+  const resumeHash = createHash('sha256').update(resumeProbe).digest('hex')
+  await runReceiver(
+    resumeProbe,
+    env,
+    'probe',
+    new RegExp(
+      `^TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${resumeHash} ${id} ${proof.expectedDigest} ${prepared.revision}\\n$`,
+    ),
+    stagedReceiver,
+  )
+  const nativeExecutable = createHash('sha256')
+    .update(await readFile(executable))
+    .digest('hex')
+  await assert.rejects(
+    prepared.resumeMacBundle(stagedReceiver, bundles, '0'.repeat(64)),
+    /copied Tauri executable did not match/,
+  )
+  await prepared.resumeMacBundle(stagedReceiver, bundles, nativeExecutable)
+  assert.equal(await inode(intent), intentInode)
+  assert.deepEqual(await readFile(intent), intentBytes)
   assert.equal(await inode(original), nativeInode)
   assert.equal(await inode(replacement), electronInode)
   const archivedRenderer = createHash('sha256')

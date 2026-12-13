@@ -1,2 +1,5 @@
 export { findPosixLegacySourceProfile } from '../../electron/legacySourceProfile'
-export { prepareHeldPosixLibrary } from '../../electron/profileHandoffPreview'
+export {
+  prepareHeldPosixLibrary,
+  resumeHeldMacPublication,
+} from '../../electron/profileHandoffPreview'

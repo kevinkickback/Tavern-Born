@@ -1,10 +1,11 @@
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, createReadStream } from 'node:fs'
 import {
   copyFile,
   type FileHandle,
   link,
+  lstat,
   mkdir,
   mkdtemp,
   open,
@@ -14,6 +15,7 @@ import {
 } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import type { WebContents } from 'electron'
 import { z } from 'zod'
 import {
@@ -723,12 +725,8 @@ interface MacBundleIdentity {
   electronRendererSha256: string
 }
 
-async function stageHeldPosixLibrary(
-  receiver: string,
-  { backup, directory, digest, id }: HeldPosixBackup,
-  held: HeldPosixSource,
-) {
-  const probe = Buffer.from('{}')
+async function probeHeldPosixLibrary(receiver: string, held: HeldPosixSource, resume = false) {
+  const probe = Buffer.from(resume ? '{"resume":true}' : '{}')
   const prefix = `TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${transferHash(probe)} `
   held.requireRunning()
   const receipt = await runPosixHandoffReceiver(
@@ -740,7 +738,15 @@ async function stageHeldPosixLibrary(
   if (!receipt.startsWith(prefix) || !receipt.endsWith('\n')) {
     throw new Error('The Tauri profile probe did not match this upgrade.')
   }
-  const previous = probeReceipt(receipt.slice(prefix.length, -1).split(' '))
+  return probeReceipt(receipt.slice(prefix.length, -1).split(' '))
+}
+
+async function stageHeldPosixLibrary(
+  receiver: string,
+  { backup, directory, digest, id }: HeldPosixBackup,
+  held: HeldPosixSource,
+) {
+  const previous = await probeHeldPosixLibrary(receiver, held)
   if (previous?.id === id && previous.digest === digest) {
     return previous.revision
   }
@@ -810,14 +816,12 @@ async function promoteHeldPosixLibrary(
   }
 }
 
-/** Cold-verify the staged library before an installer changes an existing app bundle. */
-export async function prepareHeldPosixLibrary(
+async function verifyHeldPosixLibrary(
   receiver: string,
-  source: LegacySourceProfile,
+  backup: HeldPosixBackup,
+  revision: string,
   held: HeldPosixSource,
 ) {
-  const backup = await readHeldPosixBackup(source, held)
-  const revision = await stageHeldPosixLibrary(receiver, backup, held)
   await backup.recheck()
   const proof = backup.verification(revision)
   const verified = await runPosixHandoffReceiver(
@@ -832,6 +836,17 @@ export async function prepareHeldPosixLibrary(
   ) {
     throw new Error('Tavern Born could not verify the staged library.')
   }
+}
+
+/** Cold-verify the staged library before an installer changes an existing app bundle. */
+export async function prepareHeldPosixLibrary(
+  receiver: string,
+  source: LegacySourceProfile,
+  held: HeldPosixSource,
+) {
+  const backup = await readHeldPosixBackup(source, held)
+  const revision = await stageHeldPosixLibrary(receiver, backup, held)
+  await verifyHeldPosixLibrary(receiver, backup, revision, held)
   return {
     revision,
     promote: (installedReceiver: string) =>
@@ -842,6 +857,80 @@ export async function prepareHeldPosixLibrary(
       await promoteHeldPosixLibrary(stagedReceiver, backup, revision, held, bundles)
     },
   }
+}
+
+const macBundleIntent = z.strictObject({
+  version: z.literal(1),
+  electronInode: z.string().regex(/^[1-9][0-9]{0,19}$/),
+  nativeInode: z.string().regex(/^[1-9][0-9]{0,19}$/),
+  electronRendererSha256: stagedLibraryReceipt.shape.digest,
+  verificationSha256: stagedLibraryReceipt.shape.digest,
+})
+
+/** Retry a recorded, still-unpublished macOS exchange with the same source save. */
+export async function resumeHeldMacPublication(
+  receiver: string,
+  source: LegacySourceProfile,
+  held: HeldPosixSource,
+  bundles: MacBundleIdentity,
+  nativeExecutableSha256: string,
+) {
+  const staged = dirname(dirname(dirname(receiver)))
+  const directory = dirname(staged)
+  const directoryId = basename(directory).replace(/^\.tavern-born-upgrade-/, '')
+  if (
+    process.platform !== 'darwin' ||
+    basename(directory) !== `.tavern-born-upgrade-${directoryId}` ||
+    !z.uuid().safeParse(directoryId).success ||
+    staged !== join(directory, 'Tavern-Born.app') ||
+    receiver !== join(staged, 'Contents/MacOS/Tavern-Born') ||
+    (await realpath(receiver)) !== receiver ||
+    (requireOwnedLegacyDirectory(directory, source.uid).mode & 0o077) !== 0
+  ) {
+    throw new Error('The macOS update staging location is invalid.')
+  }
+  const [before, candidate, saved] = await Promise.all([
+    lstat(join(dirname(directory), 'Tavern-Born.app'), { bigint: true }),
+    lstat(staged, { bigint: true }),
+    readBackup(join(directory, 'bundle-swap.json'), 512),
+  ])
+  if (
+    !before.isDirectory() ||
+    !candidate.isDirectory() ||
+    before.dev !== candidate.dev ||
+    before.ino.toString() !== bundles.electronInode ||
+    candidate.ino.toString() !== bundles.nativeInode ||
+    !saved
+  ) {
+    throw new Error('The macOS update bundles no longer match the recorded exchange.')
+  }
+  const intent = macBundleIntent.parse(JSON.parse(saved.toString('utf8')))
+  if (
+    intent.electronInode !== bundles.electronInode ||
+    intent.nativeInode !== bundles.nativeInode ||
+    intent.electronRendererSha256 !== bundles.electronRendererSha256
+  ) {
+    throw new Error('The macOS update does not match the recorded exchange.')
+  }
+  if (!(await lstat(receiver)).isFile()) {
+    throw new Error('The staged macOS executable is missing.')
+  }
+  await verifyExecutable(receiver, nativeExecutableSha256)
+  await promisify(execFile)('/usr/bin/codesign', ['--verify', '--deep', '--strict', staged], {
+    timeout: RECEIPT_TIMEOUT_MS,
+  })
+  const backup = await readHeldPosixBackup(source, held)
+  const previous = await probeHeldPosixLibrary(receiver, held, true)
+  if (
+    !previous ||
+    previous.id !== backup.id ||
+    previous.digest !== backup.digest ||
+    transferHash(backup.verification(previous.revision)) !== intent.verificationSha256
+  ) {
+    throw new Error('The Electron or Tauri library changed after the interrupted update.')
+  }
+  await verifyHeldPosixLibrary(receiver, backup, previous.revision, held)
+  await promoteHeldPosixLibrary(receiver, backup, previous.revision, held, bundles)
 }
 
 /** Run only in the one-time upgrade package, with the Electron profile lock held. */
