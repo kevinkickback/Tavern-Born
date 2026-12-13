@@ -276,6 +276,7 @@ for (const release of releases) {
     { windowsHide: true, timeout: 245_000 },
   )
   assert.equal(await checksum(portable), release.sha256)
+  console.log(`Starting released Windows Portable v${release.version} with a fresh profile.`)
   await smokePortableMigration(join(extracted, 'Tavern-Born.exe'), portable, release, profiles)
   assert.equal(await checksum(portable), release.sha256)
   await archiveProfiles(profiles, work, release.version)

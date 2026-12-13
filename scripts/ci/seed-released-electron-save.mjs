@@ -21,7 +21,13 @@ export async function seedReleasedElectronSave(
     })
   const previousEndpoint = await readDevToolsReport()
   const profileArguments = portableWindows
-    ? ['--proxy-server=http://127.0.0.1:9', '--disable-background-networking']
+    ? [
+        '--proxy-server=http://127.0.0.1:9',
+        '--disable-background-networking',
+        '--disable-backgrounding-occluded-windows',
+        '--disable-background-timer-throttling',
+        '--disable-renderer-backgrounding',
+      ]
     : [`--user-data-dir=${profile}`]
   const boot = spawn(executable, [...profileArguments, '--remote-debugging-port=0'], {
     env,
@@ -29,7 +35,7 @@ export async function seedReleasedElectronSave(
   })
   const closed = once(boot, 'close')
   void closed.catch(() => undefined)
-  const timer = setTimeout(() => boot.kill('SIGKILL'), 120_000)
+  const timer = setTimeout(() => boot.kill('SIGKILL'), portableWindows ? 150_000 : 120_000)
   let browser
   try {
     const deadline = Date.now() + 30_000
@@ -69,12 +75,42 @@ export async function seedReleasedElectronSave(
         await page.reload()
       }
     } else {
-      await page
-        .getByRole('button', { name: 'Get started', exact: true })
-        .click({ timeout: 30_000 })
+      const welcome = page.getByRole('button', { name: 'Get started', exact: true })
+      const importButton = page.getByRole('button', { name: 'Import', exact: true }).first()
+      if (portableWindows) {
+        try {
+          await page.bringToFront()
+          await welcome.click({ timeout: 60_000 })
+        } catch (error) {
+          const startup = await Promise.race([
+            page
+              .evaluate(async () => ({
+                visibility: document.visibilityState,
+                desktopBridge: Boolean(window.electronAPI),
+                databaseNames: (await indexedDB.databases()).map(({ name }) => name),
+                welcomeSeen: localStorage.getItem('tb:bundled-srd-intro:v1') === '1',
+                dialogs: [...document.querySelectorAll('[role="dialog"]')].map((dialog) => ({
+                  heading: dialog.querySelector('h1,h2')?.textContent?.trim(),
+                  busy: dialog.getAttribute('aria-busy'),
+                  status: dialog.querySelector('[role="status"]')?.textContent?.trim(),
+                })),
+              }))
+              .catch(() => null),
+            delay(3_000, null, { ref: false }),
+          ])
+          throw new Error(
+            `The released Windows app did not reach its library: ${JSON.stringify(startup)}`,
+            {
+              cause: error,
+            },
+          )
+        }
+      } else {
+        await welcome.click({ timeout: 30_000 })
+      }
       const [chooser] = await Promise.all([
         page.waitForEvent('filechooser'),
-        page.getByRole('button', { name: 'Import' }).first().click({ timeout: 30_000 }),
+        importButton.click({ timeout: 30_000 }),
       ])
       await chooser.setFiles({
         name: portableWindows ? 'published-portable.tbc' : 'published-dmg.tbc',
