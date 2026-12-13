@@ -208,6 +208,27 @@ async function checkLocalPreferencesOnly() {
   }
 }
 
+async function checkCorruptIndexedDb() {
+  const database = join(profile, 'IndexedDB', 'file__0.indexeddb.leveldb')
+  const marker = join(database, 'CURRENT')
+  const original = await readFile(marker)
+  const readFiles = async () =>
+    Promise.all(
+      (await readdir(database))
+        .sort()
+        .map(async (name) => [name, digest(await readFile(join(database, name)))]),
+    )
+  await writeFile(marker, 'MANIFEST-999999\n')
+  try {
+    const damaged = await readFiles()
+    await checkRefusal()
+    assert.deepEqual(await readFiles(), damaged)
+    console.log('Packaged Electron left the damaged legacy IndexedDB unchanged.')
+  } finally {
+    await writeFile(marker, original)
+  }
+}
+
 try {
   await mkdir(profile)
   ownsProfile = true
@@ -286,6 +307,7 @@ try {
   await unlink(fifo)
   const expected = await checkCapture()
   await checkCapture(expected)
+  await checkCorruptIndexedDb()
   await checkLocalPreferencesOnly()
   console.log(
     'Packaged Electron kept the profile lock and reproduced the verified snapshot on retry.',

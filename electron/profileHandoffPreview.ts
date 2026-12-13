@@ -588,6 +588,7 @@ export async function capturePackagedSource(
   source: LegacySourceProfile,
   renderer: WebContents,
   expectedUrl: string,
+  verifyOriginal: () => Promise<void>,
 ) {
   const { path: profile, uid } = source
   recheckLegacySourceProfile(source)
@@ -595,6 +596,7 @@ export async function capturePackagedSource(
   if (!snapshot.libraryPresent && snapshot.playerState === null && snapshot.catalog === null) {
     throw new Error('No saved character or player data was found in the legacy profile.')
   }
+  await verifyOriginal()
   const directory = await privateDirectory(join(profile, 'tauri-migration'))
   requireOwnedLegacyDirectory(directory, uid)
   const firstPath = join(directory, 'library-backup.json')
@@ -606,7 +608,7 @@ export async function capturePackagedSource(
   if (!sameSource(snapshot, await captureSource(renderer, expectedUrl, source.indexedDb))) {
     throw new Error('The Electron library changed during source capture.')
   }
-  recheckLegacySourceProfile(source)
+  await verifyOriginal()
   const bytes = Buffer.from(JSON.stringify(backup))
   await verifyBackupFile(path, bytes)
   return {

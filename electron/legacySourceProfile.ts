@@ -1,14 +1,16 @@
-import { constants, lstatSync, realpathSync } from 'node:fs'
+import { constants, createWriteStream, lstatSync, realpathSync } from 'node:fs'
 import { lstat, mkdir, open, readdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 
 const PROFILE_NAMES = ['tavern-born', 'Tavern-Born']
 const FILE_DATABASE = 'IndexedDB/file__0.indexeddb.leveldb'
 const FILE_BLOBS = 'IndexedDB/file__0.indexeddb.blob'
 const LOCAL_DATABASE = 'Local Storage/leveldb'
-const LOCAL_DATABASE_FILE = /^(?:CURRENT|MANIFEST-\d+|\d+\.(?:ldb|sst|log))$/
-const MAX_LOCAL_DATABASE_BYTES = 64 * 1024 * 1024
-const MAX_LOCAL_DATABASE_FILES = 1024
+const LEVEL_DATABASE_FILE = /^(?:CURRENT|MANIFEST-\d+|\d+\.(?:ldb|sst|log))$/
+const MAX_SESSION_STORAGE_BYTES = 512 * 1024 * 1024
+const MAX_SESSION_STORAGE_ENTRIES = 4096
+const MAX_BLOB_DEPTH = 8
 const STORAGE_DIRECTORIES = [
   'IndexedDB',
   FILE_DATABASE,
@@ -87,8 +89,10 @@ export function recheckLegacySourceProfile(source: LegacySourceProfile) {
     throw new Error('The Electron profile changed during source capture.')
   }
   const { storage, indexedDb } = inspectLegacyStorage(source.path, source.uid)
-  if (source.indexedDb !== indexedDb) {
-    throw new Error('The Electron database appeared or disappeared during source capture.')
+  if (source.indexedDb !== indexedDb || storage.length !== source.storage.length) {
+    throw new Error(
+      'The Electron storage directories appeared or disappeared during source capture.',
+    )
   }
   for (const expected of source.storage) {
     if (
@@ -104,67 +108,106 @@ export function recheckLegacySourceProfile(source: LegacySourceProfile) {
   }
 }
 
-export async function copyLegacyLocalStorage(source: LegacySourceProfile, workspace: string) {
-  // Chromium can repair a damaged database as it opens it. A preferences-only
-  // transfer uses its disposable session directory for these writes.
+export async function copyLegacySessionStorage(source: LegacySourceProfile, workspace: string) {
+  // Opening LevelDB can repair or discard damaged Chromium storage.
+  // Keep that activity in the disposable session, even while holding the source lock.
   recheckLegacySourceProfile(source)
-  const original = join(source.path, LOCAL_DATABASE)
-  const target = join(workspace, LOCAL_DATABASE)
-  await mkdir(target, { recursive: true, mode: 0o700 })
-  const entries = (await readdir(original)).sort()
-  if (entries.length > MAX_LOCAL_DATABASE_FILES) {
-    throw new Error('The saved local preferences contain too many database files.')
-  }
-  let remaining = MAX_LOCAL_DATABASE_BYTES
+  let remainingBytes = MAX_SESSION_STORAGE_BYTES
+  let remainingEntries = MAX_SESSION_STORAGE_ENTRIES
   const files = new Map<string, Awaited<ReturnType<typeof lstat>>>()
-  for (const name of entries.filter((entry) => LOCAL_DATABASE_FILE.test(entry))) {
-    const file = await open(
-      join(original, name),
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    )
-    try {
-      const before = await file.stat()
-      if (
-        !before.isFile() ||
-        before.uid !== source.uid ||
-        before.size > remaining ||
-        (name === 'CURRENT' && before.size > 64)
-      ) {
-        throw new Error('The saved local preferences contain an invalid database file.')
+  const directories = new Map<
+    string,
+    { names: string[]; stat: Awaited<ReturnType<typeof lstat>> }
+  >()
+
+  async function copyDirectory(relative: string, database: boolean, depth = 0) {
+    if (depth > MAX_BLOB_DEPTH) {
+      throw new Error('The Electron storage contains too many levels of blob directories.')
+    }
+    const original = join(source.path, relative)
+    const target = join(workspace, relative)
+    const stat = requireOwnedLegacyDirectory(original, source.uid)
+    const names = (await readdir(original)).sort()
+    remainingEntries -= names.length
+    if (remainingEntries < 0) {
+      throw new Error('The Electron storage contains too many files.')
+    }
+    directories.set(original, { names, stat })
+    await mkdir(target, { recursive: true, mode: 0o700 })
+    if (database && !names.includes('CURRENT')) {
+      if (relative === LOCAL_DATABASE && !names.some((name) => LEVEL_DATABASE_FILE.test(name)))
+        return
+      throw new Error('The Electron database marker disappeared.')
+    }
+    for (const name of names) {
+      if (database && !LEVEL_DATABASE_FILE.test(name)) continue
+      const path = join(original, name)
+      if (!database && (await lstat(path)).isDirectory()) {
+        await copyDirectory(join(relative, name), false, depth + 1)
+        continue
       }
-      const bytes = Buffer.alloc(before.size + 1)
-      const { bytesRead } = await file.read(bytes, 0, bytes.length, 0)
-      const after = await file.stat()
-      if (bytesRead !== before.size || !sameDatabaseFile(before, after)) {
-        throw new Error('The local preferences changed during source capture.')
+      const file = await open(
+        path,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      )
+      try {
+        const before = await file.stat()
+        if (!before.isFile() || before.uid !== source.uid || before.size > remainingBytes) {
+          throw new Error('The Electron storage contains an invalid or oversized file.')
+        }
+        const output = join(target, name)
+        let bytesRead: number
+        if (database && name === 'CURRENT') {
+          if (before.size > 64) throw new Error('The Electron database marker is oversized.')
+          const bytes = Buffer.alloc(before.size + 1)
+          const result = await file.read(bytes, 0, bytes.length, 0)
+          bytesRead = result.bytesRead
+          const manifest = /^(MANIFEST-\d+)\n(?![\s\S])/.exec(
+            bytes.toString('latin1', 0, bytesRead),
+          )?.[1]
+          if (!manifest || !names.includes(manifest)) {
+            throw new Error('The Electron database refers to a missing or invalid manifest.')
+          }
+          await writeFile(output, bytes.subarray(0, bytesRead), { flag: 'wx', mode: 0o600 })
+        } else {
+          const input = file.createReadStream({ autoClose: false, end: before.size, start: 0 })
+          await pipeline(input, createWriteStream(output, { flags: 'wx', mode: 0o600 }))
+          bytesRead = input.bytesRead
+        }
+        if (bytesRead !== before.size || !sameDatabaseFile(before, await file.stat())) {
+          throw new Error('The Electron storage changed during source capture.')
+        }
+        files.set(path, before)
+        remainingBytes -= bytesRead
+      } finally {
+        await file.close()
       }
-      if (
-        name === 'CURRENT' &&
-        !/^MANIFEST-[0-9]+\n(?![\s\S])/.test(bytes.toString('latin1', 0, bytesRead))
-      ) {
-        throw new Error('The local preferences database refers to an invalid manifest.')
-      }
-      files.set(name, before)
-      remaining -= bytesRead
-      await writeFile(join(target, name), bytes.subarray(0, bytesRead), { flag: 'wx', mode: 0o600 })
-    } finally {
-      await file.close()
     }
   }
-  if (!files.has('CURRENT')) {
-    throw new Error('The local preferences database marker disappeared.')
+
+  for (const relative of [FILE_DATABASE, FILE_BLOBS, LOCAL_DATABASE]) {
+    if (source.storage.some(({ path }) => path === join(source.path, relative))) {
+      await copyDirectory(relative, relative !== FILE_BLOBS)
+    }
   }
-  return async () => {
+  const verifyOriginal = async () => {
     recheckLegacySourceProfile(source)
-    if (JSON.stringify((await readdir(original)).sort()) !== JSON.stringify(entries)) {
-      throw new Error('The local preferences changed during source capture.')
+    for (const [path, { names, stat }] of directories) {
+      if (
+        !sameDatabaseFile(stat, requireOwnedLegacyDirectory(path, source.uid)) ||
+        JSON.stringify((await readdir(path)).sort()) !== JSON.stringify(names)
+      ) {
+        throw new Error('The Electron storage changed during source capture.')
+      }
     }
-    for (const [name, before] of files) {
-      if (!sameDatabaseFile(before, await lstat(join(original, name)))) {
-        throw new Error('The local preferences changed during source capture.')
+    for (const [path, before] of files) {
+      if (!sameDatabaseFile(before, await lstat(path))) {
+        throw new Error('The Electron storage changed during source capture.')
       }
     }
   }
+  await verifyOriginal()
+  return verifyOriginal
 }
 
 function sameDatabaseFile(

@@ -29,7 +29,7 @@ import {
 import { createCatalogService } from './catalogService'
 import {
   bindLegacySourceProfile,
-  copyLegacyLocalStorage,
+  copyLegacySessionStorage,
   findPosixLegacySourceProfile,
   type LegacySourceProfile,
   recheckLegacySourceProfile,
@@ -916,11 +916,9 @@ function preparePackagedSourceCapture() {
       : undefined
     const appData = app.getPath('appData')
     const source = bindLegacySourceProfile(appData, app.getName(), requested)
-    if (!source.indexedDb) {
-      workspace = mkdtempSync(join(app.getPath('temp'), 'tavern-born-source-'))
-    }
+    workspace = mkdtempSync(join(app.getPath('temp'), 'tavern-born-source-'))
     app.setPath('userData', source.path)
-    app.setPath('sessionData', workspace ?? source.path)
+    app.setPath('sessionData', workspace)
     return { source, workspace }
   } catch (error) {
     console.warn('The packaged Electron source could not be selected.', error)
@@ -973,7 +971,7 @@ async function startLinuxAppImageUpgrade(sha256: string) {
   }
 }
 
-async function startPackagedSourceCapture(profile: LegacySourceProfile, workspace?: string) {
+async function startPackagedSourceCapture(profile: LegacySourceProfile, workspace: string) {
   let exitCode = 1
   try {
     const [{ capturePackagedSource }, { waitForSetupRelease }] = await Promise.all([
@@ -981,13 +979,10 @@ async function startPackagedSourceCapture(profile: LegacySourceProfile, workspac
       import('./setupBridgeControl'),
     ])
     recheckLegacySourceProfile(profile)
-    const verifyLocalSource = workspace
-      ? await copyLegacyLocalStorage(profile, workspace)
-      : undefined
+    const verifySource = await copyLegacySessionStorage(profile, workspace)
     const { source, entry } = await createHandoffSource()
     try {
-      const result = await capturePackagedSource(profile, source.webContents, entry)
-      await verifyLocalSource?.()
+      const result = await capturePackagedSource(profile, source.webContents, entry, verifySource)
       const report = Buffer.from(`${JSON.stringify(result)}\n`)
       if (report.byteLength > 32 * 1024) {
         throw new Error('The source capture report exceeds its size limit.')
@@ -1004,7 +999,7 @@ async function startPackagedSourceCapture(profile: LegacySourceProfile, workspac
   } catch (error) {
     console.warn('The packaged Electron source capture paused.', error)
   } finally {
-    if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => undefined)
+    await rm(workspace, { recursive: true, force: true }).catch(() => undefined)
     app.exit(exitCode)
   }
 }
