@@ -10,6 +10,7 @@ import {
   mkdir,
   mkdtemp,
   open,
+  opendir,
   realpath,
   rmdir,
   unlink,
@@ -54,6 +55,11 @@ import {
   recheckLegacySourceProfile,
   requireOwnedLegacyDirectory,
 } from './legacySourceProfile'
+import {
+  requireMacInstallLocation,
+  requireNoMacDirectoryAcl,
+  verifyMacBundleFile,
+} from './macosBundleStaging'
 import {
   holdPosixElectronSource,
   launchInstalledAppImage,
@@ -867,6 +873,61 @@ const macBundleIntent = z.strictObject({
   electronRendererSha256: stagedLibraryReceipt.shape.digest,
   verificationSha256: stagedLibraryReceipt.shape.digest,
 })
+const macStagePrefix = '.tavern-born-upgrade-'
+
+function isMacStageName(name: string) {
+  const id = name.slice(macStagePrefix.length)
+  return (
+    name.startsWith(macStagePrefix) && id === id.toLowerCase() && z.uuid().safeParse(id).success
+  )
+}
+
+/** Rediscover the exact recorded swap when an installer is reopened. */
+export async function findMacBundlePublication(
+  installed: string,
+  electronRendererSha256: string,
+  nativeExecutableSha256: string,
+) {
+  const { uid, parent, original } = await requireMacInstallLocation(installed)
+  const inode = original.ino.toString()
+  let match: { receiver: string; bundles: MacBundleIdentity } | undefined
+  for await (const entry of await opendir(parent)) {
+    if (!isMacStageName(entry.name)) continue
+    const directory = join(parent, entry.name)
+    const stat = await lstat(directory, { bigint: true })
+    if (
+      !stat.isDirectory() ||
+      stat.uid !== BigInt(uid) ||
+      (stat.mode & 0o077n) !== 0n ||
+      stat.dev !== original.dev
+    ) {
+      continue
+    }
+    await requireNoMacDirectoryAcl(directory)
+    const saved = await readBackup(join(directory, 'bundle-swap.json'), 512)
+    if (!saved) continue
+    const intent = macBundleIntent.parse(JSON.parse(saved.toString('utf8')))
+    const bundles = {
+      electronInode: intent.electronInode,
+      nativeInode: intent.nativeInode,
+      electronRendererSha256: intent.electronRendererSha256,
+    }
+    if (bundles.electronInode !== inode && bundles.nativeInode !== inode) continue
+    if (match || bundles.electronRendererSha256 !== electronRendererSha256) {
+      throw new Error('The macOS update does not have a single matching replacement record.')
+    }
+    const receiver = join(directory, 'Tavern-Born.app', 'Contents/MacOS/Tavern-Born')
+    match = { receiver, bundles }
+  }
+  if (match) {
+    const state = await inspectMacBundlePublication(
+      match.receiver,
+      match.bundles,
+      nativeExecutableSha256,
+    )
+    return { ...match, state }
+  }
+}
 
 /** Identify whether the recorded exchange reached the original install path. */
 export async function inspectMacBundlePublication(
@@ -877,13 +938,11 @@ export async function inspectMacBundlePublication(
   const uid = process.getuid?.()
   const staged = dirname(dirname(dirname(receiver)))
   const directory = dirname(staged)
-  const directoryId = basename(directory).replace(/^\.tavern-born-upgrade-/, '')
   if (
     process.platform !== 'darwin' ||
     uid === undefined ||
     uid === 0 ||
-    basename(directory) !== `.tavern-born-upgrade-${directoryId}` ||
-    !z.uuid().safeParse(directoryId).success ||
+    !isMacStageName(basename(directory)) ||
     staged !== join(directory, 'Tavern-Born.app') ||
     receiver !== join(staged, 'Contents/MacOS/Tavern-Born') ||
     (await realpath(directory)) !== directory ||
@@ -891,7 +950,9 @@ export async function inspectMacBundlePublication(
   ) {
     throw new Error('The macOS update staging location is invalid.')
   }
+  await requireNoMacDirectoryAcl(directory)
   const original = join(dirname(directory), 'Tavern-Born.app')
+  await requireMacInstallLocation(original)
   const [atOriginal, atStaging, saved] = await Promise.all([
     lstat(original, { bigint: true }),
     lstat(staged, { bigint: true }),
@@ -930,53 +991,34 @@ export async function inspectMacBundlePublication(
   await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', native], {
     timeout: RECEIPT_TIMEOUT_MS,
   })
-  if (published) {
-    const previousExecutable = join(staged, 'Contents/MacOS/Tavern-Born')
-    const previousInfo = join(staged, 'Contents/Info.plist')
-    for (const file of [previousExecutable, previousInfo]) {
-      const metadata = await lstat(file)
-      if (
-        !metadata.isFile() ||
-        (file === previousInfo && metadata.size > 64 * 1024) ||
-        (await realpath(file)) !== file
-      ) {
-        throw new Error('The archived Electron bundle is incomplete.')
-      }
-    }
-    await access(previousExecutable, constants.X_OK)
-    const info = await run(
-      '/usr/bin/plutil',
-      ['-extract', 'CFBundleIdentifier', 'xml1', '-o', '-', previousInfo],
-      { timeout: RECEIPT_TIMEOUT_MS },
-    )
-    const identifier =
-      /<plist version="1\.0">\s*<string>com\.tavernborn\.app<\/string>\s*<\/plist>\s*$/
-    if (!identifier.test(info.stdout)) {
-      throw new Error('The archived Electron bundle identifier has changed.')
-    }
-    const renderer = join(staged, 'Contents/Resources/app.asar')
-    if ((await realpath(renderer)) !== renderer) {
-      throw new Error('The archived Electron renderer is no longer in the rollback bundle.')
-    }
-    const backup = await open(
-      renderer,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    )
-    try {
-      const metadata = await backup.stat()
-      if (!metadata.isFile() || metadata.size > 512 * 1024 * 1024) {
-        throw new Error('The archived Electron renderer is invalid.')
-      }
-      const hash = createHash('sha256')
-      for await (const chunk of backup.createReadStream({ autoClose: false, end: metadata.size }))
-        hash.update(chunk)
-      if (hash.digest('hex') !== bundles.electronRendererSha256) {
-        throw new Error('The archived Electron renderer has changed.')
-      }
-    } finally {
-      await backup.close()
+  const electron = published ? staged : original
+  const previousExecutable = join(electron, 'Contents/MacOS/Tavern-Born')
+  const previousInfo = join(electron, 'Contents/Info.plist')
+  for (const file of [previousExecutable, previousInfo]) {
+    const metadata = await lstat(file)
+    if (
+      !metadata.isFile() ||
+      (file === previousInfo && metadata.size > 64 * 1024) ||
+      (await realpath(file)) !== file
+    ) {
+      throw new Error('The Electron bundle is incomplete.')
     }
   }
+  await access(previousExecutable, constants.X_OK)
+  const info = await run(
+    '/usr/bin/plutil',
+    ['-extract', 'CFBundleIdentifier', 'xml1', '-o', '-', previousInfo],
+    { timeout: RECEIPT_TIMEOUT_MS },
+  )
+  const identifier =
+    /<plist version="1\.0">\s*<string>com\.tavernborn\.app<\/string>\s*<\/plist>\s*$/
+  if (!identifier.test(info.stdout)) {
+    throw new Error('The Electron bundle identifier has changed.')
+  }
+  await verifyMacBundleFile(
+    join(electron, 'Contents/Resources/app.asar'),
+    bundles.electronRendererSha256,
+  )
   const [currentOriginal, currentStaging] = await Promise.all([
     lstat(original, { bigint: true }),
     lstat(staged, { bigint: true }),

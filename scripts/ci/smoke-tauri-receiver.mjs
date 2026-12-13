@@ -247,6 +247,7 @@ async function prepareCapturedMacLibrary() {
     prepareHeldPosixLibrary,
     resumeHeldMacPublication,
     inspectMacBundlePublication,
+    findMacBundlePublication,
     stageMacBundleUpgrade,
   } = await import(`data:text/javascript;base64,${module}`)
   const sourceProfile = findPosixLegacySourceProfile(dirname(dirname(dirname(backupPath))))
@@ -270,6 +271,7 @@ async function prepareCapturedMacLibrary() {
   return {
     ...prepared,
     inspectMacBundle: inspectMacBundlePublication,
+    findMacBundle: findMacBundlePublication,
     stageMacBundle: stageMacBundleUpgrade,
     resumeMacBundle: (receiver, bundles, nativeExecutableSha256) =>
       resumeHeldMacPublication(receiver, sourceProfile, held, bundles, nativeExecutableSha256),
@@ -336,6 +338,7 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
   const { electronInode, nativeInode } = bundles
   assert.equal(electronInode, originalInode)
   const proof = JSON.parse(verification)
+  assert.equal(await prepared.findMacBundle(original, oldRenderer, nativeExecutable), undefined)
   await assert.rejects(
     prepared.publishMacBundle(stagedReceiver, { ...bundles, electronInode: '0' }),
   )
@@ -355,6 +358,22 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
   )
   assert.equal(await inode(original), electronInode)
   assert.equal(await inode(replacement), nativeInode)
+  const pending = await prepared.findMacBundle(original, oldRenderer, nativeExecutable)
+  assert.equal(pending.receiver, stagedReceiver)
+  assert.equal(pending.state.published, false)
+  assert.equal(pending.state.executable, stagedReceiver)
+  const originalRenderer = join(original, renderer)
+  const savedRenderer = join(scratch, 'temporarily-detached-renderer')
+  await rename(originalRenderer, savedRenderer)
+  try {
+    await writeFile(originalRenderer, 'Unrelated Electron renderer', { flag: 'wx' })
+    await assert.rejects(
+      prepared.findMacBundle(original, oldRenderer, nativeExecutable),
+      /did not match the expected SHA-256/,
+    )
+  } finally {
+    await rename(savedRenderer, originalRenderer)
+  }
   const probe = Buffer.from('{}')
   const probeHash = createHash('sha256').update(probe).digest('hex')
   const intent = join(staging, 'bundle-swap.json')
@@ -365,6 +384,33 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
     ...bundles,
     verificationSha256: createHash('sha256').update(verification).digest('hex'),
   })
+  const wrongCase = join(scratch, '.tavern-born-upgrade-AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA')
+  await rename(staging, wrongCase)
+  try {
+    assert.equal(await prepared.findMacBundle(original, oldRenderer, nativeExecutable), undefined)
+  } finally {
+    await rename(wrongCase, staging)
+  }
+  await run('/bin/chmod', ['+a', 'group:everyone allow search', staging])
+  try {
+    await assert.rejects(
+      prepared.findMacBundle(original, oldRenderer, nativeExecutable),
+      /unsupported access control list/,
+    )
+  } finally {
+    await run('/bin/chmod', ['-N', staging])
+  }
+  const duplicate = join(scratch, `.tavern-born-upgrade-${randomUUID()}`)
+  await mkdir(duplicate, { mode: 0o700 })
+  try {
+    await writeFile(join(duplicate, 'bundle-swap.json'), intentBytes, { flag: 'wx', mode: 0o600 })
+    await assert.rejects(
+      prepared.findMacBundle(original, oldRenderer, nativeExecutable),
+      /single matching replacement record/,
+    )
+  } finally {
+    await rm(duplicate, { recursive: true, force: true })
+  }
   await runReceiver(
     probe,
     env,
@@ -407,14 +453,17 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
     /copied Tauri executable did not match/,
   )
   const installedReceiver = await prepared.resumeMacBundle(
-    stagedReceiver,
-    bundles,
+    pending.receiver,
+    pending.bundles,
     nativeExecutable,
   )
   assert.equal(installedReceiver, join(original, binary))
   const published = await prepared.inspectMacBundle(stagedReceiver, bundles, nativeExecutable)
   assert.equal(published.published, true)
   assert.equal(published.executable, installedReceiver)
+  const rediscovered = await prepared.findMacBundle(original, oldRenderer, nativeExecutable)
+  assert.equal(rediscovered.receiver, stagedReceiver)
+  assert.deepEqual(rediscovered.state, published)
   assert.equal(
     await prepared.reopenPublishedMacBundle(stagedReceiver, bundles, nativeExecutable),
     installedReceiver,
@@ -437,7 +486,7 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
     )
     await assert.rejects(
       prepared.inspectMacBundle(stagedReceiver, bundles, nativeExecutable),
-      /archived Electron bundle identifier has changed/,
+      /Electron bundle identifier has changed/,
     )
   } finally {
     await writeFile(archivedInfo, savedInfo)

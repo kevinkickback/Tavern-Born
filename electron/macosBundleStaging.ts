@@ -11,7 +11,7 @@ const RENDERER = 'Contents/Resources/app.asar'
 const MAX_BUNDLE_FILE_BYTES = 512 * 1024 * 1024
 const run = promisify(execFile)
 
-async function requireNoExtendedAcl(path: string) {
+export async function requireNoMacDirectoryAcl(path: string) {
   // -e prints ACL entries even when an extended attribute takes the mode suffix.
   const { stdout, stderr } = await run('/bin/ls', ['-Bdlen', path], {
     env: { LC_ALL: 'C' },
@@ -22,7 +22,7 @@ async function requireNoExtendedAcl(path: string) {
   }
 }
 
-async function verifyBundleFile(path: string, expected: string) {
+export async function verifyMacBundleFile(path: string, expected: string) {
   if (!/^[a-f0-9]{64}$/.test(expected) || (await realpath(path)) !== path) {
     throw new Error('The macOS upgrade file could not be identified.')
   }
@@ -52,24 +52,15 @@ async function verifyBundleFile(path: string, expected: string) {
   }
 }
 
-/** Copy only the verified candidate into a private sibling of the installed app. */
-export async function stageMacBundleUpgrade(
-  installed: string,
-  candidate: string,
-  electronRendererSha256: string,
-  nativeExecutableSha256: string,
-) {
+export async function requireMacInstallLocation(installed: string) {
   const uid = process.getuid?.()
   if (
     process.platform !== 'darwin' ||
     !uid ||
-    installed === candidate ||
     basename(installed) !== APP ||
-    basename(candidate) !== APP ||
-    (await realpath(installed)) !== installed ||
-    (await realpath(candidate)) !== candidate
+    (await realpath(installed)) !== installed
   ) {
-    throw new Error('The macOS upgrade requires two separate local app bundles.')
+    throw new Error('The installed macOS app location could not be confirmed.')
   }
   const parent = dirname(installed)
   const parentIdentity = await lstat(parent, { bigint: true })
@@ -88,8 +79,27 @@ export async function stageMacBundleUpgrade(
     throw new Error('The installed macOS app location is unsuitable for an in-place upgrade.')
   }
   // The shared system Applications folder may have Apple's standard deny ACL.
-  if (!systemApplications) await requireNoExtendedAcl(parent)
-  await verifyBundleFile(join(installed, RENDERER), electronRendererSha256)
+  if (!systemApplications) await requireNoMacDirectoryAcl(parent)
+  return { uid, parent, parentIdentity, original, systemApplications }
+}
+
+/** Copy only the verified candidate into a private sibling of the installed app. */
+export async function stageMacBundleUpgrade(
+  installed: string,
+  candidate: string,
+  electronRendererSha256: string,
+  nativeExecutableSha256: string,
+) {
+  const { uid, parent, parentIdentity, original, systemApplications } =
+    await requireMacInstallLocation(installed)
+  if (
+    installed === candidate ||
+    basename(candidate) !== APP ||
+    (await realpath(candidate)) !== candidate
+  ) {
+    throw new Error('The macOS upgrade requires a separate local candidate bundle.')
+  }
+  await verifyMacBundleFile(join(installed, RENDERER), electronRendererSha256)
 
   const staging = join(parent, `.tavern-born-upgrade-${randomUUID()}`)
   const replacement = join(staging, APP)
@@ -106,14 +116,14 @@ export async function stageMacBundleUpgrade(
     throw new Error('The macOS upgrade staging directory is unsuitable.')
   }
   try {
-    await requireNoExtendedAcl(staging)
+    await requireNoMacDirectoryAcl(staging)
     await run('/usr/bin/ditto', [candidate, replacement], { timeout: 120_000 })
     await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', replacement], {
       timeout: 60_000,
     })
-    await verifyBundleFile(receiver, nativeExecutableSha256)
-    await requireNoExtendedAcl(staging)
-    if (!systemApplications) await requireNoExtendedAcl(parent)
+    await verifyMacBundleFile(receiver, nativeExecutableSha256)
+    await requireNoMacDirectoryAcl(staging)
+    if (!systemApplications) await requireNoMacDirectoryAcl(parent)
     const [currentOriginal, native, directory, currentParent] = await Promise.all([
       lstat(installed, { bigint: true }),
       lstat(replacement, { bigint: true }),
