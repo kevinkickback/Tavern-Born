@@ -1,10 +1,13 @@
 use super::*;
-use crate::windows_paths::local_components;
+use crate::windows_paths::{known_folder, local_components, ShellApartment};
 use std::{env, fs, process::Command, slice};
 use uuid::Uuid;
 use windows_sys::Win32::System::Registry::{
     RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW, KEY_SET_VALUE, REG_EXPAND_SZ,
     REG_OPTION_VOLATILE, REG_SZ, REG_VALUE_TYPE,
+};
+use windows_sys::Win32::UI::Shell::{
+    FOLDERID_RoamingAppData, KF_FLAG_DEFAULT_PATH, KF_FLAG_DONT_VERIFY,
 };
 
 struct RegistryFixture(String);

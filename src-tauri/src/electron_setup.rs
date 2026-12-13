@@ -1,8 +1,8 @@
 use crate::{
     electron_profile::{windows as profile, ElectronProfile},
     windows_paths::{
-        child_dir, current_token, known_folder, metadata, open_local_dir, open_token, wide,
-        ShellApartment,
+        child_dir, current_token, default_roaming_app_data, metadata, open_local_dir, open_token,
+        wide,
     },
 };
 use cap_std::fs::Dir;
@@ -31,10 +31,7 @@ use windows_sys::Win32::{
         },
         Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     },
-    UI::{
-        Shell::{FOLDERID_RoamingAppData, KF_FLAG_DEFAULT_PATH, KF_FLAG_DONT_VERIFY},
-        WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId},
-    },
+    UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId},
 };
 
 // The published v1.0.0 and v1.1.0 x64 NSIS packages use this GUID and layout.
@@ -693,16 +690,7 @@ fn validate_install(path: &Path, scope: &Scope, version: &str, command: &str) ->
 }
 
 fn inspect_profile(token: &OwnedHandle) -> io::Result<(PathBuf, ElectronProfile)> {
-    let _apartment = ShellApartment::enter()?;
-    let roaming = known_folder(token, &FOLDERID_RoamingAppData, KF_FLAG_DONT_VERIFY)?;
-    let default = known_folder(
-        token,
-        &FOLDERID_RoamingAppData,
-        KF_FLAG_DEFAULT_PATH | KF_FLAG_DONT_VERIFY,
-    )?;
-    if roaming.as_os_str() != default.as_os_str() {
-        return Err(invalid());
-    }
+    let roaming = default_roaming_app_data(token)?;
     let opened = open_local_dir(&roaming)?;
     let library = profile::inspect_roaming(&opened)?;
     Ok((roaming.join(profile::ELECTRON_PROFILE), library))

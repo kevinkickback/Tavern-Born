@@ -5,6 +5,7 @@ use crate::{
         SETUP_PROMOTION_FLAG, SETUP_VERIFICATION_FLAG,
     },
     setup_preparation::{expected_verification_receipt, hex_digest, sha256_file},
+    windows_acl as payload_acl,
     windows_destination::IDENTIFIER,
     windows_paths::{child_dir, local_app_data, metadata, open_local_dir},
 };
@@ -56,7 +57,6 @@ use windows_sys::Win32::{
 };
 
 mod installer_manifest;
-mod payload_acl;
 mod publication;
 mod reservation;
 

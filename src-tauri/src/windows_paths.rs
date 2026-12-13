@@ -27,7 +27,10 @@ use windows_sys::{
             Threading::{GetCurrentProcess, OpenProcessToken},
             WindowsProgramming::DRIVE_FIXED,
         },
-        UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath, KF_FLAG_DONT_VERIFY},
+        UI::Shell::{
+            FOLDERID_LocalAppData, FOLDERID_RoamingAppData, SHGetKnownFolderPath,
+            KF_FLAG_DEFAULT_PATH, KF_FLAG_DONT_VERIFY,
+        },
     },
 };
 
@@ -158,6 +161,20 @@ pub(crate) fn local_app_data() -> io::Result<PathBuf> {
         &FOLDERID_LocalAppData,
         KF_FLAG_DONT_VERIFY,
     )
+}
+
+pub(crate) fn default_roaming_app_data(token: &OwnedHandle) -> io::Result<PathBuf> {
+    let _apartment = ShellApartment::enter()?;
+    let roaming = known_folder(token, &FOLDERID_RoamingAppData, KF_FLAG_DONT_VERIFY)?;
+    let default = known_folder(
+        token,
+        &FOLDERID_RoamingAppData,
+        KF_FLAG_DEFAULT_PATH | KF_FLAG_DONT_VERIFY,
+    )?;
+    if roaming.as_os_str() != default.as_os_str() {
+        return Err(invalid());
+    }
+    Ok(roaming)
 }
 
 pub(crate) struct ShellApartment;

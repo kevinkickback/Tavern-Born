@@ -12,8 +12,8 @@ use crate::windows_paths::{child_dir, metadata};
 use unix::{child_dir, metadata};
 
 pub(crate) const ELECTRON_PROFILE: &str = "tavern-born";
-const FILE_ORIGIN: &str = "file__0.indexeddb.leveldb";
-const BLOB_ORIGIN: &str = "file__0.indexeddb.blob";
+pub(crate) const FILE_ORIGIN: &str = "file__0.indexeddb.leveldb";
+pub(crate) const BLOB_ORIGIN: &str = "file__0.indexeddb.blob";
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]

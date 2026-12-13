@@ -22,9 +22,13 @@ mod setup_launcher;
 mod setup_preparation;
 mod window_close;
 #[cfg(windows)]
+mod windows_acl;
+#[cfg(windows)]
 mod windows_destination;
 #[cfg(windows)]
 mod windows_paths;
+#[cfg(windows)]
+mod windows_source_snapshot;
 
 use app_updates::{
     cancel_app_update, check_app_update, download_app_update, install_app_update,
@@ -52,6 +56,10 @@ pub(crate) const APP_IDENTIFIER: &str = "com.tavernborn.app";
 fn main() {
     #[cfg(windows)]
     if let Some(status) = electron_setup::probe_from_launch() {
+        std::process::exit(status);
+    }
+    #[cfg(windows)]
+    if let Some(status) = windows_source_snapshot::from_launch() {
         std::process::exit(status);
     }
     #[cfg(not(windows))]
