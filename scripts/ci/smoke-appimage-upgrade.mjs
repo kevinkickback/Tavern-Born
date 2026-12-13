@@ -209,14 +209,48 @@ function findInstalledWindow() {
       if (
         variables.includes(`APPIMAGE=${installed}`) &&
         variables.includes(`XDG_DATA_HOME=${env.XDG_DATA_HOME}`)
-      )
-        return pid
+      ) {
+        // The detached AppImage runtime and its WebKit workers share this session.
+        const { stdout: identity } = await exec('ps', ['-p', String(pid), '-o', 'pgid=,sid='])
+        const [group, session] = identity.trim().split(/\s+/).map(Number)
+        assert(Number.isInteger(group) && group > 1 && group === session)
+        return group
+      }
     }
     return null
   }, 'The verified installed AppImage did not open its normal window.')
 }
 
-let installedPid
+async function stopInstalledWindow(group) {
+  function signal(value) {
+    try {
+      process.kill(-group, value)
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error
+    }
+  }
+  async function hasWorkers() {
+    const report = await exec('ps', ['-s', String(group), '-o', 'stat=']).catch((error) => {
+      if (error.code !== 1 || error.stderr) throw error
+      return null
+    })
+    return report?.stdout
+      .trim()
+      .split(/\s+/)
+      .some((state) => state && !state.startsWith('Z'))
+  }
+  signal('SIGTERM')
+  const deadline = Date.now() + 5000
+  while (Date.now() < deadline) {
+    if (!(await hasWorkers())) return
+    await delay(100)
+  }
+  signal('SIGKILL')
+  await waitFor(async () => !(await hasWorkers()), 'The installed AppImage session did not exit.')
+}
+
+let upgradeStarted = false
+let installedGroup
 try {
   await Promise.all(
     [env.XDG_CONFIG_HOME, env.XDG_DATA_HOME, env.XDG_CACHE_HOME].map((path) =>
@@ -226,6 +260,7 @@ try {
   const original = hash(await readFile(legacy))
   const { sourceProfile, sourceLocale } = await createReleasedSave()
   const launcher = start(upgrade, [], env, 120_000)
+  upgradeStarted = true
   try {
     assert.deepEqual(await launcher.closed, [0, null])
   } catch (error) {
@@ -236,7 +271,7 @@ try {
   } finally {
     launcher.stop()
   }
-  installedPid = await findInstalledWindow()
+  installedGroup = await findInstalledWindow()
   await access(installed, constants.X_OK)
   assert.equal(hash(await readFile(installed)), hash(await readFile(image)))
   assert.equal(hash(await readFile(legacy)), original)
@@ -247,18 +282,15 @@ try {
     backup.payload.characters.map((character) => character.name),
     [name],
   )
-  console.log(
-    'The released Electron AppImage created a save, and the upgrade backed it up, verified it, and opened the installed native app.',
-  )
 } finally {
-  if (installedPid) {
-    try {
-      process.kill(installedPid, 'SIGTERM')
-    } catch (error) {
-      if (error.code !== 'ESRCH') console.warn('Could not stop the verified test window.', error)
-    }
+  if (installedGroup) await stopInstalledWindow(installedGroup)
+  // Leave cleanup to the disposable runner if the detached session could not be verified.
+  if (!upgradeStarted || installedGroup) {
+    const owned = await realpath(home)
+    assert.equal(dirname(owned), scratch)
+    await rm(owned, { recursive: true, force: true })
   }
-  const owned = await realpath(home)
-  assert.equal(dirname(owned), scratch)
-  await rm(owned, { recursive: true, force: true })
 }
+console.log(
+  'The released Electron AppImage created a save, and the upgrade backed it up, verified it, and opened the installed native app.',
+)

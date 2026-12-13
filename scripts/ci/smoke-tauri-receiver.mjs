@@ -68,7 +68,7 @@ function runReceiver(bytes, env, mode, receipt, application = executable, promot
       },
     )
     let output = ''
-    let sentGrant = false
+    let handledReady = false
     let failure
     function stop() {
       if (!child.pid) return
@@ -98,7 +98,7 @@ function runReceiver(bytes, env, mode, receipt, application = executable, promot
         stop()
       } else if (isOpen && output === openReceipt) {
         stop()
-      } else if (promotion && !sentGrant && output.includes('\n')) {
+      } else if (promotion && !handledReady && output.includes('\n')) {
         const ready = new RegExp(
           `^TAVERN_BORN_HANDOFF_READY_V1 ${id} ${digest} ${promotion.revision} ([0-9a-f-]{36})\\n$`,
         )
@@ -109,7 +109,11 @@ function runReceiver(bytes, env, mode, receipt, application = executable, promot
           return
         }
         output = ''
-        sentGrant = true
+        handledReady = true
+        if (promotion.action === 'close-input') {
+          child.stdin.end()
+          return
+        }
         const grant = frame(
           Buffer.from(
             `TAVERN_BORN_HANDOFF_GRANT_V1 ${promotion.action === 'wrong-grant' ? randomUUID() : challenge}`,
@@ -129,7 +133,7 @@ function runReceiver(bytes, env, mode, receipt, application = executable, promot
       stop()
       if (retainSource && !realSource) child.stdio[3].destroy()
       if (failure) reject(failure)
-      else if (receipt === undefined && code === 1 && output === '' && (!promotion || sentGrant))
+      else if (receipt === undefined && code === 1 && output === '' && (!promotion || handledReady))
         resolve()
       else if (isOpen && signal === 'SIGKILL' && output === openReceipt && receipt === true)
         resolve()
@@ -277,6 +281,10 @@ try {
   await runReceiver(verification, env, 'promote', undefined, completedApp, {
     revision,
     action: 'wrong-grant',
+  })
+  await runReceiver(verification, env, 'promote', undefined, completedApp, {
+    revision,
+    action: 'close-input',
   })
   // A rejected promotion still probes as staged from a fresh receiver.
   await runReceiver(

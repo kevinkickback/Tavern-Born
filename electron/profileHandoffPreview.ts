@@ -652,14 +652,18 @@ export async function upgradePackagedLinuxAppImage(
 ) {
   const bundled = await verifyLinuxAppImage(bundledImage, receiverSha256)
   const held = await holdLinuxAppImageSource(process.execPath, basename(source.path))
+  let installed: string
   try {
-    const installed = await transferLinuxProfile(bundled, receiverSha256, home, source, held)
-    await held.release()
-    await launchInstalledAppImage(installed)
+    installed = await transferLinuxProfile(bundled, receiverSha256, home, source, held)
   } catch (error) {
     await held.abort()
     throw error
   }
+  // The installed receiver has already confirmed the durable commit.
+  await held.release().catch((error: unknown) => {
+    console.warn('The verified library was installed. Electron source release failed:', error)
+  })
+  await launchInstalledAppImage(installed)
 }
 
 /** Run only in the one-time upgrade package, with the Electron profile lock held. */

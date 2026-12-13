@@ -265,13 +265,19 @@ fn prepare(request: Request, packaged_version: Option<&str>) -> Result<(), &'sta
     } else {
         None
     };
+    if let Some(installed) = installed {
+        // The installed receiver has already confirmed the durable commit.
+        if let Err(error) = sender.release() {
+            eprintln!(
+                "The verified library was installed. Electron source release failed: {error}"
+            );
+        }
+        return installed.open();
+    }
     sender.require_running()?;
     sender
         .release()
         .map_err(|_| "Setup could not confirm the Electron source release.")?;
-    if let Some(installed) = installed {
-        return installed.open();
-    }
     let mut output = io::stdout().lock();
     output
         .write_all(&verification)
