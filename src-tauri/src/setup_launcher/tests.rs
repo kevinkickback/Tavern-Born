@@ -180,6 +180,25 @@ fn accepts_only_one_exact_verification_receipt_with_a_browser_pid() {
 }
 
 #[test]
+fn promotion_grant_requires_readiness_for_the_exact_staged_library() {
+    let suffix = "transfer frame-digest revision ";
+    let challenge = uuid::Uuid::new_v4();
+    let ready = format!("{PROMOTION_READY} {suffix}{challenge} 123\n");
+    assert_eq!(
+        promotion_challenge(ready.as_bytes(), suffix),
+        Some((challenge, 123))
+    );
+    assert_eq!(
+        promotion_challenge(ready.as_bytes(), "transfer frame-digest unrelated "),
+        None
+    );
+    assert_eq!(
+        promotion_challenge(format!("{ready}extra\n").as_bytes(), suffix),
+        None
+    );
+}
+
+#[test]
 fn reads_a_complete_report_while_the_sender_keeps_its_pipe_open() {
     let mut stdout = io::Cursor::new(b"\r\n{\"report\":true}\ntrailing".as_slice());
     assert_eq!(

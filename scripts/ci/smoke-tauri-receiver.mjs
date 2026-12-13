@@ -42,12 +42,17 @@ const transfer = backupPath
 const { id } = transfer
 assert.match(id, /^[a-f0-9-]{36}$/)
 
-function runReceiver(bytes, env, mode, receipt, application = executable) {
+function frame(bytes) {
   const header = Buffer.alloc(4)
   header.writeUInt32BE(bytes.length)
+  return Buffer.concat([header, bytes])
+}
+
+function runReceiver(bytes, env, mode, receipt, application = executable, promotion) {
   const digest = createHash('sha256').update(bytes).digest('hex')
   const isOpen = mode === 'receive'
-  const retainSource = source === '--held-source' && !isOpen
+  const realSource = source === '--held-source' && !isOpen
+  const retainSource = realSource || promotion !== undefined
   const openReceipt = `TAVERN_BORN_HANDOFF_V1 ${id} ${digest}\n`
   return new Promise((resolve, reject) => {
     const flag = mode === 'publish' ? '--publish-electron-appimage' : `--${mode}-electron-profile`
@@ -57,10 +62,13 @@ function runReceiver(bytes, env, mode, receipt, application = executable) {
       {
         env,
         detached: true,
-        stdio: retainSource ? ['pipe', 'pipe', 'inherit', 3] : ['pipe', 'pipe', 'inherit'],
+        stdio: retainSource
+          ? ['pipe', 'pipe', 'inherit', realSource ? 3 : 'pipe']
+          : ['pipe', 'pipe', 'inherit'],
       },
     )
     let output = ''
+    let sentGrant = false
     let failure
     function stop() {
       if (!child.pid) return
@@ -90,20 +98,47 @@ function runReceiver(bytes, env, mode, receipt, application = executable) {
         stop()
       } else if (isOpen && output === openReceipt) {
         stop()
+      } else if (promotion && !sentGrant && output.includes('\n')) {
+        const ready = new RegExp(
+          `^TAVERN_BORN_HANDOFF_READY_V1 ${id} ${digest} ${promotion.revision} ([0-9a-f-]{36})\\n$`,
+        )
+        const challenge = ready.exec(output)?.[1]
+        if (!challenge) {
+          failure = new Error(`The packaged receiver sent an invalid readiness receipt: ${output}`)
+          stop()
+          return
+        }
+        output = ''
+        sentGrant = true
+        const grant = frame(
+          Buffer.from(
+            `TAVERN_BORN_HANDOFF_GRANT_V1 ${promotion.action === 'wrong-grant' ? randomUUID() : challenge}`,
+          ),
+        )
+        if (promotion.action === 'lose-source') {
+          const peer = child.stdio[3]
+          peer.once('close', () => child.stdin.end(grant))
+          peer.destroy()
+        } else {
+          child.stdin.end(grant)
+        }
       }
     })
     child.once('close', (code, signal) => {
       clearTimeout(timer)
       stop()
+      if (retainSource && !realSource) child.stdio[3].destroy()
       if (failure) reject(failure)
-      else if (receipt === undefined && code === 1 && output === '') resolve()
+      else if (receipt === undefined && code === 1 && output === '' && (!promotion || sentGrant))
+        resolve()
       else if (isOpen && signal === 'SIGKILL' && output === openReceipt && receipt === true)
         resolve()
       else if (!isOpen && code === 0 && receipt instanceof RegExp && receipt.test(output)) {
         resolve(output.trimEnd())
       } else reject(new Error(`Unexpected receiver exit (${code ?? signal}), receipt: ${output}`))
     })
-    child.stdin.end(Buffer.concat([header, bytes]))
+    if (promotion) child.stdin.write(frame(bytes))
+    else child.stdin.end(frame(bytes))
   })
 }
 
@@ -232,12 +267,34 @@ try {
     assert.equal(hash(await readFile(installed)), imageSha256)
     completedApp = installed
   }
+  if (!source) {
+    await runReceiver(verification, env, 'promote', undefined, completedApp)
+    await runReceiver(verification, env, 'promote', undefined, completedApp, {
+      revision,
+      action: 'lose-source',
+    })
+  }
+  await runReceiver(verification, env, 'promote', undefined, completedApp, {
+    revision,
+    action: 'wrong-grant',
+  })
+  // A rejected promotion still probes as staged from a fresh receiver.
+  await runReceiver(
+    empty,
+    env,
+    'probe',
+    new RegExp(
+      `^TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${hash(empty)} ${id} ${originalDigest} ${revision}\\n$`,
+    ),
+    completedApp,
+  )
   await runReceiver(
     verification,
     env,
     'promote',
     new RegExp(`^TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1 ${id} ${hash(verification)} ${revision}\\n$`),
     completedApp,
+    { revision },
   )
   await runReceiver(original, env, 'receive', true, completedApp)
   console.log(

@@ -792,6 +792,7 @@ async function transferLinuxProfile(
     '--promote-electron-profile',
     request,
     held.control,
+    { id, revision, requireSource: held.requireRunning },
   )
   if (
     committed !== `TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1 ${id} ${transferHash(request)} ${revision}\n`

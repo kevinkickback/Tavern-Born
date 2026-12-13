@@ -114,7 +114,7 @@ pub(crate) fn from_launch(
 }
 
 fn read_preparation(mode: HandoffMode, version: &str) -> Result<ProfileHandoff, &'static str> {
-    let frame = read_launch_frame(REPORT_LIMIT, true)?;
+    let frame = read_launch_frame(REPORT_LIMIT, mode != HandoffMode::Promote)?;
     let source = registered_source()
         .ok_or("Setup could not confirm a supported Electron installation and source.")?;
     if mode == HandoffMode::Promote {

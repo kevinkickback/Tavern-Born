@@ -21,6 +21,8 @@ struct ProfileLease {
 // Keep this frame limit in step with the existing library backup/import limit.
 const MAX_PAYLOAD_BYTES: u32 = 250 * 1024 * 1024;
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const PROMOTION_READY: &str = "TAVERN_BORN_HANDOFF_READY_V1";
+pub(crate) const PROMOTION_GRANT: &str = "TAVERN_BORN_HANDOFF_GRANT_V1";
 pub(crate) const SETUP_VERIFICATION_FLAG: &str = "--verify-electron-setup-preparation";
 pub(crate) const SETUP_PROMOTION_FLAG: &str = "--commit-electron-setup-preparation";
 pub(crate) const SETUP_PREPARATION_FLAG: &str = "--prepare-electron-setup";
@@ -46,6 +48,7 @@ impl HandoffMode {
 enum Handoff {
     Idle,
     Unread(Vec<u8>),
+    AuthorizingPromotion,
     AwaitingReceipt([u8; 32]),
     Failed(&'static str),
 }
@@ -148,6 +151,13 @@ impl ProfileHandoff {
         } else {
             None
         };
+        #[cfg(unix)]
+        if mode == HandoffMode::Promote && source_control.is_none() {
+            return Self::new(
+                mode,
+                Handoff::Failed("The installer must retain the Electron source during promotion."),
+            );
+        }
         let handoff = if request.next().is_some() {
             Handoff::Failed("Pass only one character transfer mode.")
         } else if requested.is_none() {
@@ -157,7 +167,10 @@ impl ProfileHandoff {
         {
             Handoff::Failed("A character transfer requires the embedded Tauri app.")
         } else {
-            match read_launch_frame(MAX_PAYLOAD_BYTES, cfg!(unix) && mode.terminal()) {
+            match read_launch_frame(
+                MAX_PAYLOAD_BYTES,
+                cfg!(unix) && mode.terminal() && mode != HandoffMode::Promote,
+            ) {
                 Ok(bytes) => Handoff::Unread(bytes),
                 Err(message) => Handoff::Failed(message),
             }
@@ -215,6 +228,43 @@ impl ProfileHandoff {
             return Err("The WebView2 profile could not be verified.");
         }
         Ok(pid)
+    }
+
+    fn authorize_promotion(&self, bytes: &[u8], digest: &[u8; 32]) -> Result<(), &'static str> {
+        #[derive(Deserialize)]
+        struct Payload {
+            id: Uuid,
+        }
+        #[derive(Deserialize)]
+        struct Request {
+            payload: Payload,
+            revision: Uuid,
+        }
+        let request: Request = serde_json::from_slice(bytes)
+            .map_err(|_| "The promotion request has an invalid transfer or revision.")?;
+        let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        let challenge = Uuid::new_v4();
+        let ready = format!(
+            "{PROMOTION_READY} {} {digest} {} {challenge}",
+            request.payload.id, request.revision
+        );
+        #[cfg(windows)]
+        let ready = format!("{ready} {}", self.browser_pid()?);
+        write_receipt(&ready)?;
+
+        // The installer sends a second frame only after checking readiness and source custody.
+        let expected = format!("{PROMOTION_GRANT} {challenge}");
+        let grant = read_launch_frame(expected.len() as u32, true)?;
+        if grant != expected.as_bytes() {
+            return Err("The installer did not authorize this library promotion.");
+        }
+        #[cfg(unix)]
+        crate::posix_source::require_held_source(
+            self.source_control
+                .as_ref()
+                .ok_or("The Electron source control descriptor is missing.")?,
+        )?;
+        Ok(())
     }
 }
 
@@ -378,25 +428,56 @@ pub async fn read_profile_handoff(
     {
         return Err("The packaged migration could not reserve the Tauri profile.");
     }
+    let (delivered, digest) = {
+        let mut handoff = state
+            .handoff
+            .lock()
+            .map_err(|_| "The character transfer is unavailable.")?;
+        match &mut *handoff {
+            Handoff::Idle => return Ok(Response::new(Vec::new())),
+            Handoff::Unread(bytes) => {
+                let delivered = mem::take(bytes);
+                let digest = Sha256::digest(&delivered).into();
+                if state.mode != HandoffMode::Promote {
+                    *handoff = Handoff::AwaitingReceipt(digest);
+                    return Ok(Response::new(delivered));
+                }
+                *handoff = Handoff::AuthorizingPromotion;
+                (delivered, digest)
+            }
+            Handoff::AuthorizingPromotion | Handoff::AwaitingReceipt(_) => {
+                return Err("Restart the app from Electron to retry the transfer.");
+            }
+            Handoff::Failed(message) => {
+                if state.mode.terminal() {
+                    eprintln!("{message}");
+                }
+                return Err(*message);
+            }
+        }
+    };
+    let (delivered, authorization) = tauri::async_runtime::spawn_blocking({
+        let app = window.app_handle().clone();
+        move || {
+            let authorization = app
+                .state::<ProfileHandoff>()
+                .authorize_promotion(&delivered, &digest);
+            (delivered, authorization)
+        }
+    })
+    .await
+    .map_err(|_| "The library promotion authorization was interrupted.")?;
     let mut handoff = state
         .handoff
         .lock()
         .map_err(|_| "The character transfer is unavailable.")?;
-    match &mut *handoff {
-        Handoff::Idle => Ok(Response::new(Vec::new())),
-        Handoff::Unread(bytes) => {
-            let delivered = mem::take(bytes);
-            *handoff = Handoff::AwaitingReceipt(Sha256::digest(&delivered).into());
-            Ok(Response::new(delivered))
-        }
-        Handoff::AwaitingReceipt(_) => Err("Restart the app from Electron to retry the transfer."),
-        Handoff::Failed(message) => {
-            if state.mode.terminal() {
-                eprintln!("{message}");
-            }
-            Err(*message)
-        }
+    if let Err(message) = authorization {
+        *handoff = Handoff::Failed(message);
+        eprintln!("{message}");
+        return Err(message);
     }
+    *handoff = Handoff::AwaitingReceipt(digest);
+    Ok(Response::new(delivered))
 }
 
 #[tauri::command]
@@ -459,8 +540,10 @@ pub fn finish_profile_handoff(
         return Err("The character transfer is restricted to the main window.");
     }
     #[cfg(unix)]
-    if let Some(control) = &state.source_control {
-        crate::posix_source::require_held_source(control)?;
+    if state.mode != HandoffMode::Promote {
+        if let Some(control) = &state.source_control {
+            crate::posix_source::require_held_source(control)?;
+        }
     }
     let mut handoff = state
         .handoff
@@ -543,16 +626,18 @@ pub fn finish_profile_handoff(
             format!("TAVERN_BORN_HANDOFF_V1 {transfer_id} {digest}")
         }
     };
-    {
-        let mut stdout = io::stdout().lock();
-        writeln!(stdout, "{receipt}")
-            .and_then(|_| stdout.flush())
-            .map_err(|_| "The character transfer receipt could not be sent.")?;
-    }
+    write_receipt(&receipt)?;
     *handoff = Handoff::Idle;
     drop(handoff);
     if state.mode.terminal() {
         window.app_handle().exit(0);
     }
     Ok(())
+}
+
+fn write_receipt(receipt: &str) -> Result<(), &'static str> {
+    let mut stdout = io::stdout().lock();
+    writeln!(stdout, "{receipt}")
+        .and_then(|_| stdout.flush())
+        .map_err(|_| "The character transfer receipt could not be sent.")
 }

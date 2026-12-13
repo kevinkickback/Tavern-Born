@@ -1,7 +1,8 @@
 use crate::{
     electron_setup::{plan_replacement, registered_source, RegisteredSetup, Scope},
     profile_handoff::{
-        read_launch_frame, SETUP_PREPARATION_FLAG, SETUP_PROMOTION_FLAG, SETUP_VERIFICATION_FLAG,
+        read_launch_frame, PROMOTION_GRANT, PROMOTION_READY, SETUP_PREPARATION_FLAG,
+        SETUP_PROMOTION_FLAG, SETUP_VERIFICATION_FLAG,
     },
     setup_preparation::{expected_verification_receipt, hex_digest, sha256_file},
     windows_destination::IDENTIFIER,
@@ -234,6 +235,7 @@ fn prepare(request: Request, packaged_version: Option<&str>) -> Result<(), &'sta
         &verification,
         Duration::from_secs(120),
         &mut sender,
+        None,
     )
     .map_err(|_| "Setup could not reopen and verify the staged library.")?;
     let browser_pid = receipt_pid(&confirmed, &expected)
@@ -354,17 +356,18 @@ fn install_replacement(
         return Err("The installed native application does not match this Setup.");
     }
     sender.require_running()?;
+    let suffix = expected
+        .strip_prefix("TAVERN_BORN_HANDOFF_V2 ")
+        .ok_or(refused)?;
     let committed = run_child(
         &installed,
         &[SETUP_PROMOTION_FLAG],
         verification,
         Duration::from_secs(120),
         sender,
+        Some(suffix),
     )
     .map_err(|_| "The installed application could not open the verified library.")?;
-    let suffix = expected
-        .strip_prefix("TAVERN_BORN_HANDOFF_V2 ")
-        .ok_or(refused)?;
     let prefix = format!("TAVERN_BORN_HANDOFF_COMMIT_V1 {suffix}");
     let pid = receipt_pid(&committed, &prefix)
         .ok_or("Setup did not receive the matching installed-library receipt.")?;
@@ -713,13 +716,24 @@ fn run_child(
     input: &[u8],
     timeout: Duration,
     sender: &mut HeldSource,
+    promotion: Option<&str>,
 ) -> io::Result<Vec<u8>> {
     let mut child = spawn_child(executable, args, true)?;
     let stdout = child.stdout.take().ok_or_else(invalid)?;
     let (send, recv) = sync_channel(1);
+    let (ready_send, ready_receive) = sync_channel(1);
+    let needs_grant = promotion.is_some();
     thread::spawn(move || {
+        let mut output = BufReader::new(stdout);
+        if needs_grant {
+            let mut line = Vec::new();
+            let result = (&mut output).take(513).read_until(b'\n', &mut line);
+            if ready_send.send(result.map(|_| line)).is_err() {
+                return;
+            }
+        }
         let mut bytes = Vec::new();
-        let result = stdout
+        let result = output
             .take(u64::from(MAX_REQUEST) + 1)
             .read_to_end(&mut bytes);
         let _ = send.send(result.map(|_| bytes));
@@ -735,11 +749,34 @@ fn run_child(
         thread::spawn(move || {
             let result = stdin
                 .write_all(&length.to_be_bytes())
-                .and_then(|_| stdin.write_all(&data));
-            drop(stdin);
+                .and_then(|_| stdin.write_all(&data))
+                // Other modes read a single frame and require EOF.
+                .map(|_| needs_grant.then_some(stdin));
             let _ = send.send(result);
         });
         let deadline = Instant::now() + timeout;
+        if let Some(suffix) = promotion {
+            let mut stdin = input_finished
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??
+                .ok_or_else(invalid)?;
+            let ready = read_child_output(&ready_receive, deadline)?;
+            let (challenge, pid) = promotion_challenge(&ready, suffix).ok_or_else(invalid)?;
+            sender.require_running().map_err(|_| invalid())?;
+            let grant = format!("{PROMOTION_GRANT} {challenge}");
+            stdin.write_all(&(grant.len() as u32).to_be_bytes())?;
+            stdin.write_all(grant.as_bytes())?;
+            drop(stdin);
+            // Once approved, wait for the exact result even if the source exits.
+            wait_for_success(&mut child, deadline)?;
+            let committed = read_child_output(&recv, deadline)?;
+            let prefix = format!("TAVERN_BORN_HANDOFF_COMMIT_V1 {suffix}");
+            return if receipt_pid(&committed, &prefix) == Some(pid) {
+                Ok(committed)
+            } else {
+                Err(invalid())
+            };
+        }
         wait_for_success_while(&mut child, deadline, || {
             sender.require_running().map_err(|_| invalid())
         })?;
@@ -755,10 +792,22 @@ fn run_child(
     result
 }
 
+fn promotion_challenge(stdout: &[u8], suffix: &str) -> Option<(uuid::Uuid, u32)> {
+    let prefix = format!("{PROMOTION_READY} {suffix}");
+    let line = std::str::from_utf8(stdout).ok()?.strip_suffix('\n')?;
+    let (challenge, pid) = line.strip_prefix(&prefix)?.split_once(' ')?;
+    let uuid = uuid::Uuid::parse_str(challenge).ok()?;
+    (uuid.to_string() == challenge).then_some((uuid, canonical_pid(pid)?))
+}
+
 fn receipt_pid(stdout: &[u8], expected: &str) -> Option<u32> {
     let receipt = std::str::from_utf8(stdout).ok()?;
     let line = receipt.strip_suffix('\n')?;
     let token = line.strip_prefix(expected)?;
+    canonical_pid(token)
+}
+
+fn canonical_pid(token: &str) -> Option<u32> {
     let pid = token.parse::<u32>().ok()?;
     (pid != 0 && pid.to_string() == token).then_some(pid)
 }

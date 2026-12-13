@@ -10,6 +10,9 @@ const MAX_RECEIPT_BYTES = 512
 const MAX_IMAGE_BYTES = 256 * 1024 * 1024
 const MAX_SOURCE_REPORT_BYTES = 32 * 1024
 const RELEASE_SOURCE = 'TAVERN_BORN_RELEASE_SOURCE_V1\n'
+const PROMOTION_READY = 'TAVERN_BORN_HANDOFF_READY_V1'
+const PROMOTION_GRANT = 'TAVERN_BORN_HANDOFF_GRANT_V1'
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
 function terminateGroup(child: ChildProcess) {
   if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
@@ -145,8 +148,13 @@ export function runLinuxAppImageReceiver(
     | '--promote-electron-profile',
   bytes: Buffer,
   sourceControl: ChildProcessWithoutNullStreams['stdin'],
+  approval?: { id: string; revision: string; requireSource: () => void },
 ) {
   return new Promise<string>((resolve, reject) => {
+    if ((mode === '--promote-electron-profile') !== Boolean(approval)) {
+      reject(new Error('Library promotion requires approval from the update launcher.'))
+      return
+    }
     // Keep the source alive through the terminal transaction even if this launcher is killed.
     const child = spawn(executable, [mode, '--retain-electron-source-fd'], {
       ...receiverOptions(executable),
@@ -161,6 +169,9 @@ export function runLinuxAppImageReceiver(
     }
     const header = Buffer.alloc(4)
     header.writeUInt32BE(bytes.length)
+    const readyPrefix =
+      approval && `${PROMOTION_READY} ${approval.id} ${transferHash(bytes)} ${approval.revision} `
+    let granted = false
     let receipt = Buffer.alloc(0)
     let failure: Error | undefined
     function stop(error: Error) {
@@ -179,20 +190,44 @@ export function runLinuxAppImageReceiver(
       if (failure) return
       if (receipt.length + chunk.length > MAX_RECEIPT_BYTES) {
         stop(new Error('Tavern Born returned an invalid transfer receipt.'))
-      } else {
-        receipt = Buffer.concat([receipt, chunk])
+        return
+      }
+      receipt = Buffer.concat([receipt, chunk])
+      if (approval && !granted) {
+        const newline = receipt.indexOf(10)
+        if (newline < 0) return
+        const ready = receipt.subarray(0, newline).toString('utf8')
+        const challenge =
+          readyPrefix && ready.startsWith(readyPrefix) ? ready.slice(readyPrefix.length) : ''
+        if (!UUID.test(challenge) || receipt.length !== newline + 1) {
+          stop(new Error('Tavern Born returned an invalid promotion readiness receipt.'))
+          return
+        }
+        try {
+          approval.requireSource()
+        } catch (error) {
+          stop(error instanceof Error ? error : new Error('The Electron source is unavailable.'))
+          return
+        }
+        const grant = Buffer.from(`${PROMOTION_GRANT} ${challenge}`)
+        const grantHeader = Buffer.alloc(4)
+        grantHeader.writeUInt32BE(grant.length)
+        receipt = Buffer.alloc(0)
+        granted = true
+        stdin.end(Buffer.concat([grantHeader, grant]))
       }
     })
     stderr.pipe(process.stderr, { end: false })
     child.once('close', (code, signal) => {
       clearTimeout(timer)
       if (failure) reject(failure)
-      else if (code !== 0 || signal)
+      else if (code !== 0 || signal || (approval && !granted))
         reject(new Error(`Tavern Born could not finish ${mode} (${code ?? signal}).`))
       else resolve(receipt.toString('utf8'))
     })
     stdin.write(header)
-    stdin.end(bytes)
+    if (approval) stdin.write(bytes)
+    else stdin.end(bytes)
   })
 }
 
