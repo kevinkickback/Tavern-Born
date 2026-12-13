@@ -2,6 +2,11 @@ name: Tauri candidate packages
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: true
   pull_request:
     branches: [main]
     paths:
@@ -23,6 +28,7 @@ on:
       - electron/windowsSnapshotReader.ts
       - package.json
       - package-lock.json
+      - scripts/check-bundle-budget.mjs
       - scripts/embed-tauri-srd.mjs
       - scripts/embed-windows-snapshot-reader.mjs
       - scripts/package-debian-reader.mjs
@@ -30,6 +36,7 @@ on:
       - scripts/package-windows-migration-candidate.mjs
       - scripts/package-windows-cutover.mjs
       - scripts/stage-windows-setup-preflight.mjs
+      - scripts/stage-tauri-cutover.mjs
       - scripts/windows-nsis-receiver.mjs
       - build/windows-electron-upgrade.nsi
       - scripts/run-tauri.mjs
@@ -52,11 +59,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: tauri-candidates-${{ github.event.pull_request.number || github.ref }}
+  group: tauri-candidates-${{ inputs.source_sha && 'protected-release' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
   RUSTUP_TOOLCHAIN: '1.100.1'
+  CUTOVER_SOURCE: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   package:
@@ -79,7 +87,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ env.CUTOVER_SOURCE }}
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
@@ -112,6 +120,8 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: npm run package:tauri:candidate
+      - name: Validate the packaged renderer and bundled rules
+        run: node scripts/check-bundle-budget.mjs --tauri --require-srd
       - if: runner.os == 'Windows'
         name: Assemble the package and feed consumed by the released Windows updater
         shell: pwsh
@@ -122,13 +132,15 @@ jobs:
         name: Retain the paired Windows migration package before the portable checks
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: windows-electron-upgrade-${{ github.event.pull_request.head.sha || github.sha }}
+          name: windows-electron-upgrade-${{ env.CUTOVER_SOURCE }}
           path: |
             .tmp/windows-electron-upgrade-*/Tavern-Born-Electron-Upgrade-*.exe
             .tmp/windows-electron-upgrade-*/latest.yml
           retention-days: 7
           if-no-files-found: error
           include-hidden-files: true
+          overwrite: true
+
       - if: runner.os == 'Windows'
         name: Build and inspect the Windows no-install ZIP and Setup
         shell: pwsh
@@ -351,7 +363,7 @@ jobs:
       - name: Retain packages for CI review
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: tauri-candidates-${{ matrix.platform }}-${{ github.event.pull_request.head.sha || github.sha }}
+          name: tauri-candidates-${{ matrix.platform }}-${{ env.CUTOVER_SOURCE }}
           path: |
             src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
             src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
@@ -363,3 +375,35 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           include-hidden-files: true
+          overwrite: true
+
+  stage-cutover:
+    name: Stage release assets from the tested packages
+    needs: package
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.CUTOVER_SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: '{tauri-candidates-*,windows-electron-upgrade}-${{ env.CUTOVER_SOURCE }}'
+          path: .tmp/cutover-input
+      - name: Validate and stage the release bundle
+        shell: bash
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          node scripts/stage-tauri-cutover.mjs "$version" "$CUTOVER_SOURCE" .tmp/cutover-input .tmp/cutover-output
+      - name: Retain verified cutover assets for review
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tauri-cutover-${{ env.CUTOVER_SOURCE }}
+          path: .tmp/cutover-output/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true

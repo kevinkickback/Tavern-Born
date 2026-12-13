@@ -28,6 +28,13 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
   rendererCode: 6995 * KIB,
 })
 
+const TAURI_BUNDLE_BUDGETS = Object.freeze({
+  ...BUNDLE_BUDGETS,
+  // Native renderer with its catalog Web Worker, measured on Node 24.
+  rendererCode: 8090 * KIB,
+  largestLazyScript: 900 * KIB,
+})
+
 const normalizePath = (path) => path.replaceAll('\\', '/')
 const formatBytes = (bytes) => `${(bytes / KIB).toFixed(1)} KiB`
 const APPROVED_DISTRIBUTION_STATUS = 'approved-for-distribution'
@@ -211,15 +218,18 @@ export async function checkBundleBudget(
     requireBundledSrd = false,
     resourceDirectory = resolve('resources/srd'),
     windowsBridge = false,
+    tauri = false,
   } = {},
 ) {
+  if (tauri && windowsBridge) throw new Error('Choose one renderer package for the bundle check.')
   const bundledSrdFiles = requireBundledSrd
     ? await validateBundledSrdPack(resourceDirectory)
     : (await collectFiles(resourceDirectory)).filter((file) => PACKAGED_SRD_FILE.test(file.path))
   const measurements = measureBundle(await collectFiles(distDirectory), bundledSrdFiles)
+  const budgets = tauri ? TAURI_BUNDLE_BUDGETS : BUNDLE_BUDGETS
   const violations = evaluateBundleBudgets(
     measurements,
-    windowsBridge ? WINDOWS_BRIDGE_BUDGETS : BUNDLE_BUDGETS,
+    windowsBridge ? WINDOWS_BRIDGE_BUDGETS : budgets,
   )
   if (violations.length > 0) {
     const details = violations
@@ -246,11 +256,13 @@ const isMain =
 if (isMain) {
   const arguments_ = process.argv.slice(2)
   const unknown = arguments_.filter(
-    (argument) => !['--require-srd', '--windows-bridge'].includes(argument),
+    (argument) => !['--require-srd', '--windows-bridge', '--tauri'].includes(argument),
   )
   if (unknown.length > 0) throw new Error(`Unknown argument: ${unknown[0]}`)
-  await checkBundleBudget(resolve('dist'), {
+  const tauri = arguments_.includes('--tauri')
+  await checkBundleBudget(resolve(tauri ? 'dist-tauri' : 'dist'), {
     requireBundledSrd: arguments_.includes('--require-srd'),
     windowsBridge: arguments_.includes('--windows-bridge'),
+    tauri,
   })
 }
