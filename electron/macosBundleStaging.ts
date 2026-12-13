@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, realpath, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -23,10 +24,17 @@ export async function requireNoMacDirectoryAcl(path: string) {
 }
 
 export async function verifyMacBundleFile(path: string, expected: string) {
-  if (!/^[a-f0-9]{64}$/.test(expected) || (await realpath(path)) !== path) {
+  // Electron's patched fs sees app.asar as a directory, not as the signed bytes.
+  const files = process.versions.electron
+    ? (createRequire(import.meta.url)('original-fs') as typeof import('node:fs')).promises
+    : { lstat, open, realpath }
+  if (!/^[a-f0-9]{64}$/.test(expected) || (await files.realpath(path)) !== path) {
     throw new Error('The macOS upgrade file could not be identified.')
   }
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  const file = await files.open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  )
   try {
     const before = await file.stat()
     if (!before.isFile() || before.size === 0 || before.size > MAX_BUNDLE_FILE_BYTES) {
@@ -36,7 +44,7 @@ export async function verifyMacBundleFile(path: string, expected: string) {
     for await (const chunk of file.createReadStream({ autoClose: false, end: before.size })) {
       hash.update(chunk)
     }
-    const after = await lstat(path)
+    const after = await files.lstat(path)
     if (
       after.dev !== before.dev ||
       after.ino !== before.ino ||
