@@ -60,6 +60,7 @@ mod installer_manifest;
 mod publication;
 mod reservation;
 pub(crate) use publication::rename as publish_without_replacing;
+pub(crate) use publication::verify_legacy_install_file;
 
 const MANIFEST_FILE: &str = "bridge-manifest.json";
 const BRIDGE_DIR: &str = "electron-bridge";

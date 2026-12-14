@@ -50,6 +50,8 @@ const TAURI_UNINSTALLER: &str = "uninstall.exe";
 const TAURI_CUTOVER_DIRECTORY: &str = "Tavern-Born-Tauri";
 const MAX_PATH_UNITS: usize = 32_768;
 
+mod machine_source;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum Scope {
@@ -123,7 +125,7 @@ fn probe() -> Probe {
         return Probe::InteractiveUserRequired;
     };
     let user = installed_registration(&Scope::CurrentUser);
-    let machine = installed_registration(&Scope::AllUsers);
+    let machine = machine_source::read();
     resolve(user, machine, || inspect_profile(&token))
 }
 

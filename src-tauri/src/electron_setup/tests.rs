@@ -92,6 +92,26 @@ impl Drop for RegistryFixture {
     }
 }
 
+#[test]
+fn shared_registry_lookup_refuses_link_indicators_before_opening_children() {
+    let registry = RegistryFixture::new();
+    let path = registry.path(r"Parent\Install");
+    assert!(machine_source::open_machine_key(HKEY_CURRENT_USER, &path)
+        .unwrap()
+        .is_none());
+    registry.set(r"Parent\Install", "Version", "1.1.0", REG_SZ);
+    assert_eq!(
+        machine_source::open_machine_key(HKEY_CURRENT_USER, &path)
+            .unwrap()
+            .unwrap()
+            .string("Version")
+            .unwrap(),
+        "1.1.0"
+    );
+    registry.set("Parent", "SymbolicLinkValue", "test value", REG_SZ);
+    assert!(machine_source::open_machine_key(HKEY_CURRENT_USER, &path).is_err());
+}
+
 struct DirectoryFixture(PathBuf);
 
 impl DirectoryFixture {

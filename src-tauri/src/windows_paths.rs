@@ -107,6 +107,13 @@ pub(crate) fn local_components(path: &Path) -> io::Result<(PathBuf, Vec<&OsStr>)
 }
 
 pub(crate) fn open_local_dir(path: &Path) -> io::Result<Dir> {
+    open_checked_local_dir(path, |_, _| Ok(()))
+}
+
+pub(crate) fn open_checked_local_dir(
+    path: &Path,
+    mut check: impl FnMut(&Dir, bool) -> io::Result<()>,
+) -> io::Result<Dir> {
     let (root, names) = local_components(path)?;
     let drive = wide(&root);
     let letter = [drive[0], drive[1], 0];
@@ -148,8 +155,10 @@ pub(crate) fn open_local_dir(path: &Path) -> io::Result<Dir> {
     if !guid.is_some_and(|guid| uuid::Uuid::parse_str(guid).is_ok()) {
         return Err(invalid());
     }
+    check(&opened, true)?;
     for name in names {
         opened = child_dir(&opened, name)?.ok_or_else(invalid)?;
+        check(&opened, false)?;
     }
     Ok(opened)
 }

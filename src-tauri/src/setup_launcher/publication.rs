@@ -537,6 +537,21 @@ fn inventory(version: &str) -> io::Result<Inventory> {
     Ok(files)
 }
 
+pub(crate) fn verify_legacy_install_file(
+    version: &str,
+    relative: &str,
+    file: &File,
+) -> io::Result<()> {
+    if !inventory(version)?
+        .get(relative)
+        .ok_or_else(invalid)?
+        .matches(file)?
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 fn private_child(parent: &Dir, name: &str) -> io::Result<Dir> {
     match parent.create_dir(name) {
         Ok(()) => (),
