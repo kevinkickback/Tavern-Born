@@ -193,6 +193,35 @@ fn machine_profile_permission_is_bound_to_the_installed_image() {
 }
 
 #[test]
+fn only_a_machine_registration_for_the_running_path_reserves_its_update_route() {
+    let registry = RegistryFixture::new();
+    let shared = DirectoryFixture::new();
+    let personal = DirectoryFixture::new();
+    shared.write_program();
+    personal.write_program();
+    let read = |key| RegistryKey::read(HKEY_CURRENT_USER, &registry.path(key)).unwrap();
+    let exe = shared.0.join(TAURI_EXECUTABLE);
+    let other_exe = personal.0.join(TAURI_EXECUTABLE);
+    assert!(!machine_install_owns_path(None, None, &exe).unwrap());
+
+    // The product key alone can exist before NSIS publishes its uninstall entry.
+    registry.set("Shared", "", shared.0.to_str().unwrap(), REG_SZ);
+    let install = read("Shared").unwrap();
+    assert!(machine_install_owns_path(Some(&install), None, &exe).unwrap());
+    assert!(!machine_install_owns_path(Some(&install), None, &other_exe).unwrap());
+
+    registry.set(
+        "Uninstall",
+        "InstallLocation",
+        &format!("\"{}\"", shared.0.display()),
+        REG_SZ,
+    );
+    let uninstall = read("Uninstall").unwrap();
+    assert!(machine_install_owns_path(None, Some(&uninstall), &exe).unwrap());
+    assert!(!machine_install_owns_path(Some(&install), Some(&uninstall), &other_exe).unwrap());
+}
+
+#[test]
 fn selects_a_separate_destination_and_requires_exact_replacement_registration() {
     let sandbox = DirectoryFixture::new();
     let parent = open_local_dir(&sandbox.0).unwrap();

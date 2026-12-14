@@ -225,6 +225,59 @@ pub(crate) fn is_machine_native_install(running: &Path) -> bool {
     .is_ok()
 }
 
+/// Automatic Setup updates are scoped to a verified current-user installation.
+pub(crate) fn require_current_user_update_scope() -> io::Result<()> {
+    let running = std::env::current_exe()?;
+    let install = RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_INSTALL_KEY)?;
+    let uninstall = RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_UNINSTALL_KEY)?;
+    if machine_install_owns_path(install.as_ref(), uninstall.as_ref(), &running)? {
+        return Err(invalid());
+    }
+    let install = RegistryKey::read(HKEY_CURRENT_USER, TAURI_INSTALL_KEY)?.ok_or_else(invalid)?;
+    let uninstall =
+        RegistryKey::read(HKEY_CURRENT_USER, TAURI_UNINSTALL_KEY)?.ok_or_else(invalid)?;
+    let directory = install.string("")?;
+    let directory = Path::new(&directory);
+    let version = uninstall.string("DisplayVersion")?;
+    if !check_receiver_registration(&uninstall, directory, &version)?
+        || dunce::canonicalize(directory.join(TAURI_EXECUTABLE))? != dunce::canonicalize(running)?
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+// Either native machine registration can reserve the path during installation.
+fn machine_install_owns_path(
+    install: Option<&RegistryKey>,
+    uninstall: Option<&RegistryKey>,
+    running: &Path,
+) -> io::Result<bool> {
+    let location = install
+        .map(|key| key.optional_string(""))
+        .transpose()?
+        .flatten();
+    let uninstall_location = uninstall
+        .map(|key| key.optional_string("InstallLocation"))
+        .transpose()?
+        .flatten();
+    let running = dunce::canonicalize(running)?;
+    for directory in location.as_deref().into_iter().chain(
+        uninstall_location
+            .as_deref()
+            .and_then(|value| value.strip_prefix('"')?.strip_suffix('"')),
+    ) {
+        let candidate = Path::new(directory).join(TAURI_EXECUTABLE);
+        match dunce::canonicalize(candidate) {
+            Ok(path) if path == running => return Ok(true),
+            Ok(_) => (),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(false)
+}
+
 fn replacement_location(setup: &RegisteredSetup) -> io::Result<PathBuf> {
     staging_location(&setup.install_directory)
 }

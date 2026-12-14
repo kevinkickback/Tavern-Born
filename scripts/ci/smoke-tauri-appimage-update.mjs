@@ -267,7 +267,9 @@ async function startDriver(binary, env) {
 function button(driver, name, click = false) {
   return driver.script(
     (label, activate) => {
-      const element = [...document.querySelectorAll('button:not(:disabled)')].find(
+      const element = [
+        ...document.querySelectorAll('button:not(:disabled):not([aria-disabled="true"])'),
+      ].find(
         (button) =>
           button.getClientRects().length &&
           (button.getAttribute('aria-label') || button.textContent.trim()) === label,
@@ -308,7 +310,12 @@ function readLibrary(driver) {
         const receipt = store.get('character-library-handoff-receipt')
         transaction.oncomplete = () => {
           database.close()
-          done({ characters: library.result?.state?.characters, receipt: receipt.result })
+          const characters = library.result?.state?.characters
+          // Match the exported JSON contract before WebKit clones the script result.
+          done({
+            characters: characters && JSON.parse(JSON.stringify(characters)),
+            receipt: receipt.result,
+          })
         }
         transaction.onerror = () => {
           database.close()
@@ -320,6 +327,70 @@ function readLibrary(driver) {
       }
     }
   })
+}
+
+export async function exportEditedLibrary(driver, name, path, receipt) {
+  await driver.script(() => {
+    window.location.hash = '/details/characteristics'
+  })
+  await until(
+    () =>
+      driver.script((label) => {
+        const input = document.querySelector('input[placeholder="Character name"]')
+        if (!input?.getClientRects().length) return false
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, label)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        return true
+      }, name),
+    'The migrated character editor did not open.',
+  )
+  await press(driver, 'Save character')
+  const edited = await until(async () => {
+    const state = await readLibrary(driver)
+    return state.characters?.[0]?.name === name && state
+  }, 'Tauri did not persist the post-migration edit.')
+  assert.deepEqual(edited.receipt, receipt)
+
+  await driver.script(() => {
+    window.location.hash = '/'
+  })
+  await press(driver, 'Export library')
+  const dialog = await until(async () => {
+    const result = await exec('xdotool', [
+      'search',
+      '--onlyvisible',
+      '--name',
+      '^Save export$',
+    ]).catch((error) => {
+      if (error.code !== 1) throw error
+      return null
+    })
+    return result?.stdout.trim().split('\n')[0]
+  }, 'The native save dialog did not open.')
+  await exec('xdotool', [
+    'windowfocus',
+    '--sync',
+    dialog,
+    'key',
+    '--clearmodifiers',
+    'ctrl+l',
+    'ctrl+a',
+  ])
+  await exec('xdotool', ['type', '--clearmodifiers', '--', path])
+  await exec('xdotool', ['key', '--clearmodifiers', 'Return'])
+  const bytes = await until(
+    () =>
+      readFile(path, 'utf8').catch((error) => {
+        if (error.code !== 'ENOENT') throw error
+        return null
+      }),
+    'The native library export did not appear at the selected path.',
+  )
+  const backup = JSON.parse(bytes)
+  assert.equal(backup.kind, 'tavern-born-library')
+  assert.equal(backup.version, 1)
+  assert.deepEqual(backup.characters, edited.characters)
+  return backup.characters[0]
 }
 
 export function nativeWindow(installed, env, format, previous) {
@@ -371,6 +442,7 @@ export async function rehearseSignedUpdate({
   format = 'appimage',
   successorExecutable = successor,
   verifyInstall = async () => {},
+  afterColdReopen,
 }) {
   assert(process.platform === 'linux' && process.env.RUNNER_ENVIRONMENT === 'github-hosted')
   const manifest = await readFile(feed)
@@ -476,6 +548,7 @@ export async function rehearseSignedUpdate({
     console.log(
       `The genuine signed update replaced and restarted the ${format}. A cold launch reopened the same saved character and kept the original migration receipt.`,
     )
+    await afterColdReopen?.(driver, after.receipt)
   } finally {
     try {
       await driver?.stop()

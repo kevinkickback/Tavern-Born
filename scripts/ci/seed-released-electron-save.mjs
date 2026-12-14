@@ -18,6 +18,7 @@ export async function seedReleasedElectronSave(
     offline = false,
     fixtureName,
     macQuit = false,
+    importFile,
   } = {},
 ) {
   const readDevToolsReport = () =>
@@ -84,7 +85,7 @@ export async function seedReleasedElectronSave(
     if (portableWindows) name = 'Released Windows Portable Migration Hero'
     if (prior) name = 'Revised Apple Silicon Migration Hero'
     if (fixtureName) name = fixtureName
-    if (reopenOnly) name = fixture.name
+    if (reopenOnly || importFile) name = fixture.name
     if (prior || reopenOnly) {
       await expect(
         page.getByRole('heading', { level: 3, name: fixture.name, exact: true }),
@@ -138,13 +139,20 @@ export async function seedReleasedElectronSave(
         page.waitForEvent('filechooser'),
         importButton.click({ timeout: 30_000 }),
       ])
-      await chooser.setFiles({
-        name: portableWindows ? 'published-portable.tbc' : 'published-dmg.tbc',
-        mimeType: 'application/json',
-        buffer: Buffer.from(
-          JSON.stringify({ ...fixture, name, background: 'Acolyte', equipment: [] }),
-        ),
-      })
+      await chooser.setFiles(
+        importFile ?? {
+          name: portableWindows ? 'published-portable.tbc' : 'published-dmg.tbc',
+          mimeType: 'application/json',
+          buffer: Buffer.from(
+            JSON.stringify({ ...fixture, name, background: 'Acolyte', equipment: [] }),
+          ),
+        },
+      )
+      if (importFile) {
+        const report = page.getByRole('dialog', { name: 'Character import' })
+        await expect(report).toContainText('1 imported · 0 failed.', { timeout: 30_000 })
+        await report.getByRole('button', { name: 'Done', exact: true }).click()
+      }
     }
     await expect(page.getByRole('heading', { level: 3, name, exact: true })).toBeVisible({
       timeout: 30_000,

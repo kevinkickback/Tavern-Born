@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { seedReleasedElectronSave } from './seed-released-electron-save.mjs'
 import {
+  exportEditedLibrary,
   fixtureProxyEnv,
   nativeWindow,
   rehearseSignedUpdate,
@@ -111,6 +112,9 @@ const later = await seedReleasedElectronSave(
 assert.equal(later.fixture.id, saved.fixture.id)
 assert.equal(later.fixture.name, legacyOnlyName)
 
+const exported = join(home, 'after-migration.tbclib')
+let restoredCharacter
+
 // Exercise the native package-manager handoff with only the known successor admitted.
 // GitHub's headless runner cannot answer the actual desktop PolicyKit prompt.
 await writeFile(
@@ -118,9 +122,9 @@ await writeFile(
   [
     '#!/bin/sh',
     'set -eu',
-    '[ "$#" -eq 3 ] && [ "$1" = dpkg ] && [ "$2" = -i ]',
+    '{ [ "$#" -eq 3 ] && [ "$1" = dpkg ] && [ "$2" = -i ]; } || exit 1',
     'case "$3" in "$TMPDIR"/tauri_deb_update*/package.deb) ;; *) exit 1 ;; esac',
-    '[ -f "$3" ] && [ ! -L "$3" ] && /usr/bin/cmp -s -- "$3" "$TB_REHEARSAL_DEB"',
+    '{ [ -f "$3" ] && [ ! -L "$3" ] && /usr/bin/cmp -s -- "$3" "$TB_REHEARSAL_DEB"; } || exit 1',
     '/usr/bin/sudo -n /usr/bin/dpkg -i "$TB_REHEARSAL_DEB"',
     'printf "installed\\n" >> "$TB_REHEARSAL_INSTALL_LOG"',
     '',
@@ -143,6 +147,7 @@ await rehearseSignedUpdate({
     PATH: `${tools}:${process.env.PATH}`,
     TB_REHEARSAL_DEB: successor,
     TB_REHEARSAL_INSTALL_LOG: installLog,
+    GTK_USE_PORTAL: '0',
   },
   home,
   character: saved.fixture,
@@ -154,10 +159,42 @@ await rehearseSignedUpdate({
     if (updated) assert.equal(await readFile(installLog, 'utf8'), 'installed\n')
     else await assert.rejects(readFile(installLog), { code: 'ENOENT' })
   },
+  async afterColdReopen(driver, receipt) {
+    restoredCharacter = await exportEditedLibrary(
+      driver,
+      'Edited in Tauri After the Debian Transfer',
+      exported,
+      receipt,
+    )
+  },
 })
 assert.deepEqual(await fingerprint(marker), originalMarker)
 assert.deepEqual(await fingerprint(backup), originalBackup)
 assert.equal(hash(await readFile(retained)), originalBinary)
+assert.equal(restoredCharacter?.id, saved.fixture.id)
+
+const recoveryConfig = join(home, 'recovery-config')
+const recoveryProfile = join(recoveryConfig, 'tavern-born')
+await mkdir(recoveryProfile, { recursive: true, mode: 0o700 })
+const recoveryEnv = { ...offline, XDG_CONFIG_HOME: recoveryConfig }
+const restored = await seedReleasedElectronSave(
+  retained,
+  recoveryProfile,
+  restoredCharacter,
+  recoveryEnv,
+  undefined,
+  { offline: true, importFile: exported },
+)
+assert.equal(restored.fixture.id, restoredCharacter.id)
+const reopened = await seedReleasedElectronSave(
+  retained,
+  recoveryProfile,
+  restored.fixture,
+  recoveryEnv,
+  undefined,
+  { offline: true, reopenOnly: true },
+)
+assert.deepEqual(reopened, restored)
 console.log(
-  'The Debian update preserved the completed transfer, the original backup, and the retained Electron executable.',
+  'The original backup and transfer stayed intact. The later Tauri edit exported and cold-reopened in a separate released Electron v1.1.0 profile.',
 )

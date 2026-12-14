@@ -57,6 +57,13 @@ fn configured_target(app: &AppHandle) -> Option<&'static str> {
     if tauri::is_dev() || app.config().identifier != crate::APP_IDENTIFIER {
         return None;
     }
+    let package = bundle_type();
+    #[cfg(windows)]
+    if package == Some(BundleType::Nsis)
+        && crate::electron_setup::require_current_user_update_scope().is_err()
+    {
+        return None;
+    }
     let config: Config =
         serde_json::from_value(app.config().plugins.0.get("updater")?.clone()).ok()?;
     if config.pubkey.is_empty()
@@ -70,7 +77,7 @@ fn configured_target(app: &AppHandle) -> Option<&'static str> {
     {
         return None;
     }
-    package_target(std::env::consts::OS, std::env::consts::ARCH, bundle_type())
+    package_target(std::env::consts::OS, std::env::consts::ARCH, package)
 }
 
 fn secure_url(url: &Url) -> bool {
@@ -158,14 +165,22 @@ pub async fn check_app_update(
             version: ready.update.version.clone(),
         });
     }
-    let updater = app
+    let builder = app
         .updater_builder()
         .target(target)
         .configure_client(release_redirects)
         // The Windows hook runs before ShellExecute. Keep the workspace visible
         // until the installer actually starts, including when elevation is declined.
         .on_before_exit(|| {})
-        .timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(20));
+    #[cfg(windows)]
+    // NSIS scans the entire command for scope switches. Relaunch without the
+    // original app arguments so they cannot change the installer scope.
+    let builder = builder
+        .restart_after_install(false)
+        .clear_installer_args()
+        .installer_args(["/CurrentUser", "/R"]);
+    let updater = builder
         .build()
         .map_err(|_| "This app could not check for updates.")?;
     let next = updater
@@ -300,7 +315,11 @@ pub async fn install_app_update(
         .ok_or("Download the update before installing it.")?;
     let update = offered.update.clone();
     #[cfg(windows)]
-    crate::setup_launcher::require_installation_ready()?;
+    {
+        crate::electron_setup::require_current_user_update_scope()
+            .map_err(|_| "Use the releases page to update this Windows installation.")?;
+        crate::setup_launcher::require_installation_ready()?;
+    }
     let _window_lease = window_close.hold_for_update()?;
     let installed =
         tauri::async_runtime::spawn_blocking(move || update.install(bytes.as_slice())).await;
