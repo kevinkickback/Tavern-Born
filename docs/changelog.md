@@ -1,3 +1,8 @@
+## Unreleased
+
+* Reworked the companion Actions & Traits editor. Actions, traits, bonus actions, and reactions now share a grouped, filterable list and a single editor with a live preview. The template menu warns before replacing a rule’s name and description.
+* Improved compact desktop layouts for Equipment, Portrait, and page headers. At the new 1080 × 768 logical-pixel minimum for the Tauri window, Home fits two cards per row, the full-width companion roster fits three, and the header keeps **Level** and **Save** visible.
+
 <details>
 <summary><strong>v1.1.0</strong></summary>
 
