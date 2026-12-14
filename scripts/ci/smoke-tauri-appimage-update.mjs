@@ -18,6 +18,8 @@ const repository = '/kevinkickback/Tavern-Born/releases'
 const latest = `${repository}/latest/download/tauri-updates.json`
 
 export function fixtureProxyEnv(proxy) {
+  // The native driver reaches its webview on loopback while updater HTTPS uses the fixture.
+  const direct = `${loopback},localhost,::1`
   return {
     HTTPS_PROXY: proxy,
     https_proxy: proxy,
@@ -25,8 +27,8 @@ export function fixtureProxyEnv(proxy) {
     http_proxy: proxy,
     ALL_PROXY: proxy,
     all_proxy: proxy,
-    NO_PROXY: '',
-    no_proxy: '',
+    NO_PROXY: direct,
+    no_proxy: direct,
   }
 }
 

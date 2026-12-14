@@ -352,6 +352,9 @@ try {
     })
     const originalBackup = await fingerprint()
     await createReleasedSave(legacyOnlyName, sourceProfile)
+    console.log(
+      'The original library was migrated and a later save was persisted only in Electron.',
+    )
     await rehearseSignedUpdate({
       installed,
       baseline: image,
