@@ -159,8 +159,8 @@ await build({
     }),
     directories: { ...manifest.build.directories, output },
     files: ['dist', 'dist-electron'].map((name) => ({ from: join(compiled, name), to: name })),
+    // Electron Builder merges these with the shared resources from package.json.
     extraResources: [
-      ...manifest.build.extraResources,
       ...(appImageUpgrade
         ? [{ from: nativeImage, to: 'tauri-migration/Tavern-Born.AppImage' }]
         : macUpgrade
