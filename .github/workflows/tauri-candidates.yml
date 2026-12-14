@@ -50,6 +50,8 @@ on:
       - scripts/ci/smoke-debian-updater.mjs
       - scripts/ci/seed-released-electron-save.mjs
       - scripts/ci/smoke-appimage-upgrade.mjs
+      - scripts/ci/smoke-tauri-appimage-update.mjs
+      - scripts/ci/rehearse-signed-linux-appimage.sh
       - scripts/ci/smoke-macos-upgrade-entry.mjs
       - scripts/ci/smoke-windows-portable-migration.mjs
       - scripts/package-windows-bridge.mjs
@@ -393,6 +395,13 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
           overwrite: true
+
+      - if: runner.os == 'Linux' && github.event_name == 'pull_request' && github.event.pull_request.draft
+        name: Rehearse a signed AppImage update with a migrated save
+        shell: bash
+        run: |
+          sudo apt-get install -y webkit2gtk-driver
+          bash scripts/ci/rehearse-signed-linux-appimage.sh
 
   stage-cutover:
     name: Stage release assets from the tested packages

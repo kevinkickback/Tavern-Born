@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { access, constants, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { access, constants, mkdir, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -10,12 +10,15 @@ import { promisify } from 'node:util'
 import { gunzipSync } from 'node:zlib'
 import { chromium, expect } from '@playwright/test'
 import { build } from 'esbuild'
+import { fixtureProxyEnv, rehearseSignedUpdate } from './smoke-tauri-appimage-update.mjs'
 
-const [legacyPath, legacyLauncher, upgradePath, imagePath, ...extra] = process.argv.slice(2)
+const [legacyPath, legacyLauncher, upgradePath, imagePath, successor, feed, ...extra] =
+  process.argv.slice(2)
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert(process.platform === 'linux' && GITHUB_ACTIONS === 'true')
 assert(RUNNER_ENVIRONMENT === 'github-hosted' && RUNNER_TEMP && !extra.length)
 assert(legacyPath && legacyLauncher && upgradePath && imagePath)
+assert(Boolean(successor) === Boolean(feed))
 const legacy = await realpath(legacyPath)
 const upgrade = await realpath(upgradePath)
 const image = await realpath(imagePath)
@@ -23,6 +26,7 @@ const scratch = await realpath(RUNNER_TEMP)
 const home = await mkdtemp(join(scratch, 'tavern-born-appimage-upgrade-'))
 const env = {
   ...process.env,
+  ...(successor && fixtureProxyEnv('http://127.0.0.1:9')),
   APPIMAGE_EXTRACT_AND_RUN: '1',
   GDK_BACKEND: 'x11',
   HOME: home,
@@ -34,6 +38,7 @@ const env = {
 const installed = join(env.XDG_DATA_HOME, 'tavern-born', 'Tavern-Born.AppImage')
 const exec = promisify(execFile)
 const name = 'Released AppImage Upgrade Hero'
+const legacyOnlyName = 'Legacy-only AppImage Hero'
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
 function start(executable, args, childEnv, timeout) {
@@ -61,10 +66,17 @@ async function waitFor(read, message, pending = () => true) {
   throw new Error(message)
 }
 
-async function createReleasedSave() {
+async function createReleasedSave(fixtureName = name, existingProfile) {
+  const previousReport = existingProfile
+    ? await readFile(join(existingProfile, 'DevToolsActivePort'), 'utf8')
+    : ''
   const old = start(
     resolve(legacyLauncher),
-    ['--remote-debugging-port=0'],
+    [
+      '--remote-debugging-port=0',
+      '--proxy-server=http://127.0.0.1:9',
+      '--disable-background-networking',
+    ],
     { ...env, APPIMAGE: legacy },
     90_000,
   )
@@ -91,7 +103,9 @@ async function createReleasedSave() {
             },
           )
           const [line] = report.split('\n')
-          if (/^\d+$/.test(line)) candidates.push({ port: Number(line), sourceProfile })
+          if (report !== previousReport && /^\d+$/.test(line)) {
+            candidates.push({ port: Number(line), sourceProfile })
+          }
         }
         assert(candidates.length < 2, 'The released package created conflicting profiles.')
         return candidates[0]
@@ -102,7 +116,14 @@ async function createReleasedSave() {
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 30_000 })
     const context = browser.contexts()[0]
     const page = context.pages()[0] ?? (await context.waitForEvent('page', { timeout: 30_000 }))
-    await page.getByRole('button', { name: 'Get started', exact: true }).click({ timeout: 30_000 })
+    if (existingProfile) {
+      assert.equal(sourceProfile, existingProfile)
+      await expect(page.getByRole('heading', { level: 3, name, exact: true })).toBeVisible()
+    } else {
+      await page
+        .getByRole('button', { name: 'Get started', exact: true })
+        .click({ timeout: 30_000 })
+    }
     const fixture = JSON.parse(
       await readFile(new URL('../../tests/fixtures/equipment-e2e.tbc', import.meta.url), 'utf8'),
     )
@@ -114,12 +135,48 @@ async function createReleasedSave() {
       name: 'upgrade.tbc',
       mimeType: 'application/json',
       buffer: Buffer.from(
-        JSON.stringify({ ...fixture, name, background: 'Acolyte', equipment: [] }),
+        JSON.stringify({
+          ...fixture,
+          ...(existingProfile && { id: randomUUID() }),
+          name: fixtureName,
+          background: 'Acolyte',
+          equipment: [],
+        }),
       ),
     })
-    await expect(page.getByRole('heading', { level: 3, name, exact: true })).toBeVisible({
+    await expect(
+      page.getByRole('heading', { level: 3, name: fixtureName, exact: true }),
+    ).toBeVisible({
       timeout: 30_000,
     })
+    if (existingProfile) {
+      await expect
+        .poll(
+          () =>
+            page.evaluate(async () => {
+              const db = await new Promise((resolve, reject) => {
+                const open = indexedDB.open('keyval-store')
+                open.onsuccess = () => resolve(open.result)
+                open.onerror = () => reject(open.error)
+              })
+              try {
+                return await new Promise((resolve, reject) => {
+                  const row = db
+                    .transaction('keyval')
+                    .objectStore('keyval')
+                    .get('character-storage')
+                  row.onsuccess = () =>
+                    resolve(row.result?.state?.characters.map((character) => character.name).sort())
+                  row.onerror = () => reject(row.error)
+                })
+              } finally {
+                db.close()
+              }
+            }),
+          { timeout: 15_000 },
+        )
+        .toEqual([name, legacyOnlyName].sort())
+    }
     const sourceLocale = await page.evaluate(() => new Intl.Collator().resolvedOptions().locale)
     const devtools = await browser.newBrowserCDPSession()
     void devtools.send('Browser.close').catch(() => undefined)
@@ -251,6 +308,7 @@ async function stopInstalledWindow(group) {
 
 let upgradeStarted = false
 let installedGroup
+let installedSessionVerified = false
 try {
   await Promise.all(
     [env.XDG_CONFIG_HOME, env.XDG_DATA_HOME, env.XDG_CACHE_HOME].map((path) =>
@@ -272,6 +330,7 @@ try {
     launcher.stop()
   }
   installedGroup = await findInstalledWindow()
+  installedSessionVerified = true
   await access(installed, constants.X_OK)
   assert.equal(hash(await readFile(installed)), hash(await readFile(image)))
   assert.equal(hash(await readFile(legacy)), original)
@@ -282,10 +341,37 @@ try {
     backup.payload.characters.map((character) => character.name),
     [name],
   )
+  if (successor && feed) {
+    await stopInstalledWindow(installedGroup)
+    installedGroup = undefined
+    const backedUp = join(sourceProfile, 'tauri-migration', 'library-backup.json')
+    const fingerprint = async () => ({
+      sha256: hash(await readFile(backedUp)),
+      modified: (await stat(backedUp, { bigint: true })).mtimeNs,
+    })
+    const originalBackup = await fingerprint()
+    await createReleasedSave(legacyOnlyName, sourceProfile)
+    await rehearseSignedUpdate({
+      installed,
+      baseline: image,
+      successor: await realpath(successor),
+      feed: await realpath(feed),
+      env,
+      home,
+      character: backup.payload.characters[0],
+      transfer: { id: backup.payload.id, digest: hash(JSON.stringify(backup.payload)) },
+      legacyOnlyName,
+    })
+    assert.deepEqual(await fingerprint(), originalBackup)
+    assert.equal(hash(await readFile(legacy)), original)
+    console.log(
+      'The retained Electron backup and executable were unchanged after the Tauri update.',
+    )
+  }
 } finally {
   if (installedGroup) await stopInstalledWindow(installedGroup)
   // Leave cleanup to the disposable runner if the detached session could not be verified.
-  if (!upgradeStarted || installedGroup) {
+  if (!upgradeStarted || installedSessionVerified) {
     const owned = await realpath(home)
     assert.equal(dirname(owned), scratch)
     await rm(owned, { recursive: true, force: true })
