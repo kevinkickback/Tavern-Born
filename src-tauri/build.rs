@@ -18,6 +18,7 @@ fn main() {
     assert!(embedded.success(), "Could not prepare Tauri's Included SRD");
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        prepare_machine_publisher(Path::new(&output));
         if env::var("TAVERN_BORN_PORTABLE_MIGRATION").as_deref() == Ok("1")
             || env::var("TAVERN_BORN_MACHINE_PROFILE_MIGRATION").as_deref() == Ok("1")
         {
@@ -72,4 +73,40 @@ fn main() {
         ]));
     tauri_build::try_build(attributes)
         .expect("Tavern Born's Tauri application manifest could not be built");
+}
+
+fn prepare_machine_publisher(output: &Path) {
+    const SETUP: &str = "TAVERN_BORN_MACHINE_PUBLISHER_SETUP";
+    const RECEIVER: &str = "TAVERN_BORN_MACHINE_PUBLISHER_RECEIVER_SHA256";
+    println!("cargo:rerun-if-env-changed={SETUP}");
+    println!("cargo:rerun-if-env-changed={RECEIVER}");
+    let executable = output.join("machine-publisher-setup.exe");
+    let identity = output.join("machine-publisher-receiver.txt");
+    match (env::var_os(SETUP), env::var_os(RECEIVER)) {
+        (None, None) => {
+            fs::write(executable, []).expect("write the empty machine publisher payload");
+            fs::write(identity, []).expect("write the empty machine publisher identity");
+        }
+        (Some(setup), Some(digest)) => {
+            // The publisher is launched through UAC from the verified update
+            // workspace. Resolve load-time system DLLs only from System32.
+            println!("cargo:rustc-link-arg-bin=tavern-born-tauri-preview=/DEPENDENTLOADFLAG:0x800");
+            let setup = Path::new(&setup);
+            let metadata = fs::metadata(setup).expect("read the machine installer");
+            assert!(metadata.is_file() && (1..=256 * 1024 * 1024).contains(&metadata.len()));
+            let digest = digest
+                .to_str()
+                .expect("read the installed receiver identity");
+            assert!(
+                digest.len() == 64
+                    && digest
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            );
+            println!("cargo:rerun-if-changed={}", setup.display());
+            fs::copy(setup, executable).expect("embed the paired machine installer");
+            fs::write(identity, digest).expect("embed the paired machine receiver identity");
+        }
+        _ => panic!("the machine publisher requires its installer and installed receiver identity"),
+    }
 }

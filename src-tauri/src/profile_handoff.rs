@@ -25,6 +25,8 @@ pub(crate) const PROMOTION_READY: &str = "TAVERN_BORN_HANDOFF_READY_V1";
 pub(crate) const PROMOTION_GRANT: &str = "TAVERN_BORN_HANDOFF_GRANT_V1";
 pub(crate) const SETUP_VERIFICATION_FLAG: &str = "--verify-electron-setup-preparation";
 pub(crate) const SETUP_PROMOTION_FLAG: &str = "--commit-electron-setup-preparation";
+#[cfg(windows)]
+pub(crate) const SETUP_SHARED_PROMOTION_FLAG: &str = "--commit-shared-electron-setup-preparation";
 pub(crate) const SETUP_PREPARATION_FLAG: &str = "--prepare-electron-setup";
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]

@@ -163,14 +163,11 @@ mod unix {
 #[cfg(windows)]
 pub(crate) mod windows {
     pub(crate) use super::ELECTRON_PROFILE;
-    use super::{child_dir, inspect_indexed_db, Dir, ElectronProfile};
+    use super::{inspect_user_profile, Dir, ElectronProfile};
     use std::io;
 
     pub(crate) fn inspect_roaming(roaming: &Dir) -> io::Result<ElectronProfile> {
-        let Some(profile) = child_dir(roaming, ELECTRON_PROFILE)? else {
-            return Ok(ElectronProfile::Absent);
-        };
-        inspect_indexed_db(&profile)
+        inspect_user_profile(roaming, ELECTRON_PROFILE)
     }
 }
 
@@ -237,6 +234,32 @@ mod tests {
         assert_eq!(inspect(&config), ElectronProfile::Uncertain);
         fs::write(database.join("CURRENT"), b"MANIFEST-000001\n").unwrap();
         assert_eq!(inspect(&config), ElectronProfile::Found);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_discovery_does_not_treat_preferences_only_as_an_absent_profile() {
+        let fixture = Fixture::new();
+        let path = fixture
+            .0
+            .join(ELECTRON_PROFILE)
+            .join("Local Storage")
+            .join("leveldb");
+        let roaming = Dir::open_ambient_dir(&fixture.0, ambient_authority()).unwrap();
+        assert_eq!(
+            windows::inspect_roaming(&roaming).unwrap(),
+            ElectronProfile::Absent
+        );
+        fs::create_dir_all(&path).unwrap();
+        assert_eq!(
+            windows::inspect_roaming(&roaming).unwrap(),
+            ElectronProfile::Uncertain
+        );
+        fs::write(path.join("CURRENT"), b"MANIFEST-000001\n").unwrap();
+        assert_eq!(
+            windows::inspect_roaming(&roaming).unwrap(),
+            ElectronProfile::Found
+        );
     }
 
     #[test]

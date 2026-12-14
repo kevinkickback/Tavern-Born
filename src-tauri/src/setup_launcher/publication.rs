@@ -2,15 +2,17 @@ use super::{invalid, open_shared_file, payload_acl, reservation, InstalledApp, E
 use crate::{
     electron_setup::{
         electron_install_version, hide_electron_uninstaller, is_machine_native_install,
-        native_registration, recovery_location, retire_electron_registration, staging_location,
-        RegisteredSetup, Scope,
+        native_registration, record_machine_profile_install, recovery_location,
+        retire_electron_registration, staging_location, Scope,
     },
     setup_preparation::sha256_file,
-    windows_paths::{child_dir, metadata, open_local_dir, wide},
+    windows_acl::MachineProtection,
+    windows_paths::{child_dir, metadata, open_checked_local_dir, open_local_dir, wide},
 };
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, File, MetadataExt, OpenOptions, OpenOptionsExt};
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 use std::{
     collections::BTreeMap,
     io::{self, Read, Seek, SeekFrom, Write},
@@ -91,6 +93,7 @@ struct Journal {
 }
 
 pub(super) struct Publication {
+    scope: Scope,
     original: PathBuf,
     directory: Dir,
     backup_path: PathBuf,
@@ -99,23 +102,105 @@ pub(super) struct Publication {
 }
 
 impl Publication {
-    pub(super) fn prepare(source: &RegisteredSetup, native_version: &str) -> io::Result<Self> {
-        if source.scope != Scope::CurrentUser {
+    pub(super) fn resume_machine(
+        original: &Path,
+        version: &str,
+        expected_digest: &str,
+    ) -> io::Result<bool> {
+        let scope = Scope::AllUsers;
+        scope.require_writer()?;
+        let Some(publication) = Self::open(scope, original, false)? else {
+            return Ok(false);
+        };
+        let Some(journal) = publication.journal()? else {
+            return Ok(false);
+        };
+        publication.check_journal(&journal, version)?;
+        if journal.executable.1 != expected_digest {
             return Err(invalid());
         }
-        let electron_version = electron_install_version(source)?;
-        let publication = Self::open(&source.install_directory, true)?.ok_or_else(invalid)?;
+        let inventory = inventory(&journal.electron_version)?;
+        if metadata(&publication.directory, EXECUTABLE)?.is_none() {
+            if publication.has_marker(REGISTERED)? {
+                return Err(invalid());
+            }
+            let rollback = child_dir(&publication.backup, "electron")?.ok_or_else(invalid)?;
+            require_verified_file(scope, &inventory[EXECUTABLE], &rollback, EXECUTABLE)?;
+            require_verified_file(
+                scope,
+                &inventory[EXECUTABLE],
+                &publication.backup,
+                DISPLACED,
+            )?;
+            restore_displaced(&publication.backup, original, &inventory[EXECUTABLE])?;
+            hide_electron_uninstaller(
+                scope,
+                original,
+                &journal.electron_version,
+                journal.rollback,
+                false,
+            )?;
+            return Ok(false);
+        }
+        let image = open_verified_file(scope, &publication.directory, EXECUTABLE)?;
+        if inventory[EXECUTABLE].matches(&image)? {
+            return Ok(false);
+        }
+        if !journal.executable.matches(&image)? {
+            return Err(invalid());
+        }
+        if !publication.has_marker(COMPLETE)? {
+            publication.finish(&journal, &inventory, version)?;
+        }
+        Ok(true)
+    }
+
+    pub(super) fn stage_machine_installer(&self, bytes: &[u8]) -> io::Result<(PathBuf, File)> {
+        const SETUP: &str = "shared-setup.exe";
+        if self.scope != Scope::AllUsers || bytes.is_empty() {
+            return Err(invalid());
+        }
+        if metadata(&self.backup, SETUP)?.is_none() {
+            self.save(SETUP, bytes)?;
+        }
+        let image = open_verified_file(self.scope, &self.backup, SETUP)?;
+        let expected = FileIdentity(
+            bytes.len() as u64,
+            super::hex_digest(&sha2::Sha256::digest(bytes)),
+        );
+        if !expected.matches(&image)? {
+            return Err(invalid());
+        }
+        Ok((self.backup_path.join(SETUP), image))
+    }
+
+    pub(super) fn prepare(
+        scope: Scope,
+        directory: &Path,
+        native_version: &str,
+    ) -> io::Result<Self> {
+        scope.require_writer()?;
+        let electron_version = electron_install_version(scope, directory)?;
+        let publication = Self::open(scope, directory, true)?.ok_or_else(invalid)?;
         let inventory = inventory(&electron_version)?;
-        inventory[EXECUTABLE].require(&publication.directory, EXECUTABLE)?;
+        require_verified_file(
+            scope,
+            &inventory[EXECUTABLE],
+            &publication.directory,
+            EXECUTABLE,
+        )?;
         if let Some(journal) = publication.journal()? {
             publication.check_journal(&journal, native_version)?;
             if journal.electron_version != electron_version {
                 return Err(invalid());
             }
             if metadata(&publication.directory, UNINSTALLER)?.is_some() {
-                journal
-                    .uninstaller
-                    .require(&publication.directory, UNINSTALLER)?;
+                require_verified_file(
+                    scope,
+                    &journal.uninstaller,
+                    &publication.directory,
+                    UNINSTALLER,
+                )?;
             }
         } else if metadata(&publication.directory, UNINSTALLER)?.is_some() {
             return Err(io::ErrorKind::AlreadyExists.into());
@@ -126,7 +211,6 @@ impl Publication {
     // Only called after the installed receiver acknowledged the exact durable data commit.
     pub(super) fn publish(
         self,
-        source: &RegisteredSetup,
         version: &str,
         ownership: &[u8],
         staged: InstalledApp,
@@ -136,10 +220,11 @@ impl Publication {
         if staged.executable != shadow.join(EXECUTABLE) {
             return Err(invalid());
         }
-        native_registration(&self.original, &shadow, version, false)?;
-        let electron_version = electron_install_version(source)?;
+        native_registration(self.scope, &self.original, &shadow, version, false)?;
+        let electron_version = electron_install_version(self.scope, &self.original)?;
         let ownership = std::str::from_utf8(ownership).map_err(|_| invalid())?;
-        let uninstall = open_shared_file(&staged._directory, UNINSTALLER)?;
+        let uninstall = open_verified_file(self.scope, &staged._directory, UNINSTALLER)?;
+        require_file_protection(self.scope, &staged._binary)?;
         let executable = FileIdentity::read(&staged._binary)?;
         let uninstaller = FileIdentity::read(&uninstall)?;
         let journal = match self.journal()? {
@@ -172,9 +257,10 @@ impl Publication {
         };
 
         let inventory = inventory(&journal.electron_version)?;
-        let rollback = private_child(&self.backup, "electron")?;
-        let old = open_shared_file(&self.directory, EXECUTABLE)?;
+        let rollback = private_child(self.scope, &self.backup, "electron")?;
+        let old = open_verified_file(self.scope, &self.directory, EXECUTABLE)?;
         save_copy(
+            self.scope,
             &old,
             &inventory[EXECUTABLE],
             &rollback,
@@ -187,14 +273,21 @@ impl Publication {
             self.check_directory(&journal)?;
             self.publish_uninstaller(&uninstall, &journal.uninstaller)?;
         }
-        journal.uninstaller.require(&self.directory, UNINSTALLER)?;
+        require_verified_file(
+            self.scope,
+            &journal.uninstaller,
+            &self.directory,
+            UNINSTALLER,
+        )?;
         retire_electron_registration(
+            self.scope,
             &journal.original,
             &journal.electron_version,
             journal.rollback,
             false,
         )?;
         write_staged(
+            self.scope,
             &self.backup,
             |file| copy_into(&staged._binary, &journal.executable, file),
             |stage| {
@@ -204,6 +297,7 @@ impl Publication {
                 }
                 require_source()?;
                 hide_electron_uninstaller(
+                    self.scope,
                     &journal.original,
                     &journal.electron_version,
                     journal.rollback,
@@ -221,11 +315,16 @@ impl Publication {
                         self.check_directory(&journal)?;
                         restore_displaced(&self.backup, &self.original, &inventory[EXECUTABLE])?;
                     }
-                    if inventory[EXECUTABLE]
-                        .require(&self.directory, EXECUTABLE)
-                        .is_ok()
+                    if require_verified_file(
+                        self.scope,
+                        &inventory[EXECUTABLE],
+                        &self.directory,
+                        EXECUTABLE,
+                    )
+                    .is_ok()
                     {
                         hide_electron_uninstaller(
+                            self.scope,
                             &journal.original,
                             &journal.electron_version,
                             journal.rollback,
@@ -236,7 +335,7 @@ impl Publication {
                 }
                 // Retain any concurrent replacement without publishing the
                 // native registration or retiring the Electron installation.
-                inventory[EXECUTABLE].require(&self.backup, DISPLACED)
+                require_verified_file(self.scope, &inventory[EXECUTABLE], &self.backup, DISPLACED)
             },
         )?;
 
@@ -244,11 +343,14 @@ impl Publication {
         drop(staged);
         // At this point the shortcut opens the new executable. An interruption here
         // is recovered on its next launch using the already durable journal.
-        let binary = open_shared_file(&self.directory, EXECUTABLE)?;
+        let binary = open_verified_file(self.scope, &self.directory, EXECUTABLE)?;
         if !journal.executable.matches(&binary)? {
             return Err(invalid());
         }
         if let Err(error) = self.finish(&journal, &inventory, version) {
+            if self.scope == Scope::AllUsers {
+                return Err(error);
+            }
             eprintln!("Tavern Born installation cleanup will retry on next launch: {error}");
         }
         Ok(InstalledApp {
@@ -258,25 +360,29 @@ impl Publication {
         })
     }
 
-    fn open(original: &Path, create: bool) -> io::Result<Option<Self>> {
-        let directory = open_local_dir(original)?;
+    fn open(scope: Scope, original: &Path, create: bool) -> io::Result<Option<Self>> {
+        let directory = open_directory(scope, original)?;
         let DirectoryIdentity(volume, high, low) = DirectoryIdentity::read(&directory)?;
-        let name = format!(".tavern-born-electron-rollback-{volume:08x}-{high:08x}{low:08x}");
+        let prefix = match scope {
+            Scope::CurrentUser => ".tavern-born-electron-rollback",
+            Scope::AllUsers => ".tavern-born-shared-electron-rollback",
+        };
+        let name = format!("{prefix}-{volume:08x}-{high:08x}{low:08x}");
         let parent = original.parent().ok_or_else(invalid)?;
-        let parent_dir = match open_local_dir(parent) {
+        let parent_dir = match open_directory(scope, parent) {
             Ok(parent) => parent,
             Err(_) if !create && parent.parent().is_none() => return Ok(None),
             Err(error) => return Err(error),
         };
         let Some(backup) = (if create {
-            Some(private_child(&parent_dir, &name)?)
+            Some(private_child(scope, &parent_dir, &name)?)
         } else {
             child_dir(&parent_dir, &name)?
         }) else {
             return Ok(None);
         };
-        payload_acl::require_private(&directory)?;
-        payload_acl::require_private(&backup)?;
+        require_protection(scope, &directory)?;
+        require_protection(scope, &backup)?;
         let lock = backup.open_with(
             "publication.lock",
             OpenOptions::new()
@@ -290,7 +396,9 @@ impl Publication {
         if !info.is_file() || info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
             return Err(invalid());
         }
+        require_file_protection(scope, &lock)?;
         Ok(Some(Self {
+            scope,
             original: original.to_owned(),
             directory,
             backup_path: parent.join(name),
@@ -304,7 +412,7 @@ impl Publication {
             return Ok(None);
         }
         let mut bytes = Vec::new();
-        open_shared_file(&self.backup, JOURNAL)?
+        open_verified_file(self.scope, &self.backup, JOURNAL)?
             .take(MAX_JOURNAL_BYTES + 1)
             .read_to_end(&mut bytes)?;
         if bytes.len() as u64 > MAX_JOURNAL_BYTES {
@@ -316,9 +424,10 @@ impl Publication {
     }
 
     fn check_directory(&self, journal: &Journal) -> io::Result<()> {
-        if DirectoryIdentity::read(&open_local_dir(&journal.original)?)? != journal.directory
+        if DirectoryIdentity::read(&open_directory(self.scope, &journal.original)?)?
+            != journal.directory
             || DirectoryIdentity::read(&self.directory)? != journal.directory
-            || DirectoryIdentity::read(&open_local_dir(&self.backup_path)?)?
+            || DirectoryIdentity::read(&open_directory(self.scope, &self.backup_path)?)?
                 != DirectoryIdentity::read(&self.backup)?
         {
             return Err(invalid());
@@ -336,23 +445,42 @@ impl Publication {
     fn finish(&self, journal: &Journal, inventory: &Inventory, version: &str) -> io::Result<()> {
         self.check_directory(journal)?;
         let shadow = staging_location(&journal.original)?;
-        let rollback = private_child(&self.backup, "electron")?;
+        let rollback = private_child(self.scope, &self.backup, "electron")?;
         let rollback_path = self.backup_path.join("electron");
-        inventory[EXECUTABLE].require(&rollback, EXECUTABLE)?;
-        if metadata(&self.backup, REGISTERED)?.is_none() {
+        require_verified_file(self.scope, &inventory[EXECUTABLE], &rollback, EXECUTABLE)?;
+        if !self.has_marker(REGISTERED)? {
             self.check_journal(journal, version)?;
-            journal.executable.require(&self.directory, EXECUTABLE)?;
-            journal.uninstaller.require(&self.directory, UNINSTALLER)?;
+            require_verified_file(self.scope, &journal.executable, &self.directory, EXECUTABLE)?;
+            require_verified_file(
+                self.scope,
+                &journal.uninstaller,
+                &self.directory,
+                UNINSTALLER,
+            )?;
             // A concurrent replacement between the check and the switch is
             // retained here even if the installer stopped before restoring it.
-            let displaced = open_shared_file(&self.backup, DISPLACED)?;
+            let displaced = open_verified_file(self.scope, &self.backup, DISPLACED)?;
             if !inventory[EXECUTABLE].matches(&displaced)? {
                 return Err(invalid());
             }
-            native_registration(&journal.original, &shadow, &journal.native_version, true)?;
+            native_registration(
+                self.scope,
+                &journal.original,
+                &shadow,
+                &journal.native_version,
+                true,
+            )?;
+            if self.scope == Scope::AllUsers {
+                record_machine_profile_install(
+                    &journal.original,
+                    &journal.native_version,
+                    &journal.executable.1,
+                )?;
+            }
             self.save(REGISTERED, b"1\n")?;
         }
         retire_electron_registration(
+            self.scope,
             &journal.original,
             &journal.electron_version,
             journal.rollback,
@@ -361,6 +489,7 @@ impl Publication {
         for (relative, identity) in inventory {
             if relative != EXECUTABLE {
                 archive_verified_file(
+                    self.scope,
                     &self.directory,
                     &rollback,
                     &rollback_path,
@@ -379,7 +508,8 @@ impl Publication {
 
         // Only the files from the unchanged private reservation may be retired.
         // The new install and its backup are already independent of this scratch directory.
-        if let Ok(reserved) = reservation::reopen(&shadow, journal.ownership.as_bytes()) {
+        if let Ok(reserved) = reservation::reopen(self.scope, &shadow, journal.ownership.as_bytes())
+        {
             for (name, identity) in [
                 (EXECUTABLE, &journal.executable),
                 (UNINSTALLER, &journal.uninstaller),
@@ -402,14 +532,32 @@ impl Publication {
 
     fn save(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         write_staged(
+            self.scope,
             &self.backup,
             |file| file.write_all(bytes),
             |stage| rename(&self.backup_path.join(stage), &self.backup_path.join(name)),
         )
     }
 
+    fn has_marker(&self, name: &str) -> io::Result<bool> {
+        if metadata(&self.backup, name)?.is_none() {
+            return Ok(false);
+        }
+        if self.scope == Scope::AllUsers {
+            let mut bytes = Vec::new();
+            open_verified_file(self.scope, &self.backup, name)?
+                .take(3)
+                .read_to_end(&mut bytes)?;
+            if bytes != b"1\n" {
+                return Err(invalid());
+            }
+        }
+        Ok(true)
+    }
+
     fn publish_uninstaller(&self, file: &File, identity: &FileIdentity) -> io::Result<()> {
         write_staged(
+            self.scope,
             &self.backup,
             |staged| copy_into(file, identity, staged),
             |stage| {
@@ -426,7 +574,7 @@ pub(super) fn resume(version: &str) -> io::Result<()> {
     let Some(publication) = running_publication()? else {
         return Ok(());
     };
-    if metadata(&publication.backup, COMPLETE)?.is_some() {
+    if publication.has_marker(COMPLETE)? {
         return Ok(());
     }
     if let Some(journal) = publication.journal()? {
@@ -455,7 +603,8 @@ pub(super) fn recover_missing_executable(
         return Ok(());
     }
     require_payload()?;
-    let publication = Publication::open(&directory, false)?.ok_or_else(invalid)?;
+    let publication =
+        Publication::open(Scope::CurrentUser, &directory, false)?.ok_or_else(invalid)?;
     let journal = publication.journal()?.ok_or_else(invalid)?;
     publication.check_journal(&journal, version)?;
     if journal.electron_version != electron_version
@@ -470,6 +619,7 @@ pub(super) fn recover_missing_executable(
     publication.check_directory(&journal)?;
     restore_displaced(&publication.backup, &directory, &inventory[EXECUTABLE])?;
     hide_electron_uninstaller(
+        Scope::CurrentUser,
         &journal.original,
         &electron_version,
         journal.rollback,
@@ -524,7 +674,7 @@ fn running_publication() -> io::Result<Option<Publication>> {
         return Ok(None);
     }
     let path = executable.parent().ok_or_else(invalid)?;
-    Publication::open(path, false)
+    Publication::open(Scope::CurrentUser, path, false)
 }
 
 fn inventory(version: &str) -> io::Result<Inventory> {
@@ -552,18 +702,41 @@ pub(crate) fn verify_legacy_install_file(
     Ok(())
 }
 
-fn private_child(parent: &Dir, name: &str) -> io::Result<Dir> {
+pub(super) fn open_directory(scope: Scope, path: &Path) -> io::Result<Dir> {
+    match scope {
+        Scope::CurrentUser => open_local_dir(path),
+        Scope::AllUsers => {
+            let protection = MachineProtection::new()?;
+            open_checked_local_dir(path, |directory, volume_root| {
+                protection.require_file(directory.as_raw_handle(), volume_root)
+            })
+        }
+    }
+}
+
+pub(super) fn require_protection(scope: Scope, directory: &Dir) -> io::Result<()> {
+    match scope {
+        Scope::CurrentUser => payload_acl::require_private(directory),
+        Scope::AllUsers => MachineProtection::new()?.require_output_directory(directory),
+    }
+}
+
+fn private_child(scope: Scope, parent: &Dir, name: &str) -> io::Result<Dir> {
+    if scope == Scope::AllUsers {
+        require_protection(scope, parent)?;
+    }
     match parent.create_dir(name) {
         Ok(()) => (),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
         Err(error) => return Err(error),
     }
     let directory = child_dir(parent, name)?.ok_or_else(invalid)?;
-    payload_acl::require_private(&directory)?;
+    require_protection(scope, &directory)?;
     Ok(directory)
 }
 
 fn write_staged(
+    scope: Scope,
     directory: &Dir,
     write: impl FnOnce(&mut File) -> io::Result<()>,
     publish: impl FnOnce(&str) -> io::Result<()>,
@@ -571,15 +744,50 @@ fn write_staged(
     let name = format!(".part-{}", uuid::Uuid::new_v4());
     let mut file = directory.open_with(
         &name,
-        OpenOptions::new().read(true).write(true).create_new(true),
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .share_mode(0),
     )?;
-    let result = write(&mut file).and_then(|_| file.sync_all());
+    let result = require_file_protection(scope, &file)
+        .and_then(|_| write(&mut file))
+        .and_then(|_| file.sync_all());
     drop(file);
     let result = result.and_then(|_| publish(&name));
     if result.is_err() {
         let _ = directory.remove_file(name);
     }
     result
+}
+
+pub(super) fn require_file_protection(scope: Scope, file: &File) -> io::Result<()> {
+    if scope == Scope::AllUsers {
+        MachineProtection::new()?.require_file(file.as_raw_handle(), false)?;
+    }
+    Ok(())
+}
+
+pub(super) fn open_verified_file(
+    scope: Scope,
+    directory: &Dir,
+    name: impl AsRef<Path>,
+) -> io::Result<File> {
+    let file = open_shared_file(directory, name)?;
+    require_file_protection(scope, &file)?;
+    Ok(file)
+}
+
+fn require_verified_file(
+    scope: Scope,
+    identity: &FileIdentity,
+    directory: &Dir,
+    name: &str,
+) -> io::Result<()> {
+    if !identity.matches(&open_verified_file(scope, directory, name)?)? {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 fn copy_into(mut source: &File, identity: &FileIdentity, backup: &mut File) -> io::Result<()> {
@@ -591,6 +799,7 @@ fn copy_into(mut source: &File, identity: &FileIdentity, backup: &mut File) -> i
 }
 
 fn save_copy(
+    scope: Scope,
     source: &File,
     identity: &FileIdentity,
     backup: &Dir,
@@ -599,10 +808,11 @@ fn save_copy(
 ) -> io::Result<()> {
     if metadata(backup, name)?.is_none() {
         write_staged(
+            scope,
             backup,
             |file| copy_into(source, identity, file),
             |stage| {
-                if DirectoryIdentity::read(&open_local_dir(backup_path)?)?
+                if DirectoryIdentity::read(&open_directory(scope, backup_path)?)?
                     != DirectoryIdentity::read(backup)?
                 {
                     return Err(invalid());
@@ -611,7 +821,7 @@ fn save_copy(
             },
         )?;
     }
-    identity.require(backup, name)
+    require_verified_file(scope, identity, backup, name)
 }
 
 pub(crate) fn rename(source: &Path, destination: &Path) -> io::Result<()> {
@@ -652,6 +862,7 @@ fn replace_executable(staged: &Path, original: &Path, displaced: &Path) -> io::R
 }
 
 fn archive_verified_file(
+    scope: Scope,
     root: &Dir,
     backup: &Dir,
     backup_path: &Path,
@@ -681,10 +892,10 @@ fn archive_verified_file(
             let mut saved = backup.try_clone()?;
             let mut path = backup_path.to_owned();
             for directory in directories {
-                saved = private_child(&saved, directory)?;
+                saved = private_child(scope, &saved, directory)?;
                 path.push(directory);
             }
-            save_copy(&file, identity, &saved, &path, part)?;
+            save_copy(scope, &file, identity, &saved, &path, part)?;
             return mark_for_deletion(&file);
         }
         live = match child_dir(&live, part) {
@@ -827,16 +1038,30 @@ mod tests {
         let identity =
             FileIdentity::read(&open_shared_file(&resources, "app.asar").unwrap()).unwrap();
         for attempt in 0..2 {
-            archive_verified_file(&root, &rollback, &backup, "resources/app.asar", &identity)
-                .unwrap_or_else(|error| {
-                    panic!(
-                        "cleanup attempt {attempt}: {error}; live exists={}, backup exists={}",
-                        live.join("resources/app.asar").exists(),
-                        backup.join("resources/app.asar").exists()
-                    )
-                });
-            archive_verified_file(&root, &rollback, &backup, "resources/modified", &identity)
-                .unwrap();
+            archive_verified_file(
+                Scope::CurrentUser,
+                &root,
+                &rollback,
+                &backup,
+                "resources/app.asar",
+                &identity,
+            )
+            .unwrap_or_else(|error| {
+                panic!(
+                    "cleanup attempt {attempt}: {error}; live exists={}, backup exists={}",
+                    live.join("resources/app.asar").exists(),
+                    backup.join("resources/app.asar").exists()
+                )
+            });
+            archive_verified_file(
+                Scope::CurrentUser,
+                &root,
+                &rollback,
+                &backup,
+                "resources/modified",
+                &identity,
+            )
+            .unwrap();
         }
         assert!(!live.join("resources/app.asar").exists());
         assert_eq!(
@@ -864,7 +1089,15 @@ mod tests {
         let root = open_local_dir(&live).unwrap();
         let rollback = open_local_dir(&backup).unwrap();
         let identity = FileIdentity::read(&open_shared_file(&root, "app.asar").unwrap()).unwrap();
-        assert!(archive_verified_file(&root, &rollback, &backup, "app.asar", &identity).is_err());
+        assert!(archive_verified_file(
+            Scope::CurrentUser,
+            &root,
+            &rollback,
+            &backup,
+            "app.asar",
+            &identity
+        )
+        .is_err());
         assert_eq!(
             std::fs::read(live.join("app.asar")).unwrap(),
             b"released bytes"

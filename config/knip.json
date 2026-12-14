@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreBinaries": ["flock", "mkfifo"],
+  "ignoreBinaries": ["flock", "mkfifo", "WebKitWebDriver"],
   "entry": [
     "electron/main.ts!",
     "electron/catalogWorker.ts!",

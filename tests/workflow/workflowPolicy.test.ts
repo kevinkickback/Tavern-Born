@@ -78,21 +78,20 @@ describe('trusted workflow policy', () => {
   test('builds before safely creating a clean unpublished draft', async () => {
     const workflow = await readWorkflow('release.yml')
 
-    expect(workflow).toContain('Build artifacts and update manifests without publishing')
-    expect(workflow).toContain('run: npm run dist -- --publish never')
-    expect(workflow).toContain('needs: [validate-source, release-state, build]')
+    expect(workflow).toContain('uses: ./.github/workflows/tauri-candidates.yml')
+    expect(workflow).toContain('needs: [validate-source, release-state, sign-updates]')
     expect(workflow).toContain('name: Create draft from completed artifacts')
-    expect(workflow).toContain('pattern: release-build-*')
+    expect(workflow).toContain(
+      ['pattern: tauri-candidates-*-$', '{{ needs.validate-source.outputs.source_sha }}'].join(''),
+    )
     expect(workflow).toContain('release-metadata/release-notes.md')
     expect(workflow).toContain('release-metadata/published-tags.txt')
     expect(workflow.match(/overwrite: true/g)).toHaveLength(2)
-    expect(workflow).toContain('Validate completed artifact bundle')
-    expect(workflow).toContain('Expected exactly 10 release artifacts')
-    expect(workflow).toContain('Expected exactly 10 release assets')
+    expect(workflow).toContain('Verify the release asset inventory against the downloaded bytes')
+    expect(workflow).toContain('.files | length == 10 and (map(.name) | unique | length == 10)')
+    expect(workflow).toContain(['test "$', '{#assets[@]}" -eq 10'].join(''))
     expect(workflow).toContain('Expected exactly one draft for $RELEASE_TAG')
-    expect(workflow).toContain("require_manifest 'latest.yml'")
-    expect(workflow).toContain("require_manifest 'latest-mac.yml'")
-    expect(workflow).toContain("require_manifest 'latest-linux.yml'")
+    expect(workflow).toContain('any(.files[]; .name == "tauri-updates.json")')
     expect(workflow).toContain('draft(s) already exist for $RELEASE_TAG')
     expect(workflow).toContain('inspect and remove the unpublished tag before rerunning')
     expect(workflow).toContain('main changed while release artifacts were building')
@@ -167,12 +166,15 @@ describe('trusted workflow policy', () => {
     expect(publishJob).toContain('Tag $RELEASE_TAG no longer points to $SOURCE_SHA')
     expect(publishJob).toContain('--draft --title "$RELEASE_TAG"')
     expect(publishJob).toContain('Tag $RELEASE_TAG moved during draft creation')
-    expect(publishJob).toContain('Missing or empty completed build artifact')
+    expect(publishJob).toContain('[[ -f "$path" && ! -L "$path" ]]')
+    expect(publishJob).toContain('sha256sum --check')
     expect(publishJob).not.toContain('gh api --method DELETE')
     expect(publishJob).not.toContain('gh api --method PATCH')
     expect(publishJob).not.toContain('gh release upload')
 
-    const validateIndex = publishJob.indexOf('Validate completed artifact bundle')
+    const validateIndex = publishJob.indexOf(
+      'Verify the release asset inventory against the downloaded bytes',
+    )
     const attestIndex = publishJob.indexOf('Attest build provenance')
     const mutateIndex = publishJob.indexOf('Create draft from completed artifacts')
     const createDraftIndex = publishJob.indexOf('gh release create "$RELEASE_TAG"')
@@ -183,8 +185,32 @@ describe('trusted workflow policy', () => {
     expect(createDraftIndex).toBeGreaterThan(mutateIndex)
     expect(verifyCreatedTagIndex).toBeGreaterThan(createDraftIndex)
 
-    expect(workflow).toContain('select(.size <= 0)')
+    expect(workflow).toContain('Uploaded draft assets differ from the tested cutover inventory.')
     expect(workflow).toContain('Release notes do not match the validated changelog.')
+  })
+
+  test('packages the shared Windows release only after protected publisher signing', async () => {
+    const [release, candidates] = await Promise.all([
+      readWorkflow('release.yml'),
+      readWorkflow('tauri-candidates.yml'),
+    ])
+    const sign = release.slice(
+      release.indexOf('\n  sign-windows-publisher:'),
+      release.indexOf('\n  assemble-windows-upgrade:'),
+    )
+    const pack = release.slice(
+      release.indexOf('\n  assemble-windows-upgrade:'),
+      release.indexOf('\n  sign-updates:'),
+    )
+    expect(candidates).toContain('--shared-unsigned')
+    expect(candidates).not.toContain('TAURI_SIGNING_PRIVATE_KEY')
+    expect(sign).toContain('environment: tauri-release-signing')
+    expect(sign).toContain('release-shared-windows-upgrade.mjs sign')
+    expect(pack).toContain('needs: [validate-source, build, sign-windows-publisher]')
+    expect(pack).toContain('release-shared-windows-upgrade.mjs attach')
+    expect(pack).toContain('--require-shared')
+    expect(pack).not.toContain('TAURI_SIGNING_PRIVATE_KEY')
+    expect(release).toContain('needs: [validate-source, assemble-windows-upgrade]')
   })
 
   test('uses upload-safe Windows installer names that match update metadata', async () => {
@@ -242,7 +268,9 @@ describe('trusted workflow policy', () => {
 
     expect(workflows.every((workflow) => !workflow.includes('ubuntu-latest'))).toBe(true)
     expect(ciWorkflow.match(/runs-on: ubuntu-26\.04/g)).toHaveLength(6)
-    expect(releaseWorkflow.match(/runs-on: ubuntu-26\.04/g)).toHaveLength(4)
-    expect(releaseWorkflow).toContain('os: [windows-latest, macos-latest, ubuntu-26.04]')
+    const releaseLinuxRunners = releaseWorkflow.match(/runs-on: ubuntu[^\s]*/g) ?? []
+    expect(releaseLinuxRunners.length).toBeGreaterThan(0)
+    expect(releaseLinuxRunners.every((line) => line === 'runs-on: ubuntu-26.04')).toBe(true)
+    expect(releaseWorkflow).toContain('uses: ./.github/workflows/tauri-candidates.yml')
   })
 })

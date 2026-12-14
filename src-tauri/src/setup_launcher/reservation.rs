@@ -1,5 +1,14 @@
-use super::{invalid, open_shared_file, payload_acl, EXECUTABLE};
-use crate::windows_paths::{child_dir, open_local_dir, wide};
+use super::{
+    invalid,
+    publication::{
+        open_directory, open_verified_file, require_file_protection, require_protection,
+    },
+    EXECUTABLE,
+};
+use crate::{
+    electron_setup::Scope,
+    windows_paths::{child_dir, wide},
+};
 use cap_std::fs::{Dir, OpenOptions};
 use std::{
     ffi::OsStr,
@@ -10,23 +19,30 @@ use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUG
 
 pub(super) const MARKER: &str = "tavern-born-setup-reservation.json";
 
-pub(super) fn reopen(target: &Path, expected: &[u8]) -> io::Result<Dir> {
-    verify(open_local_dir(target)?, expected)
+pub(super) fn reopen(scope: Scope, target: &Path, expected: &[u8]) -> io::Result<Dir> {
+    verify(scope, open_directory(scope, target)?, expected)
 }
 
-pub(super) fn reserve(target: &Path, expected: &[u8]) -> io::Result<Dir> {
+pub(super) fn reserve(scope: Scope, target: &Path, expected: &[u8]) -> io::Result<Dir> {
     let parent = target.parent().ok_or_else(invalid)?;
-    let parent_dir = open_local_dir(parent)?;
-    if let Some(directory) = child_dir(&parent_dir, target.file_name().ok_or_else(invalid)?)? {
-        return verify(directory, expected);
+    let parent_dir = open_directory(scope, parent)?;
+    if scope == Scope::AllUsers {
+        require_protection(scope, &parent_dir)?;
     }
-    let staged = parent.join(format!(".tavern-born-setup-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&staged)?;
+    if let Some(directory) = child_dir(&parent_dir, target.file_name().ok_or_else(invalid)?)? {
+        return verify(scope, directory, expected);
+    }
+    let name = format!(".tavern-born-setup-{}", uuid::Uuid::new_v4());
+    let staged = parent.join(&name);
+    parent_dir.create_dir(&name)?;
     let result = (|| {
-        let directory = open_local_dir(&staged)?;
-        payload_acl::require_private(&directory)?;
-        let mut marker =
-            directory.open_with(MARKER, OpenOptions::new().write(true).create_new(true))?;
+        let directory = child_dir(&parent_dir, &name)?.ok_or_else(invalid)?;
+        require_protection(scope, &directory)?;
+        let mut marker = directory.open_with(
+            MARKER,
+            OpenOptions::new().read(true).write(true).create_new(true),
+        )?;
+        require_file_protection(scope, &marker)?;
         marker.write_all(expected)?;
         marker.sync_all()?;
         drop(marker);
@@ -42,7 +58,7 @@ pub(super) fn reserve(target: &Path, expected: &[u8]) -> io::Result<Dir> {
         {
             return Err(io::Error::last_os_error());
         }
-        reopen(target, expected)
+        reopen(scope, target, expected)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(staged.join(MARKER));
@@ -51,10 +67,10 @@ pub(super) fn reserve(target: &Path, expected: &[u8]) -> io::Result<Dir> {
     result
 }
 
-fn verify(directory: Dir, expected: &[u8]) -> io::Result<Dir> {
-    payload_acl::require_private(&directory)?;
+fn verify(scope: Scope, directory: Dir, expected: &[u8]) -> io::Result<Dir> {
+    require_protection(scope, &directory)?;
     let mut bytes = Vec::new();
-    open_shared_file(&directory, MARKER)?
+    open_verified_file(scope, &directory, MARKER)?
         .take(expected.len() as u64 + 1)
         .read_to_end(&mut bytes)?;
     if bytes != expected {
@@ -69,7 +85,9 @@ fn verify(directory: Dir, expected: &[u8]) -> io::Result<Dir> {
         {
             return Err(invalid());
         }
-        let _ = open_shared_file(&directory, name)?;
+        if name != OsStr::new(MARKER) {
+            let _ = open_verified_file(scope, &directory, name)?;
+        }
     }
     Ok(directory)
 }

@@ -4,13 +4,15 @@ import { createReadStream } from 'node:fs'
 import { lstat, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readWindowsNsisEntry } from './windows-nsis-receiver.mjs'
 
-const [staged, compiler, ...extra] = process.argv.slice(2)
+const [staged, compiler, mode, ...extra] = process.argv.slice(2)
 if (
   process.platform !== 'win32' ||
   process.arch !== 'x64' ||
   !staged ||
   !compiler ||
+  (mode !== undefined && mode !== '--require-shared') ||
   extra.length
 ) {
   throw new Error('Pass the staged Windows Setup payload directory and the pinned makensis.exe.')
@@ -22,11 +24,18 @@ const makensis = await realpath(resolve(compiler))
 if (!makensis.toLowerCase().endsWith('\\makensis.exe') || !(await lstat(makensis)).isFile()) {
   throw new Error('Choose the native NSIS compiler executable.')
 }
-const manifestBytes = await readFile(join(source, 'bridge-manifest.json'))
-if (manifestBytes.length > 256 * 1024) throw new Error('The staged payload manifest is too large.')
+const manifestPath = join(source, 'bridge-manifest.json')
+const manifestInfo = await lstat(manifestPath)
+if (!manifestInfo.isFile() || !manifestInfo.size || manifestInfo.size > 256 * 1024) {
+  throw new Error('The staged payload manifest is missing or too large.')
+}
+const manifestBytes = await readFile(manifestPath)
 const manifest = JSON.parse(manifestBytes)
 if (
-  manifest.version !== 2 ||
+  ![2, 3].includes(manifest.version) ||
+  (mode === '--require-shared' && manifest.version !== 3) ||
+  (manifest.version === 3) !== Boolean(manifest.machine_publisher) ||
+  (manifest.version === 3) !== Boolean(manifest.publisher_signature) ||
   !manifest.installer ||
   !Object.hasOwn(manifest.files ?? {}, 'Tavern-Born.exe')
 ) {
@@ -40,16 +49,24 @@ const expected = new Map([
   ['tauri-setup.exe', manifest.installer],
   ['bridge-manifest.json', { bytes: manifestBytes.length, sha256: digest }],
 ])
+if (manifest.version === 3) {
+  const publisher = 'Tavern-Born-Machine-Update.exe'
+  files.push(publisher)
+  expected.set(publisher, manifest.machine_publisher)
+}
+const bridgePaths = new Set()
 for (const name of Object.keys(manifest.files)) {
   const components = name.split('/')
   if (
     components.some(
       (component) =>
         !/^[a-z0-9_@ .-]+$/i.test(component) || component === '.' || component === '..',
-    )
+    ) ||
+    bridgePaths.has(name.toLowerCase())
   ) {
     throw new Error('The staged bridge contains an unexpected file name.')
   }
+  bridgePaths.add(name.toLowerCase())
   files.push(`electron-bridge/${name}`)
   expected.set(`electron-bridge/${name}`, manifest.files[name])
   for (let depth = 0; depth < components.length; depth++) {
@@ -113,6 +130,28 @@ await new Promise((resolve, reject) => {
     code === 0 ? resolve() : reject(new Error(`NSIS exited with code ${code}.`)),
   )
 })
+if (manifest.version === 3) {
+  for (const entry of [
+    'bridge-manifest.json',
+    'Tavern-Born.exe',
+    'tauri-setup.exe',
+    'Tavern-Born-Machine-Update.exe',
+  ]) {
+    const { bytes, sha256 } = expected.get(entry)
+    const digest = await readWindowsNsisEntry(filename, `$_0_\\${entry}`, async (stream) => {
+      const hash = createHash('sha256')
+      let size = 0
+      for await (const chunk of stream) {
+        size += chunk.length
+        if (size > bytes) throw new Error(`Setup embedded unexpected bytes for ${entry}.`)
+        hash.update(chunk)
+      }
+      if (size !== bytes) throw new Error(`Setup did not embed ${entry} in full.`)
+      return hash.digest('hex')
+    })
+    if (digest !== sha256) throw new Error(`Setup embedded the wrong ${entry}.`)
+  }
+}
 const sha512 = createHash('sha512')
 for await (const chunk of createReadStream(filename)) sha512.update(chunk)
 const checksum = sha512.digest('base64')

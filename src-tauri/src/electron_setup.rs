@@ -1,5 +1,6 @@
 use crate::{
     electron_profile::{windows as profile, ElectronProfile},
+    windows_acl::MachineProtection,
     windows_paths::{
         child_dir, current_token, default_roaming_app_data, metadata, open_local_dir, open_token,
         wide,
@@ -16,20 +17,25 @@ use std::{
     path::{Path, PathBuf},
     ptr::{null, null_mut},
 };
+use windows_sys::Wdk::System::Registry::NtDeleteKey;
 use windows_sys::Win32::{
-    Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS},
+    Foundation::{
+        RtlNtStatusToDosError, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND,
+        ERROR_SUCCESS,
+    },
     Security::{
         GetTokenInformation, TokenElevation, TokenStatistics, TOKEN_ELEVATION, TOKEN_QUERY,
         TOKEN_STATISTICS,
     },
-    Storage::FileSystem::{FILE_SHARE_READ, WRITE_DAC},
+    Storage::FileSystem::{DELETE, FILE_SHARE_READ, WRITE_DAC},
     System::{
         Registry::{
-            RegCloseKey, RegCopyTreeW, RegCreateKeyExW, RegDeleteKeyExW, RegDeleteValueW,
-            RegFlushKey, RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegSetValueExW, HKEY,
-            HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_READ, KEY_SET_VALUE,
-            KEY_WOW64_64KEY, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_OPTION_OPEN_LINK,
-            REG_SZ, RRF_NOEXPAND, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+            RegCloseKey, RegCopyTreeW, RegCreateKeyExW, RegDeleteKeyExW, RegDeleteTreeW,
+            RegDeleteValueW, RegEnumValueW, RegFlushKey, RegGetValueW, RegOpenKeyExW,
+            RegQueryInfoKeyW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
+            KEY_CREATE_SUB_KEY, KEY_QUERY_VALUE, KEY_READ, KEY_SET_VALUE, KEY_WOW64_64KEY,
+            KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_OPTION_OPEN_LINK, REG_SZ,
+            RRF_NOEXPAND, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
         },
         Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     },
@@ -45,10 +51,14 @@ const TAURI_UNINSTALL_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Tavern-Born";
 const TAURI_INSTALL_KEY: &str = r"Software\tavernborn\Tavern-Born";
 const MACHINE_CUTOVER_KEY: &str = r"Software\tavernborn\Tavern-Born Machine Cutover";
+const VENDOR_KEY: &str = r"Software\tavernborn";
+const ROLLBACK_KEY: &str = "Tavern-Born Electron Rollback";
 const TAURI_EXECUTABLE: &str = "Tavern-Born.exe";
 const TAURI_UNINSTALLER: &str = "uninstall.exe";
 const TAURI_CUTOVER_DIRECTORY: &str = "Tavern-Born-Tauri";
 const MAX_PATH_UNITS: usize = 32_768;
+const WEBVIEW2_MACHINE_CLIENT: &str =
+    r"Software\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
 
 mod machine_source;
 
@@ -72,6 +82,52 @@ impl Scope {
             Self::CurrentUser => "/currentuser",
             Self::AllUsers => "/allusers",
         }
+    }
+
+    pub(crate) fn require_writer(self) -> io::Result<()> {
+        if self == Self::AllUsers && !elevated(&current_token()?)? {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+
+    fn open_key(self, path: &str, access: u32) -> io::Result<Option<RegistryKey>> {
+        match self {
+            Self::CurrentUser => RegistryKey::open(HKEY_CURRENT_USER, path, access),
+            Self::AllUsers if matches!(path, UNINSTALL_KEY | TAURI_UNINSTALL_KEY) => {
+                machine_source::corroborating_key(path, KEY_READ | access)
+            }
+            Self::AllUsers => machine_source::protected_key(path, KEY_READ | access),
+        }
+    }
+
+    fn rollback_key(self, id: uuid::Uuid, leaf: &str) -> io::Result<RegistryKey> {
+        // Windows copies registry security with the data.
+        let access = KEY_READ | KEY_WRITE | WRITE_DAC;
+        if self == Self::CurrentUser {
+            return RegistryKey::create(
+                HKEY_CURRENT_USER,
+                &format!(r"{VENDOR_KEY}\{ROLLBACK_KEY}\{id}\{leaf}"),
+                access,
+            );
+        }
+        let vendor = self
+            .open_key(VENDOR_KEY, KEY_CREATE_SUB_KEY)?
+            .ok_or_else(invalid)?;
+        let protection = MachineProtection::new()?;
+        let namespace = create_protected_child(
+            &vendor,
+            ROLLBACK_KEY,
+            KEY_READ | KEY_CREATE_SUB_KEY,
+            &protection,
+        )?;
+        let record = create_protected_child(
+            &namespace,
+            &id.to_string(),
+            KEY_READ | KEY_CREATE_SUB_KEY,
+            &protection,
+        )?;
+        create_protected_child(&record, leaf, access | DELETE, &protection)
     }
 }
 
@@ -151,6 +207,48 @@ pub(crate) fn registered_source() -> Option<RegisteredSetup> {
     }
 }
 
+pub(crate) fn shared_source_without_library() -> Option<PathBuf> {
+    match probe() {
+        Probe::Candidate {
+            scope: Scope::AllUsers,
+            install_directory,
+            library: ElectronProfile::Absent,
+            ..
+        } => Some(install_directory),
+        _ => None,
+    }
+}
+
+pub(crate) fn require_interactive_desktop() -> io::Result<()> {
+    desktop_user_token()?.map(|_| ()).ok_or_else(invalid)
+}
+
+pub(crate) fn require_desktop_library_absent() -> io::Result<()> {
+    let token = desktop_user_token()?.ok_or_else(invalid)?;
+    if inspect_profile(&token)?.1 != ElectronProfile::Absent {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+pub(crate) fn require_shared_webview2() -> io::Result<()> {
+    // Microsoft's machine-wide Evergreen registration. A per-user Runtime
+    // cannot support an alternate desktop account after a shared takeover.
+    let registration = machine_source::protected_key(WEBVIEW2_MACHINE_CLIENT, KEY_READ)?;
+    let version = registration.map(|key| key.string("pv")).transpose()?;
+    let parts: Option<Vec<u32>> = version
+        .as_deref()
+        .and_then(|version| version.split('.').map(|part| part.parse().ok()).collect());
+    if parts.is_some_and(|parts| parts.len() == 4 && parts != [0, 0, 0, 0]) {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "WebView2 is required for all Windows accounts",
+        ))
+    }
+}
+
 pub(crate) fn require_installed_receiver(setup: &RegisteredSetup, version: &str) -> io::Result<()> {
     let running = std::env::current_exe()?;
     let destination = replacement_location(setup)?;
@@ -171,25 +269,172 @@ pub(crate) fn machine_profile_install(version: &str) -> io::Result<Option<File>>
     if desktop_user_token()?.is_none() {
         return Ok(None);
     }
-    let Some(marker) = RegistryKey::read(HKEY_LOCAL_MACHINE, MACHINE_CUTOVER_KEY)? else {
+    let running = dunce::canonicalize(std::env::current_exe()?)?;
+    if verified_personal_install(&running, version) && !machine_claims_path(&running) {
         return Ok(None);
-    };
+    }
+    let marker = machine_source::corroborating_key(MACHINE_CUTOVER_KEY, KEY_READ)?;
+    let marker_location = marker
+        .as_ref()
+        .map(|key| key.optional_string("InstallLocation"))
+        .transpose()?
+        .flatten();
+    if !names_running_executable(marker_location.as_deref(), &running)? {
+        // The original shared EXE can already be Tauri while the native
+        // registration still points to the staging folder.
+        let legacy = machine_source::protected_key(INSTALL_KEY, KEY_READ)?;
+        let legacy_location = legacy
+            .map(|key| key.string("InstallLocation"))
+            .transpose()?;
+        if names_running_executable(legacy_location.as_deref(), &running)? {
+            return Err(invalid());
+        }
+        return Ok(None);
+    }
     if RegistryKey::read(HKEY_CURRENT_USER, TAURI_INSTALL_KEY)?.is_some()
         || RegistryKey::read(HKEY_CURRENT_USER, TAURI_UNINSTALL_KEY)?.is_some()
     {
         return Err(invalid());
     }
-    let install = RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_INSTALL_KEY)?.ok_or_else(invalid)?;
+    verify_machine_profile_at(&marker.ok_or_else(invalid)?, &running, version).map(Some)
+}
+
+fn verified_personal_install(running: &Path, version: &str) -> bool {
+    (|| -> io::Result<()> {
+        let root = HKEY_CURRENT_USER;
+        let product = RegistryKey::read(root, TAURI_INSTALL_KEY)?.ok_or_else(invalid)?;
+        let uninstall = RegistryKey::read(root, TAURI_UNINSTALL_KEY)?.ok_or_else(invalid)?;
+        verify_receiver_install(
+            &uninstall,
+            Path::new(&product.string("")?),
+            version,
+            running,
+        )
+    })()
+    .is_ok()
+}
+
+fn machine_claims_path(running: &Path) -> bool {
+    [
+        (TAURI_INSTALL_KEY, ""),
+        (MACHINE_CUTOVER_KEY, "InstallLocation"),
+        (INSTALL_KEY, "InstallLocation"),
+    ]
+    .into_iter()
+    .any(|(key, value)| {
+        machine_source::corroborating_key(key, KEY_READ)
+            .ok()
+            .flatten()
+            .and_then(|key| key.optional_string(value).ok().flatten())
+            .is_some_and(|path| names_running_executable(Some(&path), running).unwrap_or(false))
+    })
+}
+
+pub(crate) fn verified_machine_install_at(running: &Path, version: &str) -> io::Result<File> {
+    let marker =
+        machine_source::protected_key(MACHINE_CUTOVER_KEY, KEY_READ)?.ok_or_else(invalid)?;
+    verify_machine_profile_at(&marker, running, version)
+}
+
+fn verify_machine_profile_at(
+    marker: &RegistryKey,
+    running: &Path,
+    version: &str,
+) -> io::Result<File> {
+    let install =
+        machine_source::protected_key(TAURI_INSTALL_KEY, KEY_READ)?.ok_or_else(invalid)?;
     let uninstall =
-        RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_UNINSTALL_KEY)?.ok_or_else(invalid)?;
-    verify_machine_profile_install(
-        &marker,
-        &install,
+        machine_source::corroborating_key(TAURI_UNINSTALL_KEY, KEY_READ)?.ok_or_else(invalid)?;
+    let protection = MachineProtection::new()?;
+    protection.require_registry(marker.0)?;
+    let directory =
+        machine_source::protected_directory(Path::new(&install.string("")?), &protection)?;
+    let uninstaller = open_input(&directory, TAURI_UNINSTALLER, FILE_SHARE_READ)?;
+    protection.require_file(uninstaller.as_raw_handle(), false)?;
+    let binary = verify_machine_profile_install(marker, &install, &uninstall, version, running)?;
+    protection.require_file(binary.as_raw_handle(), false)?;
+    Ok(binary)
+}
+
+fn names_running_executable(location: Option<&str>, running: &Path) -> io::Result<bool> {
+    let Some(location) = location else {
+        return Ok(false);
+    };
+    match dunce::canonicalize(Path::new(location).join(TAURI_EXECUTABLE)) {
+        Ok(path) => Ok(path == running),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) fn record_machine_profile_install(
+    original: &Path,
+    version: &str,
+    expected_digest: &str,
+) -> io::Result<()> {
+    let scope = Scope::AllUsers;
+    scope.require_writer()?;
+    let install = scope
+        .open_key(TAURI_INSTALL_KEY, KEY_READ)?
+        .ok_or_else(invalid)?;
+    let uninstall = scope
+        .open_key(TAURI_UNINSTALL_KEY, KEY_READ)?
+        .ok_or_else(invalid)?;
+    if Path::new(&install.string("")?).as_os_str() != original.as_os_str() {
+        return Err(invalid());
+    }
+    let protection = MachineProtection::new()?;
+    let directory = machine_source::protected_directory(original, &protection)?;
+    let binary = open_input(&directory, TAURI_EXECUTABLE, FILE_SHARE_READ)?;
+    let uninstaller = open_input(&directory, TAURI_UNINSTALLER, FILE_SHARE_READ)?;
+    for file in [&binary, &uninstaller] {
+        protection.require_file(file.as_raw_handle(), false)?;
+    }
+    let digest = crate::setup_preparation::sha256_file(binary)?;
+    if digest != expected_digest {
+        return Err(invalid());
+    }
+    verify_receiver_install(
         &uninstall,
+        original,
         version,
-        &std::env::current_exe()?,
-    )
-    .map(Some)
+        &original.join(TAURI_EXECUTABLE),
+    )?;
+    let vendor = scope
+        .open_key(VENDOR_KEY, KEY_CREATE_SUB_KEY)?
+        .ok_or_else(invalid)?;
+    let marker = create_protected_child(
+        &vendor,
+        "Tavern-Born Machine Cutover",
+        KEY_READ | KEY_SET_VALUE,
+        &protection,
+    )?;
+    write_machine_profile_marker(&marker, original, &digest)
+}
+
+fn write_machine_profile_marker(
+    marker: &RegistryKey,
+    original: &Path,
+    digest: &str,
+) -> io::Result<()> {
+    let fields = [
+        ("InstallLocation", original.to_str().ok_or_else(invalid)?),
+        ("ImageSha256", digest),
+        ("ProtocolVersion", "1"),
+    ];
+    // Validate all fields before filling any gaps from an interrupted write.
+    for (name, expected) in fields {
+        if marker
+            .optional_string(name)?
+            .is_some_and(|actual| actual != expected)
+        {
+            return Err(invalid());
+        }
+    }
+    for (name, value) in fields {
+        marker.set_string(name, value)?;
+    }
+    registry_status(unsafe { RegFlushKey(marker.0) })
 }
 
 fn verify_machine_profile_install(
@@ -295,12 +540,62 @@ pub(crate) fn staging_location(original: &Path) -> io::Result<PathBuf> {
     Ok(parent.join(TAURI_CUTOVER_DIRECTORY))
 }
 
-pub(crate) fn electron_install_version(setup: &RegisteredSetup) -> io::Result<String> {
-    let installation = registration(&setup.scope)?.ok_or_else(invalid)?;
-    if installation.directory.as_os_str() != setup.install_directory.as_os_str() {
+pub(crate) fn electron_install_version(scope: Scope, directory: &Path) -> io::Result<String> {
+    let installation = match scope {
+        Scope::CurrentUser => registration(&scope)?,
+        Scope::AllUsers => {
+            let install = scope.open_key(INSTALL_KEY, KEY_READ)?.ok_or_else(invalid)?;
+            let uninstall = scope
+                .open_key(UNINSTALL_KEY, KEY_READ)?
+                .ok_or_else(invalid)?;
+            Some(registration_values(&install, &uninstall, &scope)?)
+        }
+    }
+    .ok_or_else(invalid)?;
+    if installation.directory.as_os_str() != directory.as_os_str() {
         return Err(invalid());
     }
     Ok(installation.version)
+}
+
+pub(crate) fn verified_legacy_machine_directory() -> io::Result<PathBuf> {
+    Scope::AllUsers.require_writer()?;
+    Ok(machine_source::read()?.ok_or_else(invalid)?.directory)
+}
+
+pub(crate) fn machine_recovery_directory() -> io::Result<Option<PathBuf>> {
+    let scope = Scope::AllUsers;
+    let legacy = scope.open_key(INSTALL_KEY, KEY_READ)?;
+    let location = if let Some(legacy) = legacy {
+        Some(legacy.string("InstallLocation")?)
+    } else {
+        scope
+            .open_key(TAURI_INSTALL_KEY, KEY_READ)?
+            .map(|key| key.string(""))
+            .transpose()?
+    };
+    location
+        .map(|location| {
+            let directory = PathBuf::from(location);
+            machine_source::protected_directory(&directory, &MachineProtection::new()?)?;
+            Ok(directory)
+        })
+        .transpose()
+}
+
+pub(crate) fn plan_machine_replacement(
+    original: &Path,
+    version: &str,
+) -> io::Result<(PathBuf, bool)> {
+    let scope = Scope::AllUsers;
+    scope.require_writer()?;
+    let target = staging_location(original)?;
+    let parent = machine_source::protected_directory(
+        target.parent().ok_or_else(invalid)?,
+        &MachineProtection::new()?,
+    )?;
+    let existing = scope.open_key(TAURI_UNINSTALL_KEY, KEY_READ)?;
+    check_replacement(&parent, target, existing, version)
 }
 
 pub(crate) fn recovery_location() -> io::Result<Option<(PathBuf, String)>> {
@@ -321,18 +616,26 @@ pub(crate) fn recovery_location() -> io::Result<Option<(PathBuf, String)>> {
 }
 
 pub(crate) fn native_registration(
+    scope: Scope,
     original: &Path,
     shadow: &Path,
     version: &str,
     publish: bool,
 ) -> io::Result<()> {
-    if RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_UNINSTALL_KEY)?.is_some()
-        || RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_INSTALL_KEY)?.is_some()
+    scope.require_writer()?;
+    if scope == Scope::CurrentUser
+        && (RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_UNINSTALL_KEY)?.is_some()
+            || RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_INSTALL_KEY)?.is_some())
     {
         return Err(invalid());
     }
-    let install = RegistryKey::write(TAURI_INSTALL_KEY)?;
-    let uninstall = RegistryKey::write(TAURI_UNINSTALL_KEY)?;
+    let rights = KEY_QUERY_VALUE | KEY_SET_VALUE;
+    let install = scope
+        .open_key(TAURI_INSTALL_KEY, rights)?
+        .ok_or_else(invalid)?;
+    let uninstall = scope
+        .open_key(TAURI_UNINSTALL_KEY, rights)?
+        .ok_or_else(invalid)?;
     if uninstall.string("MainBinaryName")? != TAURI_EXECUTABLE
         || uninstall.string("DisplayVersion")? != version
     {
@@ -394,73 +697,168 @@ pub(crate) fn native_registration(
 }
 
 pub(crate) fn retire_electron_registration(
+    scope: Scope,
     original: &Path,
     version: &str,
     rollback: uuid::Uuid,
     retire: bool,
 ) -> io::Result<()> {
-    let live_install = RegistryKey::open(HKEY_CURRENT_USER, INSTALL_KEY, KEY_READ)?;
-    let live_uninstall = RegistryKey::open(HKEY_CURRENT_USER, UNINSTALL_KEY, KEY_READ)?;
-    let backup = format!(r"Software\tavernborn\Tavern-Born Electron Rollback\{rollback}");
+    scope.require_writer()?;
+    let access = if retire && scope == Scope::AllUsers {
+        KEY_READ | DELETE
+    } else {
+        KEY_READ
+    };
+    let live_install = scope.open_key(INSTALL_KEY, access)?;
+    let live_uninstall = scope.open_key(UNINSTALL_KEY, access)?;
     let keys = [
-        (
-            live_install.as_ref(),
-            INSTALL_KEY,
-            format!(r"{backup}\install"),
-        ),
-        (
-            live_uninstall.as_ref(),
-            UNINSTALL_KEY,
-            format!(r"{backup}\uninstall"),
-        ),
+        (live_install.as_ref(), INSTALL_KEY),
+        (live_uninstall.as_ref(), UNINSTALL_KEY),
     ];
-    let backup_install = RegistryKey::create_backup(&keys[0].2)?;
-    let backup_uninstall = RegistryKey::create_backup(&keys[1].2)?;
+    let backup_install = scope.rollback_key(rollback, "install")?;
+    let backup_uninstall = scope.rollback_key(rollback, "uninstall")?;
+    let completion = (scope == Scope::AllUsers)
+        .then(|| scope.rollback_key(rollback, "state"))
+        .transpose()?;
+    let complete = match &completion {
+        Some(key) => match key.optional_string("Complete")?.as_deref() {
+            Some("1") => true,
+            None => false,
+            _ => return Err(invalid()),
+        },
+        None => true,
+    };
     legacy_registration(
+        scope,
         live_install.as_ref().unwrap_or(&backup_install),
         live_uninstall.as_ref().unwrap_or(&backup_uninstall),
         original,
         version,
     )?;
     if !retire {
-        if legacy_registration(&backup_install, &backup_uninstall, original, version).is_err() {
-            for ((live, _, _), saved) in keys.iter().zip([&backup_install, &backup_uninstall]) {
+        if !complete
+            || legacy_registration(scope, &backup_install, &backup_uninstall, original, version)
+                .is_err()
+        {
+            for ((live, _), saved) in keys.iter().zip([&backup_install, &backup_uninstall]) {
                 let live = live.ok_or_else(invalid)?;
                 live.require_leaf()?;
                 saved.require_leaf()?;
-                registry_status(unsafe { RegCopyTreeW(live.0, null(), saved.0) })?;
+                if scope == Scope::AllUsers {
+                    // A delegated uninstall key's security belongs to the live
+                    // Windows registration. The protected copy keeps its own ACL.
+                    registry_status(unsafe { RegDeleteTreeW(saved.0, null()) })?;
+                    copy_registry_leaf_values(live, saved)?;
+                } else {
+                    registry_status(unsafe { RegCopyTreeW(live.0, null(), saved.0) })?;
+                }
             }
         }
-        legacy_registration(&backup_install, &backup_uninstall, original, version)?;
+        legacy_registration(scope, &backup_install, &backup_uninstall, original, version)?;
+        if let Some(completion) = completion {
+            registry_status(unsafe { RegFlushKey(backup_install.0) })?;
+            registry_status(unsafe { RegFlushKey(backup_uninstall.0) })?;
+            completion.set_string("Complete", "1")?;
+            return registry_status(unsafe { RegFlushKey(completion.0) });
+        }
         return registry_status(unsafe { RegFlushKey(backup_uninstall.0) });
     }
-    legacy_registration(&backup_install, &backup_uninstall, original, version)?;
+    if !complete {
+        return Err(invalid());
+    }
+    legacy_registration(scope, &backup_install, &backup_uninstall, original, version)?;
     registry_status(unsafe { RegFlushKey(backup_uninstall.0) })?;
-    for (live, name, _) in keys {
-        if live.is_some() {
-            registry_status(unsafe {
-                RegDeleteKeyExW(HKEY_CURRENT_USER, wide(name).as_ptr(), KEY_WOW64_64KEY, 0)
-            })?;
+    for (live, name) in keys {
+        if let Some(live) = live {
+            if scope == Scope::AllUsers {
+                // The opened leaf is the validated registration. A path-based
+                // delete would reopen it in the delegated uninstall tree.
+                delete_open_leaf(live)?;
+            } else {
+                registry_status(unsafe {
+                    RegDeleteKeyExW(
+                        scope.registry_root(),
+                        wide(name).as_ptr(),
+                        KEY_WOW64_64KEY,
+                        0,
+                    )
+                })?;
+            }
         }
     }
     registry_status(unsafe { RegFlushKey(backup_uninstall.0) })
 }
 
+fn copy_registry_leaf_values(source: &RegistryKey, destination: &RegistryKey) -> io::Result<()> {
+    let mut name = [0u16; 16_384];
+    let mut value = vec![0u8; 64 * 1024];
+    for index in 0..128 {
+        let mut name_len = name.len() as u32;
+        let mut value_len = value.len() as u32;
+        let mut kind = 0;
+        let status = unsafe {
+            RegEnumValueW(
+                source.0,
+                index,
+                name.as_mut_ptr(),
+                &mut name_len,
+                null_mut(),
+                &mut kind,
+                value.as_mut_ptr(),
+                &mut value_len,
+            )
+        };
+        if status == ERROR_NO_MORE_ITEMS {
+            return Ok(());
+        }
+        registry_status(status)?;
+        *name.get_mut(name_len as usize).ok_or_else(invalid)? = 0;
+        registry_status(unsafe {
+            RegSetValueExW(
+                destination.0,
+                name.as_ptr(),
+                0,
+                kind,
+                value.as_ptr(),
+                value_len,
+            )
+        })?;
+    }
+    Err(invalid())
+}
+
+fn delete_open_leaf(key: &RegistryKey) -> io::Result<()> {
+    key.require_leaf()?;
+    let status = unsafe { NtDeleteKey(key.0) };
+    if status == 0 {
+        Ok(())
+    } else {
+        registry_status(unsafe { RtlNtStatusToDosError(status) })
+    }
+}
+
 pub(crate) fn hide_electron_uninstaller(
+    scope: Scope,
     original: &Path,
     version: &str,
     rollback: uuid::Uuid,
     hide: bool,
 ) -> io::Result<()> {
-    let live = RegistryKey::write(UNINSTALL_KEY)?;
-    let install = RegistryKey::read(HKEY_CURRENT_USER, INSTALL_KEY)?.ok_or_else(invalid)?;
-    legacy_registration(&install, &live, original, version)?;
-    let saved = RegistryKey::read(
-        HKEY_CURRENT_USER,
-        &format!(r"Software\tavernborn\Tavern-Born Electron Rollback\{rollback}\uninstall"),
-    )?
-    .ok_or_else(invalid)?;
-    legacy_registration(&install, &saved, original, version)?;
+    scope.require_writer()?;
+    let live = scope
+        .open_key(UNINSTALL_KEY, KEY_QUERY_VALUE | KEY_SET_VALUE)?
+        .ok_or_else(invalid)?;
+    let install = scope
+        .open_key(INSTALL_KEY, KEY_QUERY_VALUE)?
+        .ok_or_else(invalid)?;
+    legacy_registration(scope, &install, &live, original, version)?;
+    let saved = scope
+        .open_key(
+            &format!(r"{VENDOR_KEY}\{ROLLBACK_KEY}\{rollback}\uninstall"),
+            KEY_QUERY_VALUE,
+        )?
+        .ok_or_else(invalid)?;
+    legacy_registration(scope, &install, &saved, original, version)?;
     let field = wide("SystemComponent");
     let mut value = 0u32;
     let mut size = size_of::<u32>() as u32;
@@ -502,12 +900,13 @@ pub(crate) fn hide_electron_uninstaller(
 }
 
 fn legacy_registration(
+    scope: Scope,
     install: &RegistryKey,
     uninstall: &RegistryKey,
     directory: &Path,
     version: &str,
 ) -> io::Result<()> {
-    let installation = registration_values(install, uninstall, &Scope::CurrentUser)?;
+    let installation = registration_values(install, uninstall, &scope)?;
     if installation.directory.as_os_str() != directory.as_os_str()
         || installation.version != version
     {
@@ -642,10 +1041,6 @@ impl RegistryKey {
         Self::open(root, path, KEY_QUERY_VALUE)
     }
 
-    fn write(path: &str) -> io::Result<Self> {
-        Self::open(HKEY_CURRENT_USER, path, KEY_QUERY_VALUE | KEY_SET_VALUE)?.ok_or_else(invalid)
-    }
-
     fn open(root: HKEY, path: &str, access: u32) -> io::Result<Option<Self>> {
         let mut key = null_mut();
         let error = unsafe {
@@ -664,17 +1059,16 @@ impl RegistryKey {
         }
     }
 
-    fn create_backup(path: &str) -> io::Result<Self> {
+    fn create(root: HKEY, path: &str, access: u32) -> io::Result<Self> {
         let mut key = null_mut();
         registry_status(unsafe {
             RegCreateKeyExW(
-                HKEY_CURRENT_USER,
+                root,
                 wide(path).as_ptr(),
                 0,
                 null(),
                 REG_OPTION_NON_VOLATILE,
-                // RegCopyTreeW also copies the key's security descriptor.
-                KEY_READ | KEY_WRITE | WRITE_DAC | KEY_WOW64_64KEY,
+                access | KEY_WOW64_64KEY,
                 null(),
                 &mut key,
                 null_mut(),
@@ -754,6 +1148,23 @@ impl RegistryKey {
         }
         String::from_utf16(decoded).map(Some).map_err(|_| invalid())
     }
+}
+
+fn create_protected_child(
+    parent: &RegistryKey,
+    name: &str,
+    access: u32,
+    protection: &MachineProtection,
+) -> io::Result<RegistryKey> {
+    if RegistryKey::open(parent.0, name, KEY_READ)?.is_none() {
+        // The created handle is never used to write. The exact child is
+        // reopened without following a registry link.
+        drop(RegistryKey::create(parent.0, name, access)?);
+    }
+    let key = RegistryKey::open(parent.0, name, access)?.ok_or_else(invalid)?;
+    machine_source::require_not_link(&key)?;
+    protection.require_registry(key.0)?;
+    Ok(key)
 }
 
 fn registry_status(status: u32) -> io::Result<()> {
@@ -848,10 +1259,7 @@ fn inspect_profile(token: &OwnedHandle) -> io::Result<(PathBuf, ElectronProfile)
 
 fn desktop_user_token() -> io::Result<Option<OwnedHandle>> {
     let current = current_token()?;
-    let mut elevation = TOKEN_ELEVATION::default();
-    // Use the structure corresponding to the requested token information class.
-    unsafe { read_token(&current, TokenElevation, &mut elevation) }?;
-    if elevation.TokenIsElevated != 0 {
+    if elevated(&current)? {
         return Ok(None);
     }
     let shell = unsafe { GetShellWindow() };
@@ -876,6 +1284,13 @@ fn desktop_user_token() -> io::Result<Option<OwnedHandle>> {
     let same_logon = source.AuthenticationId.LowPart == desktop.AuthenticationId.LowPart
         && source.AuthenticationId.HighPart == desktop.AuthenticationId.HighPart;
     Ok(same_logon.then_some(current))
+}
+
+fn elevated(token: &OwnedHandle) -> io::Result<bool> {
+    let mut elevation = TOKEN_ELEVATION::default();
+    // SAFETY: TOKEN_ELEVATION corresponds to TokenElevation.
+    unsafe { read_token(token, TokenElevation, &mut elevation) }?;
+    Ok(elevation.TokenIsElevated != 0)
 }
 
 // T must be the fixed-size Win32 structure for this information class.

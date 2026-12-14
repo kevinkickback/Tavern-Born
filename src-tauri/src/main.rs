@@ -67,14 +67,6 @@ fn main() {
         eprintln!("Tavern Born could not restart after the Debian update: {error}");
         std::process::exit(1);
     }
-    #[cfg(windows)]
-    if let Some(status) = electron_setup::probe_from_launch() {
-        std::process::exit(status);
-    }
-    #[cfg(windows)]
-    if let Some(status) = windows_source_snapshot::from_launch() {
-        std::process::exit(status);
-    }
     #[cfg(not(windows))]
     if std::env::args_os().skip(1).any(|arg| {
         arg == profile_handoff::SETUP_VERIFICATION_FLAG
@@ -97,12 +89,30 @@ fn main() {
     #[cfg(windows)]
     let version = context.package_info().version.to_string();
     #[cfg(windows)]
+    if let Some(result) =
+        setup_launcher::publisher_from_launch(&context.config().identifier, &version)
+    {
+        if let Err(error) = result {
+            eprintln!("Tavern Born could not publish the verified shared installation: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    #[cfg(windows)]
+    if let Some(status) = electron_setup::probe_from_launch() {
+        std::process::exit(status);
+    }
+    #[cfg(windows)]
+    if let Some(status) = windows_source_snapshot::from_launch() {
+        std::process::exit(status);
+    }
+    #[cfg(windows)]
     let profile_migration = match windows_portable_migration::authorize(context.config(), &version)
     {
         Ok(migration) => migration,
         Err(error) => {
             eprintln!("Tavern Born could not verify the Windows profile migration: {error}");
-            None
+            stop_incomplete_shared_migration()
         }
     };
     #[cfg(windows)]
@@ -116,9 +126,20 @@ fn main() {
         windows_portable_migration::worker_from_launch(profile_migration.is_some())
             .unwrap_or_else(|_| std::process::exit(1));
     #[cfg(windows)]
-    if let Some(result) =
-        setup_launcher::from_launch(&context.config().identifier, &version, profile_worker)
-    {
+    let updater_public_key = context
+        .config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|updater| updater.get("pubkey"))
+        .and_then(serde_json::Value::as_str);
+    #[cfg(windows)]
+    if let Some(result) = setup_launcher::from_launch(
+        &context.config().identifier,
+        &version,
+        profile_worker,
+        updater_public_key,
+    ) {
         if let Err(error) = result {
             eprintln!("{error}");
             std::process::exit(1);
@@ -132,6 +153,12 @@ fn main() {
         Ok(empty) => empty,
         Err(error) => {
             eprintln!("Tavern Born paused the Windows save transfer: {error}");
+            if matches!(
+                profile_migration,
+                Some(windows_portable_migration::Migration::Machine { .. })
+            ) {
+                stop_incomplete_shared_migration();
+            }
             false
         }
     };
@@ -298,4 +325,23 @@ fn main() {
         })
         .run(context)
         .expect("Tavern Born's Tauri preview could not start");
+}
+
+#[cfg(windows)]
+fn stop_incomplete_shared_migration() -> ! {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+
+    let title = windows_paths::wide("Tavern Born");
+    let message = windows_paths::wide(
+        "Tavern Born could not finish the shared installation update. Keep the existing installation and backup files and retry the update.",
+    );
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        )
+    };
+    std::process::exit(1)
 }

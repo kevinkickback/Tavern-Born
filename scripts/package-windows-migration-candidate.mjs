@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
-import { constants, createWriteStream } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { constants, createReadStream, createWriteStream } from 'node:fs'
 import {
   access,
   copyFile,
@@ -9,6 +10,8 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
+  writeFile,
 } from 'node:fs/promises'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -17,10 +20,25 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { readWindowsSetupReceiver } from './windows-nsis-receiver.mjs'
 
-const [compilerOverride, ...extra] = process.argv.slice(2)
+const args = process.argv.slice(2)
+const unsigned = args.at(-1) === '--shared-unsigned'
+const includeShared = unsigned || args.at(-1) === '--shared-preview'
+const [compilerOverride, ...extra] = includeShared ? args.slice(0, -1) : args
 const npm = process.env.npm_execpath
-if (process.platform !== 'win32' || process.arch !== 'x64' || !npm || extra.length) {
+if (
+  process.platform !== 'win32' ||
+  process.arch !== 'x64' ||
+  !npm ||
+  extra.length ||
+  compilerOverride?.startsWith('--')
+) {
   throw new Error('Use the native Windows x64 candidate build. Pass makensis.exe to override NSIS.')
+}
+const source = process.env.CUTOVER_SOURCE
+if (unsigned && (!compilerOverride || !/^[a-f0-9]{40}$/.test(source ?? ''))) {
+  throw new Error(
+    'Unsigned release assembly requires the pinned NSIS compiler and release source SHA.',
+  )
 }
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -146,6 +164,88 @@ await readWindowsSetupReceiver(setup, (input) =>
     createWriteStream(bridgeReceiver, { flags: 'wx' }),
   ),
 )
+const publisher = includeShared ? await buildSharedPublisher() : undefined
+
+async function sha256(stream) {
+  const digest = createHash('sha256')
+  for await (const chunk of stream) digest.update(chunk)
+  return digest.digest('hex')
+}
+
+async function buildSharedPublisher() {
+  const publicKey = process.env.TAVERN_BORN_UPDATER_PUBLIC_KEY?.trim()
+  if (!publicKey || !(await readFile(bridgeReceiver)).includes(Buffer.from(publicKey))) {
+    throw new Error('The Windows receiver must embed the key that authorizes the shared publisher.')
+  }
+  const shared = join(work, 'shared')
+  const output = join(shared, target, 'release')
+  await mkdir(output, { recursive: true })
+  await copyFile(receiver, join(output, 'Tavern-Born.exe'), constants.COPYFILE_EXCL)
+  const configs = [
+    '--config',
+    'src-tauri/tauri.windows-candidate.conf.json',
+    '--config',
+    'src-tauri/tauri.windows-setup-candidate.conf.json',
+  ]
+  // This internal installer runs under alternate UAC credentials, where an
+  // initiating user's WebView2 registration is not visible. No network
+  // bootstrapper belongs in the elevated file-publication step.
+  const machineConfig = JSON.stringify({
+    bundle: {
+      windows: { nsis: { installMode: 'perMachine' }, webviewInstallMode: { type: 'skip' } },
+    },
+  })
+  await run(
+    ['scripts/run-tauri.mjs', 'bundle', '--target', target, ...configs, '--config', machineConfig],
+    {
+      ...env,
+      CARGO_TARGET_DIR: shared,
+    },
+  )
+  const directory = join(output, 'bundle', 'nsis')
+  const candidates = (await readdir(directory)).filter((name) => name.endsWith('-setup.exe'))
+  if (candidates.length !== 1 || !candidates[0].startsWith(`Tavern-Born_${version}_`)) {
+    throw new Error('Expected one shared Windows installer for the current version.')
+  }
+  const installer = join(directory, candidates[0])
+  const expectedDigest = await sha256(createReadStream(bridgeReceiver))
+  if ((await readWindowsSetupReceiver(installer, sha256)) !== expectedDigest) {
+    throw new Error('The shared and per-user installers must contain the exact same receiver.')
+  }
+
+  // The publisher is another build of the same crate. Keep its build directory
+  // separate so a cancelled job cannot replace the ordinary Setup receiver.
+  const publisherTarget = join(root, '.tmp', 'windows-machine-publisher-target')
+  const publisher = join(work, 'Tavern-Born-Machine-Update.exe')
+  await run(
+    [
+      'scripts/run-tauri.mjs',
+      'build',
+      '--target',
+      target,
+      ...configs,
+      '--no-bundle',
+      '--',
+      '--locked',
+    ],
+    {
+      ...env,
+      CARGO_TARGET_DIR: publisherTarget,
+      TAVERN_BORN_MACHINE_PUBLISHER_SETUP: installer,
+      TAVERN_BORN_MACHINE_PUBLISHER_RECEIVER_SHA256: expectedDigest,
+    },
+  )
+  await copyFile(
+    join(publisherTarget, target, 'release', 'Tavern-Born.exe'),
+    publisher,
+    constants.COPYFILE_EXCL,
+  )
+  if (!unsigned) {
+    await run(['scripts/run-tauri.mjs', 'signer', 'sign', '--app-version', version, publisher])
+  }
+  return publisher
+}
+
 const electron = join(root, 'node_modules/electron/dist/electron.exe')
 if (!(await lstat(electron).catch(() => undefined))?.isFile()) {
   await run([npm, 'exec', '--no', '--', 'install-electron'])
@@ -162,9 +262,22 @@ const stageReport = await run(
     bridgeReport.slice(bridgePrefix.length),
     bridgeReceiver,
     setup,
+    ...(publisher ? [publisher] : []),
+    ...(unsigned ? ['--unsigned'] : []),
   ],
   process.env,
   '{',
 )
-const stage = JSON.parse(stageReport).directory
-await run(['scripts/package-windows-cutover.mjs', stage, compiler])
+const { directory: stage, bridgeManifestSha256 } = JSON.parse(stageReport)
+if (unsigned) {
+  await writeFile(
+    join(stage, 'release-source.json'),
+    JSON.stringify({ source, version, bridgeManifestSha256 }),
+    { flag: 'wx' },
+  )
+  const destination = join(scratch, 'windows-shared-release')
+  await rename(stage, destination)
+  console.log(`Staged the unsigned shared Windows update for ${source}.`)
+} else {
+  await run(['scripts/package-windows-cutover.mjs', stage, compiler])
+}

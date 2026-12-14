@@ -2,7 +2,7 @@ use crate::{
     electron_setup::{plan_replacement, registered_source, RegisteredSetup, Scope},
     profile_handoff::{
         read_launch_frame, PROMOTION_GRANT, PROMOTION_READY, SETUP_PREPARATION_FLAG,
-        SETUP_PROMOTION_FLAG, SETUP_VERIFICATION_FLAG,
+        SETUP_PROMOTION_FLAG, SETUP_SHARED_PROMOTION_FLAG, SETUP_VERIFICATION_FLAG,
     },
     setup_preparation::{expected_verification_receipt, hex_digest, sha256_file},
     windows_acl as payload_acl,
@@ -57,8 +57,10 @@ use windows_sys::Win32::{
 };
 
 mod installer_manifest;
+mod machine;
 mod publication;
 mod reservation;
+pub(crate) use machine::publisher_from_launch;
 pub(crate) use publication::rename as publish_without_replacing;
 pub(crate) use publication::verify_legacy_install_file;
 
@@ -100,6 +102,8 @@ struct Manifest {
     version: u32,
     files: BTreeMap<String, Artifact>,
     installer: Option<Artifact>,
+    machine_publisher: Option<Artifact>,
+    publisher_signature: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -117,6 +121,7 @@ struct InspectionBudget {
 struct PinnedBridge {
     _files: Vec<File>,
     includes_installer: bool,
+    publisher_signature: Option<String>,
 }
 
 struct InstalledApp {
@@ -133,6 +138,7 @@ pub(crate) fn from_launch(
     identifier: &str,
     version: &str,
     profile_worker: bool,
+    updater_public_key: Option<&str>,
 ) -> Option<Result<(), &'static str>> {
     if profile_worker {
         return None;
@@ -144,6 +150,7 @@ pub(crate) fn from_launch(
             SETUP_PREPARATION_FLAG,
             SETUP_VERIFICATION_FLAG,
             SETUP_PROMOTION_FLAG,
+            SETUP_SHARED_PROMOTION_FLAG,
             SETUP_RETRY_STAGE_FLAG,
         ]
         .iter()
@@ -165,17 +172,29 @@ pub(crate) fn from_launch(
         ));
     }
     Some(if install {
-        prepare_from_installer(&args, version)
+        prepare_from_installer(&args, version, updater_public_key)
     } else if args.len() == 1 {
         read_launch_frame(MAX_REQUEST, true)
             .and_then(|bytes| {
                 serde_json::from_slice(&bytes)
                     .map_err(|_| "Setup received an invalid preparation request.")
             })
-            .and_then(|request| prepare(request, None))
+            .and_then(|request| prepare(request, None, None))
     } else {
         Err("Setup preparation requires one mode.")
     })
+}
+
+pub(crate) fn require_shared_promotion_supervisor() -> io::Result<()> {
+    let executable = std::env::current_exe()?;
+    let workspace = executable.parent().ok_or_else(invalid)?;
+    validate_payload_path(workspace)?;
+    if executable.file_name() != Some(OsStr::new(EXECUTABLE)) {
+        return Err(invalid());
+    }
+    let parents = windows_process_parents()?;
+    let supervisor = *parents.get(&std::process::id()).ok_or_else(invalid)?;
+    require_process_image(supervisor, &executable)
 }
 
 pub(crate) fn require_installation_ready() -> Result<(), &'static str> {
@@ -277,7 +296,11 @@ fn require_process_image(pid: u32, expected: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn prepare_from_installer(args: &[OsString], version: &str) -> Result<(), &'static str> {
+fn prepare_from_installer(
+    args: &[OsString],
+    version: &str,
+    updater_public_key: Option<&str>,
+) -> Result<(), &'static str> {
     let [mode, digest, advertised_version] = args else {
         return Err("Setup requires its original replacement package.");
     };
@@ -307,8 +330,14 @@ fn prepare_from_installer(args: &[OsString], version: &str) -> Result<(), &'stat
         installer_manifest::require_per_user_installer(&workspace.join(INSTALLER))
     })
     .map_err(|_| "Setup could not recover the original Tavern Born executable.")?;
-    let source = registered_source()
-        .ok_or("Setup could not confirm a supported Electron installation and source.")?;
+    let Some(source) = registered_source() else {
+        return prepare_shared_without_reader(version, digest, updater_public_key).map_err(
+            |error| {
+                eprintln!("Setup could not continue the shared Windows installation: {error}");
+                "Setup could not confirm a supported Electron installation and source."
+            },
+        );
+    };
     prepare(
         Request {
             scope: source.scope,
@@ -316,7 +345,48 @@ fn prepare_from_installer(args: &[OsString], version: &str) -> Result<(), &'stat
             bridge_manifest_sha256: digest.to_owned(),
         },
         Some(version),
+        updater_public_key,
     )
+}
+
+fn prepare_shared_without_reader(
+    version: &str,
+    digest: &str,
+    updater_public_key: Option<&str>,
+) -> io::Result<()> {
+    use crate::electron_setup::{
+        machine_recovery_directory, require_desktop_library_absent, require_interactive_desktop,
+        shared_source_without_library,
+    };
+
+    require_interactive_desktop()?;
+    let current = std::env::current_exe()?;
+    let workspace = current.parent().ok_or_else(invalid)?;
+    validate_payload_path(workspace)?;
+    let directory = open_local_dir(workspace)?;
+    let pinned = attest_bridge(&directory, digest, &current)?;
+    machine::verify_publisher(
+        &directory,
+        pinned.publisher_signature.as_deref().ok_or_else(invalid)?,
+        updater_public_key,
+        version,
+    )?;
+    let installed = if let Some(original) = shared_source_without_library() {
+        require_desktop_library_absent()?;
+        machine::elevate(
+            workspace,
+            &original,
+            version,
+            require_desktop_library_absent,
+        )?
+    } else {
+        let original = machine_recovery_directory()?.ok_or_else(invalid)?;
+        if !machine::pending_machine(&original, &directory)? {
+            return Err(invalid());
+        }
+        machine::elevate(workspace, &original, version, require_interactive_desktop)?
+    };
+    installed.open().map_err(io::Error::other)
 }
 
 fn match_installed_source(request: &Request) -> Result<RegisteredSetup, &'static str> {
@@ -330,11 +400,13 @@ fn match_installed_source(request: &Request) -> Result<RegisteredSetup, &'static
     Ok(source)
 }
 
-fn prepare(request: Request, packaged_version: Option<&str>) -> Result<(), &'static str> {
+fn prepare(
+    request: Request,
+    packaged_version: Option<&str>,
+    updater_public_key: Option<&str>,
+) -> Result<(), &'static str> {
     let source = match_installed_source(&request)?;
-    if packaged_version.is_some() && source.scope != Scope::CurrentUser {
-        return Err("This replacement test package requires a per-user Electron installation.");
-    }
+    let shared = packaged_version.is_some() && source.scope == Scope::AllUsers;
     let current = std::env::current_exe().map_err(|_| "Setup could not locate its receiver.")?;
     let parent = current
         .parent()
@@ -348,14 +420,25 @@ fn prepare(request: Request, packaged_version: Option<&str>) -> Result<(), &'sta
     if packaged_version.is_some() && !pinned.includes_installer {
         return Err("Setup could not find the verified replacement installer.");
     }
-    let publication = if let Some(version) = packaged_version {
+    if let Some(version) = packaged_version.filter(|_| shared) {
+        let signature = pinned
+            .publisher_signature
+            .as_deref()
+            .ok_or("Setup could not find the signed shared replacement publisher.")?;
+        machine::verify_publisher(&directory, signature, updater_public_key, version)
+            .map_err(|_| "Setup could not verify the signed shared replacement publisher.")?;
+    }
+    let publication = if let Some(version) = packaged_version.filter(|_| !shared) {
         installer_manifest::require_per_user_installer(&parent.join(INSTALLER))
             .map_err(|_| "Setup requires the verified per-user replacement package.")?;
         Some(
-            publication::Publication::prepare(&source, version).map_err(|error| {
-                eprintln!("Setup could not secure the original Windows install directory: {error}");
-                "Setup could not secure the original Tavern Born installation."
-            })?,
+            publication::Publication::prepare(source.scope, &source.install_directory, version)
+                .map_err(|error| {
+                    eprintln!(
+                        "Setup could not secure the original Windows install directory: {error}"
+                    );
+                    "Setup could not secure the original Tavern Born installation."
+                })?,
         )
     } else {
         None
@@ -363,7 +446,7 @@ fn prepare(request: Request, packaged_version: Option<&str>) -> Result<(), &'sta
     own_child_processes(packaged_version.is_some())
         .map_err(|_| "Setup could not reserve its migration processes.")?;
     let bridge = parent.join(BRIDGE_DIR).join(EXECUTABLE);
-    let mut sender = start_held_source(&bridge, publication.is_some())
+    let mut sender = start_held_source(&bridge, packaged_version.is_some())
         .map_err(|_| "Setup could not prepare the Electron library.")?;
     let report_deadline = Instant::now() + Duration::from_secs(360);
     let stdout = read_child_output(&sender.report, report_deadline)
@@ -398,7 +481,20 @@ fn prepare(request: Request, packaged_version: Option<&str>) -> Result<(), &'sta
         return Err("Setup could not verify the staged library against the installation.");
     }
     sender.require_running()?;
-    let installed = if let (Some(version), Some(publication)) = (packaged_version, publication) {
+    let installed = if let Some(version) = packaged_version.filter(|_| shared) {
+        commit_setup_library(
+            &current,
+            SETUP_SHARED_PROMOTION_FLAG,
+            &verification,
+            &expected,
+            &mut sender,
+        )?;
+        sender.require_running()?;
+        Some(machine::elevate(parent, &source.install_directory, version, || sender.require_running().map_err(|_| invalid())).map_err(|error| {
+            eprintln!("Setup could not update the shared Windows installation: {error}");
+            "Setup could not finish the shared installation update. The original profile and backup are available."
+        })?)
+    } else if let (Some(version), Some(publication)) = (packaged_version, publication) {
         let ownership = serde_json::to_vec(&serde_json::json!({
             "version": 1,
             "productVersion": version,
@@ -418,7 +514,7 @@ fn prepare(request: Request, packaged_version: Option<&str>) -> Result<(), &'sta
         sender.require_running()?;
         Some(
             publication
-                .publish(&source, version, &ownership, installed, || {
+                .publish(version, &ownership, installed, || {
                     sender.require_running().map_err(|_| invalid())
                 })
                 .map_err(|error| {
@@ -483,9 +579,9 @@ fn install_replacement(
     let (target, installed) = plan_replacement(source, version).map_err(|_| refused)?;
     let _parent = open_local_dir(target.parent().ok_or(refused)?).map_err(|_| refused)?;
     let reserved = if installed {
-        reservation::reopen(&target, ownership)
+        reservation::reopen(source.scope, &target, ownership)
     } else {
-        reservation::reserve(&target, ownership)
+        reservation::reserve(source.scope, &target, ownership)
     }
     .map_err(|_| refused)?;
     if !installed {
@@ -525,12 +621,33 @@ fn install_replacement(
     {
         return Err("The installed native application does not match this Setup.");
     }
+    commit_setup_library(
+        &installed,
+        SETUP_PROMOTION_FLAG,
+        verification,
+        expected,
+        sender,
+    )?;
+    Ok(InstalledApp {
+        executable: installed,
+        _directory: reserved,
+        _binary: executable,
+    })
+}
+
+fn commit_setup_library(
+    receiver: &Path,
+    promotion_flag: &str,
+    verification: &[u8],
+    expected: &str,
+    sender: &mut HeldSource,
+) -> Result<(), &'static str> {
     sender.require_running()?;
     let suffix = expected
         .strip_prefix("TAVERN_BORN_HANDOFF_V2 ")
-        .ok_or(refused)?;
+        .ok_or("Setup could not bind the verified library receipt.")?;
     let committed = run_child(
-        spawn_child(&installed, &[SETUP_PROMOTION_FLAG], true)
+        spawn_child(receiver, &[promotion_flag], true)
             .map_err(|_| "Setup could not open the installed migration process.")?,
         verification,
         Duration::from_secs(120),
@@ -542,12 +659,7 @@ fn install_replacement(
     let prefix = format!("TAVERN_BORN_HANDOFF_COMMIT_V1 {suffix}");
     let pid = receipt_pid(&committed, &prefix)
         .ok_or("Setup did not receive the matching installed-library receipt.")?;
-    wait_for_browser_exit(pid).map_err(|_| "The installed library verifier is still running.")?;
-    Ok(InstalledApp {
-        executable: installed,
-        _directory: reserved,
-        _binary: executable,
-    })
+    wait_for_browser_exit(pid).map_err(|_| "The installed library verifier is still running.")
 }
 
 fn validate_payload_path(directory: &Path) -> io::Result<()> {
@@ -637,9 +749,18 @@ fn attest_bridge(directory: &Dir, digest: &str, receiver: &Path) -> io::Result<P
         version,
         mut files,
         installer,
+        machine_publisher,
+        publisher_signature,
     } = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    if !matches!((version, &installer), (1, None) | (2, Some(_)))
-        || files.len() > MAX_FILES
+    if !matches!(
+        (
+            version,
+            &installer,
+            &machine_publisher,
+            &publisher_signature
+        ),
+        (1, None, None, None) | (2, Some(_), None, None) | (3, Some(_), Some(_), Some(_))
+    ) || files.len() > MAX_FILES
         || !files.contains_key(EXECUTABLE)
         || !files.contains_key(BRIDGE_RENDERER)
     {
@@ -650,7 +771,10 @@ fn attest_bridge(directory: &Dir, digest: &str, receiver: &Path) -> io::Result<P
         let expected = [EXECUTABLE, MANIFEST_FILE, BRIDGE_DIR]
             .iter()
             .any(|allowed| name == OsStr::new(allowed));
-        if !(expected || installer.is_some() && name == OsStr::new(INSTALLER)) {
+        if !(expected
+            || installer.is_some() && name == OsStr::new(INSTALLER)
+            || machine_publisher.is_some() && name == OsStr::new(machine::PUBLISHER))
+        {
             return Err(invalid());
         }
     }
@@ -669,6 +793,16 @@ fn attest_bridge(directory: &Dir, digest: &str, receiver: &Path) -> io::Result<P
         }
         pinned.push(attest_artifact(directory, INSTALLER, &installer)?);
     }
+    if let Some(machine_publisher) = machine_publisher {
+        if machine_publisher.bytes == 0 || machine_publisher.bytes > MAX_INSTALLER_BYTES {
+            return Err(invalid());
+        }
+        pinned.push(attest_artifact(
+            directory,
+            machine::PUBLISHER,
+            &machine_publisher,
+        )?);
+    }
     let mut budget = InspectionBudget {
         entries: MAX_FILES,
         bytes: MAX_TREE_BYTES,
@@ -679,7 +813,8 @@ fn attest_bridge(directory: &Dir, digest: &str, receiver: &Path) -> io::Result<P
     }
     Ok(PinnedBridge {
         _files: pinned,
-        includes_installer: version == 2,
+        includes_installer: version >= 2,
+        publisher_signature,
     })
 }
 

@@ -11,14 +11,15 @@ use windows_sys::Win32::{
     Security::{
         Authorization::{
             ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-            ConvertStringSidToSidW, GetSecurityInfo, SE_FILE_OBJECT, SE_OBJECT_TYPE,
-            SE_REGISTRY_KEY,
+            ConvertStringSidToSidW, GetSecurityInfo, SetEntriesInAclW, SetSecurityInfo,
+            EXPLICIT_ACCESS_W, GRANT_ACCESS, SE_FILE_OBJECT, SE_KERNEL_OBJECT, SE_OBJECT_TYPE,
+            SE_REGISTRY_KEY, TRUSTEE_IS_GROUP, TRUSTEE_IS_SID, TRUSTEE_W,
         },
         EqualSid, GetAce, GetSecurityDescriptorControl, GetTokenInformation, IsWellKnownSid,
-        TokenUser, WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
-        ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE,
-        OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
-        SE_DACL_PROTECTED, TOKEN_USER,
+        TokenUser, WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinCreatorOwnerSid,
+        WinLocalSystemSid, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION,
+        INHERIT_ONLY_ACE, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+        SECURITY_ATTRIBUTES, SE_DACL_PROTECTED, TOKEN_USER,
     },
     Storage::FileSystem::{
         CreateDirectoryW, DELETE, FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_DELETE_CHILD,
@@ -27,6 +28,7 @@ use windows_sys::Win32::{
     System::{
         Registry::{HKEY, KEY_CREATE_LINK, KEY_CREATE_SUB_KEY, KEY_SET_VALUE},
         SystemServices::{ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE},
+        Threading::{GetCurrentProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE},
     },
 };
 
@@ -70,6 +72,53 @@ pub(crate) fn require_private(directory: &Dir) -> io::Result<()> {
 
 pub(crate) fn require_user_workspace(directory: &Dir) -> io::Result<()> {
     require_access(directory, true)
+}
+
+/// The elevated publisher can check this supervisor's image and liveness
+/// under alternate administrator credentials without opening its profile.
+pub(crate) fn allow_publisher_to_check_supervisor() -> io::Result<()> {
+    let mut admins = null_mut();
+    if unsafe { ConvertStringSidToSidW(wide("S-1-5-32-544").as_ptr(), &mut admins) } == 0
+        || admins.is_null()
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let _admins = Descriptor(admins);
+    let process = unsafe { GetCurrentProcess() };
+    read_security(process, SE_KERNEL_OBJECT, |_, old_acl, _| {
+        let access = EXPLICIT_ACCESS_W {
+            grfAccessPermissions: PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            grfAccessMode: GRANT_ACCESS,
+            grfInheritance: 0,
+            Trustee: TRUSTEE_W {
+                TrusteeForm: TRUSTEE_IS_SID,
+                TrusteeType: TRUSTEE_IS_GROUP,
+                ptstrName: admins.cast(),
+                ..Default::default()
+            },
+        };
+        let mut acl = null_mut();
+        let code = unsafe { SetEntriesInAclW(1, &access, old_acl, &mut acl) };
+        if code != ERROR_SUCCESS || acl.is_null() {
+            return Err(io::Error::from_raw_os_error(code as i32));
+        }
+        let _acl = Descriptor(acl.cast());
+        let code = unsafe {
+            SetSecurityInfo(
+                process,
+                SE_KERNEL_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                null_mut(),
+                null_mut(),
+                acl,
+                null_mut(),
+            )
+        };
+        if code != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(code as i32));
+        }
+        Ok(())
+    })
 }
 
 fn with_user_sid<T>(operation: impl FnOnce(PSID) -> io::Result<T>) -> io::Result<T> {
@@ -172,7 +221,7 @@ fn check_access(directory: &Dir, user: PSID, user_workspace: bool) -> io::Result
             } else {
                 MUTATING_ACCESS
             };
-            restrict_acl(acl, restricted, !user_workspace, |trustee| {
+            restrict_acl(acl, restricted, !user_workspace, |trustee, _| {
                 trusted_sid(trustee, user)
                     || unsafe {
                         EqualSid(owner, user) != 0
@@ -220,17 +269,35 @@ impl MachineProtection {
         self.require(key, SE_REGISTRY_KEY, restricted)
     }
 
-    fn require(&self, handle: RawHandle, object: SE_OBJECT_TYPE, mask: u32) -> io::Result<()> {
-        read_security(handle, object, |owner, acl, _| self.check(owner, acl, mask))
+    /// A publisher creates files here and keeps some of their names for recovery.
+    pub(crate) fn require_output_directory(&self, directory: &Dir) -> io::Result<()> {
+        read_security(
+            directory.as_raw_handle(),
+            SE_FILE_OBJECT,
+            |owner, acl, _| self.check(owner, acl, MUTATING_ACCESS, false),
+        )
     }
 
-    fn check(&self, owner: PSID, acl: &ACL, mask: u32) -> io::Result<()> {
+    fn require(&self, handle: RawHandle, object: SE_OBJECT_TYPE, mask: u32) -> io::Result<()> {
+        read_security(handle, object, |owner, acl, _| {
+            self.check(owner, acl, mask, true)
+        })
+    }
+
+    fn check(
+        &self,
+        owner: PSID,
+        acl: &ACL,
+        mask: u32,
+        ignore_inherit_only: bool,
+    ) -> io::Result<()> {
         if !trusted_sid(owner, self.0 .0) {
             return Err(invalid());
         }
-        restrict_acl(acl, mask, true, |trustee| {
+        restrict_acl(acl, mask, ignore_inherit_only, |trustee, inherit_only| {
             trusted_sid(trustee, self.0 .0)
                 || unsafe { IsWellKnownSid(trustee, WinCreatorOwnerRightsSid) != 0 }
+                || (inherit_only && unsafe { IsWellKnownSid(trustee, WinCreatorOwnerSid) != 0 })
         })
     }
 }
@@ -270,7 +337,7 @@ fn restrict_acl(
     acl: &ACL,
     restricted: u32,
     ignore_inherit_only: bool,
-    trusted: impl Fn(PSID) -> bool,
+    trusted: impl Fn(PSID, bool) -> bool,
 ) -> io::Result<()> {
     for index in 0..u32::from(acl.AceCount) {
         let mut raw = null_mut();
@@ -278,7 +345,8 @@ fn restrict_acl(
             return Err(invalid());
         }
         let header = unsafe { &*raw.cast::<ACE_HEADER>() };
-        if ignore_inherit_only && u32::from(header.AceFlags) & INHERIT_ONLY_ACE != 0 {
+        let inherit_only = u32::from(header.AceFlags) & INHERIT_ONLY_ACE != 0;
+        if ignore_inherit_only && inherit_only {
             continue;
         }
         match u32::from(header.AceType) {
@@ -286,7 +354,7 @@ fn restrict_acl(
             ACCESS_ALLOWED_ACE_TYPE => {
                 let access = unsafe { &*raw.cast::<ACCESS_ALLOWED_ACE>() };
                 let trustee = std::ptr::from_ref(&access.SidStart).cast_mut().cast();
-                if access.Mask & restricted != 0 && !trusted(trustee) {
+                if access.Mask & restricted != 0 && !trusted(trustee, inherit_only) {
                     return Err(invalid());
                 }
             }
@@ -301,7 +369,7 @@ mod tests {
     use super::*;
     use windows_sys::Win32::Security::{GetSecurityDescriptorDacl, GetSecurityDescriptorOwner};
 
-    fn check(sddl: &str, mask: u32) -> io::Result<()> {
+    fn check(sddl: &str, mask: u32, ignore_inherit_only: bool) -> io::Result<()> {
         let mut descriptor = null_mut();
         assert_ne!(
             unsafe {
@@ -328,15 +396,27 @@ mod tests {
             );
         }
         assert!(present != 0 && !owner.is_null() && !acl.is_null());
-        MachineProtection::new()?.check(owner, unsafe { &*acl }, mask)
+        MachineProtection::new()?.check(owner, unsafe { &*acl }, mask, ignore_inherit_only)
     }
 
     #[test]
     fn machine_file_policy_allows_stock_root_creation_and_rejects_replacement_rights() {
         let stock_root = format!("O:{TRUSTED_INSTALLER}D:(A;;FA;;;BA)(A;;LC;;;AU)");
-        assert!(check(&stock_root, VOLUME_MUTATING_ACCESS).is_ok());
-        assert!(check(&stock_root, MUTATING_ACCESS).is_err());
-        assert!(check("O:BAD:(A;;FA;;;BA)(A;;0x40;;;AU)", VOLUME_MUTATING_ACCESS).is_err());
-        assert!(check("O:BUD:(A;;FA;;;BA)(A;;FR;;;BU)", MUTATING_ACCESS).is_err());
+        assert!(check(&stock_root, VOLUME_MUTATING_ACCESS, true).is_ok());
+        assert!(check(&stock_root, MUTATING_ACCESS, true).is_err());
+        assert!(check(
+            "O:BAD:(A;;FA;;;BA)(A;;0x40;;;AU)",
+            VOLUME_MUTATING_ACCESS,
+            true
+        )
+        .is_err());
+        assert!(check("O:BUD:(A;;FA;;;BA)(A;;FR;;;BU)", MUTATING_ACCESS, true).is_err());
+        let inherited_writer = "O:BAD:(A;;FA;;;BA)(A;OIIO;FW;;;BU)";
+        assert!(check(inherited_writer, MUTATING_ACCESS, true).is_ok());
+        assert!(check(inherited_writer, MUTATING_ACCESS, false).is_err());
+        let stock_program_files = format!(
+            "O:BAD:(A;ID;FA;;;{TRUSTED_INSTALLER})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FRFX;;;BU)(A;OICIIO;GA;;;CO)"
+        );
+        assert!(check(&stock_program_files, MUTATING_ACCESS, false).is_ok());
     }
 }

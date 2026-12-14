@@ -1,6 +1,16 @@
 import { createHash } from 'node:crypto'
 import { constants, createReadStream } from 'node:fs'
-import { copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readWindowsSetupReceiver } from './windows-nsis-receiver.mjs'
@@ -8,6 +18,7 @@ import { readWindowsSetupReceiver } from './windows-nsis-receiver.mjs'
 const bridgeName = 'electron-bridge'
 const exeName = 'Tavern-Born.exe'
 const installerName = 'tauri-setup.exe'
+const publisherName = 'Tavern-Born-Machine-Update.exe'
 const receiverPath = 'resources/tauri-migration/tavern-born-tauri-preview.exe'
 const rendererPath = 'resources/app.asar'
 const maxEntries = 2048
@@ -70,17 +81,22 @@ async function stageTree(source, target, prefix, depth, files, budget) {
   }
 }
 
-const [bridgeArg, receiverArg, installerArg, ...extra] = process.argv.slice(2)
+const args = process.argv.slice(2)
+const unsigned = args.at(-1) === '--unsigned'
+if (unsigned) args.pop()
+const [bridgeArg, receiverArg, installerArg, publisherArg, ...extra] = args
 if (
   process.platform !== 'win32' ||
   process.arch !== 'x64' ||
   !bridgeArg ||
   !receiverArg ||
   installerArg?.trim() === '' ||
+  publisherArg?.trim() === '' ||
+  (unsigned && (!installerArg || !publisherArg)) ||
   extra.length
 ) {
   throw new Error(
-    'Pass the packaged Windows bridge directory, matching receiver and optional NSIS installer.',
+    'Pass the Windows bridge, matching receiver, optional NSIS installer and optional shared publisher.',
   )
 }
 const bridge = await realpath(resolve(bridgeArg))
@@ -110,8 +126,36 @@ try {
     installerArg === undefined
       ? undefined
       : await stageInstaller(installerArg, join(stage, installerName), launcher)
+  const machine_publisher = publisherArg
+    ? await stagedFile(
+        await realpath(resolve(publisherArg)),
+        join(stage, publisherName),
+        maxInstallerBytes,
+      )
+    : undefined
+  if (machine_publisher && (!installer || !machine_publisher.bytes)) {
+    throw new Error('The shared publisher requires the paired Windows Setup payload.')
+  }
+  const signature = publisherArg && !unsigned ? `${publisherArg}.sig` : undefined
+  let publisher_signature
+  if (signature) {
+    const info = await lstat(signature)
+    if (!info.isFile() || !info.size || info.size > 4096) {
+      throw new Error('The shared publisher requires a bounded, version-bound updater signature.')
+    }
+    publisher_signature = (await readFile(signature, 'utf8')).trim()
+    if (!publisher_signature) throw new Error('The shared publisher signature is empty.')
+  }
   const manifest = JSON.stringify(
-    installer ? { version: 2, files, installer } : { version: 1, files },
+    installer
+      ? {
+          version: machine_publisher ? 3 : 2,
+          files,
+          installer,
+          machine_publisher,
+          publisher_signature,
+        }
+      : { version: 1, files },
   )
   if (Buffer.byteLength(manifest) > 256 * 1024) {
     throw new Error('The bridge manifest exceeds its size limit.')

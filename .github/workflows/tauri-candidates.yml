@@ -3,6 +3,9 @@ name: Tauri candidate packages
 on:
   workflow_dispatch:
   workflow_call:
+    outputs:
+      windows_payload_artifact_id:
+        value: ${{ jobs.package.outputs.windows_payload_artifact_id }}
     inputs:
       source_sha:
         type: string
@@ -42,6 +45,7 @@ on:
       - scripts/stage-tauri-cutover.mjs
       - scripts/tauri-update-public-key.mjs
       - scripts/windows-nsis-receiver.mjs
+      - .github/scripts/setup-cutover-nsis.ps1
       - build/windows-electron-upgrade.nsi
       - scripts/run-tauri.mjs
       - scripts/ci/prepare-posix-migration.ts
@@ -77,6 +81,8 @@ env:
 jobs:
   package:
     name: Package ${{ matrix.platform }}
+    outputs:
+      windows_payload_artifact_id: ${{ steps.windows_payload.outputs.artifact-id }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -131,13 +137,36 @@ jobs:
         run: npm run package:tauri:candidate
       - name: Validate the packaged renderer and bundled rules
         run: node scripts/check-bundle-budget.mjs --tauri --require-srd
-      - if: runner.os == 'Windows'
+      - if: runner.os == 'Windows' && inputs.source_sha
+        name: Install the pinned compiler for shared Windows release packaging
+        shell: pwsh
+        run: ./.github/scripts/setup-cutover-nsis.ps1
+      - if: runner.os == 'Windows' && inputs.source_sha
+        name: Build the unsigned shared Windows release payload
+        shell: pwsh
+        env:
+          TAVERN_BORN_UPDATER_PUBLIC_KEY: ${{ inputs.updater_public_key }}
+        run: |
+          $compiler = Join-Path $env:NSIS_PATH 'makensis.exe'
+          npm run package:windows-migration-candidate -- $compiler --shared-unsigned
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - if: runner.os == 'Windows' && inputs.source_sha
+        name: Retain the tested unsigned Windows bridge and native payloads
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        id: windows_payload
+        with:
+          name: windows-shared-release-${{ env.CUTOVER_SOURCE }}-${{ github.run_attempt }}
+          path: .tmp/windows-shared-release/
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: true
+      - if: runner.os == 'Windows' && !inputs.source_sha
         name: Assemble the package and feed consumed by the released Windows updater
         shell: pwsh
         run: |
           npm run package:windows-migration-candidate
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - if: runner.os == 'Windows'
+      - if: runner.os == 'Windows' && !inputs.source_sha
         name: Retain the paired Windows migration package before the portable checks
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -428,6 +457,7 @@ jobs:
 
   stage-cutover:
     name: Stage release assets from the tested packages
+    if: ${{ !inputs.source_sha }}
     needs: package
     runs-on: ubuntu-26.04
     steps:

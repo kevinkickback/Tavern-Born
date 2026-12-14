@@ -95,7 +95,12 @@ impl Drop for RegistryFixture {
 #[test]
 fn copies_the_electron_registration_into_a_current_user_rollback_key() {
     let registry = RegistryFixture::new();
-    let backup = RegistryKey::create_backup(&registry.path("Rollback")).unwrap();
+    let backup = RegistryKey::create(
+        HKEY_CURRENT_USER,
+        &registry.path("Rollback"),
+        KEY_READ | KEY_WRITE | WRITE_DAC,
+    )
+    .unwrap();
     registry.set("Released", "DisplayVersion", "1.1.0", REG_SZ);
     registry.set("Released", "DisplayName", "Tavern-Born", REG_SZ);
     let source = RegistryKey::open(HKEY_CURRENT_USER, &registry.path("Released"), KEY_READ)
@@ -190,6 +195,34 @@ fn authorizes_the_registered_new_binary_and_version_only_from_its_installed_path
 }
 
 #[test]
+fn copies_values_and_retires_only_the_open_registry_leaf() {
+    let registry = RegistryFixture::new();
+    registry.set("Live", "DisplayVersion", "1.1.0", REG_SZ);
+    registry.set("Backup", "Fixture", "temporary", REG_SZ);
+    registry.set("Unrelated", "DisplayVersion", "untouched", REG_SZ);
+    let open =
+        |leaf, access| RegistryKey::open(HKEY_CURRENT_USER, &registry.path(leaf), access).unwrap();
+    let live = open("Live", KEY_READ | DELETE).unwrap();
+    let backup = open("Backup", KEY_READ | KEY_SET_VALUE).unwrap();
+    copy_registry_leaf_values(&live, &backup).unwrap();
+    assert_eq!(backup.string("DisplayVersion").unwrap(), "1.1.0");
+    registry.set(r"Live\Unexpected", "Fixture", "keep", REG_SZ);
+    assert!(delete_open_leaf(&live).is_err());
+    assert_eq!(live.string("DisplayVersion").unwrap(), "1.1.0");
+    drop(live);
+    registry.set("OtherLive", "DisplayVersion", "1.0.0", REG_SZ);
+    delete_open_leaf(&open("OtherLive", KEY_READ | DELETE).unwrap()).unwrap();
+    assert!(open("OtherLive", KEY_READ).is_none());
+    assert_eq!(
+        open("Unrelated", KEY_READ)
+            .unwrap()
+            .string("DisplayVersion")
+            .unwrap(),
+        "untouched",
+    );
+}
+
+#[test]
 fn machine_profile_permission_is_bound_to_the_installed_image() {
     let registry = RegistryFixture::new();
     let install = DirectoryFixture::new();
@@ -199,11 +232,19 @@ fn machine_profile_permission_is_bound_to_the_installed_image() {
     fs::write(&uninstaller, b"uninstaller").unwrap();
     let directory = install.0.to_str().unwrap();
     registry.set("Product", "", directory, REG_SZ);
-    registry.set("Cutover", "ProtocolVersion", "1", REG_SZ);
-    registry.set("Cutover", "InstallLocation", directory, REG_SZ);
     let digest =
         crate::setup_preparation::sha256_file(fs::File::open(&executable).unwrap()).unwrap();
-    registry.set("Cutover", "ImageSha256", &digest, REG_SZ);
+    registry.set("Cutover", "Fixture", "temporary", REG_SZ);
+    let marker = RegistryKey::open(
+        HKEY_CURRENT_USER,
+        &registry.path("Cutover"),
+        KEY_READ | KEY_SET_VALUE,
+    )
+    .unwrap()
+    .unwrap();
+    write_machine_profile_marker(&marker, &install.0, &digest).unwrap();
+    write_machine_profile_marker(&marker, &install.0, &digest).unwrap();
+    assert!(write_machine_profile_marker(&marker, &install.0, "different digest").is_err());
     for (field, value) in [
         ("MainBinaryName", TAURI_EXECUTABLE.to_owned()),
         ("DisplayVersion", "1.2.0".to_owned()),
@@ -217,7 +258,6 @@ fn machine_profile_permission_is_bound_to_the_installed_image() {
             .unwrap()
             .unwrap()
     };
-    let marker = read("Cutover");
     let product = read("Product");
     let uninstall = read("Uninstall");
     let verify =

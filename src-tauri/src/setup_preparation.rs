@@ -2,7 +2,7 @@ use crate::{
     electron_setup::{registered_source, require_installed_receiver, RegisteredSetup, Scope},
     profile_handoff::{
         read_launch_frame, HandoffMode, ProfileHandoff, SETUP_PROMOTION_FLAG,
-        SETUP_VERIFICATION_FLAG,
+        SETUP_SHARED_PROMOTION_FLAG, SETUP_VERIFICATION_FLAG,
     },
     windows_destination::IDENTIFIER,
     windows_paths::{child_dir, open_local_dir},
@@ -93,9 +93,10 @@ pub(crate) fn from_launch(
     version: &str,
 ) -> Option<Result<ProfileHandoff, &'static str>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let mode = args.iter().find_map(|arg| match arg.to_str()? {
-        SETUP_VERIFICATION_FLAG => Some(HandoffMode::Verify),
-        SETUP_PROMOTION_FLAG => Some(HandoffMode::Promote),
+    let (mode, shared_promotion) = args.iter().find_map(|arg| match arg.to_str()? {
+        SETUP_VERIFICATION_FLAG => Some((HandoffMode::Verify, false)),
+        SETUP_PROMOTION_FLAG => Some((HandoffMode::Promote, false)),
+        SETUP_SHARED_PROMOTION_FLAG => Some((HandoffMode::Promote, true)),
         _ => None,
     })?;
     if args.len() != 1 || tauri::is_dev() || identifier != IDENTIFIER {
@@ -110,14 +111,26 @@ pub(crate) fn from_launch(
     }) {
         return Some(Err("Setup migration requires default WebView2 settings."));
     }
-    Some(read_preparation(mode, version))
+    Some(read_preparation(mode, version, shared_promotion))
 }
 
-fn read_preparation(mode: HandoffMode, version: &str) -> Result<ProfileHandoff, &'static str> {
+fn read_preparation(
+    mode: HandoffMode,
+    version: &str,
+    shared_promotion: bool,
+) -> Result<ProfileHandoff, &'static str> {
     let frame = read_launch_frame(REPORT_LIMIT, mode != HandoffMode::Promote)?;
     let source = registered_source()
         .ok_or("Setup could not confirm a supported Electron installation and source.")?;
-    if mode == HandoffMode::Promote {
+    if shared_promotion {
+        // A standard desktop account must finish its own cold verification
+        // before the protected installation changes hands through UAC.
+        if source.scope != Scope::AllUsers
+            || crate::setup_launcher::require_shared_promotion_supervisor().is_err()
+        {
+            return Err("Setup could not verify the shared migration supervisor.");
+        }
+    } else if mode == HandoffMode::Promote {
         require_installed_receiver(&source, version)
             .map_err(|_| "Setup could not confirm the installed Tauri application.")?;
     }
