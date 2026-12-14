@@ -74,8 +74,9 @@ async function createReleasedSave(fixtureName = name, existingProfile) {
     resolve(legacyLauncher),
     [
       '--remote-debugging-port=0',
-      '--proxy-server=http://127.0.0.1:9',
-      '--disable-background-networking',
+      ...(successor
+        ? ['--proxy-server=http://127.0.0.1:9', '--disable-background-networking']
+        : []),
     ],
     { ...env, APPIMAGE: legacy },
     90_000,

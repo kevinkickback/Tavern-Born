@@ -396,12 +396,30 @@ jobs:
           include-hidden-files: true
           overwrite: true
 
-      - if: runner.os == 'Linux' && github.event_name == 'pull_request' && github.event.pull_request.draft
-        name: Rehearse a signed AppImage update with a migrated save
+  signed-appimage:
+    name: Rehearse the private signed AppImage update
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.CUTOVER_SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install the native packaging and WebDriver tools
         shell: bash
         run: |
-          sudo apt-get install -y webkit2gtk-driver
-          bash scripts/ci/rehearse-signed-linux-appimage.sh
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 xvfb xauth xdotool dbus openssl webkit2gtk-driver
+      - name: Install the Rust target
+        run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --target x86_64-unknown-linux-gnu
+      - run: npm ci
+      - name: Reject modified bytes and reopen the once-migrated character after installing
+        run: bash scripts/ci/rehearse-signed-linux-appimage.sh
 
   stage-cutover:
     name: Stage release assets from the tested packages
