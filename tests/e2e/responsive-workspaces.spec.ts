@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test'
 import {
   ensureStartupPromptResolved,
   MINIMAL_GAME_DATA,
+  openCharacterFromHome,
   seedAppState,
   selectCharacterFromHome,
 } from './helpers/startup'
@@ -20,6 +21,49 @@ const SPLIT_WORKSPACES = [
   { route: '/equipment', heading: 'Equipment' },
   { route: '/details/portrait', heading: 'Portrait' },
 ] as const
+
+test('centers the compact character header without resizing on selection', async ({ page }) => {
+  const character = JSON.parse(
+    fs.readFileSync(path.resolve('tests/fixtures/equipment-e2e.tbc'), 'utf-8'),
+  )
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-compact-character-header',
+    gameData: MINIMAL_GAME_DATA,
+    characters: [character],
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-compact-character-header')
+  const header = page.getByRole('banner')
+  const summary = header.locator('[data-slot="active-character-summary"]').locator('> :first-child')
+
+  async function measureAt(width: number) {
+    await page.setViewportSize({ width, height: 768 })
+    const [frame, content] = await Promise.all([header.boundingBox(), summary.boundingBox()])
+    if (!frame || !content) throw new Error('Expected the header to show a character state')
+    expect(Math.abs(frame.x + frame.width / 2 - content.x - content.width / 2)).toBeLessThan(2)
+    return frame.height
+  }
+
+  await expect(summary).toHaveText('No character loaded')
+  const normalHeight = await measureAt(1024)
+  const narrowHeight = await measureAt(800)
+  expect(narrowHeight).toBeGreaterThan(normalHeight)
+  await openCharacterFromHome(page, character.name)
+  await expect(summary).toContainText(character.name)
+  expect(await measureAt(800)).toBe(narrowHeight)
+  expect(await measureAt(1024)).toBe(normalHeight)
+  await page.goto('/#/sources')
+  const sourcesTitle = header.getByRole('heading', { name: 'Additional Content', exact: true })
+  await expect(sourcesTitle).toBeVisible()
+  expect(await sourcesTitle.evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(true)
+  await page.setViewportSize({ width: 800, height: 768 })
+  await page.goto('/#/build/overview')
+  await expect(header.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()
+  await expect(header.locator('[data-slot="active-character-summary"]')).toBeHidden()
+  expect((await header.boundingBox())?.height).toBe(normalHeight)
+})
 
 test('split workspaces remain usable at the minimum app width', async ({ page }) => {
   test.setTimeout(60000)

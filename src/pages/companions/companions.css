@@ -365,11 +365,11 @@
 
   .companion-rule-layout {
     > .companion-inspector-rail {
-      @apply flex flex-col p-0;
+      @apply flex min-h-0 flex-col overflow-hidden p-0;
     }
   }
 
-  .companion-rule-panel:not([hidden]) {
+  .companion-rule-panel {
     @apply flex min-h-0 min-w-0 flex-col;
   }
 
@@ -383,7 +383,7 @@
       grid-template-rows: auto minmax(0, 1fr);
     }
 
-    .companion-rule-panel:not([hidden]) {
+    .companion-rule-panel {
       @apply overflow-y-auto;
     }
 
@@ -392,13 +392,12 @@
     }
   }
 
+  .companion-rule-list {
+    @apply min-h-0 flex-1 divide-y divide-border overflow-y-auto;
+  }
+
   .companion-rule-group {
-    @apply flex min-h-0 flex-col p-3;
-
-    > ul {
-      @apply min-h-0 overflow-y-auto;
-    }
-
+    @apply px-3 py-2;
     small {
       @apply text-xs font-normal text-muted-foreground;
     }
@@ -409,8 +408,7 @@
   }
 
   @media (max-width: 819px) {
-    .companion-rule-group > ul {
-      @apply overflow-y-auto;
+    .companion-rule-list {
       max-block-size: 10.5rem;
     }
   }
@@ -424,14 +422,6 @@
 
     svg {
       @apply size-3 shrink-0 text-primary;
-    }
-  }
-
-  .companion-rule-add {
-    @apply mt-2 shrink-0 border border-dashed border-border font-medium disabled:opacity-50;
-
-    > span {
-      @apply flex items-center gap-2;
     }
   }
 

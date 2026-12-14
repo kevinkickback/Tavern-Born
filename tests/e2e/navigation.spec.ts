@@ -178,17 +178,15 @@ const startupThemes = [
     appearance: 'light',
     accent: 'radiant',
     background: 'rgb(205, 206, 214)',
-    perimeter: 'rgb(219, 182, 92)',
   },
   {
     appearance: 'dark',
     accent: 'rose',
     background: 'rgb(17, 17, 19)',
-    perimeter: 'rgb(184, 63, 75)',
   },
 ] as const
 
-for (const { appearance, accent, background, perimeter } of startupThemes) {
+for (const { appearance, accent, background } of startupThemes) {
   test(`matches the two startup overlays with web fonts blocked (${appearance})`, async ({
     page,
   }) => {
@@ -235,8 +233,9 @@ for (const { appearance, accent, background, perimeter } of startupThemes) {
         const [dim, bright] = [luminance(track), luminance(bar)].sort((a, b) => a - b)
         return {
           background: overlayStyle.backgroundColor,
-          frame: frameStyle.borderTopColor,
+          frameContent: frameStyle.content,
           frameWidth: frameStyle.borderTopWidth,
+          overlayBorderWidth: overlayStyle.borderTopWidth,
           outline: overlayStyle.outlineStyle,
           font: headingStyle.fontFamily,
           fontLoaded: [...document.fonts].some(
@@ -256,8 +255,9 @@ for (const { appearance, accent, background, perimeter } of startupThemes) {
       const first = await inspect(page.locator('#tb-pre-loader'))
       expect(first).toMatchObject({
         background,
-        frame: perimeter,
-        frameWidth: '1px',
+        frameContent: 'none',
+        frameWidth: '0px',
+        overlayBorderWidth: '0px',
         outline: 'none',
         font: '"Cinzel Startup", serif',
         fontLoaded: true,

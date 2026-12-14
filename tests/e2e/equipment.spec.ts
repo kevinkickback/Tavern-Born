@@ -88,7 +88,7 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   const equipHint = page.getByRole('button', { name: 'Dismiss hint', exact: true })
   await expect(equipHint).toBeVisible()
   const hintBubble = equipHint.locator('..')
-  await expect(hintBubble).toHaveCSS('animation-name', 'hint-bounce-once')
+  await expect(hintBubble).toHaveCSS('animation-name', 'hint-enter-once')
   await expect(hintBubble).toHaveCSS('animation-iteration-count', '1')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(hintBubble).toHaveCSS('animation-name', 'none')

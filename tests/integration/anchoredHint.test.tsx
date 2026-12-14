@@ -8,7 +8,7 @@ afterEach(() => {
 })
 
 describe('AnchoredHint', () => {
-  test('bounces only once when its anchor temporarily disappears', async () => {
+  test('animates only once when its anchor temporarily disappears', async () => {
     const reference = document.createElement('button')
     document.body.append(reference)
     const position = { reference, gap: 12, placement: 'bottom' as const }
@@ -21,7 +21,7 @@ describe('AnchoredHint', () => {
 
     await waitFor(() =>
       expect(screen.getByText('Equipment hint').parentElement?.className).toContain(
-        'animate-hint-bounce',
+        'animate-hint-enter',
       ),
     )
 
@@ -38,7 +38,7 @@ describe('AnchoredHint', () => {
 
     await waitFor(() => expect(screen.getByRole('status').className).not.toContain('invisible'))
     expect(screen.getByText('Equipment hint').parentElement?.className).not.toContain(
-      'animate-hint-bounce',
+      'animate-hint-enter',
     )
   })
 

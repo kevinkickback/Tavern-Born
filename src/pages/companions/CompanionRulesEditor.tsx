@@ -1,7 +1,13 @@
-import { CaretRight, Plus, Sparkle, Sword, Trash } from '@phosphor-icons/react'
-import { type AriaAttributes, useId, useLayoutEffect, useRef } from 'react'
+import { CaretDown, CaretRight, Plus, Trash } from '@phosphor-icons/react'
+import { type AriaAttributes, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { GameContent } from '@/components/editor/GameContent'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -11,7 +17,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { scaleClassicCompanionEntries } from '@/lib/calculations/classicCompanion'
@@ -250,9 +255,12 @@ export function CompanionRulesEditor({
   ) => void
 }) {
   const id = useId()
+  const [typeFilter, setTypeFilter] = useState<CompanionRuleSection | 'all'>('all')
+  const addButton = useRef<HTMLButtonElement>(null)
+  const addedFromMenu = useRef(false)
+  const ruleList = useRef<HTMLDivElement>(null)
   const ruleKey = (section: CompanionRuleSection, { name, sourceKey }: CompanionRuleEntry) =>
     `${section}-${presetId}-${encodeURIComponent(name)}-${sourceKey ?? ''}`
-  const dividedTabs = groups.length > 2
   const sections = groups.map((group) => ({
     ...group,
     rows: [
@@ -268,18 +276,46 @@ export function CompanionRulesEditor({
       })),
     ] as RuleRow[],
   }))
-  const activeGroup =
-    sections.find(
-      ({ section, rows }) => section === selectedKey || rows.some(({ key }) => key === selectedKey),
-    ) ?? sections[0]
-  const { rows } = activeGroup
-  const activeRow = rows.find(({ key }) => key === selectedKey) ?? rows[0]
+  const selectedGroup = sections.find(({ rows }) => rows.some(({ key }) => key === selectedKey))
+  // A save can reveal an invalid draft from a category hidden by the filter.
+  const filterAvailable = sections.some(({ section }) => section === typeFilter)
+  const visibleFilter =
+    filterAvailable && (!selectedGroup || selectedGroup.section === typeFilter) ? typeFilter : 'all'
+  const visibleGroups = sections.filter(
+    ({ section }) => visibleFilter === 'all' || section === visibleFilter,
+  )
+  const activeGroup = selectedGroup ?? visibleGroups.find(({ rows }) => rows.length > 0)
+  const activeRow = activeGroup?.rows.find(({ key }) => key === selectedKey) ?? activeGroup?.rows[0]
   const active = activeRow?.key
+  useEffect(() => {
+    if (visibleFilter !== typeFilter) setTypeFilter(visibleFilter)
+  }, [typeFilter, visibleFilter])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Filtering can move the selected row even when its key is unchanged.
+  useLayoutEffect(() => {
+    if (!active) return
+    const list = ruleList.current
+    const row = document.getElementById(`${id}-${active}-row`)
+    if (!list || !row) return
+    const viewport = list.getBoundingClientRect()
+    const bounds = row.getBoundingClientRect()
+    if (bounds.top < viewport.top) list.scrollTop += bounds.top - viewport.top
+    else if (bounds.bottom > viewport.bottom) list.scrollTop += bounds.bottom - viewport.bottom
+  }, [active, id, visibleFilter])
+
+  function filterByType(value: string) {
+    if (value === 'all') {
+      setTypeFilter('all')
+      return
+    }
+    const group = sections.find(({ section }) => section === value)
+    if (!group) return
+    setTypeFilter(group.section)
+    if (group.section !== activeGroup?.section) onSelect(group.rows[0]?.key)
+  }
 
   function selectRow(key: string, focus: 'name' | 'row', selectName = false) {
     onSelect(key)
     requestAnimationFrame(() => {
-      document.getElementById(`${id}-${key}-row`)?.scrollIntoView({ block: 'nearest' })
       const target = document.getElementById(`${id}-${key}-${focus}`)
       target?.focus()
       if (selectName && target instanceof HTMLInputElement) target.select()
@@ -302,6 +338,7 @@ export function CompanionRulesEditor({
       }),
       isNew: true,
     }
+    if (typeFilter !== 'all' && typeFilter !== group.section) setTypeFilter('all')
     group.onChangeDrafts([...group.drafts, draft])
     selectRow(draft.key, 'name', true)
   }
@@ -359,128 +396,147 @@ export function CompanionRulesEditor({
     )
   }
 
-  function removeRule(group: RuleGroup, row: RuleRow) {
+  function removeRule(group: (typeof sections)[number], row: RuleRow) {
+    const { rows } = group
     const index = rows.indexOf(row)
-    const neighbor = rows[index + 1] ?? rows[index - 1]
+    const neighbor =
+      rows[index + 1] ??
+      rows[index - 1] ??
+      visibleGroups.find(({ section, rows }) => section !== group.section && rows.length)?.rows[0]
     changeRule(group, row, null)
     if (neighbor) selectRow(neighbor.key, 'row')
     else {
-      onSelect(group.section)
-      requestAnimationFrame(() => document.getElementById(`${id}-add-${group.section}`)?.focus())
+      onSelect(undefined)
+      requestAnimationFrame(() => addButton.current?.focus())
     }
   }
 
   return (
-    <Tabs
-      value={activeGroup.section}
-      onValueChange={onSelect}
-      className="companion-inspector-layout companion-rule-layout grid gap-0"
-    >
+    <div className="companion-inspector-layout companion-rule-layout">
       <h3 data-active-step-heading tabIndex={-1} className="sr-only">
         Actions &amp; Traits
       </h3>
       <nav className="companion-inspector-rail" aria-label="Companion rules">
-        <TabsList
-          aria-label="Rule categories"
-          className={`h-auto w-full shrink-0 rounded-none border-x-0 ${
-            dividedTabs ? 'grid grid-cols-2 gap-px overflow-hidden border-border bg-border p-0' : ''
-          }`}
-        >
-          {sections.map(({ section }) => {
-            const Icon = section === 'actions' ? Sword : Sparkle
-            return (
-              <TabsTrigger
-                key={section}
-                value={section}
-                className={
-                  dividedTabs
-                    ? 'min-h-9 rounded-none focus-visible:outline-offset-[-2px] focus-visible:ring-inset data-[state=active]:border-transparent data-[state=active]:shadow-none data-[state=inactive]:bg-surface-raised'
-                    : 'min-h-9'
-                }
-              >
-                <Icon aria-hidden /> {groupTitle(section)}
-              </TabsTrigger>
-            )
-          })}
-        </TabsList>
-        <section aria-label={groupTitle(activeGroup.section)} className="companion-rule-group">
-          <ul>
-            {rows.map((row) => (
-              <li key={row.key}>
-                <button
-                  id={`${id}-${row.key}-row`}
-                  type="button"
-                  className="companion-inspector-nav companion-rule-nav"
-                  aria-current={active === row.key ? 'true' : undefined}
-                  aria-controls={`${id}-${row.key}-panel`}
-                  onClick={() => selectRow(row.key, 'name')}
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border p-3">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button ref={addButton} type="button" size="sm">
+                <Plus aria-hidden /> Add rule <CaretDown aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              onCloseAutoFocus={(event) => {
+                if (!addedFromMenu.current) return
+                event.preventDefault()
+                addedFromMenu.current = false
+              }}
+            >
+              {sections.map((group) => (
+                <DropdownMenuItem
+                  key={group.section}
+                  disabled={group.drafts.length >= MAX_COMPANION_RULES_PER_SECTION}
+                  onSelect={() => {
+                    addedFromMenu.current = true
+                    addRule(group)
+                  }}
                 >
-                  <span>
-                    {splitCompanionRuleName(row.entry.name).label.trim() ||
-                      `Untitled ${ruleLabel(activeGroup.section).toLowerCase()}`}
-                    <small>{originLabel(row)}</small>
-                  </span>
-                  <CaretRight aria-hidden />
-                </button>
-              </li>
-            ))}
-          </ul>
-          {activeGroup.changes?.some(({ replacement }) => replacement === null) && (
-            <details className="companion-rule-tag-help px-2">
-              <summary>Removed rules</summary>
-              {editablePresetRules(creature, activeGroup.section)
-                .filter(({ original }) =>
-                  activeGroup.changes?.some(
-                    ({ originalName, sourceKey, replacement }) =>
-                      originalName === original.name &&
-                      sourceKey === original.sourceKey &&
-                      replacement === null,
-                  ),
-                )
-                .map(({ original }) => (
-                  <Button
-                    key={ruleKey(activeGroup.section, original)}
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="w-full whitespace-normal"
-                    onClick={() => {
-                      onChangePreset(activeGroup.section, original, original)
-                      selectRow(ruleKey(activeGroup.section, original), 'name')
-                    }}
-                  >
-                    Restore {splitCompanionRuleName(original.name).label}
-                  </Button>
+                  {ruleLabel(group.section)}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Select value={visibleFilter} onValueChange={filterByType}>
+            <SelectTrigger aria-label="Rule type" size="sm" className="min-w-0 flex-1">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All types</SelectItem>
+              {sections.map(({ section }) => (
+                <SelectItem key={section} value={section}>
+                  {groupTitle(section)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div ref={ruleList} className="companion-rule-list">
+          {visibleGroups.map((group) => (
+            <section
+              key={group.section}
+              aria-labelledby={`${id}-${group.section}-heading`}
+              className="companion-rule-group"
+            >
+              <h4
+                id={`${id}-${group.section}-heading`}
+                className="px-2 pb-1 text-xs font-semibold text-muted-foreground"
+              >
+                {groupTitle(group.section)}
+              </h4>
+              {!group.rows.length && (
+                <p className="px-2 py-1 text-xs text-muted-foreground">No entries</p>
+              )}
+              <ul>
+                {group.rows.map((row) => (
+                  <li key={row.key}>
+                    <button
+                      id={`${id}-${row.key}-row`}
+                      type="button"
+                      className="companion-inspector-nav companion-rule-nav"
+                      aria-current={active === row.key ? 'true' : undefined}
+                      aria-controls={`${id}-${row.key}-panel`}
+                      onClick={() => selectRow(row.key, 'name')}
+                    >
+                      <span>
+                        {splitCompanionRuleName(row.entry.name).label.trim() ||
+                          `Untitled ${ruleLabel(group.section).toLowerCase()}`}
+                        <small>{originLabel(row)}</small>
+                      </span>
+                      <CaretRight aria-hidden />
+                    </button>
+                  </li>
                 ))}
-            </details>
-          )}
-          <button
-            type="button"
-            id={`${id}-add-${activeGroup.section}`}
-            className="companion-inspector-nav companion-rule-nav companion-rule-add"
-            disabled={activeGroup.drafts.length >= MAX_COMPANION_RULES_PER_SECTION}
-            onClick={() => addRule(activeGroup)}
-          >
-            <span>
-              <Plus aria-hidden /> Add {ruleLabel(activeGroup.section).toLowerCase()}
-            </span>
-            <CaretRight aria-hidden />
-          </button>
-        </section>
+              </ul>
+              {group.changes?.some(({ replacement }) => replacement === null) && (
+                <details className="companion-rule-tag-help px-2">
+                  <summary>Removed rules</summary>
+                  {editablePresetRules(creature, group.section)
+                    .filter(({ original }) =>
+                      group.changes?.some(
+                        ({ originalName, sourceKey, replacement }) =>
+                          originalName === original.name &&
+                          sourceKey === original.sourceKey &&
+                          replacement === null,
+                      ),
+                    )
+                    .map(({ original }) => (
+                      <Button
+                        key={ruleKey(group.section, original)}
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="w-full whitespace-normal"
+                        onClick={() => {
+                          onChangePreset(group.section, original, original)
+                          selectRow(ruleKey(group.section, original), 'name')
+                        }}
+                      >
+                        Restore {splitCompanionRuleName(original.name).label}
+                      </Button>
+                    ))}
+                </details>
+              )}
+            </section>
+          ))}
+        </div>
       </nav>
-      {sections.map((group) => (
-        <TabsContent
-          key={group.section}
-          value={group.section}
-          forceMount
-          hidden={activeGroup.section !== group.section}
-          className="companion-rule-panel companion-preview-focus"
-        >
-          <div className="companion-inspector-body flex-1">
-            {!group.rows.length && (
-              <p className="text-sm text-muted-foreground">No {group.section} yet.</p>
-            )}
-            {group.rows.map((row) => {
+      <section aria-label="Rule editor" className="companion-rule-panel">
+        <div className="companion-inspector-body flex-1">
+          {!activeRow && (
+            <p className="text-sm text-muted-foreground">Add or select a rule to edit it.</p>
+          )}
+          {sections.flatMap((group) =>
+            group.rows.map((row) => {
               const label = ruleLabel(group.section)
               const field = `${id}-${row.key}`
               const original = row.original
@@ -610,17 +666,17 @@ export function CompanionRulesEditor({
                   )}
                 </fieldset>
               )
-            })}
-          </div>
-          {activeGroup.section === group.section && (
-            <CompanionRulePreview
-              entry={activeRow?.entry}
-              owner={owner}
-              classic={classic && !!activeRow?.original}
-            />
+            }),
           )}
-        </TabsContent>
-      ))}
-    </Tabs>
+        </div>
+        {activeRow && (
+          <CompanionRulePreview
+            entry={activeRow?.entry}
+            owner={owner}
+            classic={classic && !!activeRow.original}
+          />
+        )}
+      </section>
+    </div>
   )
 }

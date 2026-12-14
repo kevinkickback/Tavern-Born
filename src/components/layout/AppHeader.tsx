@@ -119,7 +119,7 @@ export function AppHeader() {
   return (
     <TooltipProvider delayDuration={300}>
       <header className="@container app-drag shrink-0 bg-workspace-canvas">
-        <div className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 @min-[35rem]:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] @3xl:grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)]">
+        <div className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 @min-[40rem]:grid-cols-[minmax(13.25rem,1fr)_minmax(0,1.4fr)_minmax(13.25rem,1fr)] @3xl:grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)]">
           <div className="flex min-w-0 items-center gap-3">
             {PageIcon && <PageIcon className="size-7 shrink-0 text-primary" weight="fill" />}
             <h1 className="truncate text-[length:var(--font-size-page-title)] font-semibold leading-[var(--line-height-page-title)] tracking-tight">
@@ -127,9 +127,12 @@ export function AppHeader() {
             </h1>
           </div>
 
-          <div className="app-no-drag col-span-2 col-start-1 row-start-2 flex min-w-0 items-center empty:hidden @min-[35rem]:col-span-1 @min-[35rem]:col-start-2 @min-[35rem]:row-start-1 @min-[35rem]:justify-center">
+          <div
+            data-slot="active-character-summary"
+            className="app-no-drag col-span-2 col-start-1 row-start-2 flex h-10 min-w-0 items-center justify-center empty:hidden @min-[40rem]:col-span-1 @min-[40rem]:col-start-2 @min-[40rem]:row-start-1"
+          >
             {activeCharacter && pageDetails?.[0] !== '/build/overview' && (
-              <div className="flex min-w-0 items-center gap-3 py-1">
+              <div className="flex min-w-0 items-center gap-3">
                 <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted text-base font-semibold text-muted-foreground">
                   {activeCharacter.portrait ? (
                     <img
@@ -142,20 +145,20 @@ export function AppHeader() {
                   )}
                 </div>
                 <div className="min-w-0 text-left">
-                  <p className="max-w-80 truncate text-lg font-semibold leading-tight">
+                  <p className="max-w-80 truncate text-lg font-semibold leading-5">
                     {activeCharacter.name}
                   </p>
                   {characterSummary.isCondensed ? (
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <p className="mt-1 max-w-80 truncate text-sm leading-tight text-muted-foreground">
+                        <p className="mt-0.5 max-w-80 truncate text-sm leading-4 text-muted-foreground">
                           {characterSummary.visible}
                         </p>
                       </TooltipTrigger>
                       <TooltipContent>Classes: {characterSummary.classBreakdown}</TooltipContent>
                     </Tooltip>
                   ) : (
-                    <p className="mt-1 max-w-80 truncate text-sm leading-tight text-muted-foreground">
+                    <p className="mt-0.5 max-w-80 truncate text-sm leading-4 text-muted-foreground">
                       {characterSummary.visible}
                     </p>
                   )}
@@ -163,11 +166,11 @@ export function AppHeader() {
               </div>
             )}
             {!activeCharacter && (
-              <span className="text-xs text-muted-foreground">No character loaded</span>
+              <span className="truncate text-xs text-muted-foreground">No character loaded</span>
             )}
           </div>
 
-          <div className="app-no-drag col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-2 @min-[35rem]:col-start-3">
+          <div className="app-no-drag col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-2 @min-[40rem]:col-start-3">
             {showLevelUp && (
               <Tooltip>
                 <TooltipTrigger asChild>

@@ -265,22 +265,17 @@ body:has([data-notification-center]) [data-sonner-toaster] {
   }
 }
 
-@keyframes hint-bounce-once {
-  0%,
-  55%,
-  100% {
+@keyframes hint-enter-once {
+  from {
+    transform: translateY(var(--hint-start-y));
+  }
+  to {
     transform: translateY(0);
-  }
-  28% {
-    transform: translateY(-5px);
-  }
-  72% {
-    transform: translateY(-2px);
   }
 }
 
-@utility animate-hint-bounce {
-  animation: hint-bounce-once 640ms ease-in-out 1;
+@utility animate-hint-enter {
+  animation: hint-enter-once 240ms ease-out 1;
 }
 
 @layer components {
