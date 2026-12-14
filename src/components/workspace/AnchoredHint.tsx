@@ -72,7 +72,7 @@ function AnchoredHintContent({
   const uiScale = useAppPreferencesStore((state) => state.uiScale)
   const safeTop = getTitleBarSafeTop(uiScale)
   const arrowRef = useRef<HTMLDivElement>(null)
-  const { refs, floatingStyles, middlewareData, placement } = useFloating({
+  const { refs, floatingStyles, isPositioned, middlewareData, placement } = useFloating({
     placement: position.placement,
     strategy: 'fixed',
     whileElementsMounted: autoUpdate,
@@ -87,7 +87,9 @@ function AnchoredHintContent({
   useEffect(() => {
     refs.setReference(position.reference)
   }, [position.reference, refs])
-  useEffect(onShown, [onShown])
+  useEffect(() => {
+    if (isPositioned) onShown()
+  }, [isPositioned, onShown])
 
   const arrowX = middlewareData.arrow?.x
   const side = placement.split('-')[0]
@@ -96,19 +98,14 @@ function AnchoredHintContent({
   return (
     <div
       ref={refs.setFloating}
-      className={cn(
-        'pointer-events-none z-[70]',
-        animate && 'motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200',
-        animate &&
-          (placeAbove ? 'motion-safe:slide-in-from-bottom-2' : 'motion-safe:slide-in-from-top-2'),
-      )}
+      className={cn('pointer-events-none z-[70]', !isPositioned && 'invisible')}
       style={{ ...floatingStyles, width: `${width / 16}rem` }}
       role="status"
     >
       <div
         className={cn(
           'pointer-events-none relative rounded-lg border border-primary bg-surface-raised px-3 py-2 text-sm text-foreground shadow-2xl',
-          animate && 'motion-safe:animate-hint-bounce',
+          animate && isPositioned && 'motion-safe:animate-hint-bounce',
           className,
         )}
       >

@@ -119,7 +119,7 @@ export function AppHeader() {
   return (
     <TooltipProvider delayDuration={300}>
       <header className="@container app-drag shrink-0 bg-workspace-canvas">
-        <div className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)]">
+        <div className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 @min-[35rem]:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] @3xl:grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)]">
           <div className="flex min-w-0 items-center gap-3">
             {PageIcon && <PageIcon className="size-7 shrink-0 text-primary" weight="fill" />}
             <h1 className="truncate text-[length:var(--font-size-page-title)] font-semibold leading-[var(--line-height-page-title)] tracking-tight">
@@ -127,7 +127,7 @@ export function AppHeader() {
             </h1>
           </div>
 
-          <div className="app-no-drag order-last col-span-2 flex min-w-0 items-center justify-center empty:hidden @3xl:order-none @3xl:col-span-1">
+          <div className="app-no-drag col-span-2 col-start-1 row-start-2 flex min-w-0 items-center empty:hidden @min-[35rem]:col-span-1 @min-[35rem]:col-start-2 @min-[35rem]:row-start-1 @min-[35rem]:justify-center">
             {activeCharacter && pageDetails?.[0] !== '/build/overview' && (
               <div className="flex min-w-0 items-center gap-3 py-1">
                 <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted text-base font-semibold text-muted-foreground">
@@ -167,7 +167,7 @@ export function AppHeader() {
             )}
           </div>
 
-          <div className="app-no-drag flex h-full min-w-0 items-center justify-end gap-2 @3xl:col-start-3 @3xl:row-start-1">
+          <div className="app-no-drag col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-2 @min-[35rem]:col-start-3">
             {showLevelUp && (
               <Tooltip>
                 <TooltipTrigger asChild>

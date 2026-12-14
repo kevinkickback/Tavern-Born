@@ -261,6 +261,7 @@ fn main() {
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title(title)
                     .inner_size(1280.0, 800.0)
+                    .min_inner_size(1024.0, 768.0)
                     .visible(!app.state::<ProfileHandoff>().mode.terminal())
                     .on_navigation(move |url| {
                         url.scheme() == app_url.scheme()

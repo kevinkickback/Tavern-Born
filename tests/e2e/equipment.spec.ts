@@ -11,6 +11,7 @@ import {
 } from './helpers/startup'
 
 test('equipment page supports equip/attune/quantity and weight updates', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   const fixturePath = path.resolve('tests/fixtures/equipment-e2e.tbc')
   const character = JSON.parse(fs.readFileSync(fixturePath, 'utf-8')) as {
     id: string
@@ -84,6 +85,15 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await expect(page.getByText('5.0 / 150 lb')).toBeVisible()
   await expect(page.getByText('0 / 3')).toBeVisible()
 
+  const equipHint = page.getByRole('button', { name: 'Dismiss hint', exact: true })
+  await expect(equipHint).toBeVisible()
+  const hintBubble = equipHint.locator('..')
+  await expect(hintBubble).toHaveCSS('animation-name', 'hint-bounce-once')
+  await expect(hintBubble).toHaveCSS('animation-iteration-count', '1')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(hintBubble).toHaveCSS('animation-name', 'none')
+  await expect(equipHint).toBeVisible()
+
   const addItem = page.getByRole('button', { name: 'Add item' })
   const addItemDialog = page.getByRole('dialog', { name: 'Add item' })
   await addItem.press('Enter')
@@ -135,24 +145,20 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await expect(page.getByRole('button', { name: /^Leather Armor\b/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Shield\b/ })).toBeVisible()
 
-  const inventoryCategoryFilters = page.getByRole('group', { name: 'Inventory category filters' })
-  const armorFilter = inventoryCategoryFilters.getByRole('button', { name: 'Armor' })
-  await expect(armorFilter).toHaveAttribute('aria-pressed', 'false')
-  await armorFilter.click()
-  await expect(armorFilter).toHaveAttribute('aria-pressed', 'true')
+  const inventoryCategory = page.getByRole('combobox', { name: 'Inventory category' })
+  await expect(inventoryCategory).toHaveValue('All')
+  await inventoryCategory.selectOption('Armor')
   await expect(
     page.getByRole('button', { name: /^Leather Armor\b/ }).getByText('Light Armor'),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: /^Shield\b/ }).getByText('Shields')).toBeVisible()
   await expect(page.getByRole('button', { name: /^Potion of Healing\b/ })).toHaveCount(0)
-  await inventoryCategoryFilters.getByRole('button', { name: 'All', exact: true }).click()
-  await expect(armorFilter).toHaveAttribute('aria-pressed', 'false')
+  await inventoryCategory.selectOption('All')
 
   // Use the same accessible controls a keyboard or assistive-technology user reaches.
   await page.getByRole('button', { name: 'Increase Ring of Testing quantity' }).click()
   await expect(page.getByText('10.0 / 150 lb')).toBeVisible()
 
-  const equipHint = page.getByRole('button', { name: 'Dismiss hint', exact: true })
   await expect(equipHint).toBeVisible()
   await page.getByRole('switch', { name: 'Equip Ring of Testing' }).click()
   await expect(equipHint).toHaveCount(0)
@@ -161,7 +167,7 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await expect(page.getByRole('switch', { name: 'Attune Ring of Testing' })).toBeChecked()
   await expect(page.getByText('1 / 3')).toBeVisible()
 
-  await page.setViewportSize({ width: 900, height: 720 })
+  await page.setViewportSize({ width: 1024, height: 720 })
   await expect(page.getByRole('complementary', { name: 'Editor navigation' })).toBeVisible()
 
   const paneSwitcher = page.getByRole('tablist', { name: 'Workspace pane' })
@@ -181,25 +187,37 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
 
   const weightBox = await summary.getByText('Weight', { exact: true }).boundingBox()
   const attunementBox = await summary.getByText('Attunement', { exact: true }).boundingBox()
-  const currencyBox = await summary.getByText('Currency', { exact: true }).boundingBox()
   expect(weightBox).not.toBeNull()
   expect(attunementBox).not.toBeNull()
-  expect(currencyBox).not.toBeNull()
   await expect(summary.getByText('Armor Class', { exact: true })).toHaveCount(0)
   expect(summaryWidth.client).toBeLessThan(820)
   expect(Math.abs((attunementBox?.y ?? 0) - (weightBox?.y ?? 0))).toBeLessThan(2)
-  expect(currencyBox?.y).toBeGreaterThan(weightBox?.y ?? 0)
+  const header = page
+    .getByRole('heading', { name: 'Equipment', exact: true })
+    .locator('..')
+    .locator('..')
+  const titleBox = await header.getByRole('heading', { name: 'Equipment' }).boundingBox()
+  const portraitBox = await header.getByText('Equipment E2E Hero', { exact: true }).boundingBox()
+  const saveBox = await header.getByRole('button', { name: 'Save character' }).boundingBox()
+  expect(titleBox).not.toBeNull()
+  expect(portraitBox).not.toBeNull()
+  expect(saveBox).not.toBeNull()
+  expect(Math.abs((titleBox?.y ?? 0) - (portraitBox?.y ?? 0))).toBeLessThan(16)
+  expect(portraitBox?.x).toBeGreaterThan(titleBox?.x ?? 0)
+  expect(saveBox?.x).toBeGreaterThan((portraitBox?.x ?? 0) + (portraitBox?.width ?? 0))
 
-  const categoryFilters = page.getByRole('group', { name: 'Inventory category filters' })
-  const scrollsFilter = categoryFilters.getByRole('button', { name: 'Scrolls' })
-  await scrollsFilter.click()
-  await expect(scrollsFilter).toHaveAttribute('aria-pressed', 'true')
-  const categoryBox = await categoryFilters.boundingBox()
-  const scrollsBox = await scrollsFilter.boundingBox()
-  expect(scrollsBox?.x).toBeGreaterThanOrEqual(categoryBox?.x ?? 0)
-  expect((scrollsBox?.x ?? 0) + (scrollsBox?.width ?? 0)).toBeLessThanOrEqual(
-    (categoryBox?.x ?? 0) + (categoryBox?.width ?? 0) + 1,
-  )
+  for (const name of [
+    'Equip Ring of Testing',
+    'Attune Ring of Testing',
+    'Remove Ring of Testing',
+  ]) {
+    await expect(
+      page.getByRole(name.startsWith('Remove') ? 'button' : 'switch', { name }),
+    ).toBeInViewport({ ratio: 1 })
+  }
+
+  await inventoryCategory.selectOption('Scrolls')
+  await expect(page.getByText('No matching equipment')).toBeVisible()
 
   await paneSwitcher.getByRole('tab', { name: 'Item details' }).click()
   await expect(page.getByRole('heading', { name: 'Item details' })).toBeVisible()
@@ -207,8 +225,8 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await paneSwitcher.getByRole('tab', { name: 'Inventory' }).click()
   await expect(summary).toBeVisible()
 
-  await categoryFilters.getByRole('button', { name: 'All', exact: true }).click()
-  await expect(scrollsFilter).toHaveAttribute('aria-pressed', 'false')
+  await expect(inventoryCategory).toHaveValue('Scrolls')
+  await inventoryCategory.selectOption('All')
   await page.getByRole('button', { name: /^Ring of Testing\b/ }).click()
   await expect(paneSwitcher.getByRole('tab', { name: 'Item details' })).toHaveAttribute(
     'aria-selected',
@@ -220,7 +238,24 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   const attune = page.getByRole('switch', { name: 'Attune Ring of Testing' })
   await attune.click()
   await attune.click()
-  await page.getByRole('spinbutton', { name: 'GP', exact: true }).fill('7')
+
+  // Interface Scale applies a percentage root font size at a fixed window size.
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%'
+  })
+  expect(await summary.locator('..').evaluate((pane) => pane.scrollWidth)).toBe(
+    await summary.locator('..').evaluate((pane) => pane.clientWidth),
+  )
+  await attune.scrollIntoViewIfNeeded()
+  await expect(attune).toBeInViewport({ ratio: 1 })
+  await expect(attune.locator('..').getByText('Attuned', { exact: true })).toBeVisible()
+  const gold = page.getByRole('spinbutton', { name: 'GP', exact: true })
+  await gold.scrollIntoViewIfNeeded()
+  await expect(gold).toBeInViewport({ ratio: 1 })
+  await gold.fill('7')
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '100%'
+  })
 
   const save = page.getByRole('button', { name: 'Save character', exact: true })
   await save.click()
