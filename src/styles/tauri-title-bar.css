@@ -26,10 +26,6 @@
   padding-inline-start: max(88px, 4rem);
 }
 
-[data-tauri-title-bar="macos"] .app-primary-rail {
-  grid-row-start: 2;
-}
-
 [data-tauri-title-bar="linux"] .app-title-bar {
   inset-inline-start: clamp(0px, calc(100vw - 132px), 4rem);
 }

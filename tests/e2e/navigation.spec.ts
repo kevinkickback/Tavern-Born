@@ -832,6 +832,16 @@ test('opens and reads the Keyboard Shortcuts reference using the keyboard', asyn
     .poll(() => guide.evaluate((element) => element.scrollWidth - element.clientWidth))
     .toBe(0)
 
+  const primary = page.getByRole('navigation', { name: 'Primary workspaces' })
+  const characters = primary.getByRole('button', { name: 'Characters', exact: true })
+  const titleBar = page.locator('[data-slot="electron-title-bar"]')
+  const titleBarClearance = async () => {
+    const [bar, button] = await Promise.all([titleBar.boundingBox(), characters.boundingBox()])
+    if (!bar || !button) throw new Error('Title bar or Characters button is missing')
+    return button.y - (bar.y + bar.height)
+  }
+  expect(await titleBarClearance()).toBeLessThan(0)
+
   await page.addInitScript(() => {
     Object.defineProperty(window, 'electronAPI', {
       value: {
@@ -846,6 +856,10 @@ test('opens and reads the Keyboard Shortcuts reference using the keyboard', asyn
   await expect(guide).toBeVisible()
   await expect(guide.locator('kbd', { hasText: /^Command$/ })).toHaveCount(3)
   await expect(guide.locator('kbd', { hasText: /^Ctrl$/ })).toHaveCount(0)
+  expect(await titleBarClearance()).toBeGreaterThanOrEqual(0)
+  expect((await titleBar.boundingBox())?.x).toBeGreaterThanOrEqual(88)
+  await characters.click()
+  await expect(page.getByRole('heading', { name: 'Characters', exact: true })).toBeVisible()
 })
 
 test('browses bundled changelog history offline in a compact viewport', async ({ page }) => {

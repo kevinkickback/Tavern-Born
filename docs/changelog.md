@@ -5,6 +5,7 @@
 * Set the Tauri window’s minimum size to 1080 × 768 logical pixels. At that size, Home fits two cards per row, the full-width companion roster fits three, and compact headers show **Level** and **Save**.
 * Restored a visible bounce when one-time hints first appear. Hints stay still when reduced motion is enabled.
 * Removed the accent border from the startup overlay.
+* Fixed macOS window controls covering the Characters sidebar button in Electron.
 * Simplified About by removing the Platform field and listing Tauri 2 under **Built With** in the Tauri app.
 
 <details>

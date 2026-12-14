@@ -4,6 +4,18 @@
 @import "./index.css";
 @import "tw-animate-css";
 
+:root[data-electron-platform="darwin"] {
+  --workspace-titlebar-height: max(32px, 2rem);
+}
+
+:root:is([data-electron-platform="darwin"], [data-tauri-title-bar="macos"]) .app-primary-rail {
+  grid-row-start: 2;
+}
+
+[data-electron-platform="darwin"] [data-slot="electron-title-bar"] {
+  margin-inline-start: max(0px, calc(88px - 4rem));
+}
+
 /*
   ---break---
 */
