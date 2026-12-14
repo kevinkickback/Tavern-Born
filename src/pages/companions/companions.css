@@ -393,11 +393,16 @@
   }
 
   .companion-rule-list {
-    @apply min-h-0 flex-1 divide-y divide-border overflow-y-auto;
+    @apply min-h-0 flex-1 overflow-y-auto;
   }
 
   .companion-rule-group {
     @apply px-3 py-2;
+
+    > .companion-section-heading {
+      @apply px-2 pb-2;
+    }
+
     small {
       @apply text-xs font-normal text-muted-foreground;
     }

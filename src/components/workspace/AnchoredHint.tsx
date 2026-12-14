@@ -106,7 +106,7 @@ function AnchoredHintContent({
         className={cn(
           'pointer-events-none relative rounded-lg border border-primary bg-surface-raised px-3 py-2 text-sm text-foreground shadow-2xl',
           animate && isPositioned && 'motion-safe:animate-hint-enter',
-          placeAbove ? '[--hint-start-y:5px]' : '[--hint-start-y:-5px]',
+          placeAbove ? '[--hint-start-y:-14px]' : '[--hint-start-y:14px]',
           className,
         )}
       >

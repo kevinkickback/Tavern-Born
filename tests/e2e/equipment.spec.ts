@@ -89,6 +89,11 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await expect(equipHint).toBeVisible()
   const hintBubble = equipHint.locator('..')
   await expect(hintBubble).toHaveCSS('animation-name', 'hint-enter-once')
+  await expect(hintBubble).toHaveCSS('animation-duration', '0.44s')
+  const startOffset = await hintBubble.evaluate((bubble) =>
+    Number.parseFloat(getComputedStyle(bubble).getPropertyValue('--hint-start-y')),
+  )
+  expect(Math.abs(startOffset)).toBe(14)
   await expect(hintBubble).toHaveCSS('animation-iteration-count', '1')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(hintBubble).toHaveCSS('animation-name', 'none')

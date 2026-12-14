@@ -82,18 +82,37 @@ test('groups companion rules and opens tag help only if it fits', async ({ page 
   await page.getByRole('option', { name: 'Pet', exact: true }).click()
   const next = setup.getByRole('button', { name: 'Next', exact: true })
   await next.click()
+  const dividerStyle = (heading: Locator) =>
+    heading.evaluate((node) => {
+      const text = getComputedStyle(node)
+      const line = getComputedStyle(node, '::after')
+      return [text.fontSize, text.fontWeight, text.color, line.height, line.backgroundColor]
+    })
+  const statsHeading = setup
+    .getByRole('navigation', { name: 'Stat sections' })
+    .getByRole('heading', { name: 'Stats', exact: true })
+  const statsStyle = await dividerStyle(statsHeading)
   await next.click()
   const rail = setup.getByRole('navigation', { name: 'Companion rules' })
   const addRule = rail.getByRole('button', { name: 'Add rule', exact: true })
+  const typeFilter = rail.getByRole('combobox', { name: 'Rule type', exact: true })
+  const actionsHeading = rail.getByRole('heading', { name: 'Actions', exact: true })
   await expect(rail.getByRole('heading')).toHaveText([
     'Actions',
     'Traits',
     'Bonus actions',
     'Reactions',
   ])
-  expect((await addRule.boundingBox())!.y).toBeLessThan(
-    (await rail.getByRole('heading', { name: 'Actions', exact: true }).boundingBox())!.y,
-  )
+  expect(await dividerStyle(actionsHeading)).toEqual(statsStyle)
+  await expect(rail.locator('label').filter({ hasText: 'Rule type' })).toBeVisible()
+  const [addBox, filterBox, headingBox] = await Promise.all([
+    addRule.boundingBox(),
+    typeFilter.boundingBox(),
+    actionsHeading.boundingBox(),
+  ])
+  if (!addBox || !filterBox || !headingBox) throw new Error('Expected the rule controls and list')
+  expect(addBox.y + addBox.height).toBeLessThan(filterBox.y)
+  expect(filterBox.y + filterBox.height).toBeLessThan(headingBox.y)
   await addRule.press('Enter')
   await page.getByRole('menuitem', { name: 'Action', exact: true }).press('Enter')
   const editor = setup.getByRole('region', { name: 'Rule editor' })

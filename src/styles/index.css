@@ -267,15 +267,15 @@ body:has([data-notification-center]) [data-sonner-toaster] {
 
 @keyframes hint-enter-once {
   from {
-    transform: translateY(var(--hint-start-y));
+    transform: translateY(var(--hint-start-y)) scale(0.96);
   }
   to {
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
 @utility animate-hint-enter {
-  animation: hint-enter-once 240ms ease-out 1;
+  animation: hint-enter-once 440ms ease-out 1;
 }
 
 @layer components {
