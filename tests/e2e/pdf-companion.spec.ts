@@ -129,9 +129,10 @@ test('groups companion rules and opens tag help only if it fits', async ({ page 
   await toggle.click()
   await expect(help).not.toHaveAttribute('open')
   await firstName.fill('First action')
-  const firstDescription = editor.getByRole('textbox', { name: 'Description' })
+  const firstDescription = editor.getByRole('textbox', { name: 'Description editor', exact: true })
   await firstDescription.fill('Searches the area.')
   await expect(firstDescription.locator('..').getByText('Tag help', { exact: true })).toBeVisible()
+  await expect(editor.getByRole('heading', { name: 'Preview Action', exact: true })).toBeVisible()
   await expect(editor.getByRole('region', { name: 'Rule preview' })).toContainText(
     'Searches the area.',
   )
@@ -895,16 +896,23 @@ test('keeps companion rosters character-specific and prints saved edits in both 
       .getByRole('textbox', { name: 'Description' }),
   ).toHaveValue(talonsTag)
   await addCompanionRule(setup, 'Action')
-  const firstRule = setup
-    .getByRole('navigation', { name: 'Companion rules' })
+  const actionRows = setup
+    .getByRole('region', { name: 'Actions', exact: true })
     .getByRole('listitem')
-    .first()
-  expect(
-    await firstRule.evaluate((row) => {
-      const divider = getComputedStyle(row, '::after')
-      return [divider.marginInlineEnd, divider.marginBlockStart, divider.borderBottomWidth]
-    }),
-  ).toEqual(['12px', '2px', '1px'])
+  const firstRule = actionRows.first()
+  const [firstRuleBox, nextRuleBox] = await Promise.all([
+    firstRule.boundingBox(),
+    actionRows.nth(1).boundingBox(),
+  ])
+  if (!firstRuleBox || !nextRuleBox) throw new Error('Expected two action rows')
+  expect(nextRuleBox.y).toBeGreaterThan(firstRuleBox.y + firstRuleBox.height)
+  expect(await firstRule.evaluate((row) => getComputedStyle(row, '::after').content)).toBe('none')
+  const firstRuleButton = firstRule.getByRole('button')
+  const restingColor = await firstRuleButton.evaluate(
+    (row) => getComputedStyle(row).backgroundColor,
+  )
+  await firstRuleButton.hover()
+  await expect(firstRuleButton).not.toHaveCSS('background-color', restingColor)
   const dustCloud = setup.getByRole('group', { name: /^Custom action/ })
   const dustName = dustCloud.getByRole('textbox', { name: 'Action name' })
   await expect(dustName).toBeFocused()
@@ -1286,10 +1294,21 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const editedTalons = coverPicker.getByRole('group', { name: 'Preset action: Talons' })
   const inheritedActionTemplate = editedTalons.getByRole('combobox', { name: 'Action template' })
   await expect(inheritedActionTemplate).toHaveText('Talons')
+  await expect(inheritedActionTemplate).toHaveAccessibleDescription(
+    'Replaces this rule’s name and description.',
+  )
   await inheritedActionTemplate.click()
+  await expect(
+    page
+      .getByRole('listbox')
+      .getByText('Replaces this rule’s name and description.', { exact: true }),
+  ).toBeInViewport()
   await page.getByRole('option', { name: 'Multiattack', exact: true }).click()
   await expect(editedTalons.getByRole('textbox', { name: 'Action name' })).toHaveValue(
     'Multiattack',
+  )
+  await expect(editedTalons.getByRole('textbox', { name: 'Description' })).not.toHaveValue(
+    talonsTag,
   )
   await expect(actionsPanel.getByText('Edited from Owl preset', { exact: true })).toBeVisible()
   await inheritedActionTemplate.click()
@@ -1355,6 +1374,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   )
   await expect(watchful.getByRole('textbox', { name: 'Trait name' })).toHaveValue('Pack Tactics')
   const packTactics = coverPicker.getByRole('region', { name: 'Rule preview' })
+  await expect(
+    packTactics.getByRole('heading', { name: 'Preview Trait', exact: true }),
+  ).toBeVisible()
   await expect(
     packTactics.getByRole('button', { name: 'incapacitated', exact: true }),
   ).toBeVisible()

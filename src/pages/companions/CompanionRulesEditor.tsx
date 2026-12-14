@@ -65,6 +65,8 @@ import { CompanionSectionHeading } from './CompanionSectionHeading'
 
 type CopiedRuleSource = { key: string; creatureName?: string }
 
+const templateReplacementNotice = 'Replaces this rule’s name and description.'
+
 export type CompanionRuleDraft = CompanionRuleEntry & {
   key: string
   isNew?: boolean
@@ -215,10 +217,12 @@ function RuleTagHelp({
 
 function CompanionRulePreview({
   entry,
+  section,
   owner,
   classic,
 }: {
   entry?: CompanionRuleEntry
+  section: CompanionRuleSection
   owner?: CompanionOwnerRules
   classic?: boolean
 }) {
@@ -237,7 +241,7 @@ function CompanionRulePreview({
       tabIndex={0}
     >
       <CompanionSectionHeading as="h5">
-        <Eye aria-hidden /> Preview
+        <Eye aria-hidden /> Preview {ruleLabel(section)}
       </CompanionSectionHeading>
       {entry?.description.trim() ? (
         <GameContent entry={owner ? resolveCompanionOwnerRule(raw, owner) : raw} />
@@ -504,7 +508,7 @@ export function CompanionRulesEditor({
                 {groupTitle(group.section)}
               </CompanionSectionHeading>
               {!group.rows.length && (
-                <p className="px-2 py-1 text-xs text-muted-foreground">No entries</p>
+                <p className="px-2 py-1 text-center text-xs text-muted-foreground">No entries</p>
               )}
               <ul>
                 {group.rows.map((row) => (
@@ -656,6 +660,9 @@ export function CompanionRulesEditor({
                     </div>
                     {options.length > 0 && (
                       <div className="companion-stat-control companion-rule-template">
+                        <p id={`${field}-template-note`} className="sr-only">
+                          {templateReplacementNotice}
+                        </p>
                         <Label htmlFor={`${field}-template`}>{label} template</Label>
                         <Select
                           value={selectedOption?.key ?? ''}
@@ -664,12 +671,26 @@ export function CompanionRulesEditor({
                             if (example) applyRuleTemplate(group, row, example)
                           }}
                         >
-                          <SelectTrigger id={`${field}-template`} className="w-full">
+                          <SelectTrigger
+                            id={`${field}-template`}
+                            aria-describedby={`${field}-template-note`}
+                            className="w-full"
+                          >
                             <SelectValue placeholder="Choose a template" />
                           </SelectTrigger>
                           <SelectContent className="companion-rule-template-menu">
+                            <p
+                              aria-hidden="true"
+                              className="sticky top-0 z-10 border-b bg-popover px-2 py-1.5 text-xs text-muted-foreground"
+                            >
+                              {templateReplacementNotice}
+                            </p>
                             {options.map(({ key, label: title }) => (
-                              <SelectItem value={key} key={key} className="wrap-anywhere">
+                              <SelectItem
+                                value={key}
+                                key={key}
+                                className="scroll-mt-10 wrap-anywhere"
+                              >
                                 {title}
                               </SelectItem>
                             ))}
@@ -679,7 +700,7 @@ export function CompanionRulesEditor({
                     )}
                   </div>
                   <div className="companion-rule-description">
-                    <Label htmlFor={`${field}-description`}>Description</Label>
+                    <Label htmlFor={`${field}-description`}>Description editor</Label>
                     <Textarea
                       id={`${field}-description`}
                       className="rounded-none border-0 px-3 shadow-none focus-visible:ring-inset dark:bg-transparent"
@@ -713,9 +734,10 @@ export function CompanionRulesEditor({
             }),
           )}
         </div>
-        {activeRow && (
+        {activeGroup && activeRow && (
           <CompanionRulePreview
-            entry={activeRow?.entry}
+            entry={activeRow.entry}
+            section={activeGroup.section}
             owner={owner}
             classic={classic && !!activeRow.original}
           />
