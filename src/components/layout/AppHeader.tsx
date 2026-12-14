@@ -119,7 +119,7 @@ export function AppHeader() {
   return (
     <TooltipProvider delayDuration={300}>
       <header className="@container app-drag shrink-0 bg-workspace-canvas">
-        <div className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 @min-[40rem]:grid-cols-[minmax(13.25rem,1fr)_minmax(0,1.4fr)_minmax(13.25rem,1fr)] @3xl:grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)]">
+        <div className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 @min-[40rem]:grid-cols-[minmax(13.25rem,1fr)_minmax(0,1.4fr)_minmax(13.25rem,1fr)] @3xl:grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)] @4xl:min-[1120px]:grid-cols-[minmax(15.75rem,1fr)_minmax(0,auto)_minmax(15.75rem,1fr)]">
           <div className="flex min-w-0 items-center gap-3">
             {PageIcon && <PageIcon className="size-7 shrink-0 text-primary" weight="fill" />}
             <h1 className="truncate text-[length:var(--font-size-page-title)] font-semibold leading-[var(--line-height-page-title)] tracking-tight">
@@ -185,7 +185,10 @@ export function AppHeader() {
                     onClick={() => setLevelUpCharacterId(activeCharacter?.id)}
                   >
                     <TrendUp />
-                    <span className="hidden @3xl:inline">Level up</span>
+                    <span className="hidden @min-[15rem]:inline @4xl:min-[1120px]:hidden">
+                      Level
+                    </span>
+                    <span className="hidden @4xl:min-[1120px]:inline">Level up</span>
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>Level up character</TooltipContent>
@@ -207,7 +210,8 @@ export function AppHeader() {
                   onClick={handleSave}
                 >
                   <FloppyDisk />
-                  <span className="hidden @3xl:inline">Save character</span>
+                  <span className="hidden @min-[15rem]:inline @4xl:min-[1120px]:hidden">Save</span>
+                  <span className="hidden @4xl:min-[1120px]:inline">Save character</span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent>

@@ -23,20 +23,57 @@ const SPLIT_WORKSPACES = [
 ] as const
 
 test('centers the compact character header without resizing on selection', async ({ page }) => {
-  const character = JSON.parse(
-    fs.readFileSync(path.resolve('tests/fixtures/equipment-e2e.tbc'), 'utf-8'),
-  )
-  await page.setViewportSize({ width: 1024, height: 768 })
+  const character = {
+    ...JSON.parse(fs.readFileSync(path.resolve('tests/fixtures/equipment-e2e.tbc'), 'utf-8')),
+    customCompanions: [
+      {
+        id: '255acb48-e1a2-4346-8e8b-81b56f6d5606',
+        name: 'Basil',
+        companionType: 'pet',
+        size: 'T',
+      },
+      {
+        id: '255acb48-e1a2-4346-8e8b-81b56f6d5607',
+        name: 'Clover',
+        companionType: 'pet',
+        size: 'T',
+      },
+      { id: '255acb48-e1a2-4346-8e8b-81b56f6d5608', name: 'Mint', companionType: 'pet', size: 'T' },
+    ],
+  }
+  const otherCharacter = {
+    ...character,
+    id: '255acb48-e1a2-4346-8e8b-81b56f6d5609',
+    name: 'Second character',
+    customCompanions: [],
+  }
+  await page.setViewportSize({ width: 1080, height: 768 })
   await page.goto('/')
   await seedAppState(page, {
     sourcePath: 'e2e-compact-character-header',
     gameData: MINIMAL_GAME_DATA,
-    characters: [character],
+    characters: [character, otherCharacter],
   })
   await page.reload()
   await ensureStartupPromptResolved(page, 'e2e-compact-character-header')
   const header = page.getByRole('banner')
   const summary = header.locator('[data-slot="active-character-summary"]').locator('> :first-child')
+  const save = header.getByRole('button', { name: 'Save character', exact: true })
+  const level = header.getByRole('button', { name: 'Level up character', exact: true })
+
+  const characterCards = page.locator('[data-slot="character-card-hit-area"]')
+  await expect(characterCards).toHaveCount(2)
+  const createCard = page.getByRole('button', { name: 'Create character', exact: true })
+  const [createBox, firstBox, secondBox] = await Promise.all([
+    createCard.boundingBox(),
+    characterCards.first().boundingBox(),
+    characterCards.last().boundingBox(),
+  ])
+  if (!createBox || !firstBox || !secondBox) throw new Error('Expected the character grid cards')
+  expect(Math.abs(firstBox.y - createBox.y)).toBeLessThan(2)
+  expect(firstBox.x).toBeGreaterThan(createBox.x)
+  expect(secondBox.y).toBeGreaterThan(firstBox.y)
+  await expect(save.getByText('Save', { exact: true })).toBeVisible()
 
   async function measureAt(width: number) {
     await page.setViewportSize({ width, height: 768 })
@@ -47,13 +84,33 @@ test('centers the compact character header without resizing on selection', async
   }
 
   await expect(summary).toHaveText('No character loaded')
-  const normalHeight = await measureAt(1024)
+  const normalHeight = await measureAt(1080)
   const narrowHeight = await measureAt(800)
   expect(narrowHeight).toBeGreaterThan(normalHeight)
   await openCharacterFromHome(page, character.name)
   await expect(summary).toContainText(character.name)
   expect(await measureAt(800)).toBe(narrowHeight)
-  expect(await measureAt(1024)).toBe(normalHeight)
+  expect(await measureAt(1080)).toBe(normalHeight)
+  await page.goto('/#/equipment')
+  await expect(level.getByText('Level', { exact: true })).toBeVisible()
+  await expect(save.getByText('Save', { exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 450, height: 768 })
+  await expect(level).toBeInViewport({ ratio: 1 })
+  await expect(save).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize({ width: 1440, height: 768 })
+  await expect(level.getByText('Level up', { exact: true })).toBeVisible()
+  await expect(save.getByText('Save character', { exact: true })).toBeVisible()
+
+  await page.setViewportSize({ width: 1080, height: 768 })
+  await page.goto('/#/companions')
+  const rosterCards = page.getByRole('list', { name: 'Companion roster' }).getByRole('listitem')
+  await expect(rosterCards).toHaveCount(4)
+  const rowPositions = await rosterCards.evaluateAll((cards) =>
+    cards.map((card) => card.getBoundingClientRect().top),
+  )
+  expect(rowPositions.slice(0, 3)).toEqual(Array(3).fill(rowPositions[0]))
+  expect(rowPositions[3]).toBeGreaterThan(rowPositions[0])
+
   await page.goto('/#/sources')
   const sourcesTitle = header.getByRole('heading', { name: 'Additional Content', exact: true })
   await expect(sourcesTitle).toBeVisible()
