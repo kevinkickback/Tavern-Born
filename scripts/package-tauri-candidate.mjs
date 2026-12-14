@@ -27,8 +27,9 @@ function run(file, args, env = process.env) {
 
 const runTauri = (...args) => run(process.execPath, [tauri, ...args])
 
-const [flavor, ...extraArgs] = process.argv.slice(2)
+const [flavor, version, ...extraArgs] = process.argv.slice(2)
 const windowsFlavor = ['--zip', '--current-user-setup'].includes(flavor)
+const debOnly = flavor === '--deb-only' && process.platform === 'linux'
 const targets = {
   'win32-x64': 'x86_64-pc-windows-msvc',
   'darwin-arm64': 'aarch64-apple-darwin',
@@ -37,7 +38,8 @@ const targets = {
 const triple = targets[`${process.platform}-${process.arch}`]
 if (
   extraArgs.length ||
-  (flavor !== undefined && (!windowsFlavor || process.platform !== 'win32')) ||
+  (version !== undefined && (!debOnly || !/^(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}$/.test(version))) ||
+  (flavor !== undefined && !debOnly && (!windowsFlavor || process.platform !== 'win32')) ||
   !triple
 ) {
   throw new Error('Use a native Windows x64, macOS arm64 or Linux x64 host for this package.')
@@ -46,6 +48,7 @@ if (
 const key = process.env.TAVERN_BORN_UPDATER_PUBLIC_KEY
 const updates =
   key && process.platform !== 'darwin' && flavor !== '--zip' ? ['--config', updaterConfig(key)] : []
+const versionOverride = version ? ['--config', JSON.stringify({ version })] : []
 
 // Run candidate builds sequentially in a checkout. They share Vite's output.
 const build = ['build', '--target', triple]
@@ -55,7 +58,16 @@ if (process.platform === 'darwin') {
   await runTauri('icon', 'build/icon-mac.png', '--output', icons)
   await runTauri('--unsigned-macos-candidate', ...build, '--config', macConfig, '--', '--locked')
 } else if (process.platform === 'linux') {
-  await runTauri(...build, '--config', linuxConfig, ...updates, '--', '--locked')
+  await runTauri(
+    ...build,
+    '--config',
+    linuxConfig,
+    ...updates,
+    ...versionOverride,
+    ...(debOnly ? ['--no-bundle'] : []),
+    '--',
+    '--locked',
+  )
   const reader = await buildDebianReader()
   const shim = join(dirname(reader), 'electron-relaunch')
   await copyFile(join(root, 'build/debian/electron-relaunch'), shim)
@@ -87,6 +99,7 @@ if (process.platform === 'darwin') {
     '--config',
     readerConfig,
     ...updates,
+    ...versionOverride,
   )
 } else if (flavor === '--current-user-setup') {
   const override = JSON.stringify({ bundle: { windows: { nsis: { installMode: 'currentUser' } } } })

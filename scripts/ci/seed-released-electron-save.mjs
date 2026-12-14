@@ -82,8 +82,8 @@ export async function seedReleasedElectronSave(
     assert.match(await page.evaluate(() => location.href), /\/Resources\/app\.asar\/dist\//i)
     let name = 'Released Apple Silicon Migration Hero'
     if (portableWindows) name = 'Released Windows Portable Migration Hero'
-    if (fixtureName) name = fixtureName
     if (prior) name = 'Revised Apple Silicon Migration Hero'
+    if (fixtureName) name = fixtureName
     if (reopenOnly) name = fixture.name
     if (prior || reopenOnly) {
       await expect(

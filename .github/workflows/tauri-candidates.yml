@@ -51,7 +51,8 @@ on:
       - scripts/ci/seed-released-electron-save.mjs
       - scripts/ci/smoke-appimage-upgrade.mjs
       - scripts/ci/smoke-tauri-appimage-update.mjs
-      - scripts/ci/rehearse-signed-linux-appimage.sh
+      - scripts/ci/rehearse-signed-linux-*.sh
+      - scripts/ci/smoke-signed-tauri-deb.mjs
       - scripts/ci/smoke-macos-upgrade-entry.mjs
       - scripts/ci/smoke-windows-portable-migration.mjs
       - scripts/package-windows-bridge.mjs
@@ -396,11 +397,15 @@ jobs:
           include-hidden-files: true
           overwrite: true
 
-  signed-appimage:
-    name: Rehearse the private signed AppImage update
+  signed-linux:
+    name: Rehearse the private signed Linux update (${{ matrix.format }})
     if: github.event_name == 'pull_request' && github.event.pull_request.draft
     runs-on: ubuntu-22.04
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [appimage, deb]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -419,7 +424,7 @@ jobs:
         run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --target x86_64-unknown-linux-gnu
       - run: npm ci
       - name: Reject modified bytes and reopen the once-migrated character after installing
-        run: bash scripts/ci/rehearse-signed-linux-appimage.sh
+        run: bash "scripts/ci/rehearse-signed-linux-${{ matrix.format }}.sh"
 
   stage-cutover:
     name: Stage release assets from the tested packages

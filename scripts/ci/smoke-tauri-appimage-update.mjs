@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { createReadStream } from 'node:fs'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { createServer as httpServer } from 'node:http'
 import { createServer as httpsServer } from 'node:https'
 import { connect, createServer as tcpServer } from 'node:net'
@@ -322,36 +322,40 @@ function readLibrary(driver) {
   })
 }
 
-function nativeWindow(installed, env, previous) {
-  return until(async () => {
-    const report = await exec('xdotool', [
-      'search',
-      '--onlyvisible',
-      '--name',
-      '^Tavern Born$',
-    ]).catch((error) => {
-      if (error.code !== 1) throw error
-      return null
-    })
-    for (const id of report?.stdout.trim().split('\n') ?? []) {
-      const process = await exec('xdotool', ['getwindowpid', id]).catch(() => null)
-      const pid = Number(process?.stdout.trim())
-      if (!Number.isSafeInteger(pid) || pid <= 1 || pid === previous) continue
-      const vars = (
-        await readFile(`/proc/${pid}/environ`, 'utf8').catch((error) => {
-          if (error.code !== 'ENOENT' && error.code !== 'ESRCH') throw error
-          return ''
-        })
-      ).split('\0')
-      if (
-        vars.includes(`APPIMAGE=${installed}`) &&
-        vars.includes(`XDG_DATA_HOME=${env.XDG_DATA_HOME}`)
-      ) {
-        return pid
+export function nativeWindow(installed, env, format, previous) {
+  return until(
+    async () => {
+      const report = await exec('xdotool', [
+        'search',
+        '--onlyvisible',
+        '--name',
+        '^Tavern Born$',
+      ]).catch((error) => {
+        if (error.code !== 1) throw error
+        return null
+      })
+      for (const id of report?.stdout.trim().split('\n') ?? []) {
+        const process = await exec('xdotool', ['getwindowpid', id]).catch(() => null)
+        const pid = Number(process?.stdout.trim())
+        if (!Number.isSafeInteger(pid) || pid <= 1 || pid === previous) continue
+        const vars = (
+          await readFile(`/proc/${pid}/environ`, 'utf8').catch((error) => {
+            if (error.code !== 'ENOENT' && error.code !== 'ESRCH') throw error
+            return ''
+          })
+        ).split('\0')
+        if (!vars.includes(`XDG_DATA_HOME=${env.XDG_DATA_HOME}`)) continue
+        const matches =
+          format === 'appimage'
+            ? vars.includes(`APPIMAGE=${installed}`)
+            : (await realpath(`/proc/${pid}/exe`).catch(() => null)) === installed
+        if (matches) return pid
       }
-    }
-    return null
-  }, 'The installed AppImage did not open a new native window.')
+      return null
+    },
+    `The installed ${format} did not open a new native window.`,
+    90_000,
+  )
 }
 
 export async function rehearseSignedUpdate({
@@ -364,16 +368,19 @@ export async function rehearseSignedUpdate({
   character,
   transfer,
   legacyOnlyName,
+  format = 'appimage',
+  successorExecutable = successor,
+  verifyInstall = async () => {},
 }) {
   assert(process.platform === 'linux' && process.env.RUNNER_ENVIRONMENT === 'github-hosted')
   const manifest = await readFile(feed)
   const { version, platforms } = JSON.parse(manifest)
-  const { url, signature } = platforms['linux-x86_64-appimage']
+  const { url, signature } = platforms[`linux-x86_64-${format}`]
   const asset = `${repository}/download/v${version}/${encodeURIComponent(basename(successor))}`
   assert.equal(url, `https://github.com${asset}`)
   assert(signature)
   const beforeHash = await digest(baseline)
-  const afterHash = await digest(successor)
+  const afterHash = await digest(successorExecutable)
   assert.notEqual(beforeHash, afterHash)
   assert.equal(await digest(installed), beforeHash)
 
@@ -406,7 +413,7 @@ export async function rehearseSignedUpdate({
   let driver
   try {
     driver = await startDriver(installed, appEnv)
-    const baselinePid = await nativeWindow(installed, appEnv)
+    const baselinePid = await nativeWindow(installed, appEnv, format)
     const baselineExecutable = await digest(`/proc/${baselinePid}/exe`)
     const before = await verifyLibrary(driver)
     await driver.script(() => {
@@ -422,8 +429,9 @@ export async function rehearseSignedUpdate({
     assert.equal(await button(driver, `Install v${version}`), false)
     assert.equal(await digest(installed), beforeHash)
     assert.deepEqual(await readLibrary(driver), before)
+    await verifyInstall(false)
     console.log(
-      'The real updater rejected the modified download and kept the installed AppImage and save.',
+      `The real updater rejected the modified download and kept the installed ${format} and save.`,
     )
 
     server.serveGenuine()
@@ -434,15 +442,16 @@ export async function rehearseSignedUpdate({
     // Installing deliberately disconnects WebDriver. Verify the replacement from the desktop.
     const restart = press(driver, 'Install and restart')
     void restart.catch(() => {})
-    const restartedPid = await nativeWindow(installed, appEnv, baselinePid)
+    const restartedPid = await nativeWindow(installed, appEnv, format, baselinePid)
     const restartedExecutable = await digest(`/proc/${restartedPid}/exe`)
     assert.notEqual(restartedExecutable, baselineExecutable)
     assert.equal(await digest(installed), afterHash)
+    await verifyInstall(true)
     await driver.stop()
     driver = undefined
 
     driver = await startDriver(installed, appEnv)
-    const coldPid = await nativeWindow(installed, appEnv, restartedPid)
+    const coldPid = await nativeWindow(installed, appEnv, format, restartedPid)
     assert.equal(await digest(`/proc/${coldPid}/exe`), restartedExecutable)
     const after = await verifyLibrary(driver, before.receipt)
     assert.deepEqual(after.characters, before.characters)
@@ -465,7 +474,7 @@ export async function rehearseSignedUpdate({
       'The replacement did not report the successor as current.',
     )
     console.log(
-      'The genuine signed update replaced and restarted the AppImage. A cold launch reopened the same saved character and kept the original migration receipt.',
+      `The genuine signed update replaced and restarted the ${format}. A cold launch reopened the same saved character and kept the original migration receipt.`,
     )
   } finally {
     try {
