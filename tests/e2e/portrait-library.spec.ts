@@ -18,7 +18,9 @@ test('the bundled portrait library loads and can assign the newest entry', async
   })
   await page.reload()
   await selectCharacterFromHome(page, character.name)
+  await page.setViewportSize({ width: 1024, height: 720 })
   await page.goto('/#/details/portrait')
+  await page.getByRole('tab', { name: 'Portrait library' }).click()
 
   const portraits = page.getByRole('img', { name: /^Placeholder \d+$/ })
   await expect(portraits).toHaveCount(15)
@@ -29,11 +31,25 @@ test('the bundled portrait library loads and can assign the newest entry', async
       ),
     )
     .toBe(true)
+  const tileBounds = await portraits.evaluateAll((images) =>
+    images.map((image) => {
+      const { top, bottom, width, height } = image.getBoundingClientRect()
+      return { top, bottom, width, height }
+    }),
+  )
+  expect(new Set(tileBounds.map(({ top }) => top)).size).toBeGreaterThan(1)
+  expect(tileBounds.every(({ width, height }) => Math.abs(width - height) < 2)).toBe(true)
+  expect(
+    tileBounds.every(({ top, bottom }, index) =>
+      tileBounds.slice(index + 1).every((next) => next.top === top || next.top > bottom),
+    ),
+  ).toBe(true)
 
   const newest = page.getByRole('button', { name: 'Placeholder 15', exact: true })
   const source = await newest.getByRole('img').getAttribute('src')
   await newest.click()
   await expect(newest).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click()
   await expect(page.getByRole('img', { name: 'Character portrait card preview' })).toHaveAttribute(
     'src',
     source!,

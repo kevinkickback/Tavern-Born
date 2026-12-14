@@ -1,5 +1,5 @@
 import { CaretRight, Plus, Sparkle, Sword, Trash } from '@phosphor-icons/react'
-import { type AriaAttributes, useId } from 'react'
+import { type AriaAttributes, useId, useLayoutEffect, useRef } from 'react'
 import { GameContent } from '@/components/editor/GameContent'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -128,6 +128,26 @@ function RuleTagHelp({
   onInsert: (syntax: string) => void
 }) {
   const lookup = useRecursiveLookup()
+  const detailsRef = useRef<HTMLDetailsElement>(null)
+  useLayoutEffect(() => {
+    const details = detailsRef.current
+    if (!details) return
+
+    // Measure the expanded layout before paint. Leave the native disclosure
+    // uncontrolled so later renders and resizes respect the user's choice.
+    details.open = true
+    for (let parent = details.parentElement; parent; parent = parent.parentElement) {
+      const { overflowY } = getComputedStyle(parent)
+      if (
+        (overflowY === 'auto' || overflowY === 'scroll') &&
+        parent.scrollHeight > parent.clientHeight
+      ) {
+        details.open = false
+        break
+      }
+      if (parent.getAttribute('role') === 'dialog') break
+    }
+  }, [])
   const references = referenceExamples.map(([label, tag, collection, name, legacy, current]) => {
     const sources = originSystem === '2024' ? [current, legacy] : [legacy, current]
     const source = sources.find((id) =>
@@ -143,7 +163,7 @@ function RuleTagHelp({
   ] as const
 
   return (
-    <details className="companion-rule-tag-help" open>
+    <details ref={detailsRef} className="companion-rule-tag-help">
       <summary>Tag help</summary>
       <div>
         <p>Click an example to insert it at the cursor and edit its value as needed.</p>

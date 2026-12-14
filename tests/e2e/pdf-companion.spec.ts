@@ -39,15 +39,57 @@ import {
 } from '../fixtures/optionalClassDeclarationFixtures'
 import {
   ensureStartupPromptResolved,
+  MINIMAL_GAME_DATA,
   openCharacterFromHome,
   readPersistedCharacters,
   seedAppState,
+  selectCharacterFromHome,
 } from './helpers/startup'
 
 const tinyCover = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=',
   'base64',
 )
+
+test('companion tag help defaults to open only if it fits', async ({ page }) => {
+  const character = makeCharacterFixture({ id: 'tag-help-sizing', name: 'Tag help sizing' })
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-tag-help-sizing',
+    gameData: MINIMAL_GAME_DATA,
+    characters: [character],
+    activeCharacterId: character.id,
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-tag-help-sizing')
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Companions', exact: true }).click()
+  await page.getByRole('button', { name: 'Add companion', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Add companion' })
+  await setup.getByRole('textbox', { name: 'Name', exact: true }).fill('Scout')
+  await setup.getByRole('combobox', { name: 'Companion type' }).click()
+  await page.getByRole('option', { name: 'Pet', exact: true }).click()
+  const next = setup.getByRole('button', { name: 'Next', exact: true })
+  await next.click()
+  await next.click()
+  const addAction = setup.getByRole('button', { name: 'Add action', exact: true })
+  await addAction.click()
+  const toggle = setup.getByText('Tag help', { exact: true })
+  const help = toggle.locator('..')
+  await expect(help).toHaveAttribute('open', '')
+  await toggle.click()
+  await expect(help).not.toHaveAttribute('open')
+  await setup.getByRole('textbox', { name: 'Action name', exact: true }).fill('First action')
+  await expect(help).not.toHaveAttribute('open')
+
+  await page.setViewportSize({ width: 1024, height: 640 })
+  await addAction.click()
+  await expect(help).not.toHaveAttribute('open')
+  await toggle.click()
+  await expect(help).toHaveAttribute('open', '')
+  await expect(help.getByRole('button', { name: /Damage/ })).toBeVisible()
+})
 
 test('keeps companion rosters character-specific and prints saved edits in both forms', async ({
   page,
@@ -788,7 +830,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     'Replace the starter text with a description.',
   )
   const tagHelp = dustCloud.getByText('Tag help', { exact: true })
-  await expect(tagHelp.locator('..')).toHaveAttribute('open', '')
+  if ((await tagHelp.locator('..').getAttribute('open')) === null) await tagHelp.click()
   await dustCloud.getByRole('button', { name: /Condition.*prone/ }).click()
   await expect(dustDescription).toBeFocused()
   await expect(dustDescription).not.toHaveAttribute('aria-invalid', 'true')

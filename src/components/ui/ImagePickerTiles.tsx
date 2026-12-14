@@ -60,19 +60,23 @@ export function ImageUploadTile({
 export function ImageChoiceTile({
   src,
   imageAlt = '',
-  imageClassName,
   imageLoading,
   children,
+  className,
   ...props
 }: ComponentProps<'button'> & {
   src: string
   imageAlt?: string
-  imageClassName?: string
   imageLoading?: 'eager' | 'lazy'
 }) {
   return (
-    <button type="button" {...props}>
-      <img src={src} alt={imageAlt} className={imageClassName} loading={imageLoading} />
+    <button type="button" className={cn('relative', className)} {...props}>
+      <img
+        src={src}
+        alt={imageAlt}
+        className="absolute inset-0 size-full object-cover"
+        loading={imageLoading}
+      />
       {children}
     </button>
   )
