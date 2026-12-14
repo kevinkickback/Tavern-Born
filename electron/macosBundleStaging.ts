@@ -251,11 +251,25 @@ export async function stageMacBundleUpgrade(
   ) {
     throw new Error('The macOS upgrade staging directory is unsuitable.')
   }
-  try {
+  async function removeUnpublishedStage() {
+    const current = await lstat(staging, { bigint: true }).catch(() => undefined)
+    if (
+      current?.isDirectory() &&
+      current.dev === privateStaging.dev &&
+      current.ino === privateStaging.ino
+    ) {
+      const swap = await lstat(join(staging, 'bundle-swap.json')).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error
+        },
+      )
+      if (!swap) await rm(staging, { recursive: true, force: true })
+    }
+  }
+  async function inspectUnpublishedStage() {
     await requireNoMacDirectoryAcl(staging)
-    await run('/usr/bin/ditto', [candidate, replacement], { timeout: 120_000 })
     await verifyMacNativeBundle(replacement, nativeExecutableSha256)
-    await requireNoMacDirectoryAcl(staging)
+    await verifyMacBundleFile(join(installed, RENDERER), electronRendererSha256)
     if (!systemApplications) await requireNoMacDirectoryAcl(parent)
     const [currentOriginal, native, directory, currentParent] = await Promise.all([
       lstat(installed, { bigint: true }),
@@ -281,9 +295,22 @@ export async function stageMacBundleUpgrade(
     ) {
       throw new Error('The macOS app bundle locations changed during staging.')
     }
+    return native
+  }
+  try {
+    await requireNoMacDirectoryAcl(staging)
+    await run('/usr/bin/ditto', [candidate, replacement], { timeout: 120_000 })
+    const native = await inspectUnpublishedStage()
     return {
       staging,
       receiver,
+      async verifyUnpublishedStage() {
+        const current = await inspectUnpublishedStage()
+        if (current.dev !== native.dev || current.ino !== native.ino) {
+          throw new Error('The macOS app changed while the installer was waiting for approval.')
+        }
+      },
+      removeUnpublishedStage,
       bundles: {
         electronInode: original.ino.toString(),
         nativeInode: native.ino.toString(),
@@ -291,14 +318,7 @@ export async function stageMacBundleUpgrade(
       },
     }
   } catch (error) {
-    const current = await lstat(staging, { bigint: true }).catch(() => undefined)
-    if (
-      current?.isDirectory() &&
-      current.dev === privateStaging.dev &&
-      current.ino === privateStaging.ino
-    ) {
-      await rm(staging, { recursive: true, force: true }).catch(() => undefined)
-    }
+    await removeUnpublishedStage().catch(() => undefined)
     throw error
   }
 }

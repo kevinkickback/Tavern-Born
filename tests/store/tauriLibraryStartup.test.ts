@@ -59,9 +59,10 @@ beforeEach(() => {
   })
   document.body.innerHTML = `
     <div id="tb-pre-loader">
-      <div id="tb-pre-loader-title"></div>
+      <h1 id="tb-pre-loader-title">Tavern Born</h1>
+      <h2 id="tb-pre-loader-notice" hidden></h2>
       <div class="startup-status"></div>
-      <div id="tb-pre-loader-bar"></div>
+      <div class="startup-progress-slot"><div id="tb-pre-loader-bar"></div></div>
     </div>
   `
 })
@@ -142,7 +143,7 @@ test('pauses before the main app when pending preferences conflict with local ed
   await import('@/tauri-main')
 
   await vi.waitFor(() => {
-    expect(document.querySelector('[role="alert"] #tb-pre-loader-title')?.textContent).toBe(
+    expect(document.querySelector('[role="alert"] #tb-pre-loader-notice')?.textContent).toBe(
       'Tauri preferences need attention',
     )
   })
@@ -162,7 +163,7 @@ test('does not open the app if a required preference journal is missing', async 
   await import('@/tauri-main')
 
   await vi.waitFor(() => {
-    expect(document.getElementById('tb-pre-loader-title')?.textContent).toBe(
+    expect(document.getElementById('tb-pre-loader-notice')?.textContent).toBe(
       'Tauri preferences need attention',
     )
   })
@@ -275,7 +276,7 @@ test('keeps a staged library behind the recovery prompt even when Electron is ab
       'Open Tauri library',
     )
   })
-  expect(document.getElementById('tb-pre-loader-title')?.textContent).toBe(
+  expect(document.getElementById('tb-pre-loader-notice')?.textContent).toBe(
     'Tauri library staged for transfer',
   )
   expect(invoke).toHaveBeenCalledWith('inspect_electron_profile')
@@ -290,7 +291,7 @@ test('pauses startup if a completed receipt has lost its library', async () => {
   await import('@/tauri-main')
 
   await vi.waitFor(() => {
-    expect(document.querySelector('[role="alert"] #tb-pre-loader-title')?.textContent).toBe(
+    expect(document.querySelector('[role="alert"] #tb-pre-loader-notice')?.textContent).toBe(
       'Tauri library needs attention',
     )
   })
@@ -312,7 +313,7 @@ test.each([
   await import('@/tauri-main')
 
   await vi.waitFor(() => {
-    expect(document.querySelector('[role="alert"] #tb-pre-loader-title')?.textContent).toBe(
+    expect(document.querySelector('[role="alert"] #tb-pre-loader-notice')?.textContent).toBe(
       'Tauri library needs attention',
     )
   })
@@ -325,7 +326,7 @@ test('does not mistake a malformed receipt key on its own for a fresh library', 
   await import('@/tauri-main')
 
   await vi.waitFor(() => {
-    expect(document.querySelector('[role="alert"] #tb-pre-loader-title')?.textContent).toBe(
+    expect(document.querySelector('[role="alert"] #tb-pre-loader-notice')?.textContent).toBe(
       'Tauri library needs attention',
     )
   })
@@ -340,10 +341,33 @@ test('offers recovery when the saved transfer status is unreadable', async () =>
   await import('@/tauri-main')
 
   await vi.waitFor(() => {
-    expect(document.querySelector('[role="alertdialog"] #tb-pre-loader-title')?.textContent).toBe(
+    expect(document.querySelector('[role="alertdialog"] #tb-pre-loader-notice')?.textContent).toBe(
       'Tauri library could not be checked',
     )
   })
+  expect(openLibrary).not.toHaveBeenCalled()
+})
+
+test('keeps the app name above transfer instructions when an old installation is found', async () => {
+  invoke.mockImplementation((command: string) => {
+    if (command === 'read_profile_handoff') return Promise.resolve(new ArrayBuffer(0))
+    if (command === 'inspect_electron_profile') return Promise.resolve('found')
+    throw new Error(`Unexpected Tauri command: ${command}`)
+  })
+
+  await import('@/tauri-main')
+
+  await vi.waitFor(() => {
+    expect(document.querySelector('[role="alertdialog"] h2')?.textContent).toBe(
+      'Transfer your characters and settings',
+    )
+  })
+  expect(document.querySelector('h1')?.textContent).toBe('Tavern Born')
+  expect(document.querySelector('.startup-status')?.textContent).toContain(
+    'Run the update installer',
+  )
+  expect(document.querySelector('button')?.textContent).toBe('Open new app to import a backup')
+  expect(document.querySelector('.startup-progress-slot')).toBeNull()
   expect(openLibrary).not.toHaveBeenCalled()
 })
 

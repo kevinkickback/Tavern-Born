@@ -175,6 +175,17 @@ await assert.rejects(run(join(blockedApp, binary), ['--place-macos-bundle'], { t
 })
 assert.equal(await getInode(personal), blockedDestination)
 assert.equal(await digest(join(blockedApp, binary)), await digest(receiver))
+const stagedReceiver = join(blockedApp, binary)
+assert.equal(
+  (await run(stagedReceiver, ['--check-macos-upgrade-launch'], { timeout: 30_000 })).stdout,
+  'TAVERN_BORN_MAC_LAUNCH_OK\n',
+)
+await run(stagedReceiver, [], { timeout: 30_000 })
+for (const folder of ['Application Support', 'WebKit']) {
+  await assert.rejects(lstat(join(home, 'Library', folder, 'com.tavernborn.app')), {
+    code: 'ENOENT',
+  })
+}
 await rename(personal, join(scratch, 'occupied-app-directory'))
 await rename(blocked, join(scratch, 'blocked-stage'))
 

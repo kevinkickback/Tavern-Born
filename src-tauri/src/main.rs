@@ -77,6 +77,11 @@ fn main() {
         std::process::exit(1);
     }
 
+    #[cfg(target_os = "macos")]
+    if macos_bundle_cutover::check_upgrade_launch() {
+        return;
+    }
+
     let context = tauri::generate_context!();
     #[cfg(target_os = "macos")]
     if let Some(result) = macos_bundle_cutover::place_from_launch(&context.config().identifier) {
@@ -180,6 +185,20 @@ fn main() {
     };
     #[cfg(not(windows))]
     let handoff = ProfileHandoff::from_launch(&context.config().identifier);
+    // Finder may launch the staged app while the installer waits for approval.
+    // Only the installer can start its transfer or publication modes.
+    #[cfg(target_os = "macos")]
+    if !handoff.mode.terminal() {
+        if macos_bundle_cutover::opened_staged_app() {
+            return;
+        }
+        if macos_bundle_cutover::opened_from_read_only_volume() {
+            if let Err(error) = macos_bundle_cutover::show_install_instructions(context) {
+                eprintln!("Tavern Born could not show its macOS install instructions: {error}");
+            }
+            return;
+        }
+    }
     #[cfg(windows)]
     drop(profile_migration);
 

@@ -25,12 +25,15 @@ if (document.documentElement.dataset.tauriTitleBar !== 'linux') {
 
 function pauseStartup(heading: string, instruction: string) {
   const overlay = document.getElementById('tb-pre-loader')
-  const title = document.getElementById('tb-pre-loader-title')
   const status = overlay?.querySelector('.startup-status')
-  overlay?.setAttribute('role', 'alert')
-  if (title) title.textContent = heading
-  if (status) status.textContent = instruction
-  document.getElementById('tb-pre-loader-bar')?.remove()
+  const notice = document.getElementById('tb-pre-loader-notice')
+  if (!overlay || !status || !notice) return
+  overlay.setAttribute('role', 'alert')
+  overlay.classList.add('startup-paused')
+  notice.textContent = heading
+  notice.hidden = false
+  status.textContent = instruction
+  overlay.querySelector('.startup-progress-slot')?.remove()
   return status
 }
 
@@ -42,13 +45,21 @@ function offerStartupAction(heading: string, instruction: string, label: string)
     status.id = 'tb-pre-loader-instructions'
     overlay?.setAttribute('role', 'alertdialog')
     overlay?.setAttribute('aria-modal', 'true')
-    overlay?.setAttribute('aria-labelledby', 'tb-pre-loader-title')
+    overlay?.setAttribute('aria-labelledby', 'tb-pre-loader-title tb-pre-loader-notice')
     overlay?.setAttribute('aria-describedby', status.id)
     const open = document.createElement('button')
     open.type = 'button'
     open.className = 'startup-action'
     open.textContent = label
-    open.addEventListener('click', () => resolve(true), { once: true })
+    open.addEventListener(
+      'click',
+      () => {
+        open.remove()
+        overlay?.removeAttribute('aria-modal')
+        resolve(true)
+      },
+      { once: true },
+    )
     status.after(open)
     open.focus()
   })
@@ -122,9 +133,11 @@ async function canOpenWithoutTransfer(): Promise<boolean> {
     return false
   }
   return offerStartupAction(
-    legacy === 'found' ? 'Electron data found' : 'Electron profile needs attention',
-    'Keep the Electron version installed for a verified transfer. For manual recovery, export a library backup from Characters in Electron, then import it from Characters in Tauri.',
-    'Open Tauri to import a backup',
+    'Transfer your characters and settings',
+    legacy === 'found'
+      ? 'Tavern Born has moved to a new framework. Run the update installer to transfer your data from the old app. The installer checks your saves before replacing the old app and keeps a backup.\n\nIf the update stops, reopen the installer. To move characters by hand, use Export library in Characters in the old app, then Import in the new app.'
+      : 'Tavern Born could not check the old installation. Keep the old app and try the update installer again. If the installer still cannot transfer your data, use Export library in Characters in the old app, then Import in the new app.',
+    'Open new app to import a backup',
   )
 }
 

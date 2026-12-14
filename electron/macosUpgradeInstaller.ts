@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, lstat, mkdtemp, realpath, rm } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import {
   findOptionalPosixLegacySourceProfile,
@@ -36,6 +36,7 @@ export interface MacInstallerDigests {
 }
 
 export class MacInstallerAttention extends Error {}
+export class MacInstallerCanceled extends Error {}
 
 const run = promisify(execFile)
 const APP = 'Tavern-Born.app'
@@ -63,11 +64,11 @@ async function installLocation(home: string) {
   return hasShared ? { path: SHARED, installed: true } : { path: personal, installed: hasPersonal }
 }
 
-async function withMacPayload(
+async function withMacPayload<T>(
   resources: string,
   temporary: string,
   digests: MacInstallerDigests,
-  install: (app: string, executable: string) => Promise<void>,
+  use: (app: string) => Promise<T>,
 ) {
   const archive = join(await realpath(resources), 'tauri-migration', 'Tavern-Born.app.zip')
   await verifyMacBundleFile(archive, digests.archive)
@@ -75,10 +76,36 @@ async function withMacPayload(
   try {
     await run('/usr/bin/ditto', ['-x', '-k', archive, unpacked], { timeout: 120_000 })
     const candidate = join(unpacked, APP)
-    const executable = await verifyMacNativeBundle(candidate, digests.nativeExecutable)
-    await install(candidate, executable)
+    await verifyMacNativeBundle(candidate, digests.nativeExecutable)
+    return await use(candidate)
   } finally {
     await rm(unpacked, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
+async function waitForMacAppApproval(
+  receiver: string,
+  digest: string,
+  askForApproval: (app: string) => Promise<boolean>,
+) {
+  const candidate = dirname(dirname(dirname(receiver)))
+  while (true) {
+    await verifyMacNativeBundle(candidate, digest)
+    try {
+      const { stdout } = await run(receiver, ['--check-macos-upgrade-launch'], { timeout: 30_000 })
+      if (stdout !== 'TAVERN_BORN_MAC_LAUNCH_OK\n') {
+        throw new Error('The macOS app did not confirm it was ready to transfer data.')
+      }
+      return
+    } catch (error) {
+      const { code, signal, killed } = error as NodeJS.ErrnoException & {
+        signal?: string
+        killed?: boolean
+      }
+      // Gatekeeper can deny exec or terminate the new process before it starts.
+      if (code !== 'EACCES' && code !== 'EPERM' && (signal !== 'SIGKILL' || killed)) throw error
+      if (!(await askForApproval(candidate))) throw new MacInstallerCanceled()
+    }
   }
 }
 
@@ -127,12 +154,14 @@ export async function installPackagedMacUpgrade(
   resources: string,
   self: string,
   digests: MacInstallerDigests,
+  askForApproval: (app: string) => Promise<boolean>,
 ) {
   const { path: original, installed } = await installLocation(home)
   if (!installed) {
     const source = findOptionalPosixLegacySourceProfile(appData)
     await withMacPayload(resources, temporary, digests, (candidate) =>
       withMacInstallStage(original, candidate, digests.nativeExecutable, async (receiver) => {
+        await waitForMacAppApproval(receiver, digests.nativeExecutable, askForApproval)
         if (!source) {
           if (findOptionalPosixLegacySourceProfile(appData)) {
             throw new Error(
@@ -159,23 +188,23 @@ export async function installPackagedMacUpgrade(
     if (recorded && !recorded.state.published) {
       throw new Error('The previous macOS replacement is inconsistent.')
     }
-    await verifyMacNativeBundle(original, digests.nativeExecutable)
+    await verifyInstalledMacNativeBundle(original, digests.nativeExecutable)
     if (!recorded) {
-      await withMacPayload(resources, temporary, digests, async (_, receiver) => {
-        const probe = Buffer.from('{"installed":true}')
-        const prefix = `TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${transferHash(probe)} `
-        const result = await runPosixHandoffReceiver(receiver, '--probe-electron-profile', probe)
-        if (result === `${prefix}pending\n`) {
-          const source = findOptionalPosixLegacySourceProfile(appData)
-          if (source) {
-            await withHeldSource(self, source.path, (held) =>
-              transferHeldPosixLibrary(receiver, source, held),
-            )
-          }
-        } else if (result !== `${prefix}transferred\n`) {
-          throw new Error('The installed Tauri library could not be checked.')
+      const receiver = await verifyMacNativeBundle(original, digests.nativeExecutable)
+      await waitForMacAppApproval(receiver, digests.nativeExecutable, askForApproval)
+      const probe = Buffer.from('{"installed":true}')
+      const prefix = `TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${transferHash(probe)} `
+      const result = await runPosixHandoffReceiver(receiver, '--probe-electron-profile', probe)
+      if (result === `${prefix}pending\n`) {
+        const source = findOptionalPosixLegacySourceProfile(appData)
+        if (source) {
+          await withHeldSource(self, source.path, (held) =>
+            transferHeldPosixLibrary(receiver, source, held),
+          )
         }
-      })
+      } else if (result !== `${prefix}transferred\n`) {
+        throw new Error('The installed Tauri library could not be checked.')
+      }
     }
   } else {
     if (original === SHARED) {
@@ -187,13 +216,14 @@ export async function installPackagedMacUpgrade(
       })
     }
     const source = findPosixLegacySourceProfile(appData)
-    await withHeldSource(self, source.path, async (held) => {
-      const recorded = await findMacBundlePublication(
-        original,
-        digests.electronRenderers,
-        digests.nativeExecutable,
-      )
-      if (recorded && !recorded.state.published) {
+    const recorded = await findMacBundlePublication(
+      original,
+      digests.electronRenderers,
+      digests.nativeExecutable,
+    )
+    if (recorded && !recorded.state.published) {
+      await waitForMacAppApproval(recorded.receiver, digests.nativeExecutable, askForApproval)
+      await withHeldSource(self, source.path, async (held) => {
         await resumeHeldMacPublication(
           recorded.receiver,
           source,
@@ -201,32 +231,58 @@ export async function installPackagedMacUpgrade(
           recorded.bundles,
           digests.nativeExecutable,
         )
-      } else if (!recorded) {
-        const renderer = await selectMacElectronRenderer(original, digests.electronRenderers)
-        await withMacPayload(
-          resources,
-          temporary,
-          digests,
-          async (candidate, candidateExecutable) => {
-            const prepared = await prepareHeldPosixLibrary(candidateExecutable, source, held)
-            const { receiver, bundles } = await stageMacBundleUpgrade(
-              original,
-              candidate,
-              renderer,
-              digests.nativeExecutable,
-            )
-            await prepared.publishMacBundle(receiver, bundles)
-            const state = await inspectMacBundlePublication(
-              receiver,
-              bundles,
-              digests.nativeExecutable,
-            )
-            if (!state.published)
-              throw new Error('Tavern Born could not confirm the installed app.')
-          },
+      })
+    } else if (!recorded) {
+      const renderer = await selectMacElectronRenderer(original, digests.electronRenderers)
+      const { staging, receiver, bundles, removeUnpublishedStage, verifyUnpublishedStage } =
+        await withMacPayload(resources, temporary, digests, (candidate) =>
+          stageMacBundleUpgrade(original, candidate, renderer, digests.nativeExecutable),
         )
+      let publishing = false
+      try {
+        await waitForMacAppApproval(receiver, digests.nativeExecutable, askForApproval)
+        await withHeldSource(self, source.path, async (held) => {
+          if (
+            await findMacBundlePublication(
+              original,
+              digests.electronRenderers,
+              digests.nativeExecutable,
+            )
+          ) {
+            throw new MacInstallerAttention(
+              'Another update attempt already prepared the replacement. Reopen the installer to resume that update.',
+            )
+          }
+          await verifyUnpublishedStage()
+          const prepared = await prepareHeldPosixLibrary(receiver, source, held)
+          publishing = true
+          await prepared.publishMacBundle(receiver, bundles)
+          const state = await inspectMacBundlePublication(
+            receiver,
+            bundles,
+            digests.nativeExecutable,
+          )
+          if (!state.published) throw new Error('Tavern Born could not confirm the installed app.')
+        })
+      } catch (error) {
+        // Once publication begins, its intent and rollback belong to the recovery path.
+        if (!publishing) {
+          try {
+            await removeUnpublishedStage()
+          } catch (cleanupError) {
+            console.warn(
+              'The installer paused and could not remove its unused app copy.',
+              error,
+              cleanupError,
+            )
+            throw new MacInstallerAttention(
+              `The update paused before replacing the old app. Close Tavern Born and try the installer again. To remove the unused app copy, open Finder to ${dirname(staging)}, press Command-Shift-Period to show hidden folders, and move ${basename(staging)} to the Trash. Keep your installed app and save backups.`,
+            )
+          }
+        }
+        throw error
       }
-    })
+    }
   }
   await verifyInstalledMacNativeBundle(original, digests.nativeExecutable)
   await run('/usr/bin/open', ['-a', original], { timeout: 30_000 })

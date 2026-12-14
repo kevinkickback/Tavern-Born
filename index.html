@@ -146,6 +146,26 @@
       text-align: center;
     }
 
+    .startup-paused .startup-brand {
+      margin-bottom: 32px;
+    }
+
+    .startup-paused .startup-progress {
+      width: 440px;
+    }
+
+    .startup-notice {
+      margin: 0;
+      font-size: 16px;
+      text-align: center;
+    }
+
+    .startup-paused .startup-status {
+      font-size: 14px;
+      line-height: 1.5;
+      white-space: pre-line;
+    }
+
     .startup-action {
       align-self: center;
       border: 1px solid var(--tb-loader-indicator);
@@ -185,6 +205,7 @@
             <div id="tb-pre-loader-bar" class="startup-indeterminate"></div>
           </div>
         </div>
+        <h2 id="tb-pre-loader-notice" class="startup-notice" hidden></h2>
         <div class="startup-status">Warming up the dice...</div>
       </div>
     </div>

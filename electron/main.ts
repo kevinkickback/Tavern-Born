@@ -951,9 +951,24 @@ async function startPackagedMacUpgrade(digests: MacInstallerDigests) {
       process.resourcesPath,
       process.execPath,
       digests,
+      async (candidate) => {
+        shell.showItemInFolder(candidate)
+        const { response } = await dialog.showMessageBox({
+          type: 'info',
+          title: 'Tavern Born',
+          message: 'Approve Tavern Born to finish updating',
+          detail:
+            'Tavern Born has moved to a new framework. macOS may ask you to approve the new app once. Open System Settings, choose Privacy & Security, and select Open Anyway for Tavern Born. If the option is missing, open the Tavern Born copy shown in Finder first. If the app stays open after approval, quit it. Then return here and choose Continue. The installer will transfer and check your data, replace the old app, and keep a backup.',
+          buttons: ['Continue', 'Finish Later'],
+          defaultId: 0,
+          cancelId: 1,
+        })
+        return response === 0
+      },
     )
     code = 0
   } catch (error) {
+    if (installer && error instanceof installer.MacInstallerCanceled) return
     console.warn('The Tavern Born update paused.', error)
     await app.whenReady()
     await dialog.showMessageBox({
@@ -963,7 +978,7 @@ async function startPackagedMacUpgrade(digests: MacInstallerDigests) {
       detail:
         installer && error instanceof installer.MacInstallerAttention
           ? error.message
-          : 'Close Tavern Born and run the installer again from the disk image.',
+          : 'Close Tavern Born and reopen the installer from the disk image. If macOS blocked the installer from replacing the old app, check System Settings › Privacy & Security › App Management for Tavern Born Installer or Tavern Born, then retry. Keep the old app and any backups until your characters open in the new version.',
     })
   } finally {
     if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => undefined)

@@ -7,11 +7,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 use std::{
-    ffi::CStr,
+    ffi::{CStr, CString},
     io::{self, Read, Write},
-    os::fd::AsRawFd,
+    os::{fd::AsRawFd, unix::ffi::OsStrExt},
     path::Path,
 };
+use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
 pub(crate) const PUBLISH_FLAG: &str = "--publish-electron-macos-bundle";
@@ -20,6 +21,60 @@ const APP: &str = "Tavern-Born.app";
 const STAGING_PREFIX: &str = ".tavern-born-upgrade-";
 const BUNDLE_NAME: &CStr = c"Tavern-Born.app";
 const INTENT: &str = "bundle-swap.json";
+
+pub(crate) fn check_upgrade_launch() -> bool {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--check-macos-upgrade-launch"))
+        && args.next().is_none()
+    {
+        println!("TAVERN_BORN_MAC_LAUNCH_OK");
+        return true;
+    }
+    false
+}
+
+pub(crate) fn opened_staged_app() -> bool {
+    std::env::current_exe().is_ok_and(|path| {
+        path.ancestors()
+            .nth(4)
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix(STAGING_PREFIX))
+            .is_some_and(|id| Uuid::parse_str(id).is_ok_and(|parsed| parsed.to_string() == id))
+    })
+}
+
+pub(crate) fn opened_from_read_only_volume() -> bool {
+    let Ok(path) = std::env::current_exe() else {
+        return false;
+    };
+    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // A Gatekeeper-translocated app runs from a read-only mount. Do not
+    // initialize a profile from either that launch or the mounted disk image.
+    let mut volume = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    if unsafe { libc::statfs(path.as_ptr(), volume.as_mut_ptr()) } != 0 {
+        return false;
+    }
+    unsafe { volume.assume_init() }.f_flags & libc::MNT_RDONLY as u32 != 0
+}
+
+pub(crate) fn show_install_instructions(context: tauri::Context<tauri::Wry>) -> tauri::Result<()> {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            app.dialog()
+                .message(
+                    "If you are updating Tavern Born, return to the installer to finish transferring your data. For a new installation, copy Tavern Born to Applications and open it there.",
+                )
+                .title("Tavern Born")
+                .show(move |_| handle.exit(0));
+            Ok(())
+        })
+        .run(context)
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
