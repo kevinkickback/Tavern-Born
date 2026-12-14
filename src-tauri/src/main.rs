@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app_updates;
+#[cfg(debug_assertions)]
+mod devtools;
 mod electron_profile;
 #[cfg(windows)]
 mod electron_setup;
@@ -257,12 +259,18 @@ fn main() {
             } else {
                 "Tavern Born (Tauri Preview)"
             };
+            let visible = !app.state::<ProfileHandoff>().mode.terminal();
+            let inspector_enabled = cfg!(debug_assertions) && tauri::is_dev() && visible;
+            #[cfg(debug_assertions)]
+            let react_inspector =
+                inspector_enabled.then(|| devtools::ReactInspector::new(&app_url));
             let window =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title(title)
                     .inner_size(1280.0, 800.0)
                     .min_inner_size(1080.0, 768.0)
-                    .visible(!app.state::<ProfileHandoff>().mode.terminal())
+                    .visible(visible)
+                    .devtools(inspector_enabled)
                     .on_navigation(move |url| {
                         url.scheme() == app_url.scheme()
                             && url.host_str() == app_url.host_str()
@@ -289,12 +297,29 @@ fn main() {
             };
             #[cfg(all(unix, not(target_os = "linux")))]
             let _ = persistent_profile;
-            window.build()?;
+            #[cfg(debug_assertions)]
+            let window = match &react_inspector {
+                Some(inspector) => window.initialization_script(inspector.initialization_script()),
+                None => window,
+            };
+
+            let _window = window.build()?;
+            #[cfg(debug_assertions)]
+            if let Some(inspector) = react_inspector {
+                _window.open_devtools();
+                if let Err(error) = inspector.open(app) {
+                    eprintln!("Could not open React Developer Tools: {error}");
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 window.state::<WindowClose>().handle(event);
+                #[cfg(debug_assertions)]
+                if matches!(event, tauri::WindowEvent::Destroyed) {
+                    devtools::close_react_inspector(window.app_handle());
+                }
             }
         })
         .run(context)
