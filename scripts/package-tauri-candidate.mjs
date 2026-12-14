@@ -159,9 +159,10 @@ if (process.platform === 'darwin') {
   await writeFile(
     instructions,
     'Extract the ZIP and open Tavern-Born.exe. Tavern Born requires the Microsoft Edge WebView2 Runtime.\r\n' +
-      'On first launch, Tavern Born automatically backs up and transfers supported Electron saves.\r\n' +
+      'Launch under the same Windows account to back up and transfer supported Electron saves automatically.\r\n' +
       'This build stores saves in your Windows user profile, so replacing the extracted files keeps your saves.\r\n' +
-      'This package is a migration candidate for testing.\r\n',
+      'Download future Windows ZIP updates from Tavern Born Releases.\r\n' +
+      'https://github.com/kevinkickback/Tavern-Born/releases\r\n',
   )
   try {
     await run('tar.exe', [
