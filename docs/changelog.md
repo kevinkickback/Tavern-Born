@@ -1,7 +1,11 @@
 ## Unreleased
 
-* Reworked the companion Actions & Traits editor. Actions, traits, bonus actions, and reactions now share a grouped, filterable list and a single editor with a live preview. The template menu warns before replacing a rule’s name and description.
-* Improved compact desktop layouts for Equipment, Portrait, and page headers. At the new 1080 × 768 logical-pixel minimum for the Tauri window, Home fits two cards per row, the full-width companion roster fits three, and the header keeps **Level** and **Save** visible.
+* Reworked the companion Actions & Traits editor. Actions, traits, bonus actions, and reactions now share a grouped, filterable list and a single editor with a live preview. The template menu warns before replacing a rule’s name and description, and Tag help opens by default when there’s room.
+* Improved compact desktop layouts. Equipment gives the inventory more room with compact currency controls and a category dropdown. Portrait keeps the full character card in view, and image libraries keep thumbnails in separate rows. Characteristics places icons next to field labels, and page headers keep the character summary centered at a consistent height.
+* Set the Tauri window’s minimum size to 1080 × 768 logical pixels. At that size, Home fits two cards per row, the full-width companion roster fits three, and compact headers show **Level** and **Save**.
+* Restored a visible bounce when one-time hints first appear. Hints stay still when reduced motion is enabled.
+* Removed the accent border from the startup overlay.
+* Simplified About by removing the Platform field and listing Tauri 2 under **Built With** in the Tauri app.
 
 <details>
 <summary><strong>v1.1.0</strong></summary>
