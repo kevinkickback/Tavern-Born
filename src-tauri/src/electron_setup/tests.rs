@@ -93,6 +93,23 @@ impl Drop for RegistryFixture {
 }
 
 #[test]
+fn copies_the_electron_registration_into_a_current_user_rollback_key() {
+    let registry = RegistryFixture::new();
+    let backup = RegistryKey::create_backup(&registry.path("Rollback")).unwrap();
+    registry.set("Released", "DisplayVersion", "1.1.0", REG_SZ);
+    registry.set("Released", "DisplayName", "Tavern-Born", REG_SZ);
+    let source = RegistryKey::open(HKEY_CURRENT_USER, &registry.path("Released"), KEY_READ)
+        .unwrap()
+        .unwrap();
+
+    registry_status(unsafe { RegCopyTreeW(source.0, null(), backup.0) }).unwrap();
+
+    assert_eq!(backup.string("DisplayVersion").unwrap(), "1.1.0");
+    assert_eq!(backup.string("DisplayName").unwrap(), "Tavern-Born");
+    assert_eq!(source.string("DisplayVersion").unwrap(), "1.1.0");
+}
+
+#[test]
 fn shared_registry_lookup_refuses_link_indicators_before_opening_children() {
     let registry = RegistryFixture::new();
     let path = registry.path(r"Parent\Install");

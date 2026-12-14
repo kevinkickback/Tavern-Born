@@ -22,7 +22,7 @@ use windows_sys::Win32::{
         GetTokenInformation, TokenElevation, TokenStatistics, TOKEN_ELEVATION, TOKEN_QUERY,
         TOKEN_STATISTICS,
     },
-    Storage::FileSystem::FILE_SHARE_READ,
+    Storage::FileSystem::{FILE_SHARE_READ, WRITE_DAC},
     System::{
         Registry::{
             RegCloseKey, RegCopyTreeW, RegCreateKeyExW, RegDeleteKeyExW, RegDeleteValueW,
@@ -414,8 +414,8 @@ pub(crate) fn retire_electron_registration(
             format!(r"{backup}\uninstall"),
         ),
     ];
-    let backup_install = RegistryKey::create(&keys[0].2)?;
-    let backup_uninstall = RegistryKey::create(&keys[1].2)?;
+    let backup_install = RegistryKey::create_backup(&keys[0].2)?;
+    let backup_uninstall = RegistryKey::create_backup(&keys[1].2)?;
     legacy_registration(
         live_install.as_ref().unwrap_or(&backup_install),
         live_uninstall.as_ref().unwrap_or(&backup_uninstall),
@@ -664,7 +664,7 @@ impl RegistryKey {
         }
     }
 
-    fn create(path: &str) -> io::Result<Self> {
+    fn create_backup(path: &str) -> io::Result<Self> {
         let mut key = null_mut();
         registry_status(unsafe {
             RegCreateKeyExW(
@@ -673,7 +673,8 @@ impl RegistryKey {
                 0,
                 null(),
                 REG_OPTION_NON_VOLATILE,
-                KEY_READ | KEY_WRITE | KEY_WOW64_64KEY,
+                // RegCopyTreeW also copies the key's security descriptor.
+                KEY_READ | KEY_WRITE | WRITE_DAC | KEY_WOW64_64KEY,
                 null(),
                 &mut key,
                 null_mut(),
