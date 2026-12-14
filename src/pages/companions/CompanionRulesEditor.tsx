@@ -417,14 +417,11 @@ export function CompanionRulesEditor({
         Actions &amp; Traits
       </h3>
       <nav className="companion-inspector-rail" aria-label="Companion rules">
-        <div className="grid shrink-0 gap-2.5 border-b border-border p-3">
+        <div className="flex shrink-0 items-center gap-2 border-b border-border p-3">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button ref={addButton} type="button" size="sm" className="w-full justify-between">
-                <span className="flex items-center gap-2">
-                  <Plus aria-hidden /> Add rule
-                </span>
-                <CaretDown aria-hidden />
+              <Button ref={addButton} type="button" size="sm" className="shrink-0 gap-1.5 px-2">
+                <Plus aria-hidden /> Add rule <CaretDown aria-hidden className="size-3.5" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
@@ -449,24 +446,26 @@ export function CompanionRulesEditor({
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
-            <Label htmlFor={`${id}-rule-type`} className="text-xs text-muted-foreground">
-              <Funnel aria-hidden className="size-3.5 shrink-0" /> Rule type
-            </Label>
-            <Select value={visibleFilter} onValueChange={filterByType}>
-              <SelectTrigger id={`${id}-rule-type`} size="sm" className="w-full min-w-0">
+          <Select value={visibleFilter} onValueChange={filterByType}>
+            <SelectTrigger
+              aria-label="Filter rules"
+              size="sm"
+              className="min-w-0 flex-1 gap-1.5 px-2"
+            >
+              <span className="flex min-w-0 items-center gap-1.5 [&_[data-slot=select-value]]:truncate">
+                <Funnel aria-hidden className="size-3.5" />
                 <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All types</SelectItem>
-                {sections.map(({ section }) => (
-                  <SelectItem key={section} value={section}>
-                    {groupTitle(section)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+              </span>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Filter rules</SelectItem>
+              {sections.map(({ section }) => (
+                <SelectItem key={section} value={section}>
+                  {groupTitle(section)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div ref={ruleList} className="companion-rule-list">
           {visibleGroups.map((group) => (

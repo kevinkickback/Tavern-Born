@@ -21,7 +21,7 @@ describe('AnchoredHint', () => {
 
     await waitFor(() =>
       expect(screen.getByText('Equipment hint').parentElement?.className).toContain(
-        'animate-hint-enter',
+        'animate-hint-bounce',
       ),
     )
 
@@ -38,7 +38,7 @@ describe('AnchoredHint', () => {
 
     await waitFor(() => expect(screen.getByRole('status').className).not.toContain('invisible'))
     expect(screen.getByText('Equipment hint').parentElement?.className).not.toContain(
-      'animate-hint-enter',
+      'animate-hint-bounce',
     )
   })
 

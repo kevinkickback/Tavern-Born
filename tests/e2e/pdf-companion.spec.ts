@@ -57,7 +57,7 @@ async function addCompanionRule(dialog: Locator, type: string) {
 }
 
 async function filterCompanionRules(dialog: Locator, type: string) {
-  await dialog.getByRole('combobox', { name: 'Rule type', exact: true }).click()
+  await dialog.getByRole('combobox', { name: 'Filter rules', exact: true }).click()
   await dialog.page().getByRole('option', { name: type, exact: true }).click()
 }
 
@@ -95,7 +95,7 @@ test('groups companion rules and opens tag help only if it fits', async ({ page 
   await next.click()
   const rail = setup.getByRole('navigation', { name: 'Companion rules' })
   const addRule = rail.getByRole('button', { name: 'Add rule', exact: true })
-  const typeFilter = rail.getByRole('combobox', { name: 'Rule type', exact: true })
+  const typeFilter = rail.getByRole('combobox', { name: 'Filter rules', exact: true })
   const actionsHeading = rail.getByRole('heading', { name: 'Actions', exact: true })
   await expect(rail.getByRole('heading')).toHaveText([
     'Actions',
@@ -104,14 +104,16 @@ test('groups companion rules and opens tag help only if it fits', async ({ page 
     'Reactions',
   ])
   expect(await dividerStyle(actionsHeading)).toEqual(statsStyle)
-  await expect(rail.locator('label').filter({ hasText: 'Rule type' })).toBeVisible()
+  await expect(typeFilter).toHaveText('Filter rules')
+  await expect(typeFilter.locator('svg').first()).toBeVisible()
   const [addBox, filterBox, headingBox] = await Promise.all([
     addRule.boundingBox(),
     typeFilter.boundingBox(),
     actionsHeading.boundingBox(),
   ])
   if (!addBox || !filterBox || !headingBox) throw new Error('Expected the rule controls and list')
-  expect(addBox.y + addBox.height).toBeLessThan(filterBox.y)
+  expect(Math.abs(addBox.y - filterBox.y)).toBeLessThan(2)
+  expect(addBox.x + addBox.width).toBeLessThan(filterBox.x)
   expect(filterBox.y + filterBox.height).toBeLessThan(headingBox.y)
   await addRule.press('Enter')
   await page.getByRole('menuitem', { name: 'Action', exact: true }).press('Enter')
@@ -144,7 +146,7 @@ test('groups companion rules and opens tag help only if it fits', async ({ page 
   await expect(description).toHaveAccessibleDescription(
     'Replace the starter text with a description.',
   )
-  await expect(rail.getByRole('combobox', { name: 'Rule type' })).toHaveText('All types')
+  await expect(typeFilter).toHaveText('Filter rules')
   await expect(rail.getByRole('button', { name: /^New bonus action/ })).toBeInViewport()
   await editor.getByRole('textbox', { name: 'Bonus action name' }).fill('Quick Step')
   await description.fill('Moves without provoking opportunity attacks.')
@@ -984,7 +986,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   ).toBeVisible()
   await filterCompanionRules(setup, 'Traits')
   await setup.getByRole('button', { name: 'Create', exact: true }).click()
-  await expect(setup.getByRole('combobox', { name: 'Rule type' })).toHaveText('All types')
+  await expect(setup.getByRole('combobox', { name: 'Filter rules' })).toHaveText('Filter rules')
   await expect(dustCloud.getByRole('textbox', { name: 'Description' })).toBeFocused()
   await expect(dustDescription).toHaveAccessibleDescription('Enter a description.')
   await dustCloud
@@ -1312,7 +1314,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await coverPicker
     .getByRole('button', { name: 'Remove Keen Hearing and Sight', exact: true })
     .click()
-  await filterCompanionRules(coverPicker, 'All types')
+  await filterCompanionRules(coverPicker, 'Filter rules')
   await actionsPanel.getByRole('button', { name: /^Dust Cloud.*Custom/ }).click()
   const actionName = coverPicker
     .getByRole('group', { name: /^Custom action/ })
