@@ -455,17 +455,29 @@
   }
 
   .companion-rule-description {
-    @apply flex flex-1 flex-col;
+    @apply flex min-w-0 flex-1 flex-col rounded-lg border border-border bg-surface-raised/40;
+
+    > label {
+      @apply px-3 pt-3 pb-1 text-xs text-muted-foreground;
+    }
 
     textarea {
       @apply min-h-24 flex-1;
     }
+
+    &:has(textarea[aria-invalid="true"]) {
+      @apply border-destructive;
+    }
+
+    > .companion-rule-tag-help {
+      @apply border-t border-border px-3 py-2;
+    }
   }
 
   .companion-rule-preview {
-    @apply mx-4 mb-4 shrink-0 space-y-2 overflow-y-auto border-s-2 border-primary bg-primary/10 p-4 text-sm wrap-anywhere sm:mx-6;
-    /* The rule name takes one line above the three description lines. */
-    block-size: calc(4lh + 3.75rem);
+    @apply mx-4 mb-4 shrink-0 space-y-2 overflow-y-auto rounded-lg border border-border bg-workspace-canvas p-4 text-sm wrap-anywhere sm:mx-6;
+    /* Allow one name line, three description lines, and both 1px borders. */
+    block-size: calc(4lh + 3.75rem + 2px);
   }
 
   .companion-rule-tag-help {

@@ -104,7 +104,8 @@ test('groups companion rules and opens tag help only if it fits', async ({ page 
     'Reactions',
   ])
   expect(await dividerStyle(actionsHeading)).toEqual(statsStyle)
-  await expect(typeFilter).toHaveText('Filter rules')
+  await expect(rail.getByRole('heading').locator('svg')).toHaveCount(4)
+  await expect(typeFilter).toHaveText('All types')
   await expect(typeFilter.locator('svg').first()).toBeVisible()
   const [addBox, filterBox, headingBox] = await Promise.all([
     addRule.boundingBox(),
@@ -120,13 +121,20 @@ test('groups companion rules and opens tag help only if it fits', async ({ page 
   const editor = setup.getByRole('region', { name: 'Rule editor' })
   const firstName = editor.getByRole('textbox', { name: 'Action name' })
   await expect(firstName).toBeFocused()
+  await expect(editor.getByRole('heading', { name: 'Action', exact: true })).toBeVisible()
+  await expect(editor.getByText('Custom', { exact: true })).toBeVisible()
   const toggle = setup.getByText('Tag help', { exact: true })
   const help = toggle.locator('..')
   await expect(help).toHaveAttribute('open', '')
   await toggle.click()
   await expect(help).not.toHaveAttribute('open')
   await firstName.fill('First action')
-  await editor.getByRole('textbox', { name: 'Description' }).fill('Searches the area.')
+  const firstDescription = editor.getByRole('textbox', { name: 'Description' })
+  await firstDescription.fill('Searches the area.')
+  await expect(firstDescription.locator('..').getByText('Tag help', { exact: true })).toBeVisible()
+  await expect(editor.getByRole('region', { name: 'Rule preview' })).toContainText(
+    'Searches the area.',
+  )
   await expect(help).not.toHaveAttribute('open')
 
   await page.setViewportSize({ width: 1024, height: 640 })
@@ -146,7 +154,7 @@ test('groups companion rules and opens tag help only if it fits', async ({ page 
   await expect(description).toHaveAccessibleDescription(
     'Replace the starter text with a description.',
   )
-  await expect(typeFilter).toHaveText('Filter rules')
+  await expect(typeFilter).toHaveText('All types')
   await expect(rail.getByRole('button', { name: /^New bonus action/ })).toBeInViewport()
   await editor.getByRole('textbox', { name: 'Bonus action name' }).fill('Quick Step')
   await description.fill('Moves without provoking opportunity attacks.')
@@ -986,7 +994,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   ).toBeVisible()
   await filterCompanionRules(setup, 'Traits')
   await setup.getByRole('button', { name: 'Create', exact: true }).click()
-  await expect(setup.getByRole('combobox', { name: 'Filter rules' })).toHaveText('Filter rules')
+  await expect(setup.getByRole('combobox', { name: 'Filter rules' })).toHaveText('All types')
   await expect(dustCloud.getByRole('textbox', { name: 'Description' })).toBeFocused()
   await expect(dustDescription).toHaveAccessibleDescription('Enter a description.')
   await dustCloud
@@ -1314,7 +1322,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await coverPicker
     .getByRole('button', { name: 'Remove Keen Hearing and Sight', exact: true })
     .click()
-  await filterCompanionRules(coverPicker, 'Filter rules')
+  await filterCompanionRules(coverPicker, 'All types')
   await actionsPanel.getByRole('button', { name: /^Dust Cloud.*Custom/ }).click()
   const actionName = coverPicker
     .getByRole('group', { name: /^Custom action/ })
@@ -1353,7 +1361,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await coverPicker
     .getByRole('heading', { name: 'Actions & Traits', exact: true })
     .scrollIntoViewIfNeeded()
-  await page.screenshot({
+  await coverPicker.locator('.companion-rule-layout').screenshot({
     path: testInfo.outputPath('companion-actions-traits.png'),
     animations: 'disabled',
   })

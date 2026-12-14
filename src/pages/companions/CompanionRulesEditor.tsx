@@ -1,5 +1,28 @@
-import { CaretDown, CaretRight, Funnel, Plus, Trash } from '@phosphor-icons/react'
-import { type AriaAttributes, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import {
+  ArrowBendUpLeft,
+  ArrowCounterClockwise,
+  CaretDown,
+  CaretRight,
+  CrownSimple,
+  Eye,
+  Funnel,
+  type Icon,
+  Lightning,
+  Plus,
+  Sparkle,
+  StarFour,
+  Sword,
+  Trash,
+} from '@phosphor-icons/react'
+import {
+  type AriaAttributes,
+  createElement,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { GameContent } from '@/components/editor/GameContent'
 import { Button } from '@/components/ui/button'
 import {
@@ -78,21 +101,21 @@ type RuleRow = {
   copiedFrom?: CopiedRuleSource
 }
 
-const ruleLabels: Record<CompanionRuleSection, [string, string]> = {
-  actions: ['Action', 'Actions'],
-  traits: ['Trait', 'Traits'],
-  bonusActions: ['Bonus action', 'Bonus actions'],
-  reactions: ['Reaction', 'Reactions'],
-  legendaryActions: ['Legendary action', 'Legendary actions'],
-  mythicActions: ['Mythic action', 'Mythic actions'],
+const ruleTypes: Record<CompanionRuleSection, { label: string; title: string; icon: Icon }> = {
+  actions: { label: 'Action', title: 'Actions', icon: Sword },
+  traits: { label: 'Trait', title: 'Traits', icon: Sparkle },
+  bonusActions: { label: 'Bonus action', title: 'Bonus actions', icon: Lightning },
+  reactions: { label: 'Reaction', title: 'Reactions', icon: ArrowBendUpLeft },
+  legendaryActions: { label: 'Legendary action', title: 'Legendary actions', icon: CrownSimple },
+  mythicActions: { label: 'Mythic action', title: 'Mythic actions', icon: StarFour },
 }
 
 function ruleLabel(section: CompanionRuleSection) {
-  return ruleLabels[section][0]
+  return ruleTypes[section].label
 }
 
 function groupTitle(section: CompanionRuleSection) {
-  return ruleLabels[section][1]
+  return ruleTypes[section].title
 }
 
 function starterDescription(section: CompanionRuleSection) {
@@ -213,7 +236,9 @@ function CompanionRulePreview({
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The scrollable rule preview needs keyboard access.
       tabIndex={0}
     >
-      <CompanionSectionHeading as="h5">Preview</CompanionSectionHeading>
+      <CompanionSectionHeading as="h5">
+        <Eye aria-hidden /> Preview
+      </CompanionSectionHeading>
       {entry?.description.trim() ? (
         <GameContent entry={owner ? resolveCompanionOwnerRule(raw, owner) : raw} />
       ) : (
@@ -458,7 +483,7 @@ export function CompanionRulesEditor({
               </span>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Filter rules</SelectItem>
+              <SelectItem value="all">All types</SelectItem>
               {sections.map(({ section }) => (
                 <SelectItem key={section} value={section}>
                   {groupTitle(section)}
@@ -475,6 +500,7 @@ export function CompanionRulesEditor({
               className="companion-rule-group"
             >
               <CompanionSectionHeading id={`${id}-${group.section}-heading`}>
+                {createElement(ruleTypes[group.section].icon, { 'aria-hidden': true })}
                 {groupTitle(group.section)}
               </CompanionSectionHeading>
               {!group.rows.length && (
@@ -541,7 +567,7 @@ export function CompanionRulesEditor({
           )}
           {sections.flatMap((group) =>
             group.rows.map((row) => {
-              const label = ruleLabel(group.section)
+              const { label, icon: RuleIcon } = ruleTypes[group.section]
               const field = `${id}-${row.key}`
               const original = row.original
               const { label: name, suffix: nameSuffix } = splitCompanionRuleName(row.entry.name)
@@ -567,31 +593,44 @@ export function CompanionRulesEditor({
                       : `Custom ${label.toLowerCase()}`}
                   </legend>
                   {active === row.key && (
-                    <div className="companion-section-toolbar">
-                      <CompanionSectionHeading>Details</CompanionSectionHeading>
-                      {original && isEditedPresetRule(row) && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+                      <div className="flex min-w-0 flex-1 basis-32 items-center gap-3">
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                          <RuleIcon aria-hidden className="size-5" weight="duotone" />
+                        </span>
+                        <div className="min-w-0">
+                          <h4 className="font-semibold">{label}</h4>
+                          <p className="break-words text-xs text-muted-foreground">
+                            {originLabel(row)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {original && isEditedPresetRule(row) && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              changeRule(group, row, original)
+                              selectRow(row.key, 'name')
+                            }}
+                          >
+                            <ArrowCounterClockwise aria-hidden />
+                            {presetId ? 'Restore preset' : 'Restore source'}
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           size="sm"
                           variant="ghost"
-                          onClick={() => {
-                            changeRule(group, row, original)
-                            selectRow(row.key, 'name')
-                          }}
+                          className="text-destructive"
+                          aria-label={`Remove ${name.trim() || label.toLowerCase()}`}
+                          onClick={() => removeRule(group, row)}
                         >
-                          {presetId ? 'Restore preset' : 'Restore source'}
+                          <Trash aria-hidden /> Remove
                         </Button>
-                      )}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="text-destructive"
-                        aria-label={`Remove ${name.trim() || label.toLowerCase()}`}
-                        onClick={() => removeRule(group, row)}
-                      >
-                        <Trash aria-hidden /> Remove
-                      </Button>
+                      </div>
                     </div>
                   )}
                   <div className={options.length ? 'companion-rule-entry-fields' : undefined}>
@@ -639,10 +678,11 @@ export function CompanionRulesEditor({
                       </div>
                     )}
                   </div>
-                  <div className="companion-stat-control companion-rule-description">
+                  <div className="companion-rule-description">
                     <Label htmlFor={`${field}-description`}>Description</Label>
                     <Textarea
                       id={`${field}-description`}
+                      className="rounded-none border-0 px-3 shadow-none focus-visible:ring-inset dark:bg-transparent"
                       ref={(input) => {
                         input?.setCustomValidity(
                           row.isNew && description === starterDescription(group.section)
@@ -661,13 +701,13 @@ export function CompanionRulesEditor({
                         changeRule(group, row, { ...row.entry, description: event.target.value })
                       }
                     />
+                    {active === row.key && (
+                      <RuleTagHelp
+                        originSystem={originSystem}
+                        onInsert={(syntax) => insertTag(group, row, `${field}-description`, syntax)}
+                      />
+                    )}
                   </div>
-                  {active === row.key && (
-                    <RuleTagHelp
-                      originSystem={originSystem}
-                      onInsert={(syntax) => insertTag(group, row, `${field}-description`, syntax)}
-                    />
-                  )}
                 </fieldset>
               )
             }),
