@@ -182,7 +182,8 @@ try {
   restore = false
   assert.deepEqual(await readFile(feedConfig), originalBytes)
   await restart.click()
-  const marker = join(data, 'com.tavernborn.app', 'electron-debian-transfer-v1')
+  const migratedProfile = join(data, 'com.tavernborn.app')
+  const marker = join(migratedProfile, 'electron-debian-transfer-v1')
   await expect
     .poll(
       async () => {
@@ -196,6 +197,7 @@ try {
       { timeout: 180_000 },
     )
     .toMatch(/^\d+:\d+$/)
+  assert.equal((await stat(migratedProfile)).mode & 0o777, 0o700)
   assert.equal((await closed)[0], 0)
   const installed = await run('/usr/bin/dpkg-query', ['-W', `-f=\${Version}`, 'tavern-born'])
   assert.equal(installed.stdout, version)

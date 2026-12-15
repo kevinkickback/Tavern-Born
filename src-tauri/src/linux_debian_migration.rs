@@ -61,7 +61,7 @@ pub(crate) fn before_open(app: &AppHandle) -> Result<(), Box<dyn std::error::Err
         return Ok(());
     }
 
-    fs::create_dir_all(destination)?;
+    crate::posix_destination::create_private_profile_directory(destination)?;
     let root = open_destination(destination, uid)?.ok_or("the Debian profile is missing")?;
     let _lease = reserve_transfer(&root, uid)?;
     if completed(&root)? {

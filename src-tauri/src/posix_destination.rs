@@ -4,9 +4,10 @@ use cap_std::{
     fs::{Dir, MetadataExt, OpenOptions, OpenOptionsExt},
 };
 use std::{
-    fs::File,
+    fs::{DirBuilder, File},
     io,
-    path::PathBuf,
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
@@ -14,6 +15,11 @@ use tauri::{AppHandle, Manager};
 
 pub(crate) struct ProfileLease {
     _file: File,
+}
+
+pub(crate) fn create_private_profile_directory(path: &Path) -> io::Result<()> {
+    // A desktop umask such as 0002 would otherwise grant group write access.
+    DirBuilder::new().recursive(true).mode(0o700).create(path)
 }
 
 pub(crate) fn reserve_profile(app: &AppHandle, terminal: bool) -> tauri::Result<Option<PathBuf>> {
@@ -24,7 +30,7 @@ pub(crate) fn reserve_profile(app: &AppHandle, terminal: bool) -> tauri::Result<
     #[cfg(target_os = "linux")]
     // Match the existing WebKitGTK conversion before choosing the lease location.
     let path = PathBuf::from(path.to_string_lossy().as_ref());
-    std::fs::create_dir_all(&path)?;
+    create_private_profile_directory(&path)?;
     let path = path.canonicalize()?;
     #[cfg(target_os = "linux")]
     if path.to_str().is_none() {

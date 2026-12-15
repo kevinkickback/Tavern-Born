@@ -354,6 +354,7 @@ jobs:
             XDG_DATA_HOME="$clean_profile/data" \
             XDG_CACHE_HOME="$clean_profile/cache" \
             bash -euo pipefail -c '
+              umask 0002
               gtk-launch tavern-born
               window="$(timeout 45s xdotool search --onlyvisible --sync --limit 1 --name "^Tavern Born$")"
               pid="$(xdotool getwindowpid "$window")"
@@ -361,6 +362,7 @@ jobs:
               test ! -e "$XDG_CONFIG_HOME/tavern-born"
               test ! -e "$XDG_CONFIG_HOME/Tavern-Born"
               test ! -e "$XDG_DATA_HOME/com.tavernborn.app/electron-debian-transfer-v1"
+              test "$(stat -c %a "$XDG_DATA_HOME/com.tavernborn.app")" = 700
               kill -TERM "$pid"
               timeout 15s tail --pid="$pid" -f /dev/null
             '
@@ -397,7 +399,10 @@ jobs:
           printf 'TAVERN_BORN_DEBIAN_FIXTURE=%s\n' "$fixture" >> "$GITHUB_ENV"
           legacy_binary="$(sha256sum /opt/Tavern-Born/tavern-born | cut -d' ' -f1)"
           legacy_renderer="$(sha256sum /opt/Tavern-Born/resources/app.asar | cut -d' ' -f1)"
-          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-debian-updater.mjs "$candidate" "$fixture"
+          (
+            umask 0002
+            xvfb-run -a dbus-run-session -- node scripts/ci/smoke-debian-updater.mjs "$candidate" "$fixture"
+          )
           test "$(dpkg-query -W -f='${Version}' tavern-born)" = "$(dpkg-deb -f "$candidate" Version)"
           grep -Fx 'Exec=/usr/bin/tavern-born' /usr/share/applications/tavern-born.desktop
           cmp build/debian/electron-relaunch /opt/Tavern-Born/tavern-born
