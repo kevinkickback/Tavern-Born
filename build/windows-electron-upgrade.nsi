@@ -1,7 +1,7 @@
 Unicode true
 RequestExecutionLevel user
 ManifestDPIAware true
-Name "Tavern Born Update"
+Name "Tavern Born Setup"
 OutFile "${OUTPUT_FILE}"
 AutoCloseWindow true
 ShowInstDetails nevershow
@@ -16,6 +16,7 @@ Var Workspace
 Var WorkspaceHandle
 Var ExpectedDacl
 Var ReceiverResult
+Var StandardSetup
 
 Page instfiles
 
@@ -81,8 +82,21 @@ Section
     Goto cleanup_failed
   ${EndIf}
 
+  StrCpy $StandardSetup ""
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "--updated" $1
+  ${If} ${Errors}
+    IfSilent standard_silent standard_interactive
+    standard_silent:
+      StrCpy $StandardSetup " --silent-standard-setup"
+      Goto start_receiver
+    standard_interactive:
+      StrCpy $StandardSetup " --standard-setup"
+  ${EndIf}
+  start_receiver:
   SetOutPath "$Workspace"
-  nsExec::ExecToStack /TIMEOUT=1500000 '"$Workspace\Tavern-Born.exe" --install-electron-setup-replacement ${PAYLOAD_DIGEST} ${PRODUCT_VERSION}'
+  nsExec::ExecToStack /TIMEOUT=1500000 '"$Workspace\Tavern-Born.exe" --install-electron-setup-replacement ${PAYLOAD_DIGEST} ${PRODUCT_VERSION}$StandardSetup'
   Pop $ReceiverResult
   Pop $0
   ${If} $ReceiverResult != "0"
@@ -96,7 +110,7 @@ Section
   cleanup_failed:
   Call CleanupWorkspace
   failed:
-  MessageBox MB_OK|MB_ICONSTOP "Tavern Born could not finish the update. Close Tavern Born and retry. If the update still fails, keep the installation and its backup files for recovery."
+  MessageBox MB_OK|MB_ICONSTOP "Tavern Born could not finish Setup. Close Tavern Born and try again. If you are updating, keep the existing installation and backup files for recovery."
   SetErrorLevel 1
   finished:
 SectionEnd

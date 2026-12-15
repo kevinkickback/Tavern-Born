@@ -41,7 +41,7 @@ if (
 }
 const assets = join(root, 'release-assets')
 const updateFiles = [
-  ['nsis', `Tavern-Born_${version}_x64-setup.exe`],
+  ['nsis', `Tavern-Born-${version}-windows-x64-updater.nsis.zip`],
   ['appimage', `Tavern-Born_${version}_amd64.AppImage`],
   ['deb', `tavern-born_${version}_amd64.deb`],
 ]

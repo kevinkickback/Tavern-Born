@@ -108,10 +108,11 @@ fn accepts_artifact(
     metadata: &serde_json::Value,
     target: &str,
 ) -> bool {
-    let suffix = match target {
-        "windows-x86_64-nsis" => ".exe",
-        "linux-x86_64-appimage" => ".AppImage",
-        "linux-x86_64-deb" => ".deb",
+    let path = url.path();
+    let expected_type = match target {
+        "windows-x86_64-nsis" => path.ends_with(".exe") || path.ends_with(".nsis.zip"),
+        "linux-x86_64-appimage" => path.ends_with(".AppImage"),
+        "linux-x86_64-deb" => path.ends_with(".deb"),
         _ => return false,
     };
     let Some(artifact) = metadata
@@ -121,7 +122,7 @@ fn accepts_artifact(
         return false;
     };
     is_release_asset(url)
-        && url.path().ends_with(suffix)
+        && expected_type
         && metadata.get("url").is_none()
         && metadata.get("signature").is_none()
         && artifact
@@ -434,6 +435,22 @@ mod tests {
             &json!({"url": asset}),
             "windows-x86_64-nsis"
         ));
+        for (name, expected) in [
+            ("Tavern-Born-1.1.1-windows-x64-updater.nsis.zip", true),
+            ("Tavern-Born-1.1.1-windows-x64.zip", false),
+        ] {
+            let url = format!("{RELEASES}/download/v1.1.1/{name}");
+            let metadata = json!({"platforms": { "windows-x86_64-nsis": {"url": url, "signature": signature}}});
+            assert_eq!(
+                accepts_artifact(
+                    &Url::parse(&url).unwrap(),
+                    signature,
+                    &metadata,
+                    "windows-x86_64-nsis",
+                ),
+                expected
+            );
+        }
         let unrelated =
             Url::parse("https://github.com/other/Tavern-Born/releases/download/v1.1.1/setup.exe")
                 .unwrap();

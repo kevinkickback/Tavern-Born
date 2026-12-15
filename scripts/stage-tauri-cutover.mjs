@@ -33,14 +33,17 @@ const existing = await lstat(output).catch((error) => {
   return undefined
 })
 if (existing) throw new Error('Choose a new output directory for the cutover bundle.')
-const windowsUpgrade = `Tavern-Born-Electron-Upgrade-${version}.exe`
+const windowsSetup = `Tavern-Born-Setup-${version}.exe`
 const debian = `tavern-born_${version}_amd64.deb`
 const nativeDmg = `Tavern-Born_${version}_aarch64.dmg`
 const groups = new Map([
-  [`windows-electron-upgrade-${source}`, [windowsUpgrade, 'latest.yml']],
+  [`windows-electron-upgrade-${source}`, [windowsSetup, 'latest.yml']],
   [
     `tauri-candidates-windows-x64-${source}`,
-    [`Tavern-Born_${version}_x64-setup.exe`, `Tavern-Born-${version}-windows-x64.zip`],
+    [
+      `Tavern-Born-${version}-windows-x64-updater.nsis.zip`,
+      `Tavern-Born-${version}-windows-x64.zip`,
+    ],
   ],
   [`tauri-candidates-macos-arm64-${source}`, [nativeDmg, `Tavern-Born-${version}-arm64.dmg`]],
   [
@@ -122,7 +125,7 @@ try {
   const date = /^releaseDate: '(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)'$/m.exec(
     windowsMetadata,
   )?.[1]
-  if (!date || windowsMetadata !== legacyFeed(inventory.get(windowsUpgrade), date)) {
+  if (!date || windowsMetadata !== legacyFeed(inventory.get(windowsSetup), date)) {
     throw new Error('The Windows update feed does not match its tested migration package.')
   }
 

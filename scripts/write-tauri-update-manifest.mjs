@@ -6,7 +6,7 @@ const releases = 'https://github.com/kevinkickback/Tavern-Born/releases/download
 // Keep this in step with the native counterpart's bounded download.
 const maxUpdateBytes = 256 * 1024 * 1024
 const packageTypes = {
-  nsis: { target: 'windows-x86_64-nsis', suffix: '-setup.exe' },
+  nsis: { target: 'windows-x86_64-nsis', suffix: '.nsis.zip' },
   appimage: { target: 'linux-x86_64-appimage', suffix: '.AppImage' },
   deb: { target: 'linux-x86_64-deb', suffix: '.deb' },
 }
@@ -32,7 +32,9 @@ function canonicalBytes(text, length) {
 
 async function readArtifact(path, suffix) {
   const name = basename(path)
-  if (!name.endsWith(suffix)) throw new Error(`Update artifact ${name} must end with ${suffix}.`)
+  const validName = name.endsWith(suffix) || (suffix === '.nsis.zip' && name.endsWith('-setup.exe'))
+  if (!validName)
+    throw new Error(`Update artifact ${name} does not have a supported package suffix.`)
   const file = await lstat(path)
   if (!file.isFile() || !file.size) throw new Error(`Update artifact ${name} is missing or empty.`)
   if (file.size > maxUpdateBytes)

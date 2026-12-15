@@ -301,8 +301,15 @@ fn prepare_from_installer(
     version: &str,
     updater_public_key: Option<&str>,
 ) -> Result<(), &'static str> {
-    let [mode, digest, advertised_version] = args else {
-        return Err("Setup requires its original replacement package.");
+    let (mode, digest, advertised_version, standard_setup) = match args {
+        [mode, digest, version] => (mode, digest, version, None),
+        [mode, digest, version, option] if option == "--standard-setup" => {
+            (mode, digest, version, Some(false))
+        }
+        [mode, digest, version, option] if option == "--silent-standard-setup" => {
+            (mode, digest, version, Some(true))
+        }
+        _ => return Err("Setup requires its original replacement package."),
     };
     if advertised_version != version {
         return Err("Setup received a different replacement version.");
@@ -331,6 +338,12 @@ fn prepare_from_installer(
     })
     .map_err(|_| "Setup could not recover the original Tavern Born executable.")?;
     let Some(source) = registered_source() else {
+        if let Some(silent) =
+            standard_setup.filter(|_| crate::electron_setup::require_standard_setup().is_ok())
+        {
+            return run_standard_setup(digest, silent)
+                .map_err(|_| "Tavern Born could not finish the standard Windows installation.");
+        }
         return prepare_shared_without_reader(version, digest, updater_public_key).map_err(
             |error| {
                 eprintln!("Setup could not continue the shared Windows installation: {error}");
@@ -347,6 +360,33 @@ fn prepare_from_installer(
         Some(version),
         updater_public_key,
     )
+}
+
+fn run_standard_setup(digest: &str, silent: bool) -> io::Result<()> {
+    let current = std::env::current_exe()?;
+    let workspace = current.parent().ok_or_else(invalid)?;
+    validate_payload_path(workspace)?;
+    let directory = open_local_dir(workspace)?;
+    let pinned = attest_bridge(&directory, digest, &current)?;
+    if !pinned.includes_installer {
+        return Err(invalid());
+    }
+    let installer = workspace.join(INSTALLER);
+    installer_manifest::require_per_user_installer(&installer)?;
+    crate::electron_setup::require_standard_setup()?;
+    let mut setup = Command::new(installer);
+    prepare_child_command(&mut setup);
+    setup.current_dir(workspace).arg("/CurrentUser");
+    if silent {
+        setup.arg("/S");
+    }
+    let status = setup.status()?;
+    // NSIS uses exit code 1 when the interactive user cancels.
+    if status.success() || (!silent && status.code() == Some(1)) {
+        Ok(())
+    } else {
+        Err(invalid())
+    }
 }
 
 fn prepare_shared_without_reader(

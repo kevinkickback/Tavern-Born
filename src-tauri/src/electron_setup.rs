@@ -207,6 +207,36 @@ pub(crate) fn registered_source() -> Option<RegisteredSetup> {
     }
 }
 
+/// The stock current-user installer is safe only outside Electron cutover or recovery.
+pub(crate) fn require_standard_setup() -> io::Result<()> {
+    let Probe::NoRegistration { library } = probe() else {
+        return Err(invalid());
+    };
+    if RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_INSTALL_KEY)?.is_some()
+        || RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_UNINSTALL_KEY)?.is_some()
+    {
+        return Err(invalid());
+    }
+    match (
+        RegistryKey::read(HKEY_CURRENT_USER, TAURI_INSTALL_KEY)?,
+        RegistryKey::read(HKEY_CURRENT_USER, TAURI_UNINSTALL_KEY)?,
+    ) {
+        (None, None) if library == ElectronProfile::Absent => Ok(()),
+        (Some(install), Some(uninstall)) => {
+            let directory = install.string("")?;
+            let directory = Path::new(&directory);
+            let version = uninstall.string("DisplayVersion")?;
+            verify_receiver_install(
+                &uninstall,
+                directory,
+                &version,
+                &directory.join(TAURI_EXECUTABLE),
+            )
+        }
+        _ => Err(invalid()),
+    }
+}
+
 pub(crate) fn shared_source_without_library() -> Option<PathBuf> {
     match probe() {
         Probe::Candidate {

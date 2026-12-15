@@ -295,7 +295,7 @@ jobs:
         with:
           name: signed-windows-electron-upgrade-${{ env.SOURCE_SHA }}-${{ github.run_attempt }}
           path: |
-            .tmp/windows-electron-upgrade-*/Tavern-Born-Electron-Upgrade-*.exe
+            .tmp/windows-electron-upgrade-*/Tavern-Born-Setup-*.exe
             .tmp/windows-electron-upgrade-*/latest.yml
           include-hidden-files: true
           if-no-files-found: error
