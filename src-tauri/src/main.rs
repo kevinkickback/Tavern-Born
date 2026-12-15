@@ -192,7 +192,7 @@ fn main() {
         if macos_bundle_cutover::opened_staged_app() {
             return;
         }
-        if macos_bundle_cutover::opened_from_read_only_volume() {
+        if macos_bundle_cutover::opened_from_uninstalled_volume() {
             if let Err(error) = macos_bundle_cutover::show_install_instructions(context) {
                 eprintln!("Tavern Born could not show its macOS install instructions: {error}");
             }

@@ -7,9 +7,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 use std::{
-    ffi::{CStr, CString},
+    ffi::{CStr, OsString},
+    fs::File,
     io::{self, Read, Write},
-    os::{fd::AsRawFd, unix::ffi::OsStrExt},
+    os::{
+        fd::AsRawFd,
+        unix::{ffi::OsStringExt, fs::MetadataExt as StdMetadataExt},
+    },
     path::Path,
 };
 use tauri_plugin_dialog::DialogExt;
@@ -44,20 +48,91 @@ pub(crate) fn opened_staged_app() -> bool {
     })
 }
 
-pub(crate) fn opened_from_read_only_volume() -> bool {
-    let Ok(path) = std::env::current_exe() else {
-        return false;
+pub(crate) fn opened_from_uninstalled_volume() -> bool {
+    let Ok(executable) = std::env::current_exe() else {
+        return true;
     };
-    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
-        return false;
+    let Ok(image) = File::open(&executable) else {
+        return true;
     };
-    // A Gatekeeper-translocated app runs from a read-only mount. Do not
-    // initialize a profile from either that launch or the mounted disk image.
     let mut volume = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    if unsafe { libc::statfs(path.as_ptr(), volume.as_mut_ptr()) } != 0 {
+    // The descriptor stays open while the kernel fills the filesystem record.
+    if unsafe { libc::fstatfs(image.as_raw_fd(), volume.as_mut_ptr()) } != 0 {
+        return true;
+    }
+    let volume = unsafe { volume.assume_init() };
+    if volume.f_flags & libc::MNT_RDONLY as u32 == 0 {
         return false;
     }
-    unsafe { volume.assume_init() }.f_flags & libc::MNT_RDONLY as u32 != 0
+
+    // Gatekeeper can also launch the installed app from a read-only mount.
+    // Use that process in place only if the mount still backs the exact
+    // Applications copy. Other read-only mounts show installation instructions.
+    !mount_matches_installed_app(&volume, &executable, &image).unwrap_or(false)
+}
+
+fn mount_matches_installed_app(
+    volume: &libc::statfs,
+    executable: &Path,
+    image: &File,
+) -> io::Result<bool> {
+    let filesystem = filesystem_name(&volume.f_fstypename);
+    let source = filesystem_name(&volume.f_mntfromname);
+    let mount = filesystem_name(&volume.f_mntonname);
+    let installed = Path::new(&source);
+    let home = std::env::home_dir()
+        .filter(|home| home.is_absolute())
+        .and_then(|home| home.canonicalize().ok());
+    if filesystem != "nullfs"
+        || !is_installed_app_path(installed, home.as_deref())
+        || installed.canonicalize()? != installed
+    {
+        return Ok(false);
+    }
+
+    let mounted_bundle = Path::new(&mount).join("d").join(APP);
+    if mounted_bundle.join("Contents/MacOS/Tavern-Born") != executable {
+        return Ok(false);
+    }
+    let applications =
+        Dir::open_ambient_dir(installed.parent().ok_or_else(invalid)?, ambient_authority())?;
+    let bundle = applications.open_dir_nofollow(APP)?;
+    let bundled_image = bundle
+        .open_dir_nofollow("Contents")?
+        .open_dir_nofollow("MacOS")?
+        .open_with(
+            "Tavern-Born",
+            OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .follow(FollowSymlinks::No),
+        )?;
+    let mounted_image = image.metadata()?;
+    let mounted_bundle = std::fs::symlink_metadata(mounted_bundle)?;
+    let bundled_image = bundled_image.metadata()?;
+    // The mount has its own device identifier. It retains the backing inodes.
+    Ok(mounted_bundle.is_dir()
+        && mounted_bundle.ino() == bundle.dir_metadata()?.ino()
+        && mounted_image.is_file()
+        && bundled_image.is_file()
+        && mounted_image.ino() == bundled_image.ino()
+        && mounted_image.len() == bundled_image.len())
+}
+
+fn is_installed_app_path(path: &Path, home: Option<&Path>) -> bool {
+    path == Path::new("/Applications").join(APP)
+        || home
+            .is_some_and(|home| home.is_absolute() && path == home.join("Applications").join(APP))
+}
+
+fn filesystem_name(value: &[libc::c_char]) -> OsString {
+    OsString::from_vec(
+        value
+            .iter()
+            .take_while(|byte| **byte != 0)
+            .map(|byte| *byte as u8)
+            .collect(),
+    )
 }
 
 pub(crate) fn show_install_instructions(context: tauri::Context<tauri::Wry>) -> tauri::Result<()> {
@@ -445,4 +520,29 @@ fn invalid() -> io::Error {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_installed_app_path;
+    use std::path::Path;
+
+    #[test]
+    fn read_only_mount_must_originate_at_an_installed_app() {
+        let home = Some(Path::new("/Users/player"));
+        for path in [
+            "/Applications/Tavern-Born.app",
+            "/Users/player/Applications/Tavern-Born.app",
+        ] {
+            assert!(is_installed_app_path(Path::new(path), home), "{path}");
+        }
+        for path in [
+            "/Applications/.tavern-born-upgrade-ac576f16-b6d5-4a1e-97d6-794401164f33/Tavern-Born.app",
+            "/Users/player/Applications/.tavern-born-upgrade-ac576f16-b6d5-4a1e-97d6-794401164f33/Tavern-Born.app",
+            "/Volumes/Tavern Born Installer/Tavern-Born.app",
+            "/Users/another-player/Applications/Tavern-Born.app",
+        ] {
+            assert!(!is_installed_app_path(Path::new(path), home), "{path}");
+        }
+    }
 }
