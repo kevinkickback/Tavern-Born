@@ -1,5 +1,19 @@
 ## Unreleased
 
+<details>
+<summary><strong>v1.2.0</strong></summary>
+
+## Upgrading to Tavern Born 1.2.0
+
+* If you currently run the Linux Electron AppImage, download `Tavern-Born-Electron-Upgrade-1.2.0.AppImage` from this release and keep your old AppImage in place until your saves reopen. This one-time installer transfers your saves and starts the new app.
+* Tavern Born now uses Tauri 2 on Windows, Apple Silicon Macs, and Linux. The upgrade transfers your characters and settings automatically and retains a backup.
+* Windows Setup and Debian users can use the in-app update. Windows Portable users can extract the new ZIP and start Tavern Born under the same Windows account. Mac users can quit Tavern Born and open the installer in the new DMG.
+* Later updates are available in the app for per-user Windows Setup, Linux AppImage, and Debian. Windows Setup for all users, Windows ZIP, and macOS use the official release download.
+
+[See the upgrade instructions for your installation](https://github.com/kevinkickback/Tavern-Born/blob/main/docs/upgrading.md).
+
+## Changes
+
 * Reworked the companion Actions & Traits editor. Actions, traits, bonus actions, and reactions now share a grouped, filterable list and a single editor with a live preview. The template menu warns before replacing a rule’s name and description, and Tag help opens by default when there’s room.
 * Improved compact desktop layouts. Equipment gives the inventory more room with compact currency controls and a category dropdown. Portrait keeps the full character card in view, and image libraries keep thumbnails in separate rows. Characteristics places icons next to field labels, and page headers keep the character summary centered at a consistent height.
 * Set the Tauri window’s minimum size to 1080 × 768 logical pixels. At that size, Home fits two cards per row, the full-width companion roster fits three, and compact headers show **Level** and **Save**.
@@ -7,6 +21,8 @@
 * Removed the accent border from the startup overlay.
 * Fixed macOS window controls covering the Characters sidebar button in Electron.
 * Simplified About by removing the Platform field and listing Tauri 2 under **Built With** in the Tauri app.
+
+</details>
 
 <details>
 <summary><strong>v1.1.0</strong></summary>
