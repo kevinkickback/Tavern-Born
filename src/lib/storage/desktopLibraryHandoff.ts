@@ -208,7 +208,7 @@ export async function stageDesktopLibraryHandoffWithDiagnostics(
     if (bytes.byteLength > packagedPayloadLimit(decoded)) {
       throw new Error('The staged library exceeds the bridge size limit.')
     }
-    const transfer = await admitTransfer(decoded, bytes, reportStep)
+    const transfer = await admitTransfer(decoded, encodePayload(decoded), reportStep)
     reportStep?.('stage-write')
     return saveTransfer(transfer, true)
   }

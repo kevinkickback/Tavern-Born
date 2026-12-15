@@ -5,19 +5,21 @@ pub(crate) const RETAIN_SOURCE_FLAG: &str = "--retain-electron-source-fd";
 pub(crate) fn retain_source_control() -> Result<OwnedFd, &'static str> {
     // The installer gives the receiver the write end held by the Electron
     // profile lock owner. The receiver owns it through terminal exit.
-    const FD: libc::c_int = 3;
+    let fd = 3;
+    #[cfg(target_os = "linux")]
+    let fd = crate::linux_appimage_migration::source_descriptor().unwrap_or(fd);
     let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
-    if unsafe { libc::fstat(FD, metadata.as_mut_ptr()) } != 0 {
+    if unsafe { libc::fstat(fd, metadata.as_mut_ptr()) } != 0 {
         return Err("The installer did not provide the Electron source control descriptor.");
     }
     let file_type = unsafe { metadata.assume_init() }.st_mode & libc::S_IFMT;
     if !matches!(file_type, libc::S_IFSOCK | libc::S_IFIFO) {
         return Err("The Electron source control descriptor is not a pipe or socket.");
     }
-    if unsafe { libc::fcntl(FD, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+    if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
         return Err("The receiver could not retain the Electron source control descriptor.");
     }
-    let control = unsafe { OwnedFd::from_raw_fd(FD) };
+    let control = unsafe { OwnedFd::from_raw_fd(fd) };
     require_held_source(&control)?;
     Ok(control)
 }

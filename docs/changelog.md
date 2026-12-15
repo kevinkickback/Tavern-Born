@@ -5,7 +5,7 @@
 
 ## Upgrading to Tavern Born 1.2.0
 
-* If you currently run the Linux Electron AppImage, download `Tavern-Born-Electron-Upgrade-1.2.0.AppImage` from this release and keep your old AppImage in place until your saves reopen. This one-time installer transfers your saves and starts the new app.
+* If you currently run the Linux Electron AppImage, download `Tavern-Born_1.2.0_amd64.AppImage` from this release and keep your old AppImage in place until your saves reopen. The new AppImage transfers your saves automatically on first launch.
 * Tavern Born now uses Tauri 2 on Windows, Apple Silicon Macs, and Linux. The upgrade transfers your characters and settings automatically and retains a backup.
 * Windows Setup and Debian users can use the in-app update. Windows Portable users can extract the new ZIP and start Tavern Born under the same Windows account. Mac users can quit Tavern Born and open the installer in the new DMG.
 * Later updates are available in the app for per-user Windows Setup, Linux AppImage, and Debian. Windows ZIP and macOS use the official release download.

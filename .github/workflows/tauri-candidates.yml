@@ -55,6 +55,7 @@ on:
       - scripts/ci/smoke-electron-source-bridge.mjs
       - scripts/ci/smoke-debian-updater.mjs
       - scripts/ci/seed-released-electron-save.mjs
+      - scripts/package-appimage-reader.mjs
       - scripts/ci/smoke-appimage-upgrade.mjs
       - scripts/ci/smoke-tauri-appimage-update.mjs
       - scripts/ci/rehearse-signed-linux-*.sh
@@ -454,6 +455,19 @@ jobs:
           (cd "$old_root" && "$old_image" --appimage-extract >/dev/null)
           xvfb-run -a dbus-run-session -- node scripts/ci/smoke-appimage-upgrade.mjs \
             "$old_image" "$old_root/squashfs-root/AppRun" "${upgrades[0]}" "${images[0]}"
+          sudo apt-get install -y webkit2gtk-driver
+          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-appimage-upgrade.mjs --standard \
+            "$old_image" "$old_root/squashfs-root/AppRun" "${images[0]}"
+          first_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-first-appimage.XXXXXX")"
+          first_image="$first_root/Tavern-Born-1.0.0.AppImage"
+          curl --proto '=https' --fail --location --retry 3 --max-time 120 \
+            'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.0.0/Tavern-Born-1.0.0.AppImage' \
+            --output "$first_image"
+          printf '%s  %s\n' 30152e69f26b730e95a7905e54fe36301d0d4e55d9a5e8c5b02716027fb6cc0f "$first_image" | sha256sum --check
+          chmod +x "$first_image"
+          (cd "$first_root" && "$first_image" --appimage-extract >/dev/null)
+          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-appimage-upgrade.mjs --standard \
+            "$first_image" "$first_root/squashfs-root/AppRun" "${images[0]}"
       - name: Retain packages for CI review
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

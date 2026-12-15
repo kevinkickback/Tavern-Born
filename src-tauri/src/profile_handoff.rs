@@ -359,7 +359,10 @@ impl ProfileHandoff {
                 .as_ref()
                 .ok_or("The Electron source control descriptor is missing.")?;
             crate::posix_source::require_held_source(control)?;
-            if self.mode == HandoffMode::Promote && crate::posix_activation::requires_seal() {
+            let sealed = crate::posix_activation::requires_seal();
+            #[cfg(target_os = "linux")]
+            let sealed = sealed || crate::linux_appimage_migration::source_descriptor().is_some();
+            if self.mode == HandoffMode::Promote && sealed {
                 let activation = crate::posix_activation::Activation {
                     id: request.payload.id,
                     digest: request
@@ -716,7 +719,7 @@ pub fn finish_profile_handoff(
             {
                 transfer_id.to_owned()
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             ("transferred" | "pending" | "existing" | "uncertain", None, None)
                 if Sha256::digest(br#"{"installed":true,"classify":true}"#).as_slice()
                     == request_digest.as_slice() =>

@@ -70,11 +70,12 @@ async function inspectTransferDestination() {
 
 async function reconcileActivation() {
   if (isWindows) return 'none'
-  const { seal, required } = await invoke<{
+  const { seal, required, paused } = await invoke<{
     seal: { id: string; digest: string; revision: string } | null
     required: boolean
+    paused: boolean
   }>('read_posix_activation')
-  if (!seal) return required ? 'required' : 'none'
+  if (!seal) return paused ? 'paused' : required ? 'required' : 'none'
   const { reconcileDesktopLibraryActivation } = await import('./lib/storage/desktopLibraryHandoff')
   const { id, digest, revision } = seal
   await reconcileDesktopLibraryActivation({ id, digest, revision }, () =>
@@ -238,6 +239,13 @@ async function startTauri() {
       }
     } else {
       const activation = await reconcileActivation()
+      if (activation === 'paused') {
+        pauseStartup(
+          'Tavern Born could not transfer your saves',
+          'Close the old Tavern Born if it is running, then close and reopen this AppImage. Keep the old AppImage and your profiles so you can retry.',
+        )
+        return
+      }
       const ready =
         activation === 'reconciled'
           ? await restoreTransferPreferences()

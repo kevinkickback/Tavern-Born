@@ -17,6 +17,7 @@ const UNAVAILABLE: &str = "The library activation could not be verified.";
 pub(crate) struct ActivationStatus {
     seal: Option<Activation>,
     required: bool,
+    paused: bool,
 }
 
 #[tauri::command]
@@ -27,12 +28,35 @@ pub fn read_posix_activation(window: WebviewWindow) -> Result<ActivationStatus, 
     #[cfg(unix)]
     return Ok(ActivationStatus {
         seal: platform::read(window.app_handle()).map_err(|_| UNAVAILABLE)?,
-        required: requires_seal(),
+        paused: {
+            #[cfg(target_os = "linux")]
+            {
+                window
+                    .app_handle()
+                    .try_state::<crate::linux_appimage_migration::Paused>()
+                    .is_some()
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                false
+            }
+        },
+        required: requires_seal() || {
+            #[cfg(target_os = "linux")]
+            {
+                crate::linux_appimage_migration::is_appimage()
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                false
+            }
+        },
     });
     #[cfg(not(unix))]
     Ok(ActivationStatus {
         seal: None,
         required: false,
+        paused: false,
     })
 }
 

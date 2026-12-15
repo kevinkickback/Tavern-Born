@@ -7,10 +7,10 @@ If you already use Tavern Born, follow the row for your current installation. Ge
 | Windows Setup | Install the update from **Settings → Check Now**. For a manual upgrade, run `Tavern-Born-Setup-1.2.0.exe`. If Tavern Born is installed for all users, Windows may ask for an administrator to approve replacement. |
 | Windows Portable EXE | Close Tavern Born. Extract `Tavern-Born-1.2.0-windows-x64.zip` into a new folder, then launch the new EXE from the extracted folder under the same Windows account. Keep the old EXE until your characters reopen. |
 | macOS on Apple Silicon | Download `Tavern-Born-1.2.0-arm64.dmg`. Quit Tavern Born and open the installer inside the disk image. Follow the installer prompts. |
-| Linux AppImage | Close Tavern Born, keep the old AppImage in place, and download `Tavern-Born-Electron-Upgrade-1.2.0.AppImage`. Make it executable and open it to transfer your saves. For later launches, use `~/.local/share/tavern-born/Tavern-Born.AppImage` or look under your configured `XDG_DATA_HOME`. |
+| Linux AppImage | Close Tavern Born, keep the old AppImage in place, and download `Tavern-Born_1.2.0_amd64.AppImage`. Make the new AppImage executable and open it under the same Linux account. It transfers your saves on first launch. Keep using the new AppImage for later launches. |
 | Debian or Ubuntu DEB | Use the desktop app’s update prompt or install `tavern-born_1.2.0_amd64.deb` with your package manager. Launch Tavern Born from your application menu afterward. |
 
-For a fresh installation, choose the standard Windows Setup, Windows ZIP, Apple Silicon DMG, Linux AppImage, or Debian DEB. Use the AppImage with **Electron-Upgrade** in its name when moving from the old AppImage.
+For a fresh installation, choose the standard Windows Setup, Windows ZIP, Apple Silicon DMG, Linux AppImage, or Debian DEB.
 
 For a later update of a Tauri installation shared by all Windows users, check the new release notes for explicit support for updating an existing shared Tauri installation before running Setup.
 

@@ -105,6 +105,8 @@ for (const [name, assets] of groups) {
 // The stock DMG is test evidence and the input to the single public installer.
 // Publishing it separately would let an Electron user replace the old bundle early.
 paths.delete(nativeDmg)
+// The AppImage bridge remains available only in the candidate rehearsal artifact.
+paths.delete(`Tavern-Born-Electron-Upgrade-${version}.AppImage`)
 
 await mkdir(dirname(output), { recursive: true })
 const temporary = await mkdtemp(join(dirname(output), '.tauri-cutover-'))

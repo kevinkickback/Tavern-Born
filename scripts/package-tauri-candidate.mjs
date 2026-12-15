@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { chmod, copyFile, mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildAppImageReader } from './package-appimage-reader.mjs'
 import { buildDebianReader } from './package-debian-reader.mjs'
 import { updaterConfig } from './tauri-update-public-key.mjs'
 
@@ -30,6 +31,7 @@ const runTauri = (...args) => run(process.execPath, [tauri, ...args])
 const [flavor, version, ...extraArgs] = process.argv.slice(2)
 const windowsFlavor = ['--zip', '--current-user-setup'].includes(flavor)
 const debOnly = flavor === '--deb-only' && process.platform === 'linux'
+const appImageOnly = flavor === '--appimage-only' && process.platform === 'linux'
 const targets = {
   'win32-x64': 'x86_64-pc-windows-msvc',
   'darwin-arm64': 'aarch64-apple-darwin',
@@ -38,8 +40,12 @@ const targets = {
 const triple = targets[`${process.platform}-${process.arch}`]
 if (
   extraArgs.length ||
-  (version !== undefined && (!debOnly || !/^(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}$/.test(version))) ||
-  (flavor !== undefined && !debOnly && (!windowsFlavor || process.platform !== 'win32')) ||
+  (version !== undefined &&
+    (!(debOnly || appImageOnly) || !/^(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}$/.test(version))) ||
+  (flavor !== undefined &&
+    !debOnly &&
+    !appImageOnly &&
+    (!windowsFlavor || process.platform !== 'win32')) ||
   !triple
 ) {
   throw new Error('Use a native Windows x64, macOS arm64 or Linux x64 host for this package.')
@@ -58,16 +64,34 @@ if (process.platform === 'darwin') {
   await runTauri('icon', 'build/icon-mac.png', '--output', icons)
   await runTauri('--unsigned-macos-candidate', ...build, '--config', macConfig, '--', '--locked')
 } else if (process.platform === 'linux') {
+  const appImageConfig = debOnly
+    ? []
+    : [
+        '--config',
+        JSON.stringify({
+          bundle: {
+            linux: {
+              appimage: {
+                files: {
+                  '/usr/lib/tavern-born/appimage-migration': await buildAppImageReader(scratch),
+                },
+              },
+            },
+          },
+        }),
+      ]
   await runTauri(
     ...build,
     '--config',
     linuxConfig,
     ...updates,
     ...versionOverride,
+    ...appImageConfig,
     ...(debOnly ? ['--no-bundle'] : []),
     '--',
     '--locked',
   )
+  if (appImageOnly) process.exit(0)
   const reader = await buildDebianReader()
   const shim = join(dirname(reader), 'electron-relaunch')
   await copyFile(join(root, 'build/debian/electron-relaunch'), shim)

@@ -2,7 +2,19 @@ import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { access, constants, mkdir, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
+import {
+  access,
+  chmod,
+  constants,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+} from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -10,17 +22,27 @@ import { promisify } from 'node:util'
 import { gunzipSync } from 'node:zlib'
 import { chromium, expect } from '@playwright/test'
 import { build } from 'esbuild'
-import { fixtureProxyEnv, rehearseSignedUpdate } from './smoke-tauri-appimage-update.mjs'
+import {
+  fixtureProxyEnv,
+  rehearseSignedUpdate,
+  startDriver,
+  textVisible,
+} from './smoke-tauri-appimage-update.mjs'
 
-const [legacyPath, legacyLauncher, upgradePath, imagePath, successor, feed, ...extra] =
-  process.argv.slice(2)
+const args = process.argv.slice(2)
+const standard = args[0] === '--standard'
+if (standard) {
+  args.shift()
+  args.splice(2, 0, undefined)
+}
+const [legacyPath, legacyLauncher, upgradePath, imagePath, successor, feed, ...extra] = args
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert(process.platform === 'linux' && GITHUB_ACTIONS === 'true')
 assert(RUNNER_ENVIRONMENT === 'github-hosted' && RUNNER_TEMP && !extra.length)
-assert(legacyPath && legacyLauncher && upgradePath && imagePath)
+assert(legacyPath && legacyLauncher && imagePath && (standard || upgradePath))
 assert(Boolean(successor) === Boolean(feed))
 const legacy = await realpath(legacyPath)
-const upgrade = await realpath(upgradePath)
+const upgrade = standard ? undefined : await realpath(upgradePath)
 const image = await realpath(imagePath)
 const scratch = await realpath(RUNNER_TEMP)
 const home = await mkdtemp(join(scratch, 'tavern-born-appimage-upgrade-'))
@@ -35,7 +57,8 @@ const env = {
   XDG_CACHE_HOME: join(home, 'cache'),
   TMPDIR: home,
 }
-const installed = join(env.XDG_DATA_HOME, 'tavern-born', 'Tavern-Born.AppImage')
+const installed =
+  standard && !successor ? image : join(env.XDG_DATA_HOME, 'tavern-born', 'Tavern-Born.AppImage')
 const exec = promisify(execFile)
 const name = 'Released AppImage Upgrade Hero'
 const legacyOnlyName = 'Legacy-only AppImage Hero'
@@ -178,11 +201,30 @@ async function createReleasedSave(fixtureName = name, existingProfile) {
         )
         .toEqual([name, legacyOnlyName].sort())
     }
+    const sourceRevision = await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const open = indexedDB.open('keyval-store')
+        open.onsuccess = () => resolve(open.result)
+        open.onerror = () => reject(open.error)
+      })
+      try {
+        return await new Promise((resolve, reject) => {
+          const request = db
+            .transaction('keyval')
+            .objectStore('keyval')
+            .get('character-storage-revision')
+          request.onsuccess = () => resolve(request.result)
+          request.onerror = () => reject(request.error)
+        })
+      } finally {
+        db.close()
+      }
+    })
     const sourceLocale = await page.evaluate(() => new Intl.Collator().resolvedOptions().locale)
     const devtools = await browser.newBrowserCDPSession()
     void devtools.send('Browser.close').catch(() => undefined)
     assert.deepEqual(await old.closed, [0, null])
-    return { sourceProfile, sourceLocale }
+    return { sourceProfile, sourceLocale, sourceRevision }
   } finally {
     old.stop()
     await old.closed.catch(() => undefined)
@@ -307,6 +349,170 @@ async function stopInstalledWindow(group) {
   await waitFor(async () => !(await hasWorkers()), 'The installed AppImage session did not exit.')
 }
 
+async function fingerprintSource(directory) {
+  const paths = (await readdir(directory, { recursive: true, withFileTypes: true })).filter(
+    (entry) => entry.isFile() && entry.name !== 'LOCK',
+  )
+  return Object.fromEntries(
+    await Promise.all(
+      paths.map(async (entry) => {
+        const path = join(entry.parentPath, entry.name)
+        return [path, hash(await readFile(path))]
+      }),
+    ),
+  )
+}
+
+async function verifyLockedSourcePauses(image, sourceProfile, data) {
+  const lock = spawn(
+    'python3',
+    [
+      '-c',
+      [
+        'import fcntl, sys',
+        'with open(sys.argv[1], "r+b") as lock:',
+        '  fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)',
+        '  print("locked", flush=True)',
+        '  sys.stdin.buffer.read()',
+      ].join('\n'),
+      join(sourceProfile, 'IndexedDB', 'file__0.indexeddb.leveldb', 'LOCK'),
+    ],
+    { stdio: ['pipe', 'pipe', 'inherit'] },
+  )
+  const closed = once(lock, 'close')
+  const timer = setTimeout(() => lock.kill(), 15_000)
+  let driver
+  try {
+    const [ready] = await Promise.race([
+      once(lock.stdout, 'data'),
+      closed.then(() => {
+        throw new Error('Could not acquire the synthetic Electron database lock.')
+      }),
+    ])
+    clearTimeout(timer)
+    assert.equal(ready.toString('ascii').trim(), 'locked')
+    driver = await startDriver(image, env)
+    await waitFor(
+      () =>
+        driver.script(() => document.body.textContent.includes('could not transfer your saves')),
+      'The AppImage did not pause while the Electron profile was locked.',
+    )
+    await assert.rejects(readFile(join(data, 'electron-library-activation.json')), {
+      code: 'ENOENT',
+    })
+  } finally {
+    await driver?.stop()
+    clearTimeout(timer)
+    lock.stdin.end()
+    assert.deepEqual(await closed, [0, null])
+  }
+}
+
+async function rehearseStandardAppImage(sourceProfile, sourceRevision) {
+  const before = await Promise.all(
+    ['IndexedDB', 'Local Storage'].map((name) => fingerprintSource(join(sourceProfile, name))),
+  )
+  if (successor && feed) {
+    await mkdir(dirname(installed), { recursive: true, mode: 0o700 })
+    await copyFile(image, installed, constants.COPYFILE_EXCL)
+    await chmod(installed, 0o700)
+  }
+  const data = join(env.XDG_DATA_HOME, 'com.tavernborn.app')
+  await verifyLockedSourcePauses(installed, sourceProfile, data)
+  const app = start(installed, [], env, 180_000)
+  try {
+    const group = await findInstalledWindow()
+    const seal = await waitFor(async () => {
+      const bytes = await readFile(join(data, 'electron-library-activation.json'), 'utf8').catch(
+        (error) => {
+          if (error.code !== 'ENOENT') throw error
+          return null
+        },
+      )
+      return bytes && JSON.parse(bytes)
+    }, 'Ordinary AppImage launch did not activate the Electron saves.')
+    const backupPath = join(data, 'electron-appimage-backups', `${seal.id}.json`)
+    const backup = JSON.parse(await readFile(backupPath, 'utf8'))
+    assert.equal(backup.revision, sourceRevision)
+    assert.deepEqual(
+      backup.payload.characters.map((character) => character.name),
+      [name],
+    )
+    const settings = JSON.parse(
+      gunzipSync(Buffer.from(backup.payload.catalog, 'base64'), {
+        maxOutputLength: 48 * 1024 * 1024,
+      }),
+    )
+    assert.deepEqual(Object.keys(settings), ['game-data-storage'])
+    assert.equal(settings['game-data-storage'].state.dataSourceConfig.type, 'bundled')
+    app.stop()
+    await app.closed
+    await stopInstalledWindow(group)
+    const committed = Buffer.from('{"committed":true}')
+    const length = Buffer.alloc(4)
+    length.writeUInt32BE(committed.length)
+    const probe = spawn(installed, ['--probe-electron-profile'], {
+      env,
+      stdio: ['pipe', 'pipe', 'inherit'],
+    })
+    const chunks = []
+    probe.stdout.on('data', (chunk) => chunks.push(chunk))
+    const finished = once(probe, 'close')
+    const timer = setTimeout(() => probe.kill(), 120_000)
+    try {
+      probe.stdin.end(Buffer.concat([length, committed]))
+      assert.deepEqual(await finished, [0, null])
+    } finally {
+      clearTimeout(timer)
+    }
+    assert.equal(
+      Buffer.concat(chunks).toString('utf8').trim(),
+      [
+        'TAVERN_BORN_POSIX_HANDOFF_PROBE_V1',
+        hash(committed),
+        seal.id,
+        seal.digest,
+        seal.revision,
+      ].join(' '),
+    )
+    const after = await Promise.all(
+      ['IndexedDB', 'Local Storage'].map((name) => fingerprintSource(join(sourceProfile, name))),
+    )
+    assert.deepEqual(after, before)
+    const driver = await startDriver(installed, env)
+    try {
+      await waitFor(
+        () => textVisible(driver, 'button[data-slot="character-card-open"]', name),
+        'The normally reopened AppImage did not show the migrated character.',
+      )
+    } finally {
+      await driver.stop()
+    }
+    if (successor && feed) {
+      const originalBackup = hash(await readFile(backupPath))
+      await createReleasedSave(legacyOnlyName, sourceProfile)
+      await rehearseSignedUpdate({
+        installed,
+        baseline: image,
+        successor: await realpath(successor),
+        feed: await realpath(feed),
+        env,
+        home,
+        character: backup.payload.characters[0],
+        transfer: { id: seal.id, digest: seal.digest },
+        legacyOnlyName,
+      })
+      assert.equal(hash(await readFile(backupPath)), originalBackup)
+    }
+    console.log(
+      'The standard AppImage automatically migrated the exact released save and source selection.',
+    )
+  } finally {
+    app.stop()
+    await app.closed.catch(() => undefined)
+  }
+}
+
 let upgradeStarted = false
 let installedGroup
 let installedSessionVerified = false
@@ -317,60 +523,65 @@ try {
     ),
   )
   const original = hash(await readFile(legacy))
-  const { sourceProfile, sourceLocale } = await createReleasedSave()
-  const launcher = start(upgrade, [], env, 120_000)
-  upgradeStarted = true
-  try {
-    assert.deepEqual(await launcher.closed, [0, null])
-  } catch (error) {
-    await diagnoseFixtureCatalog(sourceProfile, sourceLocale).catch(() => {
-      console.error('The released synthetic catalog diagnostic could not run.')
-    })
-    throw error
-  } finally {
-    launcher.stop()
-  }
-  installedGroup = await findInstalledWindow()
-  installedSessionVerified = true
-  await access(installed, constants.X_OK)
-  assert.equal(hash(await readFile(installed)), hash(await readFile(image)))
-  assert.equal(hash(await readFile(legacy)), original)
-  const backup = JSON.parse(
-    await readFile(join(sourceProfile, 'tauri-migration', 'library-backup.json'), 'utf8'),
-  )
-  assert.deepEqual(
-    backup.payload.characters.map((character) => character.name),
-    [name],
-  )
-  if (successor && feed) {
-    await stopInstalledWindow(installedGroup)
-    installedGroup = undefined
-    const backedUp = join(sourceProfile, 'tauri-migration', 'library-backup.json')
-    const fingerprint = async () => ({
-      sha256: hash(await readFile(backedUp)),
-      modified: (await stat(backedUp, { bigint: true })).mtimeNs,
-    })
-    const originalBackup = await fingerprint()
-    await createReleasedSave(legacyOnlyName, sourceProfile)
-    console.log(
-      'The original library was migrated and a later save was persisted only in Electron.',
-    )
-    await rehearseSignedUpdate({
-      installed,
-      baseline: image,
-      successor: await realpath(successor),
-      feed: await realpath(feed),
-      env,
-      home,
-      character: backup.payload.characters[0],
-      transfer: { id: backup.payload.id, digest: hash(JSON.stringify(backup.payload)) },
-      legacyOnlyName,
-    })
-    assert.deepEqual(await fingerprint(), originalBackup)
+  const { sourceProfile, sourceLocale, sourceRevision } = await createReleasedSave()
+  if (standard) {
+    await rehearseStandardAppImage(sourceProfile, sourceRevision)
     assert.equal(hash(await readFile(legacy)), original)
-    console.log(
-      'The retained Electron backup and executable were unchanged after the Tauri update.',
+  } else {
+    const launcher = start(upgrade, [], env, 120_000)
+    upgradeStarted = true
+    try {
+      assert.deepEqual(await launcher.closed, [0, null])
+    } catch (error) {
+      await diagnoseFixtureCatalog(sourceProfile, sourceLocale).catch(() => {
+        console.error('The released synthetic catalog diagnostic could not run.')
+      })
+      throw error
+    } finally {
+      launcher.stop()
+    }
+    installedGroup = await findInstalledWindow()
+    installedSessionVerified = true
+    await access(installed, constants.X_OK)
+    assert.equal(hash(await readFile(installed)), hash(await readFile(image)))
+    assert.equal(hash(await readFile(legacy)), original)
+    const backup = JSON.parse(
+      await readFile(join(sourceProfile, 'tauri-migration', 'library-backup.json'), 'utf8'),
     )
+    assert.deepEqual(
+      backup.payload.characters.map((character) => character.name),
+      [name],
+    )
+    if (successor && feed) {
+      await stopInstalledWindow(installedGroup)
+      installedGroup = undefined
+      const backedUp = join(sourceProfile, 'tauri-migration', 'library-backup.json')
+      const fingerprint = async () => ({
+        sha256: hash(await readFile(backedUp)),
+        modified: (await stat(backedUp, { bigint: true })).mtimeNs,
+      })
+      const originalBackup = await fingerprint()
+      await createReleasedSave(legacyOnlyName, sourceProfile)
+      console.log(
+        'The original library was migrated and a later save was persisted only in Electron.',
+      )
+      await rehearseSignedUpdate({
+        installed,
+        baseline: image,
+        successor: await realpath(successor),
+        feed: await realpath(feed),
+        env,
+        home,
+        character: backup.payload.characters[0],
+        transfer: { id: backup.payload.id, digest: hash(JSON.stringify(backup.payload)) },
+        legacyOnlyName,
+      })
+      assert.deepEqual(await fingerprint(), originalBackup)
+      assert.equal(hash(await readFile(legacy)), original)
+      console.log(
+        'The retained Electron backup and executable were unchanged after the Tauri update.',
+      )
+    }
   }
 } finally {
   if (installedGroup) await stopInstalledWindow(installedGroup)

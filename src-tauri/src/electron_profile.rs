@@ -35,6 +35,13 @@ pub async fn inspect_electron_profile(app: AppHandle) -> ElectronProfile {
     {
         return ElectronProfile::Absent;
     }
+    #[cfg(target_os = "linux")]
+    if app
+        .try_state::<crate::linux_appimage_migration::EmptyLegacyProfile>()
+        .is_some()
+    {
+        return ElectronProfile::Absent;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         // Electron uses the per-user config root, including XDG_CONFIG_HOME on Linux.
         #[cfg(target_os = "linux")]

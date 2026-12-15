@@ -25,19 +25,11 @@ unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PATH TAURI_SIGNING_PRI
 "${tauri[@]}" signer generate --ci --write-keys "$scratch/update.key" >/dev/null
 
 build_image() {
-  local version="$1" output="$2" config
-  config="$(node --input-type=module - "$version" "$scratch/update.key.pub" <<'NODE'
-import { readFileSync } from 'node:fs'
-import { updaterConfig } from './scripts/tauri-update-public-key.mjs'
-const [version, key] = process.argv.slice(2)
-console.log(JSON.stringify({ ...JSON.parse(updaterConfig(readFileSync(key, 'utf8'))), version }))
-NODE
-)"
+  local version="$1" output="$2"
   (
-    # linuxdeploy builds the same shared package layout as the ordinary candidate.
     umask 022
-    APPIMAGE_EXTRACT_AND_RUN=1 "${tauri[@]}" build --verbose --target "$target" \
-      --config src-tauri/tauri.linux-candidate.conf.json --config "$config" -- --locked
+    TAVERN_BORN_UPDATER_PUBLIC_KEY="$(cat "$scratch/update.key.pub")" \
+      APPIMAGE_EXTRACT_AND_RUN=1 npm run package:tauri:candidate -- --appimage-only "$version"
   ) >&2
   local matches=("$bundle/Tavern-Born_${version}_"*.AppImage)
   test "${#matches[@]}" -eq 1
@@ -55,15 +47,6 @@ rm -- "$scratch/update.key" "$scratch/update.key.pub"
 node scripts/write-tauri-update-manifest.mjs --version "$next" \
   --output "$scratch/tauri-updates.json" --appimage "$successor"
 
-(
-  umask 022
-  APPIMAGE_EXTRACT_AND_RUN=1 npm run package:electron-appimage-upgrade -- "$baseline"
-) | tee "$scratch/bridge.log"
-bridge="$(sed -n 's/^One-time AppImage upgrade package: //p' "$scratch/bridge.log")"
-upgrade=("$bridge"/Tavern-Born-Electron-Upgrade-*.AppImage)
-test "${#upgrade[@]}" -eq 1
-test -x "${upgrade[0]}"
-
 legacy="$(mktemp -d "$scratch/electron.XXXXXX")"
 old_image="$legacy/Tavern-Born-1.1.0.AppImage"
 curl --proto '=https' --fail --location --retry 3 --max-time 120 \
@@ -74,6 +57,6 @@ chmod 700 "$old_image"
 (cd "$legacy" && "$old_image" --appimage-extract >/dev/null)
 sudo apt-get install -y openssl webkit2gtk-driver
 test -x "$(command -v WebKitWebDriver)"
-xvfb-run -a dbus-run-session -- node scripts/ci/smoke-appimage-upgrade.mjs \
-  "$old_image" "$legacy/squashfs-root/AppRun" "${upgrade[0]}" "$baseline" \
+xvfb-run -a dbus-run-session -- node scripts/ci/smoke-appimage-upgrade.mjs --standard \
+  "$old_image" "$legacy/squashfs-root/AppRun" "$baseline" \
   "$successor" "$scratch/tauri-updates.json"

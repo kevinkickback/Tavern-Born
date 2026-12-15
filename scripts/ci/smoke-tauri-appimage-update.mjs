@@ -198,7 +198,7 @@ async function openFeed({ home, manifest, payload, asset }) {
   }
 }
 
-async function startDriver(binary, env) {
+export async function startDriver(binary, env) {
   const socket = tcpServer()
   const port = await listen(socket)
   await new Promise((resolve) => socket.close(resolve))
@@ -286,7 +286,7 @@ function press(driver, name) {
   return until(() => button(driver, name, true), `Did not find the enabled “${name}” button.`)
 }
 
-function textVisible(driver, selector, text) {
+export function textVisible(driver, selector, text) {
   return driver.script(
     (query, expected) =>
       [...document.querySelectorAll(query)].some(

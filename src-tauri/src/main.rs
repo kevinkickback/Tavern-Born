@@ -11,6 +11,8 @@ mod included_srd;
 #[cfg(target_os = "linux")]
 mod linux_appimage_cutover;
 #[cfg(target_os = "linux")]
+mod linux_appimage_migration;
+#[cfg(target_os = "linux")]
 mod linux_debian_migration;
 #[cfg(target_os = "linux")]
 mod linux_debian_relaunch;
@@ -334,6 +336,17 @@ fn main() {
         .setup(move |app| {
             #[cfg(target_os = "linux")]
             if !app.state::<ProfileHandoff>().mode.terminal() {
+                if let Err(error) = linux_appimage_migration::before_open(app.handle()) {
+                    if error
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|error| error.kind() == std::io::ErrorKind::WouldBlock)
+                    {
+                        app.handle().exit(0);
+                        return Ok(());
+                    }
+                    app.manage(linux_appimage_migration::Paused);
+                    eprintln!("Tavern Born paused the AppImage save transfer: {error}");
+                }
                 if let Err(error) = linux_debian_migration::before_open(app.handle()) {
                     if error
                         .downcast_ref::<std::io::Error>()
