@@ -4,6 +4,17 @@
   "identifier": "com.tavernborn.app",
   "bundle": {
     "active": true,
-    "targets": ["appimage"]
+    "targets": ["appimage"],
+    "shortDescription": "Create Dungeons & Dragons 5th Edition characters",
+    "longDescription": "Build and manage Dungeons & Dragons characters with the included 2014 and 2024 rules. Track character choices as you level up, organize companions and equipment, and export printable PDF character sheets.",
+    "homepage": "https://github.com/kevinkickback/Tavern-Born",
+    "category": "Utility",
+    "linux": {
+      "appimage": {
+        "files": {
+          "/usr/share/metainfo/com.tavernborn.app.metainfo.xml": "../build/linux/com.tavernborn.app.appimage.metainfo.xml"
+        }
+      }
+    }
   }
 }

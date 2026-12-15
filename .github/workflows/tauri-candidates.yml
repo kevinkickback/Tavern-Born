@@ -18,6 +18,7 @@ on:
     paths:
       - .github/workflows/tauri-candidates.yml
       - build/debian/**
+      - build/linux/**
       - config/vite.config.ts
       - config/vite.tauri.ts
       - electron/main.ts
@@ -307,6 +308,10 @@ jobs:
           test "$(dpkg-deb -f "${debs[0]}" Package)" = tavern-born
           deb_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-deb.XXXXXX")"
           dpkg-deb --extract "${debs[0]}" "$deb_root"
+          deb_description="$(dpkg-deb -f "${debs[0]}" Description)"
+          expected_description="$(node -p 'const { shortDescription, longDescription } = require("./src-tauri/tauri.linux-candidate.conf.json").bundle; [shortDescription, longDescription].join("\n")')"
+          test "$(sed 's/^ //' <<< "$deb_description")" = "$expected_description"
+          cmp build/linux/com.tavernborn.app.metainfo.xml "$deb_root/usr/share/metainfo/com.tavernborn.app.metainfo.xml"
           file "$deb_root/usr/bin/tavern-born" | grep -E 'ELF 64-bit.*x86-64'
           desktop_entries=("$deb_root"/usr/share/applications/*.desktop)
           test "${#desktop_entries[@]}" -eq 1
@@ -324,6 +329,8 @@ jobs:
             "$image_path" --appimage-extract > /dev/null
             file 'squashfs-root/usr/bin/tavern-born' | grep -E 'ELF 64-bit.*x86-64'
           )
+          test -f "$image_root/squashfs-root/usr/share/applications/Tavern-Born.desktop"
+          cmp build/linux/com.tavernborn.app.appimage.metainfo.xml "$image_root/squashfs-root/usr/share/metainfo/com.tavernborn.app.metainfo.xml"
           sha256sum "${images[0]}" "${debs[0]}"
           xvfb-run -a dbus-run-session -- node scripts/ci/smoke-tauri-receiver.mjs "$deb_root/usr/bin/tavern-born"
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a dbus-run-session -- node scripts/ci/smoke-tauri-receiver.mjs "$image_path"

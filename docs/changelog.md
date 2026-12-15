@@ -21,6 +21,7 @@
 * Removed the accent border from the startup overlay.
 * Fixed macOS window controls covering the Characters sidebar button in Electron.
 * Simplified About by removing the Platform field and listing Tauri 2 under **Built With** in the Tauri app.
+* Added an app description to the Linux Debian installer and software-center details to the Debian and AppImage packages.
 
 </details>
 

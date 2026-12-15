@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.tavernborn.app</id>
+  <name>Tavern Born</name>
+  <summary>Create Dungeons &amp; Dragons 5th Edition characters</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="com.tavernborn">
+    <name>KevinKickback</name>
+  </developer>
+  <description>
+    <p>Build and manage Dungeons &amp; Dragons characters with the included 2014 and 2024 rules. Track character choices as you level up, organize companions and equipment, and export printable PDF character sheets.</p>
+  </description>
+  <url type="homepage">https://github.com/kevinkickback/Tavern-Born</url>
+  <url type="bugtracker">https://github.com/kevinkickback/Tavern-Born/issues</url>
+  <launchable type="desktop-id">tavern-born.desktop</launchable>
+</component>
