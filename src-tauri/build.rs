@@ -70,6 +70,7 @@ fn main() {
             "cancel_app_update",
             "install_app_update",
             "open_app_releases",
+            "open_external_link",
         ]));
     tauri_build::try_build(attributes)
         .expect("Tavern Born's Tauri application manifest could not be built");

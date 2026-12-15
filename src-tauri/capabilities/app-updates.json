@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "app-updates",
-  "description": "Check for and apply a package-specific signed Tavern Born update from the main webview.",
+  "description": "Manage package updates, read the installed version, and open HTTPS links from the main webview.",
   "webviews": ["main"],
   "permissions": [
     "core:app:allow-version",
@@ -9,6 +9,7 @@
     "allow-download-app-update",
     "allow-cancel-app-update",
     "allow-install-app-update",
-    "allow-open-app-releases"
+    "allow-open-app-releases",
+    "allow-open-external-link"
   ]
 }

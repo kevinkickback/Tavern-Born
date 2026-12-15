@@ -232,6 +232,9 @@ async function startTauri() {
   try {
     const { installTauriWindowClose } = await import('./hooks/tauriWindowClose')
     await installTauriWindowClose()
+    const { openTauriExternalLink } = await import('./lib/tauriExternalLinks')
+    document.addEventListener('click', openTauriExternalLink)
+    document.addEventListener('auxclick', openTauriExternalLink)
     const { mountTauriTitleBar } = await import('./components/layout/TauriTitleBar')
     await import('./main')
     mountTauriTitleBar()

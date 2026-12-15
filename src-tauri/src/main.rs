@@ -90,6 +90,15 @@ fn can_open_external_url(url: &Url) -> bool {
         && url.password().is_none()
 }
 
+#[tauri::command]
+fn open_external_link(url: Url) -> Result<(), &'static str> {
+    if !can_open_external_url(&url) {
+        return Err("Only HTTPS links without credentials can be opened.");
+    }
+    tauri_plugin_opener::open_url(url.as_str(), None::<&str>)
+        .map_err(|_| "The link could not be opened in your browser.")
+}
+
 #[cfg(test)]
 mod external_link_tests {
     use super::*;
@@ -309,7 +318,8 @@ fn main() {
             download_app_update,
             cancel_app_update,
             install_app_update,
-            open_app_releases
+            open_app_releases,
+            open_external_link
         ])
         .setup(move |app| {
             #[cfg(target_os = "linux")]
@@ -384,16 +394,7 @@ fn main() {
                             && url.username().is_empty()
                             && url.password().is_none()
                     })
-                    .on_new_window(|url, _| {
-                        if can_open_external_url(&url) {
-                            if let Err(error) =
-                                tauri_plugin_opener::open_url(url.as_str(), None::<&str>)
-                            {
-                                eprintln!("Tavern Born could not open the external link: {error}");
-                            }
-                        }
-                        NewWindowResponse::Deny
-                    });
+                    .on_new_window(|_, _| NewWindowResponse::Deny);
             #[cfg(windows)]
             let window = window.window_controls_height(32);
             #[cfg(target_os = "macos")]
