@@ -12,6 +12,8 @@ If you already use Tavern Born, follow the row for your current installation. Ge
 
 For a fresh installation, choose the standard Windows Setup, Windows ZIP, Apple Silicon DMG, Linux AppImage, or Debian DEB. Use the AppImage with **Electron-Upgrade** in its name when moving from the old AppImage.
 
+For a later update of a Tauri installation shared by all Windows users, check the new release notes for explicit support for updating an existing shared Tauri installation before running Setup.
+
 On first launch after the upgrade, open one of your existing characters to confirm the transfer. Tavern Born keeps a copy of the original library. The transfer is local and requires no internet connection after you have the installer. If the transfer reports a problem, keep the old app and your backup files and follow the recovery instructions on screen.
 
 ## If macOS asks for approval
