@@ -18,6 +18,8 @@ mod local_catalog;
 mod macos_activation;
 #[cfg(target_os = "macos")]
 mod macos_bundle_cutover;
+#[cfg(target_os = "macos")]
+mod macos_quit;
 #[cfg(unix)]
 mod posix_destination;
 #[cfg(unix)]
@@ -384,6 +386,12 @@ fn main() {
                 "Tavern Born (Tauri Preview)"
             };
             let visible = !app.state::<ProfileHandoff>().mode.terminal();
+            #[cfg(target_os = "macos")]
+            if visible {
+                if let Err(error) = macos_quit::install(app.handle()) {
+                    eprintln!("{error}");
+                }
+            }
             let inspector_enabled = cfg!(debug_assertions) && tauri::is_dev() && visible;
             #[cfg(debug_assertions)]
             let react_inspector =

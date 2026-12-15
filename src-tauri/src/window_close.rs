@@ -14,6 +14,8 @@ struct CloseRequest {
     pending: Option<Uuid>,
     closing: bool,
     installing_update: bool,
+    #[cfg(target_os = "macos")]
+    macos_termination: bool,
 }
 
 pub(crate) struct UpdateInstallGuard<'a> {
@@ -36,10 +38,19 @@ impl CloseRequest {
 
 impl WindowClose {
     pub fn reset(&self) {
-        if let Ok(mut request) = self.0.lock() {
-            if !request.blocks_close() {
-                *request = CloseRequest::default();
-            }
+        let Ok(mut request) = self.0.lock() else {
+            return;
+        };
+        if request.blocks_close() {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        let cancel_termination = request.macos_termination;
+        *request = CloseRequest::default();
+        #[cfg(target_os = "macos")]
+        if cancel_termination {
+            drop(request);
+            crate::macos_quit::reply(false);
         }
     }
 
@@ -62,6 +73,36 @@ impl WindowClose {
         let id = *request.pending.get_or_insert_with(Uuid::new_v4);
         if let Some(listener) = &request.listener {
             let _ = listener.send(id.to_string());
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn confirm_macos_termination(&self) -> objc2_app_kit::NSApplicationTerminateReply {
+        use objc2_app_kit::NSApplicationTerminateReply as Reply;
+
+        let Ok(mut request) = self.0.lock() else {
+            return Reply::TerminateCancel;
+        };
+        if request.blocks_close() {
+            return Reply::TerminateCancel;
+        }
+        if request.macos_termination {
+            return Reply::TerminateLater;
+        }
+        if request.listener.is_none() {
+            return Reply::TerminateNow;
+        }
+        let id = *request.pending.get_or_insert_with(Uuid::new_v4);
+        if request
+            .listener
+            .as_ref()
+            .is_some_and(|listener| listener.send(id.to_string()).is_ok())
+        {
+            request.macos_termination = true;
+            Reply::TerminateLater
+        } else {
+            request.pending = None;
+            Reply::TerminateCancel
         }
     }
 
@@ -99,6 +140,17 @@ pub fn resolve_window_close(
     let id = Uuid::parse_str(&id).map_err(|_| CLOSE_UNAVAILABLE)?;
     if request.pending != Some(id) || request.blocks_close() {
         return Err("This close request expired. Close the window again.");
+    }
+    #[cfg(target_os = "macos")]
+    if request.macos_termination {
+        // Cocoa awaits a decision for this exact quit request. Finish on
+        // the main thread and let AppKit perform the accepted termination.
+        request.closing = approved;
+        request.macos_termination = false;
+        request.pending = None;
+        drop(request);
+        crate::macos_quit::reply(approved);
+        return Ok(());
     }
     if approved {
         // A matching approval commits the close. A replacement page cannot arm its editor.
