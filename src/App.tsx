@@ -208,7 +208,9 @@ function CloseConfirmDialog() {
             onClick={() => {
               if (import.meta.env.TAURI_DESKTOP) {
                 void run(async () => {
-                  await resolveTauriClose(true)
+                  if (!(await resolveTauriClose(true))) {
+                    toast.error('Your draft changed. Review it and try again.')
+                  }
                 }, reportTauriCloseError)
               } else {
                 window.electronAPI?.forceClose()

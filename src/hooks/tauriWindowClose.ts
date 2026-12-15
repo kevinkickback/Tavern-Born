@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { useCharacterStore } from '@/store/characterStore'
 import { toast } from '@/store/notificationToast'
-import { isSavedDraftForExit } from './saveDraftForExit'
+import { commitTauriExit, isSavedDraftForExit } from './saveDraftForExit'
 
 let promptForClose: (() => void) | undefined
 let pending: string | undefined
@@ -29,20 +29,27 @@ export async function resolveTauriClose(
   const id = pending
   if (!id) throw new Error('The desktop close request is unavailable.')
   responding = id
-  const body = document.body
-  const wasInert = body.inert
-  if (approved) body.inert = true
-  let closing = false
   try {
-    if (savedSession && !isSavedDraftForExit(savedSession)) return false
-    await invoke('resolve_window_close', { id, approved })
+    const exit = () => invoke('resolve_window_close', { id, approved })
+    if (approved) {
+      const draft = useCharacterStore.getState()
+      const ready = () => {
+        if (savedSession) return isSavedDraftForExit(savedSession)
+        const current = useCharacterStore.getState()
+        return (
+          current.editSession === draft.editSession &&
+          current.activeCharacter === draft.activeCharacter
+        )
+      }
+      if (!(await commitTauriExit(ready, exit))) return false
+    } else {
+      await exit()
+    }
     resolved = id
     if (pending === id) pending = undefined
     if (prompted === id) prompted = undefined
-    closing = approved
     return true
   } finally {
-    if (!closing && approved) body.inert = wasInert
     responding = undefined
     if (pending && pending !== id) {
       // Let the previous Cancel action dismiss its dialog before a new request opens one.

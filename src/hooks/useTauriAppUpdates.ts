@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { create } from 'zustand'
 import { toast } from '@/store/notificationToast'
-import { isSavedDraftForExit, saveDraftForExit } from './saveDraftForExit'
+import { commitTauriExit, isSavedDraftForExit, saveDraftForExit } from './saveDraftForExit'
 
 type UpdateStatus =
   | { status: 'manual' | 'current' }
@@ -95,10 +95,12 @@ export async function installTauriAppUpdate() {
   if (busy || result?.status !== 'ready') return
   setState({ busy: 'installing', error: null })
   try {
-    if (!isSavedDraftForExit(await saveDraftForExit())) {
-      throw new Error('Review your active character before restarting.')
-    }
-    await invoke('install_app_update', { version: result.version })
+    const session = await saveDraftForExit()
+    const installed = await commitTauriExit(
+      () => isSavedDraftForExit(session),
+      () => invoke('install_app_update', { version: result.version }),
+    )
+    if (!installed) throw new Error('Review your active character before restarting.')
   } catch (error) {
     setState({ error: message(error, 'Tavern Born could not install the update.'), busy: null })
   }

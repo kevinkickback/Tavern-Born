@@ -138,6 +138,7 @@ interface DraftRevision {
 
 const CHARACTER_STORAGE_NAME = CHARACTER_LIBRARY_KEY
 let pendingLibraryOperation: Promise<void> | null = null
+let libraryExiting = false
 let runningLibraryOperation = Promise.resolve()
 let durableLibrary: CharacterLibrary | null = null
 let libraryRevision: CharacterLibraryRevision = null
@@ -149,6 +150,7 @@ let publishingCatalog = false
 let restoringActiveDraft = false
 
 function enqueueLibraryOperation<T>(operation: () => T | Promise<T>): Promise<T> {
+  if (libraryExiting) return Promise.reject(new Error('Tavern Born is closing.'))
   const result = (pendingLibraryOperation ?? Promise.resolve()).then(async () => {
     let hydration: Promise<void>
     do {
@@ -182,6 +184,17 @@ function enqueueLibraryOperation<T>(operation: () => T | Promise<T>): Promise<T>
 // in the same queue as durable saves, imports, deletions, and catalog corrections.
 export function withStableCharacterLibrary(operation: () => Promise<void>): Promise<void> {
   return enqueueLibraryOperation(operation)
+}
+
+export function reserveCharacterLibraryExit() {
+  if (libraryExiting) return null
+  libraryExiting = true
+  return {
+    drained: pendingLibraryOperation,
+    release: () => {
+      libraryExiting = false
+    },
+  }
 }
 
 function isDurableLibrary(library: CharacterLibrary): boolean {

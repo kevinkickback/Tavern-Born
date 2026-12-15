@@ -13,7 +13,8 @@ vi.mock('@tauri-apps/api/core', () => ({
   },
 }))
 
-vi.mock('@/hooks/saveDraftForExit', () => ({
+vi.mock('@/hooks/saveDraftForExit', async (load) => ({
+  ...(await load<typeof import('@/hooks/saveDraftForExit')>()),
   saveDraftForExit: save,
   isSavedDraftForExit: draftSaved,
 }))
@@ -26,6 +27,8 @@ import {
   openTauriReleaseDownloads,
   useTauriAppUpdates,
 } from '@/hooks/useTauriAppUpdates'
+
+import { useCharacterStore, withStableCharacterLibrary } from '@/store/characterStore'
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -67,6 +70,36 @@ test('keeps a verified update ready when a draft cannot be saved and installs on
     busy: null,
     error: 'The installer could not be launched.',
   })
+})
+
+test('waits for the library and checks for a newer draft before invoking restart', async () => {
+  useTauriAppUpdates.setState({ result: { status: 'ready', version: '1.2.0' } })
+  const session = Symbol('active draft')
+  save.mockResolvedValue(session)
+  draftSaved.mockReturnValue(false)
+  let settle!: () => void
+  const queued = new Promise<void>((resolve) => {
+    settle = resolve
+  })
+  const previousInert = document.body.inert
+  const library = withStableCharacterLibrary(() => queued)
+  const installing = installTauriAppUpdate()
+  try {
+    await vi.waitFor(() => expect(document.body.inert).toBe(true))
+    expect(draftSaved).not.toHaveBeenCalled()
+    expect(invoke).not.toHaveBeenCalled()
+    await expect(useCharacterStore.getState().duplicateCharacter('late')).rejects.toThrow('closing')
+  } finally {
+    settle()
+    await library
+    await installing
+  }
+  expect(draftSaved).toHaveBeenCalledWith(session)
+  expect(invoke).not.toHaveBeenCalled()
+  expect(document.body.inert).toBe(previousInert)
+  expect(useTauriAppUpdates.getState().error).toBe(
+    'Review your active character before restarting.',
+  )
 })
 
 test('cancels an active download and leaves the same offer available to retry', async () => {

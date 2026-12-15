@@ -4,11 +4,18 @@ import { ipcRenderer } from 'electron'
 import { type PropsWithChildren, StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import App from '@/App'
-import { installTauriWindowClose } from '@/hooks/tauriWindowClose'
-import { useCharacterStore } from '@/store/characterStore'
+import { commitTauriExit } from '@/hooks/saveDraftForExit'
+import {
+  installTauriWindowClose,
+  onTauriClosePrompt,
+  resolveTauriClose,
+} from '@/hooks/tauriWindowClose'
+import { characterLibraryStorage } from '@/lib/storage/idb-storage'
+import { useCharacterStore, withStableCharacterLibrary } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { useNotificationStore } from '@/store/notificationStore'
 import '../../electron/preload'
+import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 const bridge = vi.hoisted(() => ({
   expose: vi.fn<(name: string, api: Window['electronAPI']) => void>(),
@@ -422,6 +429,93 @@ describe('close-confirmation preload and application lifecycle', () => {
     expect(ipcRenderer.listenerCount('app:confirmClose')).toBe(0)
     expect(screen.queryByRole('alertdialog')).toBeNull()
     view.unmount()
+  })
+
+  test('waits for an admitted import before approving a clean Tauri close', async () => {
+    const library = useCharacterStore.getState()
+    const previousInert = document.body.inert
+    let startWrite!: () => void
+    let finishWrite!: () => void
+    const started = new Promise<void>((resolve) => {
+      startWrite = resolve
+    })
+    const write = new Promise<void>((resolve) => {
+      finishWrite = resolve
+    })
+    const writeLibrary = characterLibraryStorage.write
+    const persist = vi
+      .spyOn(characterLibraryStorage, 'write')
+      .mockImplementationOnce(async (expected, snapshot) => {
+        startWrite()
+        await write
+        return writeLibrary(expected, snapshot)
+      })
+    const character = makeCharacterFixture({ name: 'Import during quit' })
+    useCharacterStore.setState({ hasUnsavedChanges: () => false })
+    try {
+      const importing = library.importCharacters([character])
+      await started
+      await installTauriWindowClose()
+      const [, args] = tauri.invoke.mock.calls.find(([name]) => name === 'watch_window_close') ?? []
+      const { listener } = args as { listener: { onmessage: (id: string) => void } }
+      tauri.invoke.mockRejectedValueOnce('The desktop stayed open.')
+      listener.onmessage('close-during-import')
+      expect(tauri.invoke).not.toHaveBeenCalledWith('resolve_window_close', expect.anything())
+      expect(document.body.inert).toBe(true)
+      await expect(library.duplicateCharacter(character.id)).rejects.toThrow('closing')
+
+      finishWrite()
+      await expect(importing).resolves.toMatchObject([{ id: character.id }])
+      await waitFor(() => {
+        expect(tauri.invoke).toHaveBeenCalledWith('resolve_window_close', {
+          id: 'close-during-import',
+          approved: true,
+        })
+        expect(document.body.inert).toBe(previousInert)
+      })
+      await expect(library.duplicateCharacter(character.id)).resolves.toMatchObject({
+        name: expect.stringContaining(character.name),
+      })
+      await resolveTauriClose(false)
+    } finally {
+      finishWrite()
+      persist.mockRestore()
+      useCharacterStore.setState({ hasUnsavedChanges: library.hasUnsavedChanges })
+      document.body.inert = previousInert
+    }
+  })
+
+  test('offers a response to a native Quit while an update waits for earlier writes', async () => {
+    let settle!: () => void
+    const queued = new Promise<void>((resolve) => {
+      settle = resolve
+    })
+    const library = withStableCharacterLibrary(() => queued)
+    const install = vi.fn(async () => {})
+    const update = commitTauriExit(() => false, install)
+    const prompt = vi.fn()
+    const stop = onTauriClosePrompt(prompt)
+    try {
+      await installTauriWindowClose()
+      const [, args] = tauri.invoke.mock.calls.find(([name]) => name === 'watch_window_close') ?? []
+      const { listener } = args as { listener: { onmessage: (id: string) => void } }
+      listener.onmessage('quit-during-update')
+      await vi.waitFor(() => expect(prompt).toHaveBeenCalledOnce())
+      expect(tauri.invoke).not.toHaveBeenCalledWith('resolve_window_close', expect.anything())
+      settle()
+      await library
+      await expect(update).resolves.toBe(false)
+      expect(install).not.toHaveBeenCalled()
+      await resolveTauriClose(false)
+      expect(tauri.invoke).toHaveBeenCalledWith('resolve_window_close', {
+        id: 'quit-during-update',
+        approved: false,
+      })
+    } finally {
+      settle()
+      await update
+      stop()
+    }
   })
 
   test('keeps the same Tauri close request and in-flight save across a workspace render error', async () => {
