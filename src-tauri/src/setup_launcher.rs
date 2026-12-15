@@ -1,8 +1,9 @@
 use crate::{
     electron_setup::{plan_replacement, registered_source, RegisteredSetup, Scope},
     profile_handoff::{
-        read_launch_frame, PROMOTION_GRANT, PROMOTION_READY, SETUP_PREPARATION_FLAG,
-        SETUP_PROMOTION_FLAG, SETUP_SHARED_PROMOTION_FLAG, SETUP_VERIFICATION_FLAG,
+        read_launch_frame, PROFILE_PROBE_FLAG, PROMOTION_GRANT, PROMOTION_READY,
+        SETUP_PREPARATION_FLAG, SETUP_PROMOTION_FLAG, SETUP_SHARED_PROMOTION_FLAG,
+        SETUP_VERIFICATION_FLAG,
     },
     setup_preparation::{expected_verification_receipt, hex_digest, sha256_file},
     windows_acl as payload_acl,
@@ -144,6 +145,10 @@ pub(crate) fn from_launch(
         return None;
     }
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    // A destination-only probe must not resume installation or write registration.
+    if args.len() == 1 && args[0] == PROFILE_PROBE_FLAG {
+        return None;
+    }
     let terminal_handoff = args.iter().any(|arg| {
         [
             SETUP_INSTALLATION_FLAG,
@@ -338,8 +343,8 @@ fn prepare_from_installer(
     })
     .map_err(|_| "Setup could not recover the original Tavern Born executable.")?;
     let Some(source) = registered_source() else {
-        if let Some(silent) =
-            standard_setup.filter(|_| crate::electron_setup::require_standard_setup().is_ok())
+        if let Some(silent) = standard_setup
+            .filter(|_| crate::electron_setup::standard_setup_requires_transfer_receipt().is_ok())
         {
             return run_standard_setup(digest, silent)
                 .map_err(|_| "Tavern Born could not finish the standard Windows installation.");
@@ -373,7 +378,12 @@ fn run_standard_setup(digest: &str, silent: bool) -> io::Result<()> {
     }
     let installer = workspace.join(INSTALLER);
     installer_manifest::require_per_user_installer(&installer)?;
-    crate::electron_setup::require_standard_setup()?;
+    if crate::electron_setup::standard_setup_requires_transfer_receipt()? {
+        crate::windows_portable_migration::require_transferred_setup_profile(&current)?;
+        if !crate::electron_setup::standard_setup_requires_transfer_receipt()? {
+            return Err(invalid());
+        }
+    }
     let mut setup = Command::new(installer);
     prepare_child_command(&mut setup);
     setup.current_dir(workspace).arg("/CurrentUser");

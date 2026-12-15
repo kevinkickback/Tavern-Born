@@ -1,5 +1,12 @@
 {
   "productName": "Tavern-Born",
   "mainBinaryName": "Tavern-Born",
-  "identifier": "com.tavernborn.app"
+  "identifier": "com.tavernborn.app",
+  "bundle": {
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/uninstall.nsh"
+      }
+    }
+  }
 }

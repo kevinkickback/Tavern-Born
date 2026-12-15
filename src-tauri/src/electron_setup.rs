@@ -207,8 +207,8 @@ pub(crate) fn registered_source() -> Option<RegisteredSetup> {
     }
 }
 
-/// The stock current-user installer is safe only outside Electron cutover or recovery.
-pub(crate) fn require_standard_setup() -> io::Result<()> {
+/// A retained Electron profile requires proof of a completed transfer before reinstalling.
+pub(crate) fn standard_setup_requires_transfer_receipt() -> io::Result<bool> {
     let Probe::NoRegistration { library } = probe() else {
         return Err(invalid());
     };
@@ -221,7 +221,11 @@ pub(crate) fn require_standard_setup() -> io::Result<()> {
         RegistryKey::read(HKEY_CURRENT_USER, TAURI_INSTALL_KEY)?,
         RegistryKey::read(HKEY_CURRENT_USER, TAURI_UNINSTALL_KEY)?,
     ) {
-        (None, None) if library == ElectronProfile::Absent => Ok(()),
+        (None, None) => match library {
+            ElectronProfile::Absent => Ok(false),
+            ElectronProfile::Found => Ok(true),
+            ElectronProfile::Uncertain => Err(invalid()),
+        },
         (Some(install), Some(uninstall)) => {
             let directory = install.string("")?;
             let directory = Path::new(&directory);
@@ -231,7 +235,8 @@ pub(crate) fn require_standard_setup() -> io::Result<()> {
                 directory,
                 &version,
                 &directory.join(TAURI_EXECUTABLE),
-            )
+            )?;
+            Ok(false)
         }
         _ => Err(invalid()),
     }

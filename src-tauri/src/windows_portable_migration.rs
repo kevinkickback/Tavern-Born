@@ -2,6 +2,7 @@ mod snapshot_reader;
 
 use crate::{
     electron_profile::ELECTRON_PROFILE,
+    profile_handoff::PROFILE_PROBE_FLAG,
     setup_launcher::{
         canonical_pid, prepare_child_command, publish_without_replacing, receipt_pid, run_child,
         wait_for_browser_exit, wait_for_success,
@@ -284,7 +285,7 @@ pub(crate) fn on_launch(
     receipt_pid(&checked, &format!("TAVERN_BORN_HANDOFF_V2 {suffix}")).ok_or_else(invalid)?;
     let committed = run_receiver(
         &executable,
-        PROMOTION_FLAG,
+        &[PROFILE_WORKER_FLAG, PROMOTION_FLAG],
         request.as_bytes(),
         || {
             let _image = if machine {
@@ -318,12 +319,18 @@ fn stage_library(executable: &Path, id: Uuid, request: &str) -> io::Result<Uuid>
 }
 
 fn receive(executable: &Path, mode: &str, bytes: &[u8]) -> io::Result<Vec<u8>> {
-    run_receiver(executable, mode, bytes, || Ok(()), None)
+    run_receiver(
+        executable,
+        &[PROFILE_WORKER_FLAG, mode],
+        bytes,
+        || Ok(()),
+        None,
+    )
 }
 
 fn run_receiver(
     executable: &Path,
-    flag: &str,
+    args: &[&str],
     bytes: &[u8],
     require_source: impl FnMut() -> io::Result<()>,
     promotion: Option<&str>,
@@ -331,14 +338,13 @@ fn run_receiver(
     let mut command = Command::new(executable);
     prepare_child_command(&mut command);
     command
-        .arg(PROFILE_WORKER_FLAG)
-        .arg(flag)
+        .args(args)
         .current_dir(executable.parent().ok_or_else(invalid)?)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
     let (_job, child) = spawn_contained(command)?;
-    let max_input = if flag == "--stage-electron-profile" {
+    let max_input = if args.last() == Some(&"--stage-electron-profile") {
         MAX_RESTAGE
     } else {
         MAX_BACKUP
@@ -387,8 +393,26 @@ fn probe(executable: &Path) -> io::Result<Option<(Uuid, String, Uuid)>> {
     )))
 }
 
+pub(crate) fn require_transferred_setup_profile(executable: &Path) -> io::Result<()> {
+    let root = open_local_dir(&local_app_data()?)?;
+    if child_dir(&root, APP_IDENTIFIER)?.is_none() {
+        return Err(invalid());
+    }
+    let input = br#"{"installed":true}"#;
+    // A reinstall has no active package registration to authorize the migration worker.
+    // Use the read-only probe, without a worker flag that could stage or promote a transfer.
+    let receipt = run_receiver(executable, &[PROFILE_PROBE_FLAG], input, || Ok(()), None)?;
+    let prefix = format!(
+        "TAVERN_BORN_HANDOFF_PROBE_V1 {} transferred ",
+        hex_digest(&Sha256::digest(input))
+    );
+    receipt_pid(&receipt, &prefix)
+        .map(|_| ())
+        .ok_or_else(invalid)
+}
+
 fn probe_destination(executable: &Path, input: &[u8]) -> io::Result<String> {
-    let receipt = receive(executable, "--probe-electron-profile", input)?;
+    let receipt = receive(executable, PROFILE_PROBE_FLAG, input)?;
     let prefix = format!(
         "TAVERN_BORN_HANDOFF_PROBE_V1 {} ",
         hex_digest(&Sha256::digest(input))

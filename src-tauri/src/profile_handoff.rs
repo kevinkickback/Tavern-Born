@@ -23,6 +23,7 @@ const MAX_PAYLOAD_BYTES: u32 = 250 * 1024 * 1024;
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const PROMOTION_READY: &str = "TAVERN_BORN_HANDOFF_READY_V1";
 pub(crate) const PROMOTION_GRANT: &str = "TAVERN_BORN_HANDOFF_GRANT_V1";
+pub(crate) const PROFILE_PROBE_FLAG: &str = "--probe-electron-profile";
 pub(crate) const SETUP_VERIFICATION_FLAG: &str = "--verify-electron-setup-preparation";
 pub(crate) const SETUP_PROMOTION_FLAG: &str = "--commit-electron-setup-preparation";
 #[cfg(windows)]
@@ -130,7 +131,7 @@ impl ProfileHandoff {
             .skip(1)
             .filter_map(|arg| match arg.to_str()? {
                 "--receive-electron-profile" => Some(HandoffMode::Open),
-                "--probe-electron-profile" => Some(HandoffMode::Probe),
+                PROFILE_PROBE_FLAG => Some(HandoffMode::Probe),
                 "--stage-electron-profile" => Some(HandoffMode::Stage),
                 #[cfg(windows)]
                 crate::setup_launcher::SETUP_RETRY_STAGE_FLAG => Some(HandoffMode::StageSetup),
