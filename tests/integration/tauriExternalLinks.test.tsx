@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { openTauriExternalLink } from '@/lib/tauriExternalLinks'
+import { openTauriExternalLink } from '@/components/layout/tauriExternalLinks'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => undefined) }))
 
