@@ -62,6 +62,53 @@ use tauri_plugin_window_controls::WindowControlsBuilderExt;
 use window_close::{resolve_window_close, watch_window_close, WindowClose};
 
 pub(crate) const APP_IDENTIFIER: &str = "com.tavernborn.app";
+#[cfg(target_os = "macos")]
+const QUIT_MENU_ID: &str = "tavern-born-quit";
+
+#[cfg(target_os = "macos")]
+fn guarded_macos_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+
+    let menu = Menu::default(app)?;
+    let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next() else {
+        return Err(tauri::Error::UnexpectedMenuKind);
+    };
+    let items = app_menu.items()?;
+    let Some(MenuItemKind::Predefined(quit)) = items.last() else {
+        return Err(tauri::Error::UnexpectedMenuKind);
+    };
+    let quit_item = MenuItem::with_id(app, QUIT_MENU_ID, quit.text()?, true, Some("CmdOrCtrl+Q"))?;
+    app_menu.remove(quit)?;
+    app_menu.append(&quit_item)?;
+    Ok(menu)
+}
+
+fn can_open_external_url(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.has_host()
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+#[cfg(test)]
+mod external_link_tests {
+    use super::*;
+
+    #[test]
+    fn only_opens_https_without_embedded_credentials() {
+        assert!(can_open_external_url(
+            &Url::parse("https://github.com/kevinkickback/Tavern-Born").unwrap()
+        ));
+        for url in [
+            "http://github.com/kevinkickback/Tavern-Born",
+            "https://user:secret@example.org/",
+            "file:///tmp/example",
+            "mailto:help@example.org",
+        ] {
+            assert!(!can_open_external_url(&Url::parse(url).unwrap()), "{url}");
+        }
+    }
+}
 
 fn main() {
     #[cfg(target_os = "linux")]
@@ -207,6 +254,19 @@ fn main() {
     let builder = tauri::Builder::default();
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_window_controls::init());
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(guarded_macos_menu)
+        .on_menu_event(|app, event| {
+            if event.id() == QUIT_MENU_ID {
+                // AppKit's predefined Quit bypasses the main window's draft guard.
+                if let Some(window) = app.get_webview_window("main") {
+                    if let Err(error) = window.close() {
+                        eprintln!("Tavern Born could not request window close: {error}");
+                    }
+                }
+            }
+        });
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -324,7 +384,16 @@ fn main() {
                             && url.username().is_empty()
                             && url.password().is_none()
                     })
-                    .on_new_window(|_, _| NewWindowResponse::Deny);
+                    .on_new_window(|url, _| {
+                        if can_open_external_url(&url) {
+                            if let Err(error) =
+                                tauri_plugin_opener::open_url(url.as_str(), None::<&str>)
+                            {
+                                eprintln!("Tavern Born could not open the external link: {error}");
+                            }
+                        }
+                        NewWindowResponse::Deny
+                    });
             #[cfg(windows)]
             let window = window.window_controls_height(32);
             #[cfg(target_os = "macos")]

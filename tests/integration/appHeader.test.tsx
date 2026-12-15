@@ -36,6 +36,7 @@ describe('app header character summary', () => {
 
   afterEach(() => {
     cleanup()
+    delete document.documentElement.dataset.tauriTitleBar
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
@@ -224,6 +225,28 @@ describe('app header character summary', () => {
     )
     expect(screen.getByRole('alertdialog')).toBeTruthy()
     fireEvent.keyDown(document.body, { key: 's', metaKey: true })
+    expect(save).toHaveBeenCalledOnce()
+  })
+
+  test('advertises and handles Control+S in Tauri without an Electron bridge', () => {
+    vi.stubGlobal('electronAPI', undefined)
+    document.documentElement.dataset.tauriTitleBar = 'linux'
+    useCharacterStore.setState({ isActiveCharacterDirty: true })
+    const save = vi
+      .spyOn(useCharacterStore.getState(), 'saveActiveCharacter')
+      .mockResolvedValue(undefined)
+    render(
+      <MemoryRouter>
+        <AppHeader />
+      </MemoryRouter>,
+    )
+
+    expect(
+      screen.getByRole('button', { name: 'Save character' }).getAttribute('aria-keyshortcuts'),
+    ).toBe('Control+S')
+    fireEvent.keyDown(document.body, { key: 's', metaKey: true })
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.keyDown(document.body, { key: 's', ctrlKey: true })
     expect(save).toHaveBeenCalledOnce()
   })
 

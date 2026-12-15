@@ -2,29 +2,36 @@ import { useEffect, useEffectEvent } from 'react'
 
 type DesktopShortcutKey = 'n' | 'p' | 's'
 
+export function desktopShortcutModifier() {
+  const electronPlatform = window.electronAPI?.platform
+  if (electronPlatform) return electronPlatform === 'darwin' ? 'Meta' : 'Control'
+
+  const tauriPlatform = document.documentElement.dataset.tauriTitleBar
+  if (tauriPlatform === 'macos') return 'Meta'
+  if (tauriPlatform === 'windows' || tauriPlatform === 'linux') return 'Control'
+}
+
 export function desktopShortcutAriaKey(key: DesktopShortcutKey) {
-  const platform = window.electronAPI?.platform
-  if (!platform) return undefined
-  return `${platform === 'darwin' ? 'Meta' : 'Control'}+${key.toUpperCase()}`
+  const modifier = desktopShortcutModifier()
+  if (modifier) return `${modifier}+${key.toUpperCase()}`
 }
 
 export function useDesktopShortcut(key: DesktopShortcutKey, enabled: boolean, run: () => void) {
-  const platform = window.electronAPI?.platform
+  const modifier = desktopShortcutModifier()
   const runShortcut = useEffectEvent(run)
 
   useEffect(() => {
-    if (!platform || !enabled) return
+    if (!modifier || !enabled) return
 
     const onKeyDown = (event: KeyboardEvent) => {
-      const mac = platform === 'darwin'
       if (
         event.defaultPrevented ||
         event.repeat ||
         event.isComposing ||
         event.altKey ||
         event.shiftKey ||
-        event.ctrlKey !== !mac ||
-        event.metaKey !== mac ||
+        event.ctrlKey !== (modifier === 'Control') ||
+        event.metaKey !== (modifier === 'Meta') ||
         event.key.toLowerCase() !== key
       )
         return
@@ -47,5 +54,5 @@ export function useDesktopShortcut(key: DesktopShortcutKey, enabled: boolean, ru
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [key, enabled, platform])
+  }, [key, enabled, modifier])
 }

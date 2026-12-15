@@ -295,7 +295,10 @@ export function EquipmentPage() {
                 </div>
               </WorkspacePaneHeader>
 
-              <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+              <div
+                data-slot="inventory-scroll-area"
+                className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+              >
                 <section
                   aria-label="Inventory summary"
                   className="shrink-0 border-b border-border bg-surface-raised/45"
@@ -492,6 +495,11 @@ export function EquipmentPage() {
                         const ItemIcon = getItemCategoryIcon(category)
                         const dmg = getDamageSummary(item)
                         const props = getPropertySummary(item, itemPropertyByAbbr)
+                        const rarityLabel =
+                          item.rarity && item.rarity !== 'none' ? capitalizeLabel(item.rarity) : ''
+                        const itemSummary = [categoryLabel, item.source, dmg, props]
+                          .filter(Boolean)
+                          .join(' · ')
                         const selected = selectedItem?.id === item.id
 
                         return (
@@ -511,6 +519,9 @@ export function EquipmentPage() {
                           >
                             <button
                               type="button"
+                              aria-label={[item.name, rarityLabel, itemSummary]
+                                .filter(Boolean)
+                                .join(' ')}
                               aria-pressed={selected}
                               onClick={() => {
                                 setSelectedItemId(item.id)
@@ -531,7 +542,7 @@ export function EquipmentPage() {
                                   <span className="min-w-0 break-words font-medium">
                                     {item.name}
                                   </span>
-                                  {item.rarity && item.rarity !== 'none' && (
+                                  {item.rarity && rarityLabel && (
                                     <Badge
                                       variant="outline"
                                       className={cn(
@@ -540,14 +551,12 @@ export function EquipmentPage() {
                                           RARITY_COLORS.unknown,
                                       )}
                                     >
-                                      {capitalizeLabel(item.rarity)}
+                                      {rarityLabel}
                                     </Badge>
                                   )}
                                 </div>
                                 <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                                  {[categoryLabel, item.source, dmg, props]
-                                    .filter(Boolean)
-                                    .join(' · ')}
+                                  {itemSummary}
                                 </p>
                               </div>
                             </button>

@@ -1,5 +1,6 @@
 import { FilePdf, FloppyDisk, UserPlus } from '@phosphor-icons/react'
 import { Fragment } from 'react'
+import { desktopShortcutModifier } from '@/hooks/ui/useDesktopShortcut'
 import { cn } from '@/lib/utils'
 
 interface Shortcut {
@@ -97,7 +98,7 @@ function ShortcutList({ shortcuts }: { shortcuts: Shortcut[] }) {
 }
 
 export function KeyboardShortcutsPanel() {
-  const modifier = window.electronAPI?.platform === 'darwin' ? 'Command' : 'Ctrl'
+  const modifier = desktopShortcutModifier() === 'Meta' ? 'Command' : 'Ctrl'
 
   return (
     <div className="@container space-y-8">
