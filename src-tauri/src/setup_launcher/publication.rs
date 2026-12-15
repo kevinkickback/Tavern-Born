@@ -208,7 +208,7 @@ impl Publication {
         Ok(publication)
     }
 
-    // Only called after the installed receiver acknowledged the exact durable data commit.
+    // The caller verifies the library commit or guards the absence of legacy data.
     pub(super) fn publish(
         self,
         version: &str,
@@ -295,7 +295,6 @@ impl Publication {
                 if !inventory[EXECUTABLE].matches(&old)? {
                     return Err(invalid());
                 }
-                require_source()?;
                 hide_electron_uninstaller(
                     self.scope,
                     &journal.original,
@@ -303,12 +302,15 @@ impl Publication {
                     journal.rollback,
                     true,
                 )?;
-                drop(old);
-                if let Err(error) = replace_executable(
-                    &self.backup_path.join(stage),
-                    &self.original.join(EXECUTABLE),
-                    &self.backup_path.join(DISPLACED),
-                ) {
+                let swapped = require_source().and_then(|()| {
+                    drop(old);
+                    replace_executable(
+                        &self.backup_path.join(stage),
+                        &self.original.join(EXECUTABLE),
+                        &self.backup_path.join(DISPLACED),
+                    )
+                });
+                if let Err(error) = swapped {
                     if error.raw_os_error() == Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 as i32) {
                         // This error can leave the original name vacant. Use
                         // the same verified recovery as an interrupted launch.

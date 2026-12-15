@@ -185,6 +185,7 @@ fn probe() -> Probe {
     resolve(user, machine, || inspect_profile(&token))
 }
 
+#[derive(PartialEq, Eq)]
 pub(crate) struct RegisteredSetup {
     pub(crate) scope: Scope,
     pub(crate) install_directory: PathBuf,
@@ -192,13 +193,22 @@ pub(crate) struct RegisteredSetup {
 }
 
 pub(crate) fn registered_source() -> Option<RegisteredSetup> {
+    registered_setup_with_library(ElectronProfile::Found)
+}
+
+pub(crate) fn unlaunched_user_setup() -> Option<RegisteredSetup> {
+    registered_setup_with_library(ElectronProfile::Absent)
+        .filter(|setup| setup.scope == Scope::CurrentUser)
+}
+
+fn registered_setup_with_library(expected: ElectronProfile) -> Option<RegisteredSetup> {
     match probe() {
         Probe::Candidate {
             scope,
             install_directory,
             source_profile,
-            library: ElectronProfile::Found,
-        } => Some(RegisteredSetup {
+            library,
+        } if library == expected => Some(RegisteredSetup {
             scope,
             install_directory,
             source_profile,

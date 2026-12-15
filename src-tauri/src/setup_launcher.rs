@@ -1,5 +1,8 @@
 use crate::{
-    electron_setup::{plan_replacement, registered_source, RegisteredSetup, Scope},
+    electron_setup::{
+        electron_install_version, plan_replacement, registered_source, unlaunched_user_setup,
+        RegisteredSetup, Scope,
+    },
     profile_handoff::{
         read_launch_frame, PROFILE_PROBE_FLAG, PROMOTION_GRANT, PROMOTION_READY,
         SETUP_PREPARATION_FLAG, SETUP_PROMOTION_FLAG, SETUP_SHARED_PROMOTION_FLAG,
@@ -343,6 +346,9 @@ fn prepare_from_installer(
     })
     .map_err(|_| "Setup could not recover the original Tavern Born executable.")?;
     let Some(source) = registered_source() else {
+        if let Some(source) = unlaunched_user_setup() {
+            return prepare_unlaunched_user(source, version, digest);
+        }
         if let Some(silent) = standard_setup
             .filter(|_| crate::electron_setup::standard_setup_requires_transfer_receipt().is_ok())
         {
@@ -365,6 +371,66 @@ fn prepare_from_installer(
         Some(version),
         updater_public_key,
     )
+}
+
+fn prepare_unlaunched_user(
+    source: RegisteredSetup,
+    version: &str,
+    digest: &str,
+) -> Result<(), &'static str> {
+    let result = (|| -> io::Result<InstalledApp> {
+        let current = std::env::current_exe()?;
+        let workspace = current.parent().ok_or_else(invalid)?;
+        validate_payload_path(workspace)?;
+        let directory = open_local_dir(workspace)?;
+        let pinned = attest_bridge(&directory, digest, &current)?;
+        if !pinned.includes_installer {
+            return Err(invalid());
+        }
+        installer_manifest::require_per_user_installer(&workspace.join(INSTALLER))?;
+        let legacy_version = electron_install_version(source.scope, &source.install_directory)?;
+        let publication =
+            publication::Publication::prepare(source.scope, &source.install_directory, version)?;
+        own_child_processes(true)?;
+        let mut sender = start_held_source(
+            &workspace.join(BRIDGE_DIR).join(EXECUTABLE),
+            &["--hold-empty-setup-source"],
+        )?;
+        let profile: PathBuf = serde_json::from_slice(&read_child_output(
+            &sender.report,
+            Instant::now() + Duration::from_secs(30),
+        )?)?;
+        sender.connect()?;
+        if dunce::canonicalize(profile)? != dunce::canonicalize(&source.source_profile)? {
+            return Err(invalid());
+        }
+        let mut require_source = || {
+            sender.require_running().map_err(|_| invalid())?;
+            if unlaunched_user_setup().as_ref() != Some(&source)
+                || electron_install_version(source.scope, &source.install_directory)?
+                    != legacy_version
+            {
+                return Err(invalid());
+            }
+            sender.require_running().map_err(|_| invalid())
+        };
+        require_source()?;
+        let ownership = replacement_ownership(&source, version, digest)?;
+        let installed =
+            stage_replacement(workspace, &source, version, &ownership, &mut require_source)
+                .map_err(io::Error::other)?;
+        let installed = publication.publish(version, &ownership, installed, require_source)?;
+        if let Err(error) = sender.release() {
+            eprintln!("The empty-source installation finished. Electron release failed: {error}");
+        }
+        Ok(installed)
+    })();
+    result
+        .map_err(|error| {
+            eprintln!("Setup could not replace the unlaunched Windows installation: {error}");
+            "Setup could not safely replace the unlaunched Tavern Born installation."
+        })?
+        .open()
 }
 
 fn run_standard_setup(digest: &str, silent: bool) -> io::Result<()> {
@@ -496,7 +562,11 @@ fn prepare(
     own_child_processes(packaged_version.is_some())
         .map_err(|_| "Setup could not reserve its migration processes.")?;
     let bridge = parent.join(BRIDGE_DIR).join(EXECUTABLE);
-    let mut sender = start_held_source(&bridge, packaged_version.is_some())
+    let mut source_args = vec!["--stage-tauri-migration", "--use-pinned-tauri-receiver"];
+    if packaged_version.is_some() {
+        source_args.push("--setup-publish-replacement");
+    }
+    let mut sender = start_held_source(&bridge, &source_args)
         .map_err(|_| "Setup could not prepare the Electron library.")?;
     let report_deadline = Instant::now() + Duration::from_secs(360);
     let stdout = read_child_output(&sender.report, report_deadline)
@@ -545,18 +615,14 @@ fn prepare(
             "Setup could not finish the shared installation update. The original profile and backup are available."
         })?)
     } else if let (Some(version), Some(publication)) = (packaged_version, publication) {
-        let ownership = serde_json::to_vec(&serde_json::json!({
-            "version": 1,
-            "productVersion": version,
-            "legacyInstall": source.install_directory,
-            "manifestSha256": request.bridge_manifest_sha256,
-        }))
-        .map_err(|_| "Setup could not identify its private replacement directory.")?;
-        let installed = install_replacement(
-            parent,
-            &source,
-            version,
-            &ownership,
+        let ownership = replacement_ownership(&source, version, &request.bridge_manifest_sha256)
+            .map_err(|_| "Setup could not identify its private replacement directory.")?;
+        let installed = stage_replacement(parent, &source, version, &ownership, || {
+            sender.require_running().map_err(|_| invalid())
+        })?;
+        commit_setup_library(
+            &installed.executable,
+            SETUP_PROMOTION_FLAG,
             &verification,
             &expected,
             &mut sender,
@@ -616,14 +682,26 @@ impl InstalledApp {
     }
 }
 
-fn install_replacement(
+fn replacement_ownership(
+    source: &RegisteredSetup,
+    version: &str,
+    digest: &str,
+) -> io::Result<Vec<u8>> {
+    serde_json::to_vec(&serde_json::json!({
+        "version": 1,
+        "productVersion": version,
+        "legacyInstall": source.install_directory,
+        "manifestSha256": digest,
+    }))
+    .map_err(io::Error::other)
+}
+
+fn stage_replacement(
     payload: &Path,
     source: &RegisteredSetup,
     version: &str,
     ownership: &[u8],
-    verification: &[u8],
-    expected: &str,
-    sender: &mut HeldSource,
+    require_source: impl FnMut() -> io::Result<()>,
 ) -> Result<InstalledApp, &'static str> {
     let refused = "Setup could not secure a separate location for the replacement.";
     let (target, installed) = plan_replacement(source, version).map_err(|_| refused)?;
@@ -650,7 +728,7 @@ fn install_replacement(
         if wait_for_success_while(
             &mut setup,
             Instant::now() + Duration::from_secs(600),
-            || sender.require_running().map_err(|_| invalid()),
+            require_source,
         )
         .is_err()
         {
@@ -671,13 +749,6 @@ fn install_replacement(
     {
         return Err("The installed native application does not match this Setup.");
     }
-    commit_setup_library(
-        &installed,
-        SETUP_PROMOTION_FLAG,
-        verification,
-        expected,
-        sender,
-    )?;
     Ok(InstalledApp {
         executable: installed,
         _directory: reserved,
@@ -971,7 +1042,7 @@ fn read_preparation_line(stdout: &mut impl BufRead) -> io::Result<Vec<u8>> {
     Ok(report)
 }
 
-fn start_held_source(executable: &Path, publish: bool) -> io::Result<HeldSource> {
+fn start_held_source(executable: &Path, source_args: &[&str]) -> io::Result<HeldSource> {
     let name = format!(r"\\.\pipe\TavernBornSetup-{}", uuid::Uuid::new_v4());
     let pipe = tauri::async_runtime::block_on(async {
         ServerOptions::new()
@@ -981,14 +1052,8 @@ fn start_held_source(executable: &Path, publish: bool) -> io::Result<HeldSource>
             .create(&name)
     })?;
     let control_arg = format!("--setup-control-pipe={name}");
-    let mut args = vec![
-        "--stage-tauri-migration",
-        "--use-pinned-tauri-receiver",
-        &control_arg,
-    ];
-    if publish {
-        args.push("--setup-publish-replacement");
-    }
+    let mut args = source_args.to_vec();
+    args.push(&control_arg);
     let mut child = spawn_child(executable, &args, false)?;
     let mut stdout = BufReader::new(child.stdout.take().ok_or_else(invalid)?);
     let (send_report, report) = sync_channel(1);

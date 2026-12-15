@@ -881,6 +881,28 @@ async function startPackagedHandoff(): Promise<void> {
   }
 }
 
+async function holdEmptySetupSource(): Promise<void> {
+  let exitCode = 1
+  try {
+    const pipe = app.commandLine.getSwitchValue('setup-control-pipe')
+    const { isSetupControlPipe, waitForSetupReleaseOnPipe } = await import('./setupBridgeControl')
+    if (
+      !packagedMigrationDigest() ||
+      !isSetupControlPipe(pipe) ||
+      app.commandLine.hasSwitch('user-data-dir')
+    ) {
+      throw new Error('Holding the empty library requires the packaged Windows Setup bridge.')
+    }
+    await pipeline([Buffer.from(`${JSON.stringify(app.getPath('userData'))}\n`)], process.stdout)
+    await waitForSetupReleaseOnPipe(pipe)
+    exitCode = 0
+  } catch (error) {
+    console.warn('The empty Electron library guard paused.', error)
+  } finally {
+    app.exit(exitCode)
+  }
+}
+
 async function startLinuxAppImageUpgrade(sha256: string) {
   let code = 1
   let workspace: string | undefined
@@ -1012,6 +1034,7 @@ function configureWebContents(contents: Electron.WebContents): void {
 }
 
 const stagingTauri = app.commandLine.hasSwitch('stage-tauri-migration')
+const holdingEmptySetupSource = app.commandLine.hasSwitch('hold-empty-setup-source')
 const capturingSource =
   __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ && app.commandLine.hasSwitch('capture-electron-profile')
 const automaticUpgrade = __TAVERN_BORN_LINUX_APPIMAGE_SHA256__
@@ -1039,6 +1062,8 @@ if (__TAVERN_BORN_MAC_INSTALLER__ && !capturingSource) {
         process.platform === 'linux' || __TAVERN_BORN_MAC_INSTALLER__ ? 900_000 : undefined
       void startPackagedSourceCapture(captureProfile, RENDERER_ENTRY, timeout)
     })
+  } else if (holdingEmptySetupSource) {
+    void holdEmptySetupSource()
   } else if (stagingTauri) {
     app.on('ready', startPackagedHandoff)
   } else if (
@@ -1085,5 +1110,5 @@ if (__TAVERN_BORN_MAC_INSTALLER__ && !capturingSource) {
   app.on('web-contents-created', (_event, contents) => configureWebContents(contents))
 } else {
   if (captureProfile?.workspace) rmSync(captureProfile.workspace, { recursive: true, force: true })
-  app.exit(stagingTauri || capturingSource ? 1 : 0)
+  app.exit(stagingTauri || capturingSource || holdingEmptySetupSource ? 1 : 0)
 }
