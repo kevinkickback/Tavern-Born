@@ -123,12 +123,7 @@ async function checkCapture(expected, phase) {
       const captureReport = join(run, `released-electron-capture-${phase ?? 'current'}.json`)
       const coordinator =
         mac && publishedSource
-          ? [
-              captureReport,
-              phase,
-              stagedReceiptPath,
-              ...(phase === 'retry' ? [await realpath(publishedSource)] : []),
-            ]
+          ? [captureReport, phase, stagedReceiptPath, await realpath(publishedSource)]
           : []
       if (coordinator.length)
         await writeFile(captureReport, JSON.stringify(captured), { flag: 'wx', mode: 0o600 })

@@ -43,7 +43,7 @@ assert(process.platform === 'darwin' || process.platform === 'linux')
 assert(argument && !extra.length && RUNNER_TEMP && isAbsolute(RUNNER_TEMP))
 assert(source === undefined || (source === '--held-source' && backupPath))
 assert(captureReport === undefined || (process.platform === 'darwin' && source === '--held-source'))
-assert((phase === 'retry') === Boolean(releasedMac))
+assert(Boolean(phase) === Boolean(releasedMac))
 assert(
   phase === undefined ||
     (captureReport &&
@@ -236,7 +236,7 @@ async function checkLinuxLease(env, frame) {
   }
 }
 
-async function prepareCapturedMacLibrary() {
+async function capturedMacLibrary(stage) {
   const root = fileURLToPath(new URL('../../', import.meta.url))
   const { outputFiles } = await build({
     entryPoints: [join(root, 'scripts', 'ci', 'prepare-posix-migration.ts')],
@@ -280,7 +280,9 @@ async function prepareCapturedMacLibrary() {
       assert(fd.isSocket() || fd.isFIFO())
     },
   }
-  const prepared = await prepareHeldPosixLibrary(executable, sourceProfile, held)
+  const prepared = stage
+    ? await prepareHeldPosixLibrary(executable, sourceProfile, held)
+    : undefined
   const unavailable = new Proxy(
     {},
     {
@@ -301,9 +303,8 @@ async function prepareCapturedMacLibrary() {
   }
 }
 
-async function replaceInstalledMacBundle(prepared, scratch, verification, env, earlier) {
+async function recordDeniedMacBundleExchange(prepared, scratch, verification, env) {
   const original = join(scratch, 'Tavern-Born.app')
-  const binary = 'Contents/MacOS/Tavern-Born'
   const renderer = 'Contents/Resources/app.asar'
   const oldBundle = dirname(dirname(dirname(releasedMac)))
   const newBundle = dirname(dirname(dirname(executable)))
@@ -358,7 +359,7 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env, e
   const { electronInode, nativeInode } = bundles
   assert.equal(electronInode, originalInode)
   const proof = JSON.parse(verification)
-  assert.equal(await prepared.findMacBundle(original, oldRenderer, nativeExecutable), undefined)
+  assert.equal(await prepared.findMacBundle(original, [oldRenderer], nativeExecutable), undefined)
   await assert.rejects(
     prepared.publishMacBundle(stagedReceiver, { ...bundles, electronInode: '0' }, nativeExecutable),
   )
@@ -379,7 +380,7 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env, e
   )
   assert.equal(await inode(original), electronInode)
   assert.equal(await inode(replacement), nativeInode)
-  const pending = await prepared.findMacBundle(original, oldRenderer, nativeExecutable)
+  const pending = await prepared.findMacBundle(original, [oldRenderer], nativeExecutable)
   assert.equal(pending.receiver, stagedReceiver)
   assert.equal(pending.state.published, false)
   assert.equal(pending.state.executable, stagedReceiver)
@@ -389,7 +390,7 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env, e
   try {
     await writeFile(originalRenderer, 'Unrelated Electron renderer', { flag: 'wx' })
     await assert.rejects(
-      prepared.findMacBundle(original, oldRenderer, nativeExecutable),
+      prepared.findMacBundle(original, [oldRenderer], nativeExecutable),
       /did not match the expected SHA-256/,
     )
   } finally {
@@ -407,14 +408,14 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env, e
   const wrongCase = join(scratch, '.tavern-born-upgrade-AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA')
   await rename(staging, wrongCase)
   try {
-    assert.equal(await prepared.findMacBundle(original, oldRenderer, nativeExecutable), undefined)
+    assert.equal(await prepared.findMacBundle(original, [oldRenderer], nativeExecutable), undefined)
   } finally {
     await rename(wrongCase, staging)
   }
   await run('/bin/chmod', ['+a', 'group:everyone allow search', staging])
   try {
     await assert.rejects(
-      prepared.findMacBundle(original, oldRenderer, nativeExecutable),
+      prepared.findMacBundle(original, [oldRenderer], nativeExecutable),
       /unsupported access control list/,
     )
   } finally {
@@ -425,7 +426,7 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env, e
   try {
     await writeFile(join(duplicate, 'bundle-swap.json'), intentBytes, { flag: 'wx', mode: 0o600 })
     await assert.rejects(
-      prepared.findMacBundle(original, oldRenderer, nativeExecutable),
+      prepared.findMacBundle(original, [oldRenderer], nativeExecutable),
       /single matching replacement record/,
     )
   } finally {
@@ -485,24 +486,42 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env, e
     prepared.resumeMacBundle(stagedReceiver, bundles, '0'.repeat(64)),
     /copied Tauri executable did not match/,
   )
-  // Re-create an older provisional destination after the installer has
-  // recorded placement. The retry holds the newer real Electron source.
+  return { workspace: scratch, intentInode, intentDigest: hash(intentBytes) }
+}
+
+async function resumeMacBundleAfterSourceEdit(prepared, earlier, expectedDigest, env) {
+  const { workspace, intentInode, intentDigest } = earlier.publication
+  const scratch = await realpath(workspace)
+  assert.equal(dirname(scratch), dirname(initialStagePath))
+  const original = join(scratch, 'Tavern-Born.app')
+  const binary = 'Contents/MacOS/Tavern-Born'
+  const renderer = 'Contents/Resources/app.asar'
+  const oldRenderer = hash(await readFile(join(dirname(dirname(dirname(releasedMac))), renderer)))
+  const nativeExecutable = hash(await readFile(executable))
+  const inode = async (path) => (await lstat(path, { bigint: true })).ino.toString()
+  const pending = await prepared.findMacBundle(original, [oldRenderer], nativeExecutable)
+  assert(pending && !pending.state.published)
+  const { bundles, receiver: stagedReceiver } = pending
+  const { electronInode, nativeInode } = bundles
+  const replacement = dirname(dirname(dirname(stagedReceiver)))
+  const staging = dirname(replacement)
+  const intent = join(staging, 'bundle-swap.json')
+  assert.equal(await inode(intent), intentInode)
+  assert.equal(hash(await readFile(intent)), intentDigest)
+  assert.equal(await inode(original), electronInode)
+  assert.equal(await inode(replacement), nativeInode)
   assert.equal(dirname(earlier.backupPath), dirname(backupPath))
   const { payload: older } = JSON.parse(await readFile(earlier.backupPath, 'utf8'))
   assert.equal(older.id, earlier.id)
   assert.equal(hash(JSON.stringify(older)), earlier.digest)
-  const restage = Buffer.from(
-    JSON.stringify({
-      payload: older,
-      previous: { revision: prepared.revision, payload: proof.payload },
-    }),
-  )
+  assert.notEqual(earlier.digest, expectedDigest)
+  const oldProbe = Buffer.from('{}')
   await runReceiver(
-    restage,
+    oldProbe,
     env,
-    'stage',
+    'probe',
     new RegExp(
-      `^TAVERN_BORN_POSIX_HANDOFF_STAGE_V1 ${earlier.id} ${hash(restage)} [0-9a-f-]{36}\\n$`,
+      `^TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${hash(oldProbe)} ${earlier.id} ${earlier.digest} ${earlier.revision}\\n$`,
     ),
     stagedReceiver,
   )
@@ -515,7 +534,7 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env, e
   const published = await prepared.inspectMacBundle(stagedReceiver, bundles, nativeExecutable)
   assert.equal(published.published, true)
   assert.equal(published.executable, installedReceiver)
-  const rediscovered = await prepared.findMacBundle(original, oldRenderer, nativeExecutable)
+  const rediscovered = await prepared.findMacBundle(original, [oldRenderer], nativeExecutable)
   assert.equal(rediscovered.receiver, stagedReceiver)
   assert.deepEqual(rediscovered.state, published)
   assert.equal(
@@ -546,7 +565,7 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env, e
     await writeFile(archivedInfo, savedInfo)
   }
   assert.equal(await inode(intent), intentInode)
-  assert.deepEqual(await readFile(intent), intentBytes)
+  assert.equal(hash(await readFile(intent)), intentDigest)
   assert.equal(await inode(original), nativeInode)
   assert.equal(await inode(replacement), electronInode)
   const archivedRenderer = createHash('sha256')
@@ -560,21 +579,21 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env, e
     env,
     'probe',
     new RegExp(
-      `^TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${hash(committed)} ${id} ${proof.expectedDigest} [0-9a-f-]{36}\\n$`,
+      `^TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${hash(committed)} ${id} ${expectedDigest} [0-9a-f-]{36}\\n$`,
     ),
     installedReceiver,
   )
   const revision = receipt.split(' ').at(-1)
-  assert.notEqual(revision, prepared.revision)
+  assert.notEqual(revision, earlier.revision)
   console.log(
-    'The macOS retry restaged the newer Electron save, exchanged the bundles, and kept the full Electron rollback.',
+    'The macOS retry used the Electron save edited after the failed bundle exchange and kept the full Electron rollback.',
   )
   return { installedReceiver, revision }
 }
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
-async function exerciseTransfer(env, scratch) {
+async function exerciseTransfer(env) {
   const original = Buffer.from(JSON.stringify(transfer))
   const conflict = Buffer.from(
     JSON.stringify({
@@ -616,17 +635,32 @@ async function exerciseTransfer(env, scratch) {
     new RegExp(`^TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${hash(empty)} ${initialReceipt}\\n$`),
   )
   const originalDigest = hash(original)
-  const prepared = captureReport ? await prepareCapturedMacLibrary() : null
-  if (phase === 'prepare-only') {
-    assert(prepared)
-    await writeFile(
-      initialStagePath,
-      JSON.stringify({ id, digest: originalDigest, revision: prepared.revision, backupPath }),
-      { flag: 'wx', mode: 0o600 },
+  const verificationFor = (revision) =>
+    Buffer.from(JSON.stringify({ revision, payload: transfer, expectedDigest: originalDigest }))
+  if (phase === 'retry') {
+    const prepared = await capturedMacLibrary(false)
+    const { installedReceiver, revision } = await resumeMacBundleAfterSourceEdit(
+      prepared,
+      initialStage,
+      originalDigest,
+      env,
     )
-    console.log('The released Electron save was cold-verified and left staged without promotion.')
+    const verification = verificationFor(revision)
+    // The ordinary staged probe fails after promotion. This separate cold
+    // verification compares the installed records with the newly saved bytes.
+    await runReceiver(empty, env, 'probe', undefined, installedReceiver)
+    await runReceiver(
+      verification,
+      env,
+      'verify',
+      new RegExp(
+        `^TAVERN_BORN_POSIX_HANDOFF_VERIFY_V1 ${id} ${hash(verification)} ${revision}\\n$`,
+      ),
+      installedReceiver,
+    )
     return
   }
+  const prepared = captureReport ? await capturedMacLibrary(true) : null
   let revision = prepared?.revision
   if (!prepared) {
     const staged = await runReceiver(
@@ -640,11 +674,30 @@ async function exerciseTransfer(env, scratch) {
     revision = staged.split(' ').at(-1)
   }
   assert(revision)
-  if (initialStage) assert.notEqual(revision, initialStage.revision)
   await runReceiver(conflict, env, 'stage')
-  const verificationFor = (revision) =>
-    Buffer.from(JSON.stringify({ revision, payload: transfer, expectedDigest: originalDigest }))
-  let verification = verificationFor(revision)
+  const verification = verificationFor(revision)
+  if (phase === 'prepare-only') {
+    assert(prepared)
+    await runReceiver(verification, env, 'promote', undefined, executable, {
+      revision,
+      action: 'wrong-grant',
+    })
+    await runReceiver(verification, env, 'promote', undefined, executable, {
+      revision,
+      action: 'close-input',
+    })
+    const workspace = await mkdtemp(join(dirname(initialStagePath), 'pending-mac-install-'))
+    const publication = await recordDeniedMacBundleExchange(prepared, workspace, verification, env)
+    await writeFile(
+      initialStagePath,
+      JSON.stringify({ id, digest: originalDigest, revision, backupPath, publication }),
+      { flag: 'wx', mode: 0o600 },
+    )
+    console.log(
+      'The released Electron save and bundle placement were verified before the exchange was interrupted.',
+    )
+    return
+  }
   if (!prepared)
     await runReceiver(
       verification,
@@ -716,18 +769,7 @@ async function exerciseTransfer(env, scratch) {
     ),
     completedApp,
   )
-  if (releasedMac) {
-    const installed = await replaceInstalledMacBundle(
-      prepared,
-      scratch,
-      verification,
-      env,
-      initialStage,
-    )
-    completedApp = installed.installedReceiver
-    revision = installed.revision
-    verification = verificationFor(revision)
-  } else if (prepared) await prepared.promote(completedApp)
+  if (prepared) await prepared.promote(completedApp)
   else
     await runReceiver(
       verification,
@@ -739,20 +781,6 @@ async function exerciseTransfer(env, scratch) {
       completedApp,
       { revision },
     )
-  if (initialStage) {
-    // A staged receipt would still answer the ordinary probe. The separate
-    // verifier checks the committed rows from disk before any import replay.
-    await runReceiver(empty, env, 'probe', undefined, completedApp)
-    await runReceiver(
-      verification,
-      env,
-      'verify',
-      new RegExp(
-        `^TAVERN_BORN_POSIX_HANDOFF_VERIFY_V1 ${id} ${hash(verification)} ${revision}\\n$`,
-      ),
-      completedApp,
-    )
-  }
   if (process.platform === 'darwin') {
     const committed = Buffer.from('{"committed":true}')
     await runReceiver(
@@ -775,17 +803,14 @@ async function exerciseTransfer(env, scratch) {
 const scratch = await realpath(RUNNER_TEMP)
 const profile = await mkdtemp(join(scratch, 'tavern-born-tauri-receiver-'))
 try {
-  await exerciseTransfer(
-    {
-      ...process.env,
-      // Keep Linux WebKit and AppImage extraction in this disposable directory.
-      ...(process.platform === 'linux' && { TMPDIR: profile }),
-      XDG_CACHE_HOME: join(profile, 'cache'),
-      XDG_CONFIG_HOME: join(profile, 'config'),
-      XDG_DATA_HOME: join(profile, 'data'),
-    },
-    profile,
-  )
+  await exerciseTransfer({
+    ...process.env,
+    // Keep Linux WebKit and AppImage extraction in this disposable directory.
+    ...(process.platform === 'linux' && { TMPDIR: profile }),
+    XDG_CACHE_HOME: join(profile, 'cache'),
+    XDG_CONFIG_HOME: join(profile, 'config'),
+    XDG_DATA_HOME: join(profile, 'data'),
+  })
 } finally {
   const owned = await realpath(profile)
   assert.equal(dirname(owned), scratch)
