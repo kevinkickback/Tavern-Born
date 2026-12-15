@@ -44,6 +44,9 @@ pub(crate) fn before_open(app: &AppHandle) -> Result<(), Box<dyn std::error::Err
         .arg(config)
         .arg(destination)
         .env_remove(SOURCE_FD)
+        // WebKit automation belongs to the ordinary visible desktop window.
+        // Terminal verification windows close as soon as their receipt is saved.
+        .env_remove("TAURI_WEBVIEW_AUTOMATION")
         .stdin(Stdio::null())
         .status()?;
     match status.code() {

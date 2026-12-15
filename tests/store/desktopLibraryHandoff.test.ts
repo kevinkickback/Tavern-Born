@@ -97,6 +97,20 @@ function coldRequest(bytes: ArrayBuffer, revision: string, expectedDigest?: stri
   )
 }
 
+test('cold verifies a staged payload serialized outside JavaScript', async () => {
+  const canonical = transfer([makeCharacterFixture({ name: 'Éowyn' })])
+  const json = new TextDecoder().decode(canonical)
+  const formatted = JSON.stringify(JSON.parse(json), null, 2).replace('Éowyn', '\\u00c9owyn')
+  const bytes = encodeText(formatted)
+  const staged = await stageDesktopLibraryHandoff(bytes)
+  const saved = await probeStagedDesktopLibrary(encodeText('{}'))
+  expect(saved?.digest).toBe(createHash('sha256').update(json).digest('hex'))
+  const request = coldRequest(bytes, staged.revision, saved?.digest)
+  await expect(verifyDesktopLibraryHandoff(request, { requireDigest: true })).resolves.toEqual(
+    staged,
+  )
+})
+
 function catalogTransfer(tuple: object) {
   return encodeText(
     JSON.stringify({
