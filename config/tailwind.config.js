@@ -19,18 +19,6 @@ const defaultTheme = {
         10: 'var(--color-neutral-10)',
         11: 'var(--color-neutral-11)',
         12: 'var(--color-neutral-12)',
-        a1: 'var(--color-neutral-a1)',
-        a2: 'var(--color-neutral-a2)',
-        a3: 'var(--color-neutral-a3)',
-        a4: 'var(--color-neutral-a4)',
-        a5: 'var(--color-neutral-a5)',
-        a6: 'var(--color-neutral-a6)',
-        a7: 'var(--color-neutral-a7)',
-        a8: 'var(--color-neutral-a8)',
-        a9: 'var(--color-neutral-a9)',
-        a10: 'var(--color-neutral-a10)',
-        a11: 'var(--color-neutral-a11)',
-        a12: 'var(--color-neutral-a12)',
         contrast: 'var(--color-neutral-contrast)',
       },
       accent: {
@@ -65,7 +53,6 @@ const defaultTheme = {
       },
       fg: {
         DEFAULT: 'var(--color-fg)',
-        secondary: 'var(--color-fg-secondary)',
       },
       bg: {
         DEFAULT: 'var(--color-bg)',

@@ -1,7 +1,8 @@
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react-swc'
-import { normalizePath, type Rollup, type UserConfig } from 'vite'
+import { normalizePath, type Rollup, transformWithEsbuild, type UserConfig } from 'vite'
 
 const projectRoot = process.env.PROJECT_ROOT || resolve(import.meta.dirname, '..')
 
@@ -31,6 +32,35 @@ export function createDesktopRendererConfig() {
   const renderer = createRendererConfig()
   return {
     ...renderer,
+    plugins: [
+      ...renderer.plugins,
+      {
+        name: 'desktop-pdf-worker',
+        apply: 'build',
+        enforce: 'pre',
+        async load(id) {
+          const suffix = '?url'
+          if (!normalizePath(id).endsWith(`/pdfjs-dist/build/pdf.worker.min.mjs${suffix}`)) return
+          const file = id.slice(0, -suffix.length)
+          const source = await readFile(file, 'utf8')
+          // PDF.js uses @licstart, which esbuild does not retain as a legal comment.
+          const license = /^\/\*[\s\S]*?\*\//.exec(source)?.[0] ?? ''
+          const { code } = await transformWithEsbuild(source, file, {
+            charset: 'utf8',
+            format: 'esm',
+            keepNames: true,
+            legalComments: 'inline',
+            minify: true,
+          })
+          const reference = this.emitFile({
+            type: 'asset',
+            name: 'pdf.worker.min.mjs',
+            source: `${license}\n${code}`,
+          })
+          return `export default import.meta.ROLLUP_FILE_URL_${reference}`
+        },
+      },
+    ],
     // Both desktop build outputs resolve embedded assets relative to index.html.
     base: './',
     server: {

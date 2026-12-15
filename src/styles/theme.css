@@ -10,8 +10,6 @@
 @import "@radix-ui/colors/red-dark.css" layer(base);
 @import "@radix-ui/colors/slate.css" layer(base);
 @import "@radix-ui/colors/slate-dark.css" layer(base);
-@import "@radix-ui/colors/slate-alpha.css" layer(base);
-@import "@radix-ui/colors/slate-dark-alpha.css" layer(base);
 
 @layer base {
   :root,
@@ -88,18 +86,6 @@
     --color-neutral-10: var(--slate-10);
     --color-neutral-11: var(--slate-11);
     --color-neutral-12: var(--slate-12);
-    --color-neutral-a1: var(--slate-a1);
-    --color-neutral-a2: var(--slate-a2);
-    --color-neutral-a3: var(--slate-a3);
-    --color-neutral-a4: var(--slate-a4);
-    --color-neutral-a5: var(--slate-a5);
-    --color-neutral-a6: var(--slate-a6);
-    --color-neutral-a7: var(--slate-a7);
-    --color-neutral-a8: var(--slate-a8);
-    --color-neutral-a9: var(--slate-a9);
-    --color-neutral-a10: var(--slate-a10);
-    --color-neutral-a11: var(--slate-a11);
-    --color-neutral-a12: var(--slate-a12);
     --color-neutral-contrast: var(--slate-contrast);
 
     /* Use the exact base for swatches and derive role shades for each appearance. */
@@ -134,7 +120,6 @@
 
     /* Foreground colors */
     --color-fg: var(--color-neutral-12);
-    --color-fg-secondary: var(--color-neutral-a11);
 
     /* Background colors */
     --color-bg: var(--color-neutral-5);
