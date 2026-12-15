@@ -15,12 +15,7 @@ import {
   PROFILE_HANDOFF_VERSION,
 } from '@/lib/character/libraryHandoffProtocol'
 import { type PlayerStateHandoff, readSourcePlayerState } from '@/lib/character/playerStateHandoff'
-import {
-  GAME_DATA_CACHE_KEY,
-  GAME_DATA_SETTINGS_KEY,
-  LEGACY_CATALOG_STORAGE_KEYS,
-  LEGACY_LOCAL_CATALOG_PATH_KEY,
-} from './catalogStorageKeys'
+import { GAME_DATA_SETTINGS_KEY, LEGACY_LOCAL_CATALOG_PATH_KEY } from './catalogStorageKeys'
 import {
   LOCAL_STORAGE_HANDOFF_KEYS,
   PENDING_LOCAL_PREFERENCES_KEY,
@@ -35,9 +30,7 @@ export function snapshotLimits(readIndexedDb: boolean) {
     PLAYER_STATE_KEYS,
     LOCAL_STORAGE_HANDOFF_KEYS,
     PENDING_LOCAL_PREFERENCES_KEY,
-    LEGACY_CATALOG_STORAGE_KEYS,
     GAME_DATA_SETTINGS_KEY,
-    GAME_DATA_CACHE_KEY,
     LEGACY_LOCAL_CATALOG_PATH_KEY,
     MAX_DECODED_CATALOG_BYTES,
     MAX_ENCODED_CATALOG_BYTES,

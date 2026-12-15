@@ -6,9 +6,7 @@
   PLAYER_STATE_KEYS,
   LOCAL_STORAGE_HANDOFF_KEYS,
   PENDING_LOCAL_PREFERENCES_KEY,
-  LEGACY_CATALOG_STORAGE_KEYS,
   GAME_DATA_SETTINGS_KEY,
-  GAME_DATA_CACHE_KEY,
   LEGACY_LOCAL_CATALOG_PATH_KEY,
   MAX_DECODED_CATALOG_BYTES,
   MAX_ENCODED_CATALOG_BYTES,
@@ -70,23 +68,15 @@
     return `[${serialized.join(',')}]`
   }
 
-  async function encodeCatalog(rows) {
-    if (!rows.length) return null
-    if (rows.some(([, value]) => value === undefined)) {
-      throw new Error('The saved catalog contains an unreadable record.')
-    }
-    const tuple = Object.fromEntries(rows)
-    const config = tuple[GAME_DATA_SETTINGS_KEY]?.state?.dataSourceConfig
-    const cache = tuple[GAME_DATA_CACHE_KEY]
-    let projected = tuple
-    // Electron paths do not authorize Tauri filesystem access.
-    if (config?.type === 'local') {
-      projected = { [LEGACY_LOCAL_CATALOG_PATH_KEY]: config.path }
-    } else if (cache?.data) {
-      // Lookups are derived and include Maps that do not have a JSON representation.
-      const { lookups: _lookups, ...data } = cache.data
-      projected = { ...tuple, [GAME_DATA_CACHE_KEY]: { ...cache, data } }
-    }
+  async function encodeCatalog(entry) {
+    if (!entry) return null
+    const [key, settings] = entry
+    if (settings === undefined) throw new Error('The saved catalog settings could not be read.')
+    const config = settings?.state?.dataSourceConfig
+    const projected =
+      config?.type === 'local'
+        ? { [LEGACY_LOCAL_CATALOG_PATH_KEY]: config.path }
+        : { [key]: settings }
     const budget = { remaining: MAX_DECODED_CATALOG_BYTES }
     const json = serializeRows([projected], false, budget).slice(1, -1)
     const bytes = new Uint8Array(
@@ -105,7 +95,7 @@
   }
 
   try {
-    const { library, revision, libraryKey, revisionKey, storedState, catalogRows } = db
+    const { library, revision, libraryKey, revisionKey, storedState, catalogSettings } = db
       ? await new Promise((resolve, reject) => {
           const transaction = db.transaction('keyval', 'readonly')
           const store = transaction.objectStore('keyval')
@@ -124,7 +114,7 @@
               .filter(({ marker }) => marker.result !== undefined)
               .map(({ key, value }) => [key, value.result])
           const playerState = readRows(PLAYER_STATE_KEYS)
-          const catalog = readRows(LEGACY_CATALOG_STORAGE_KEYS)
+          const catalog = readRows([GAME_DATA_SETTINGS_KEY])
           transaction.oncomplete = () =>
             resolve({
               library: library.result,
@@ -132,11 +122,11 @@
               libraryKey: libraryKey.result,
               revisionKey: revisionKey.result,
               storedState: observed(playerState),
-              catalogRows: observed(catalog),
+              catalogSettings: observed(catalog)[0],
             })
           transaction.onabort = () => reject(transaction.error)
         })
-      : { storedState: [], catalogRows: [] }
+      : { storedState: [] }
     const localPreferences = Object.fromEntries(
       LOCAL_STORAGE_HANDOFF_KEYS.flatMap((key) => {
         const value = localStorage.getItem(key)
@@ -152,7 +142,7 @@
         `${JSON.stringify(key)}:${serializeRows([value], true, profileBudget).slice(1, -1)}`,
     )
     const playerState = stateEntries.length ? `{${stateEntries.join(',')}}` : null
-    const catalog = await encodeCatalog(catalogRows)
+    const catalog = await encodeCatalog(catalogSettings)
     if (libraryKey === undefined && revisionKey === undefined) {
       return {
         revision: null,

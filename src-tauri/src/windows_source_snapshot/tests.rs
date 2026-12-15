@@ -236,7 +236,7 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
         "PLAYER_STATE_KEYS": [],
         "LOCAL_STORAGE_HANDOFF_KEYS": ["tb.theme.accent"],
         "PENDING_LOCAL_PREFERENCES_KEY": "desktop-migration-local-preferences-v1",
-        "LEGACY_CATALOG_STORAGE_KEYS": [],
+        "GAME_DATA_SETTINGS_KEY": "game-data-storage",
     });
     let script = include_str!("../../../electron/profileHandoffSnapshot.js")
         .replace("{} /* snapshot limits */", &limits.to_string());
