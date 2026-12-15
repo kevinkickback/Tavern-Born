@@ -108,6 +108,13 @@ async function canOpenWithoutTransfer(): Promise<boolean> {
   const destination = receiptedDestination ?? (await inspectTransferDestination())
   if (destination === 'transferred') return restoreTransferPreferences()
   if (destination === 'staged') {
+    if (userAgent.includes('Macintosh')) {
+      pauseStartup(
+        'Tavern Born update needs to finish',
+        'Close this window and reopen the installer from the disk image. Keep your old Tavern Born and any profile backups until the update opens your characters.',
+      )
+      return false
+    }
     return offerStartupAction(
       'Tauri library staged for transfer',
       'Keep the Electron version installed. You can open the staged Tauri library separately to review or back it up.',

@@ -284,6 +284,25 @@ test('keeps a staged library behind the recovery prompt even when Electron is ab
   expect(openLibrary).not.toHaveBeenCalled()
 })
 
+test('keeps the Mac library provisional until the installer completes the update', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh)')
+  const { stageDesktopLibraryHandoff } = await import('@/lib/storage/desktopLibraryHandoff')
+  const { characterLibraryStorage } = await import('@/lib/storage/idb-storage')
+  await stageDesktopLibraryHandoff(transfer())
+  const before = await characterLibraryStorage.read()
+
+  await import('@/tauri-main')
+
+  await vi.waitFor(() => {
+    expect(document.querySelector('[role="alert"] #tb-pre-loader-notice')?.textContent).toBe(
+      'Tavern Born update needs to finish',
+    )
+  })
+  expect(document.querySelector('.startup-action')).toBeNull()
+  expect(openLibrary).not.toHaveBeenCalled()
+  expect(await characterLibraryStorage.read()).toEqual(before)
+})
+
 test('pauses startup if a completed receipt has lost its library', async () => {
   const { importDesktopLibraryHandoff } = await import('@/lib/storage/desktopLibraryHandoff')
   await importDesktopLibraryHandoff(transfer())

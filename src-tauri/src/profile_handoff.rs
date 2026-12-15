@@ -30,6 +30,25 @@ pub(crate) const SETUP_PROMOTION_FLAG: &str = "--commit-electron-setup-preparati
 pub(crate) const SETUP_SHARED_PROMOTION_FLAG: &str = "--commit-shared-electron-setup-preparation";
 pub(crate) const SETUP_PREPARATION_FLAG: &str = "--prepare-electron-setup";
 
+#[cfg(target_os = "macos")]
+pub(crate) fn check_macos_transfer_launch(identifier: &str) -> Result<(), &'static str> {
+    if identifier != crate::APP_IDENTIFIER || tauri::is_dev() {
+        return Ok(());
+    }
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.iter().any(|arg| arg == "--receive-electron-profile") {
+        return Err("Use the macOS installer to transfer a legacy library.");
+    }
+    if args.iter().any(|arg| arg == "--stage-electron-profile")
+        && !args
+            .iter()
+            .any(|arg| arg == crate::posix_source::RETAIN_SOURCE_FLAG)
+    {
+        return Err("The macOS installer must retain the Electron source while staging.");
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HandoffMode {

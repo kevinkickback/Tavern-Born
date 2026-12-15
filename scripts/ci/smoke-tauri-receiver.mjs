@@ -22,6 +22,8 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { build } from 'esbuild'
 
+const run = promisify(execFile)
+
 const [
   argument,
   backupPath,
@@ -78,7 +80,8 @@ function runReceiver(bytes, env, mode, receipt, application = executable, promot
     .digest('hex')
   const isOpen = mode === 'receive'
   const realSource = source === '--held-source' && !isOpen
-  const retainSource = realSource || promotion !== undefined
+  const retainSource =
+    realSource || promotion !== undefined || (process.platform === 'darwin' && mode === 'stage')
   const expectedError = promotion?.expectedError
   const stderr = expectedError ? 'pipe' : 'inherit'
   const openReceipt = `TAVERN_BORN_HANDOFF_V1 ${id} ${digest}\n`
@@ -299,7 +302,6 @@ async function prepareCapturedMacLibrary() {
 }
 
 async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
-  const run = promisify(execFile)
   const original = join(scratch, 'Tavern-Born.app')
   const binary = 'Contents/MacOS/Tavern-Born'
   const renderer = 'Contents/Resources/app.asar'
@@ -552,6 +554,16 @@ async function exerciseTransfer(env, scratch) {
   const empty = Buffer.from('{}')
   const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
   if (process.platform === 'linux') await checkLinuxLease(env, empty)
+  if (process.platform === 'darwin') {
+    await assert.rejects(run(executable, ['--receive-electron-profile'], { timeout: 10_000 }), {
+      code: 1,
+      stderr: /Use the macOS installer to transfer a legacy library/,
+    })
+    await assert.rejects(run(executable, ['--stage-electron-profile'], { timeout: 10_000 }), {
+      code: 1,
+      stderr: /must retain the Electron source while staging/,
+    })
+  }
   const revisionPattern = '[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'
   let initialStage
   if (phase === 'retry') {
@@ -703,9 +715,22 @@ async function exerciseTransfer(env, scratch) {
       completedApp,
     )
   }
-  await runReceiver(original, env, 'receive', true, completedApp)
+  if (process.platform === 'darwin') {
+    const committed = Buffer.from('{"committed":true}')
+    await runReceiver(
+      committed,
+      env,
+      'probe',
+      new RegExp(
+        `^TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${hash(committed)} ${id} ${originalDigest} ${revision}\\n$`,
+      ),
+      completedApp,
+    )
+  } else {
+    await runReceiver(original, env, 'receive', true, completedApp)
+  }
   console.log(
-    'The packaged receiver staged the library, declined a conflicting transfer, verified a cold reopen, and opened the committed receipt.',
+    'The packaged receiver staged the library, declined a conflicting transfer, and confirmed the committed receipt in a fresh process.',
   )
 }
 
