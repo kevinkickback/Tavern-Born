@@ -3,38 +3,45 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { AboutPanel } from '@/components/settings/AboutPanel'
+import type { BundledSrdManifestSummary } from '@/lib/5etools/bundledManifest'
+import { registerBundledManifestReader } from '@/lib/5etools/bundledSource'
 
 describe('About panel', () => {
   afterEach(() => {
     cleanup()
+    vi.unstubAllEnvs()
     vi.unstubAllGlobals()
   })
 
-  test('shows official SRD attribution without the internal transformation note', async () => {
+  test.each(['Electron', 'Tauri'])('shows official SRD attribution in %s', async (host) => {
     const user = userEvent.setup()
-    vi.stubGlobal('electronAPI', {
-      getAppVersion: vi.fn(async () => '0.5.0'),
-      getBundledManifest: vi.fn(async () => ({
-        schemaVersion: 1,
-        packId: 'tavern-born-srd-core',
-        packVersion: '1.0.0',
-        distributionStatus: 'approved-for-distribution',
-        documents: [
-          {
-            version: '5.1',
-            landingPage: 'https://example.com/srd',
-            downloadUrl: 'https://example.com/srd-5.1.pdf',
-            attribution: 'Official test attribution.',
-          },
-        ],
-        license: {
-          name: 'Creative Commons Attribution 4.0 International',
-          identifier: 'CC-BY-4.0',
-          url: 'https://creativecommons.org/licenses/by/4.0/legalcode',
+    const getBundledManifest = async (): Promise<BundledSrdManifestSummary> => ({
+      schemaVersion: 1,
+      packId: 'tavern-born-srd-core',
+      packVersion: '1.0.0',
+      distributionStatus: 'approved-for-distribution',
+      documents: [
+        {
+          version: '5.1',
+          landingPage: 'https://example.com/srd',
+          downloadUrl: 'https://example.com/srd-5.1.pdf',
+          attribution: 'Official test attribution.',
         },
-        transformationNotice: 'Internal transformation note.',
-      })),
+      ],
+      license: {
+        name: 'Creative Commons Attribution 4.0 International',
+        identifier: 'CC-BY-4.0',
+        url: 'https://creativecommons.org/licenses/by/4.0/legalcode',
+      },
+      transformationNotice: 'Internal transformation note.',
     })
+    if (host === 'Tauri') {
+      vi.stubEnv('TAURI_DESKTOP', 'true')
+      vi.stubGlobal('electronAPI', undefined)
+      registerBundledManifestReader(getBundledManifest)
+    } else {
+      vi.stubGlobal('electronAPI', { getAppVersion: async () => '0.5.0', getBundledManifest })
+    }
 
     render(
       <MemoryRouter>

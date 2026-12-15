@@ -24,7 +24,9 @@ const TECH_STACK = [
 ]
 
 function SrdAttributionLink({ href, label }: { href: string; label: string }) {
-  if (!window.electronAPI) return <span className="break-all">{href}</span>
+  if (!import.meta.env.TAURI_DESKTOP && !window.electronAPI) {
+    return <span className="break-all">{href}</span>
+  }
   return (
     <a
       href={href}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type PropsWithChildren, useState } from 'react'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -21,7 +21,7 @@ import {
 } from '@/hooks/useTauriAppUpdates'
 import { useAppPreferencesHydrated, useAppPreferencesStore } from '@/store/appPreferencesStore'
 
-export default function TauriAppUpdates() {
+export default function TauriAppUpdates({ children }: PropsWithChildren) {
   const autoUpdate = useAppPreferencesStore((state) => state.autoUpdate)
   const setAutoUpdate = useAppPreferencesStore((state) => state.setAutoUpdate)
   const preferencesReady = useAppPreferencesHydrated()
@@ -113,6 +113,7 @@ export default function TauriAppUpdates() {
             {error}
           </p>
         )}
+        {children}
       </div>
 
       <AlertDialog

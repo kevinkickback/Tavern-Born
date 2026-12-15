@@ -11,7 +11,7 @@ import { ChangelogModal } from '@/components/updates/ChangelogModal'
 import { TauriMigrationAction } from '@/components/updates/TauriMigrationAction'
 import { Section } from '@/components/workspace'
 import type { AppUpdateInstall } from '@/hooks/useInstallAppUpdate'
-import type { ChangelogEntry } from '@/lib/changelog'
+import { type ChangelogEntry, getReleaseHistory } from '@/lib/changelog'
 import { resetAllHints, restoreDismissedConfirmations } from '@/lib/storage/hints'
 import { useAppPreferencesHydrated, useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { toast } from '@/store/notificationToast'
@@ -47,13 +47,21 @@ export function GeneralPanel({ pendingUpdate, deferredUpdateNotice }: GeneralPan
   const [releaseHistory, setReleaseHistory] = useState<ChangelogEntry[]>()
 
   useEffect(() => {
-    void window.electronAPI?.getAppVersion().then(setAppVersion)
+    const version = import.meta.env.TAURI_DESKTOP
+      ? import('@tauri-apps/api/app').then(({ getVersion }) => getVersion())
+      : window.electronAPI?.getAppVersion()
+    void version?.then(setAppVersion).catch(() => {})
   }, [])
 
   async function openReleaseHistory() {
     setCurrentChangelogOpen(true)
     try {
-      setReleaseHistory(await window.electronAPI.getReleaseHistory())
+      if (import.meta.env.TAURI_DESKTOP) {
+        const { default: markdown } = await import('../../../docs/changelog.md?raw')
+        setReleaseHistory(getReleaseHistory(markdown, appVersion))
+      } else {
+        setReleaseHistory(await window.electronAPI.getReleaseHistory())
+      }
     } catch {
       setReleaseHistory([])
     }
@@ -147,11 +155,26 @@ export function GeneralPanel({ pendingUpdate, deferredUpdateNotice }: GeneralPan
       ? 'Up to Date'
       : 'Check Now'
 
+  const releaseHistoryAction = appVersion && (
+    <div className="flex items-start justify-between gap-4">
+      <div>
+        <p className="text-sm font-medium">What's New?</p>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          Browse release notes for this version and earlier versions.
+        </p>
+      </div>
+      <Button variant="outline" size="sm" onClick={openReleaseHistory} className="shrink-0">
+        <Newspaper weight="duotone" />
+        {`Changelog (v${appVersion})`}
+      </Button>
+    </div>
+  )
+
   return (
     <div>
       {TauriAppUpdates ? (
         <Suspense fallback={null}>
-          <TauriAppUpdates />
+          <TauriAppUpdates>{releaseHistoryAction}</TauriAppUpdates>
         </Suspense>
       ) : (
         <Section
@@ -226,25 +249,7 @@ export function GeneralPanel({ pendingUpdate, deferredUpdateNotice }: GeneralPan
 
             {import.meta.env.TAVERN_BORN_WINDOWS_BRIDGE && <TauriMigrationAction />}
 
-            {appVersion && (
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm font-medium">What's New?</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Browse release notes for this version and earlier versions.
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={openReleaseHistory}
-                  className="shrink-0"
-                >
-                  <Newspaper weight="duotone" />
-                  {`Changelog (v${appVersion})`}
-                </Button>
-              </div>
-            )}
+            {releaseHistoryAction}
           </div>
         </Section>
       )}

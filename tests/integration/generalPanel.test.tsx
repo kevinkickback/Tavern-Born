@@ -1,10 +1,12 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { GeneralPanel } from '@/components/settings/GeneralPanel'
 import { useAppUpdatePreference } from '@/hooks/useAppUpdatePreference'
 import { isConfirmationDismissed, isHintDismissed, setHintDismissed } from '@/lib/storage/hints'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
+
+vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '1.2.0' }))
 
 function installElectronApi(checkForUpdate: ReturnType<typeof vi.fn>) {
   const unsubscribe = vi.fn()
@@ -35,6 +37,8 @@ describe('general update settings', () => {
 
   afterEach(() => {
     cleanup()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
     vi.clearAllMocks()
   })
@@ -155,5 +159,27 @@ describe('general update settings', () => {
       localStorage.removeItem(confirmationKey)
       setHintDismissed(tip, false)
     }
+  })
+
+  test('shows bundled Tauri changelog history through the installed version without Electron', async () => {
+    vi.stubGlobal('electronAPI', undefined)
+    vi.stubEnv('TAURI_DESKTOP', 'true')
+    vi.resetModules()
+    const { GeneralPanel: NativeGeneralPanel } = await import('@/components/settings/GeneralPanel')
+    render(<NativeGeneralPanel />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Changelog (v1.2.0)' }))
+    const upgradeInstructions = await screen.findByRole('link', {
+      name: 'See the upgrade instructions for your installation',
+    })
+    expect(upgradeInstructions.getAttribute('href')).toBe(
+      'https://github.com/kevinkickback/Tavern-Born/blob/main/docs/upgrading.md',
+    )
+    expect(upgradeInstructions.getAttribute('target')).toBe('_blank')
+    fireEvent.keyDown(await screen.findByRole('combobox', { name: 'Release version' }), {
+      key: 'ArrowDown',
+    })
+    await userEvent.click(screen.getByRole('option', { name: 'v1.1.0' }))
+    expect(await screen.findByRole('heading', { name: 'Changelog — v1.1.0' })).toBeTruthy()
   })
 })

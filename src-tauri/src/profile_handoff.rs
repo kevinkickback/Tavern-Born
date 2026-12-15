@@ -3,7 +3,7 @@ use std::{
     mem,
     sync::{mpsc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
@@ -95,11 +95,11 @@ pub fn reserve_default_profile(
 
     let profile = app.path().app_local_data_dir()?;
     let cutover = windows_destination::is_cutover(app);
+    let terminal = app.state::<ProfileHandoff>().mode.terminal();
     let file = if cutover {
         windows_destination::open(app, &profile)?
     } else {
-        if !app.state::<ProfileHandoff>().mode.terminal() && uses_separate_browser_profile(&profile)
-        {
+        if !terminal && uses_separate_browser_profile(&profile) {
             return Ok(None);
         }
         std::fs::create_dir_all(&profile)?;
@@ -110,7 +110,7 @@ pub fn reserve_default_profile(
             .truncate(false)
             .open(profile.join(windows_destination::LEASE_NAME))?
     };
-    file.try_lock().map_err(std::io::Error::from)?;
+    lock_profile(&file, cutover && !terminal)?;
     // Capture the candidate's resolved identity before WebView2 is started.
     let cutover_root = if cutover {
         Some(dunce::canonicalize(&profile)?)
@@ -123,6 +123,23 @@ pub fn reserve_default_profile(
         cutover_root,
     });
     Ok(cutover.then_some(profile))
+}
+
+pub(crate) fn lock_profile(file: &std::fs::File, wait_for_release: bool) -> io::Result<()> {
+    // An ordinary launch can overlap the previous process while it releases the profile.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match file.try_lock().map_err(io::Error::from) {
+            Err(error)
+                if wait_for_release
+                    && error.kind() == io::ErrorKind::WouldBlock
+                    && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(50));
+            }
+            result => return result,
+        }
+    }
 }
 
 impl ProfileHandoff {
@@ -358,7 +375,39 @@ fn read_frame(
 
 #[cfg(test)]
 mod tests {
-    use super::read_frame;
+    use super::{lock_profile, read_frame};
+    use std::{fs::OpenOptions, io::ErrorKind, thread, time::Duration};
+
+    #[test]
+    fn ordinary_launch_can_wait_for_the_profile_while_terminal_handoffs_fail_fast() {
+        let lease =
+            std::env::temp_dir().join(format!("tb-profile-lease-{}.lock", uuid::Uuid::new_v4()));
+        let owner = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&lease)
+            .unwrap();
+        let contender = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&lease)
+            .unwrap();
+        owner.try_lock().unwrap();
+        assert_eq!(
+            lock_profile(&contender, false).unwrap_err().kind(),
+            ErrorKind::WouldBlock
+        );
+
+        let release = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            drop(owner);
+        });
+        lock_profile(&contender, true).unwrap();
+        release.join().unwrap();
+        drop(contender);
+        std::fs::remove_file(lease).unwrap();
+    }
 
     #[test]
     fn setup_accepts_only_one_complete_bounded_input_frame() {

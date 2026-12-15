@@ -4,6 +4,7 @@
   "description": "Check for and apply a package-specific signed Tavern Born update from the main webview.",
   "webviews": ["main"],
   "permissions": [
+    "core:app:allow-version",
     "allow-check-app-update",
     "allow-download-app-update",
     "allow-cancel-app-update",

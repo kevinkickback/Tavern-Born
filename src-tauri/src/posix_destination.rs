@@ -8,10 +8,10 @@ use std::{
     io,
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
-    thread,
-    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager};
+
+use crate::profile_handoff::lock_profile;
 
 pub(crate) struct ProfileLease {
     _file: File,
@@ -62,24 +62,7 @@ pub(crate) fn reserve_profile(app: &AppHandle, terminal: bool) -> tauri::Result<
         return Err(io::Error::from(io::ErrorKind::PermissionDenied).into());
     }
     let file = file.into_std();
-    lock_profile(&file, terminal)?;
+    lock_profile(&file, !terminal)?;
     app.manage(ProfileLease { _file: file });
     Ok(Some(path))
-}
-
-fn lock_profile(file: &File, terminal: bool) -> io::Result<()> {
-    // Tauri's normal restart spawns the successor just before the current process exits.
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        match file.try_lock().map_err(io::Error::from) {
-            Err(error)
-                if !terminal
-                    && error.kind() == io::ErrorKind::WouldBlock
-                    && Instant::now() < deadline =>
-            {
-                thread::sleep(Duration::from_millis(50));
-            }
-            result => return result,
-        }
-    }
 }
