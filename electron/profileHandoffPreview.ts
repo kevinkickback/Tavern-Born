@@ -641,8 +641,9 @@ async function stageHeldPosixLibrary(
   receiver: string,
   { backup, directory, digest, id }: HeldPosixBackup,
   held: HeldPosixSource,
+  requiredPrior?: StagedReceipt,
 ) {
-  const previous = await probeHeldPosixLibrary(receiver, held)
+  const previous = requiredPrior ?? (await probeHeldPosixLibrary(receiver, held))
   if (previous?.id === id && previous.digest === digest) {
     return previous.revision
   }
@@ -811,8 +812,6 @@ export async function prepareHeldPosixLibrary(
       bundles: MacBundleIdentity,
       nativeExecutableSha256: string,
     ) {
-      await syncPosixDirectory(backup.directory)
-      await syncPosixDirectory(source.path)
       await exchangeAndPromoteMacBundle(
         stagedReceiver,
         bundles,
@@ -825,13 +824,19 @@ export async function prepareHeldPosixLibrary(
   }
 }
 
-const macBundleIntent = z.strictObject({
-  version: z.literal(1),
+const macBundlePlacement = z.strictObject({
+  version: z.literal(2),
   electronInode: z.string().regex(/^[1-9][0-9]{0,19}$/),
   nativeInode: z.string().regex(/^[1-9][0-9]{0,19}$/),
   electronRendererSha256: stagedLibraryReceipt.shape.digest,
-  verificationSha256: stagedLibraryReceipt.shape.digest,
 })
+const macBundleIntent = z.discriminatedUnion('version', [
+  macBundlePlacement,
+  macBundlePlacement.extend({
+    version: z.literal(1),
+    verificationSha256: stagedLibraryReceipt.shape.digest,
+  }),
+])
 const macStagePrefix = '.tavern-born-upgrade-'
 
 function isMacStageName(name: string) {
@@ -996,11 +1001,11 @@ export async function inspectMacBundlePublication(
     published,
     executable,
     installedExecutable: join(original, 'Contents/MacOS/Tavern-Born'),
-    verificationSha256: intent.verificationSha256,
+    verificationSha256: intent.version === 1 ? intent.verificationSha256 : undefined,
   }
 }
 
-/** Retry a recorded, still-unpublished macOS exchange with the same source save. */
+/** Retry a recorded macOS placement using the current held source. */
 export async function resumeHeldMacPublication(
   receiver: string,
   source: LegacySourceProfile,
@@ -1022,22 +1027,30 @@ export async function resumeHeldMacPublication(
     return state.installedExecutable
   }
   const backup = await readHeldPosixBackup(source, held)
-  const previous = await probeHeldPosixLibrary(receiver, held, true)
+  const previous = await probeHeldPosixLibrary(
+    receiver,
+    held,
+    state.verificationSha256 !== undefined,
+  )
+  if (!previous)
+    throw new Error('The staged macOS library is missing after the interrupted update.')
+  const matching = previous.id === backup.id && previous.digest === backup.digest
   if (
-    !previous ||
-    previous.id !== backup.id ||
-    previous.digest !== backup.digest ||
-    transferHash(backup.verification(previous.revision)) !== state.verificationSha256
+    state.verificationSha256 !== undefined &&
+    (!matching || transferHash(backup.verification(previous.revision)) !== state.verificationSha256)
   ) {
     throw new Error('The Electron or Tauri library changed after the interrupted update.')
   }
-  await verifyHeldPosixLibrary(receiver, backup, previous.revision, held)
+  const revision = matching
+    ? previous.revision
+    : await stageHeldPosixLibrary(receiver, backup, held, previous)
+  await verifyHeldPosixLibrary(receiver, backup, revision, held)
   return exchangeAndPromoteMacBundle(
     receiver,
     bundles,
     nativeExecutableSha256,
     backup,
-    previous.revision,
+    revision,
     held,
   )
 }
@@ -1050,6 +1063,8 @@ async function exchangeAndPromoteMacBundle(
   revision: string,
   held: HeldPosixSource,
 ) {
+  await syncPosixDirectory(backup.directory)
+  await syncPosixDirectory(dirname(backup.directory))
   await promoteHeldPosixLibrary(receiver, backup, revision, held, bundles)
   const installed = await inspectMacBundlePublication(receiver, bundles, nativeExecutableSha256)
   if (!installed.published) throw new Error('Tavern Born could not confirm the installed app.')

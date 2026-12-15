@@ -27,6 +27,7 @@ const APP: &str = "Tavern-Born.app";
 const STAGING_PREFIX: &str = ".tavern-born-upgrade-";
 const BUNDLE_NAME: &CStr = c"Tavern-Born.app";
 const INTENT: &str = "bundle-swap.json";
+const MAX_INTENT_BYTES: u64 = 512;
 
 pub(crate) fn check_upgrade_launch() -> bool {
     let mut args = std::env::args_os().skip(1);
@@ -275,16 +276,21 @@ impl BundleSwap {
             electron_inode: String,
             native_inode: String,
             electron_renderer_sha256: &'a str,
+        }
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct LegacyIntent<'a> {
+            #[serde(flatten)]
+            placement: Intent<'a>,
             verification_sha256: String,
         }
-        let bytes = serde_json::to_vec(&Intent {
-            version: 1,
+        let mut placement = Intent {
+            version: 2,
             electron_inode: self.electron_inode.to_string(),
             native_inode: self.native_inode.to_string(),
             electron_renderer_sha256: &self.electron_renderer_sha256,
-            verification_sha256: hex(&Sha256::digest(verification)),
-        })
-        .map_err(io::Error::other)?;
+        };
+        let bytes = serde_json::to_vec(&placement).map_err(io::Error::other)?;
         let temp = format!(".bundle-swap-{}.pending", Uuid::new_v4());
         let mut cursor = self.location.staging.open_with(
             &temp,
@@ -308,14 +314,24 @@ impl BundleSwap {
                             .custom_flags(libc::O_NONBLOCK)
                             .follow(FollowSymlinks::No),
                     )?;
-                    if !record.metadata()?.is_file() {
+                    let metadata = record.metadata()?;
+                    if !metadata.is_file() || metadata.len() > MAX_INTENT_BYTES {
                         return Err(invalid());
                     }
                     record
-                        .take(bytes.len() as u64 + 1)
+                        .take(MAX_INTENT_BYTES + 1)
                         .read_to_end(&mut existing)?;
                     if existing != bytes {
-                        return Err(invalid());
+                        // Retain exact recovery of private v1 rehearsals.
+                        placement.version = 1;
+                        let legacy = serde_json::to_vec(&LegacyIntent {
+                            placement,
+                            verification_sha256: hex(&Sha256::digest(verification)),
+                        })
+                        .map_err(io::Error::other)?;
+                        if existing != legacy {
+                            return Err(invalid());
+                        }
                     }
                 }
                 Err(error) => return Err(error),
