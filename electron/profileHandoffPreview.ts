@@ -688,6 +688,7 @@ async function promoteHeldPosixLibrary(
 ) {
   const { id } = backup
   await backup.recheck()
+  held.requireRunning()
   const request = backup.verification(revision)
   const approval = { id, revision, requireSource: held.requireRunning }
   const committed = bundles
@@ -767,6 +768,7 @@ export async function transferHeldPosixLibrary(
   receiver: string,
   source: LegacySourceProfile,
   held: HeldPosixSource,
+  placeVerifiedApp?: () => Promise<{ receiver: string; requireCurrent: () => void }>,
 ) {
   const backup = await readHeldPosixBackup(source, held)
   const previous = await probeHeldPosixLibrary(receiver, held, true)
@@ -777,7 +779,17 @@ export async function transferHeldPosixLibrary(
   await verifyHeldPosixLibrary(receiver, backup, revision, held)
   await syncPosixDirectory(backup.directory)
   await syncPosixDirectory(source.path)
-  await promoteHeldPosixLibrary(receiver, backup, revision, held)
+  const placed = await placeVerifiedApp?.()
+  const guarded = placed
+    ? {
+        ...held,
+        requireRunning() {
+          held.requireRunning()
+          placed.requireCurrent()
+        },
+      }
+    : held
+  await promoteHeldPosixLibrary(placed?.receiver ?? receiver, backup, revision, guarded)
 }
 
 /** Cold-verify the staged library before an installer changes an existing app bundle. */

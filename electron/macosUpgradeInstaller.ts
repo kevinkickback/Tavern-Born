@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process'
-import { constants } from 'node:fs'
+import { constants, lstatSync } from 'node:fs'
 import { access, lstat, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -164,22 +164,51 @@ export async function installPackagedMacUpgrade(
   if (!installed) {
     const source = findOptionalPosixLegacySourceProfile(appData)
     await withMacPayload(resources, temporary, digests, (candidate) =>
-      withMacInstallStage(original, candidate, digests.nativeExecutable, async (receiver) => {
-        await waitForMacAppApproval(receiver, digests.nativeExecutable, askForApproval)
-        if (!source) {
-          if (findOptionalPosixLegacySourceProfile(appData)) {
-            throw new Error(
-              'An Electron profile appeared during installation. Reopen the installer to transfer it.',
-            )
+      withMacInstallStage(
+        original,
+        candidate,
+        digests.nativeExecutable,
+        async (receiver, identity) => {
+          await waitForMacAppApproval(receiver, digests.nativeExecutable, askForApproval)
+          if (!source) {
+            if (findOptionalPosixLegacySourceProfile(appData)) {
+              throw new Error(
+                'An Electron profile appeared during installation. Reopen the installer to transfer it.',
+              )
+            }
+            await placeMacBundle(receiver)
+            return
           }
-          await placeMacBundle(receiver)
-          return
-        }
-        await withHeldSource(self, source.path, async (held) => {
-          await transferHeldPosixLibrary(receiver, source, held)
-          await placeMacBundle(receiver, held)
-        })
-      }),
+          await withHeldSource(self, source.path, async (held) => {
+            await transferHeldPosixLibrary(receiver, source, held, async () => {
+              await placeMacBundle(receiver, held)
+              const placed = await inspectInstalledMacNativeBundle(original)
+              if (
+                placed.digest !== digests.nativeExecutable ||
+                placed.identity.dev !== identity.dev ||
+                placed.identity.ino !== identity.ino
+              ) {
+                throw new Error('The verified macOS app changed during placement.')
+              }
+              return {
+                receiver: join(original, 'Contents', 'MacOS', basename(receiver)),
+                requireCurrent() {
+                  const current = lstatSync(original, { bigint: true })
+                  if (
+                    !current.isDirectory() ||
+                    current.dev !== identity.dev ||
+                    current.ino !== identity.ino
+                  ) {
+                    throw new Error(
+                      'The installed macOS app changed before activating the library.',
+                    )
+                  }
+                },
+              }
+            })
+          })
+        },
+      ),
     )
   } else if (!(await hasMacElectronRenderer(original))) {
     const previous = await inspectInstalledMacNativeBundle(original)
@@ -226,22 +255,21 @@ export async function installPackagedMacUpgrade(
       throw new Error('The previous macOS replacement is inconsistent.')
     }
     await verifyInstalledMacNativeBundle(original, digests.nativeExecutable)
-    if (!recorded) {
-      const receiver = await verifyMacNativeBundle(original, digests.nativeExecutable)
-      await waitForMacAppApproval(receiver, digests.nativeExecutable, askForApproval)
-      const probe = Buffer.from('{"installed":true,"classify":true}')
-      const prefix = `TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${transferHash(probe)} `
-      const result = await runPosixHandoffReceiver(receiver, '--probe-electron-profile', probe)
-      if (result === `${prefix}pending\n`) {
-        const source = findOptionalPosixLegacySourceProfile(appData)
-        if (source) {
-          await withHeldSource(self, source.path, (held) =>
-            transferHeldPosixLibrary(receiver, source, held),
-          )
-        }
-      } else if (result !== `${prefix}transferred\n` && result !== `${prefix}existing\n`) {
-        throw new Error('The installed Tauri library could not be checked.')
+    // Bundle publication is shared, but each account's library is independent.
+    const receiver = await verifyMacNativeBundle(original, digests.nativeExecutable)
+    await waitForMacAppApproval(receiver, digests.nativeExecutable, askForApproval)
+    const probe = Buffer.from('{"installed":true,"classify":true}')
+    const prefix = `TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${transferHash(probe)} `
+    const result = await runPosixHandoffReceiver(receiver, '--probe-electron-profile', probe)
+    if (result === `${prefix}pending\n`) {
+      const source = findOptionalPosixLegacySourceProfile(appData)
+      if (source) {
+        await withHeldSource(self, source.path, (held) =>
+          transferHeldPosixLibrary(receiver, source, held),
+        )
       }
+    } else if (result !== `${prefix}transferred\n` && result !== `${prefix}existing\n`) {
+      throw new Error('The installed Tauri library could not be checked.')
     }
   } else {
     if (original === SHARED) {
