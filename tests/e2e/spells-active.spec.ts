@@ -100,6 +100,9 @@ test('spell levels stack independently as the spell pane changes width', async (
 test('@focused active-character spell workflow: profile switch, independent removal, prepared toggle', async ({
   page,
 }) => {
+  // The full editing and export journey also checks persistence after a cold reload.
+  test.setTimeout(60_000)
+
   const fixture = makeManagedClassSpellBrowserFixtures()
   let initial = makeCharacterFixture({
     id: 'spell-e2e-1',
