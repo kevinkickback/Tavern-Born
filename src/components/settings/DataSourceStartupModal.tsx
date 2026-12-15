@@ -1,5 +1,5 @@
 import { ArrowRight, CheckCircle, Database, PlusCircle } from '@phosphor-icons/react'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -24,6 +24,8 @@ const DataSourceConfigurator = lazy(() =>
  *  - gameData is null after loading finishes.
  */
 export function DataSourceStartupModal() {
+  const title = useRef<HTMLHeadingElement>(null)
+  const getStartedButton = useRef<HTMLButtonElement>(null)
   const hasHydrated = useGameDataStore((s) => s.hasHydrated)
   const gameData = useGameDataStore((s) => s.gameData)
   const isLoading = useGameDataStore((s) => s.isLoading)
@@ -100,6 +102,7 @@ export function DataSourceStartupModal() {
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
+        initialFocusRef={showBundledIntro ? title : undefined}
         className="flex max-h-[90vh] max-w-3xl flex-col gap-0 overflow-hidden border-border bg-workspace-detail p-0 [&>button:last-child]:hidden"
         onPointerDownOutside={(e) => {
           if (!gameData && !isLoading) e.preventDefault()
@@ -114,7 +117,26 @@ export function DataSourceStartupModal() {
               <Database className="size-5" weight="duotone" />
             </span>
             <div className="min-w-0">
-              <DialogTitle className="text-lg">
+              <DialogTitle
+                ref={title}
+                tabIndex={-1}
+                className="text-lg outline-none"
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== 'Tab' ||
+                    !event.shiftKey ||
+                    event.altKey ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    !getStartedButton.current
+                  )
+                    return
+
+                  // The startup dialog hides its close button, so wrap to the last action.
+                  event.preventDefault()
+                  getStartedButton.current.focus()
+                }}
+              >
                 {showBundledIntro
                   ? 'Welcome to Tavern Born'
                   : showExternalSetup
@@ -162,7 +184,11 @@ export function DataSourceStartupModal() {
                   <PlusCircle className="size-4" />
                   Add additional content
                 </Button>
-                <Button className="gap-2" onClick={handleContinueWithBundled}>
+                <Button
+                  ref={getStartedButton}
+                  className="gap-2"
+                  onClick={handleContinueWithBundled}
+                >
                   <ArrowRight className="size-4" />
                   Get started
                 </Button>
