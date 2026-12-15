@@ -41,13 +41,22 @@ pub enum HandoffMode {
     StageSetup,
     Verify,
     Promote,
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     Publish,
 }
 
 impl HandoffMode {
     pub fn terminal(self) -> bool {
         !matches!(self, Self::Open)
+    }
+
+    fn requires_grant(self) -> bool {
+        match self {
+            Self::Promote => true,
+            #[cfg(target_os = "macos")]
+            Self::Publish => true,
+            _ => false,
+        }
     }
 }
 
@@ -160,7 +169,7 @@ impl ProfileHandoff {
                     Some(HandoffMode::Promote)
                 }
                 #[cfg(target_os = "macos")]
-                crate::macos_bundle_cutover::PUBLISH_FLAG => Some(HandoffMode::Promote),
+                crate::macos_bundle_cutover::PUBLISH_FLAG => Some(HandoffMode::Publish),
                 #[cfg(target_os = "linux")]
                 "--publish-electron-appimage" => Some(HandoffMode::Publish),
                 _ => None,
@@ -195,7 +204,7 @@ impl ProfileHandoff {
             None
         };
         #[cfg(unix)]
-        if mode == HandoffMode::Promote && source_control.is_none() {
+        if mode.requires_grant() && source_control.is_none() {
             return Self::new(
                 mode,
                 Handoff::Failed("The installer must retain the Electron source during promotion."),
@@ -212,7 +221,7 @@ impl ProfileHandoff {
         } else {
             match read_launch_frame(
                 MAX_PAYLOAD_BYTES,
-                cfg!(unix) && mode.terminal() && mode != HandoffMode::Promote,
+                cfg!(unix) && mode.terminal() && !mode.requires_grant(),
             ) {
                 Ok(bytes) => Handoff::Unread(bytes),
                 Err(message) => Handoff::Failed(message),
@@ -232,9 +241,7 @@ impl ProfileHandoff {
             }
         }
         #[cfg(target_os = "macos")]
-        if mode == HandoffMode::Promote
-            && std::env::args_os().any(|arg| arg == crate::macos_bundle_cutover::PUBLISH_FLAG)
-        {
+        if mode == HandoffMode::Publish {
             if let Handoff::Unread(request) = handoff {
                 return match crate::macos_bundle_cutover::BundleSwap::prepare(&request) {
                     Ok((bundle_swap, frame)) => Self {
@@ -530,7 +537,7 @@ pub async fn read_profile_handoff(
             Handoff::Unread(bytes) => {
                 let delivered = mem::take(bytes);
                 let digest = Sha256::digest(&delivered).into();
-                if state.mode != HandoffMode::Promote {
+                if !state.mode.requires_grant() {
                     *handoff = Handoff::AwaitingReceipt(digest);
                     return Ok(Response::new(delivered));
                 }
@@ -700,14 +707,6 @@ pub fn finish_profile_handoff(
             let revision = revision
                 .and_then(|value| Uuid::parse_str(value).ok())
                 .ok_or("The destination library revision is invalid.")?;
-            #[cfg(target_os = "macos")]
-            if let Some(bundle_swap) = &state.bundle_swap {
-                let control = state
-                    .source_control
-                    .as_ref()
-                    .ok_or("The Electron source is unavailable.")?;
-                bundle_swap.publish(|| crate::posix_source::require_held_source(control))?;
-            }
             #[cfg(windows)]
             let protocol = if state.mode == HandoffMode::Promote {
                 "TAVERN_BORN_HANDOFF_COMMIT_V1"
@@ -725,6 +724,19 @@ pub fn finish_profile_handoff(
                     HandoffMode::Stage => ("TAVERN_BORN_POSIX_HANDOFF_STAGE_V1", String::new()),
                     HandoffMode::Verify => ("TAVERN_BORN_POSIX_HANDOFF_VERIFY_V1", String::new()),
                     HandoffMode::Promote => ("TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1", String::new()),
+                    #[cfg(target_os = "macos")]
+                    HandoffMode::Publish => {
+                        let swap = state
+                            .bundle_swap
+                            .as_ref()
+                            .ok_or("The macOS bundle replacement is missing.")?;
+                        let control = state
+                            .source_control
+                            .as_ref()
+                            .ok_or("The Electron source is unavailable.")?;
+                        swap.publish(|| crate::posix_source::require_held_source(control))?;
+                        ("TAVERN_BORN_MAC_HANDOFF_PUBLISH_V1", String::new())
+                    }
                     #[cfg(target_os = "linux")]
                     HandoffMode::Publish => {
                         let hash = state

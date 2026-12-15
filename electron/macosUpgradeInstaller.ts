@@ -24,7 +24,6 @@ import {
 } from './posixHandoffReceiver'
 import {
   findMacBundlePublication,
-  inspectMacBundlePublication,
   prepareHeldPosixLibrary,
   resumeHeldMacPublication,
   transferHeldPosixLibrary,
@@ -321,13 +320,7 @@ export async function installPackagedMacUpgrade(
           await verifyUnpublishedStage()
           const prepared = await prepareHeldPosixLibrary(receiver, source, held)
           publishing = true
-          await prepared.publishMacBundle(receiver, bundles)
-          const state = await inspectMacBundlePublication(
-            receiver,
-            bundles,
-            digests.nativeExecutable,
-          )
-          if (!state.published) throw new Error('Tavern Born could not confirm the installed app.')
+          await prepared.publishMacBundle(receiver, bundles, digests.nativeExecutable)
         })
       } catch (error) {
         // Once publication begins, its intent and rollback belong to the recovery path.

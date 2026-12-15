@@ -1,6 +1,6 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { constants, createReadStream } from 'node:fs'
+import { constants, createReadStream, lstatSync } from 'node:fs'
 import {
   access,
   copyFile,
@@ -706,9 +706,10 @@ async function promoteHeldPosixLibrary(
         held.control,
         approval,
       )
-  if (
-    committed !== `TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1 ${id} ${transferHash(request)} ${revision}\n`
-  ) {
+  const receipt = bundles
+    ? 'TAVERN_BORN_MAC_HANDOFF_PUBLISH_V1'
+    : 'TAVERN_BORN_POSIX_HANDOFF_COMMIT_V1'
+  if (committed !== `${receipt} ${id} ${transferHash(request)} ${revision}\n`) {
     throw new Error('Tavern Born could not confirm the transferred save files.')
   }
 }
@@ -805,10 +806,21 @@ export async function prepareHeldPosixLibrary(
     revision,
     promote: (installedReceiver: string) =>
       promoteHeldPosixLibrary(installedReceiver, backup, revision, held),
-    async publishMacBundle(stagedReceiver: string, bundles: MacBundleIdentity) {
+    async publishMacBundle(
+      stagedReceiver: string,
+      bundles: MacBundleIdentity,
+      nativeExecutableSha256: string,
+    ) {
       await syncPosixDirectory(backup.directory)
       await syncPosixDirectory(source.path)
-      await promoteHeldPosixLibrary(stagedReceiver, backup, revision, held, bundles)
+      await exchangeAndPromoteMacBundle(
+        stagedReceiver,
+        bundles,
+        nativeExecutableSha256,
+        backup,
+        revision,
+        held,
+      )
     },
   }
 }
@@ -997,7 +1009,18 @@ export async function resumeHeldMacPublication(
   nativeExecutableSha256: string,
 ) {
   const state = await inspectMacBundlePublication(receiver, bundles, nativeExecutableSha256)
-  if (state.published) return state.executable
+  if (state.published) {
+    const probe = Buffer.from('{"installed":true}')
+    const result = await runPosixHandoffReceiver(
+      state.installedExecutable,
+      '--probe-electron-profile',
+      probe,
+    )
+    if (result !== `TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${transferHash(probe)} transferred\n`) {
+      throw new Error('The macOS app was placed but its library still needs the installer.')
+    }
+    return state.installedExecutable
+  }
   const backup = await readHeldPosixBackup(source, held)
   const previous = await probeHeldPosixLibrary(receiver, held, true)
   if (
@@ -1009,8 +1032,45 @@ export async function resumeHeldMacPublication(
     throw new Error('The Electron or Tauri library changed after the interrupted update.')
   }
   await verifyHeldPosixLibrary(receiver, backup, previous.revision, held)
-  await promoteHeldPosixLibrary(receiver, backup, previous.revision, held, bundles)
-  return state.installedExecutable
+  return exchangeAndPromoteMacBundle(
+    receiver,
+    bundles,
+    nativeExecutableSha256,
+    backup,
+    previous.revision,
+    held,
+  )
+}
+
+async function exchangeAndPromoteMacBundle(
+  receiver: string,
+  bundles: MacBundleIdentity,
+  nativeExecutableSha256: string,
+  backup: HeldPosixBackup,
+  revision: string,
+  held: HeldPosixSource,
+) {
+  await promoteHeldPosixLibrary(receiver, backup, revision, held, bundles)
+  const installed = await inspectMacBundlePublication(receiver, bundles, nativeExecutableSha256)
+  if (!installed.published) throw new Error('Tavern Born could not confirm the installed app.')
+  const app = dirname(dirname(dirname(installed.installedExecutable)))
+  const placed = lstatSync(app, { bigint: true })
+  const guarded = {
+    ...held,
+    requireRunning() {
+      held.requireRunning()
+      const current = lstatSync(app, { bigint: true })
+      if (
+        !current.isDirectory() ||
+        current.dev !== placed.dev ||
+        current.ino.toString() !== bundles.nativeInode
+      ) {
+        throw new Error('The installed macOS app changed before activating the library.')
+      }
+    },
+  }
+  await promoteHeldPosixLibrary(installed.installedExecutable, backup, revision, guarded)
+  return installed.installedExecutable
 }
 
 /** Run only in the one-time upgrade package, with the Electron profile lock held. */

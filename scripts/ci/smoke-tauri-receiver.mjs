@@ -79,6 +79,8 @@ function runReceiver(bytes, env, mode, receipt, application = executable, promot
   const isOpen = mode === 'receive'
   const realSource = source === '--held-source' && !isOpen
   const retainSource = realSource || promotion !== undefined
+  const expectedError = promotion?.expectedError
+  const stderr = expectedError ? 'pipe' : 'inherit'
   const openReceipt = `TAVERN_BORN_HANDOFF_V1 ${id} ${digest}\n`
   return new Promise((resolve, reject) => {
     const publishFlags = {
@@ -93,11 +95,21 @@ function runReceiver(bytes, env, mode, receipt, application = executable, promot
         env,
         detached: true,
         stdio: retainSource
-          ? ['pipe', 'pipe', 'inherit', realSource ? 3 : 'pipe']
-          : ['pipe', 'pipe', 'inherit'],
+          ? ['pipe', 'pipe', stderr, realSource ? 3 : 'pipe']
+          : ['pipe', 'pipe', stderr],
       },
     )
     let output = ''
+    let diagnostic = ''
+    let sawExpectedError = !expectedError
+    if (expectedError) {
+      child.stderr.setEncoding('utf8')
+      child.stderr.on('data', (chunk) => {
+        diagnostic = (diagnostic + chunk).slice(-4096)
+        sawExpectedError ||= diagnostic.includes(expectedError)
+      })
+      child.stderr.pipe(process.stderr, { end: false })
+    }
     let handledReady = false
     let failure
     function stop() {
@@ -170,7 +182,13 @@ function runReceiver(bytes, env, mode, receipt, application = executable, promot
       stop()
       if (retainSource && !realSource) child.stdio[3].destroy()
       if (failure) reject(failure)
-      else if (receipt === undefined && code === 1 && output === '' && (!promotion || handledReady))
+      else if (
+        receipt === undefined &&
+        code === 1 &&
+        output === '' &&
+        sawExpectedError &&
+        (!promotion || handledReady)
+      )
         resolve()
       else if (isOpen && signal === 'SIGKILL' && output === openReceipt && receipt === true)
         resolve()
@@ -340,13 +358,14 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
   const proof = JSON.parse(verification)
   assert.equal(await prepared.findMacBundle(original, oldRenderer, nativeExecutable), undefined)
   await assert.rejects(
-    prepared.publishMacBundle(stagedReceiver, { ...bundles, electronInode: '0' }),
+    prepared.publishMacBundle(stagedReceiver, { ...bundles, electronInode: '0' }, nativeExecutable),
   )
   await assert.rejects(
-    prepared.publishMacBundle(stagedReceiver, {
-      ...bundles,
-      electronRendererSha256: '0'.repeat(64),
-    }),
+    prepared.publishMacBundle(
+      stagedReceiver,
+      { ...bundles, electronRendererSha256: '0'.repeat(64) },
+      nativeExecutable,
+    ),
   )
   await runReceiver(
     Buffer.from(JSON.stringify({ ...bundles, verification: proof })),
@@ -420,8 +439,8 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
     ),
     stagedReceiver,
   )
-  // Deny the directory exchange after the receiver has accepted the
-  // private intent. The ordinary user can still commit the library.
+  // Deny the directory exchange after admission. The verified library must
+  // stay staged until a retry actually places the app.
   try {
     await runReceiver(
       Buffer.from(JSON.stringify({ ...bundles, verification: proof })),
@@ -429,14 +448,27 @@ async function replaceInstalledMacBundle(prepared, scratch, verification, env) {
       'publish-mac',
       undefined,
       stagedReceiver,
-      { revision: prepared.revision, verification, beforeGrant: () => chmodSync(scratch, 0o500) },
+      {
+        revision: prepared.revision,
+        verification,
+        beforeGrant: () => chmodSync(scratch, 0o500),
+        expectedError: 'The macOS installer could not complete the bundle exchange:',
+      },
     )
   } finally {
     chmodSync(scratch, 0o700)
   }
   assert.equal(await inode(original), electronInode)
   assert.equal(await inode(replacement), nativeInode)
-  await runReceiver(probe, env, 'probe', undefined, stagedReceiver)
+  await runReceiver(
+    probe,
+    env,
+    'probe',
+    new RegExp(
+      `^TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${probeHash} ${id} ${proof.expectedDigest} ${prepared.revision}\\n$`,
+    ),
+    stagedReceiver,
+  )
   const resumeProbe = Buffer.from('{"resume":true}')
   const resumeHash = createHash('sha256').update(resumeProbe).digest('hex')
   await runReceiver(
