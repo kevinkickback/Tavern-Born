@@ -1,4 +1,12 @@
-import { arrow, autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react-dom'
+import {
+  arrow,
+  autoUpdate,
+  detectOverflow,
+  flip,
+  offset,
+  shift,
+  useFloating,
+} from '@floating-ui/react-dom'
 import { X } from '@phosphor-icons/react'
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -73,9 +81,9 @@ function AnchoredHintContent({
   const [animate] = useState(animateOnMount)
   const uiScale = useAppPreferencesStore((state) => state.uiScale)
   const padding = {
-    top: getTitleBarSafeTop(uiScale) + HINT_BOUNCE_DISTANCE,
+    top: getTitleBarSafeTop(uiScale),
     right: 16,
-    bottom: 16 + HINT_BOUNCE_DISTANCE,
+    bottom: 16,
     left: 16,
   }
   const arrowRef = useRef<HTMLDivElement>(null)
@@ -88,6 +96,17 @@ function AnchoredHintContent({
       flip({ padding }),
       shift({ padding }),
       arrow({ element: arrowRef, padding: 14 }),
+      {
+        name: 'bounce',
+        async fn(state) {
+          // Narrow the animation at the viewport edge without changing where the hint rests.
+          const above = state.placement.startsWith('top')
+          const overflow = await detectOverflow(state, { padding })
+          const space = above ? -overflow.top : -overflow.bottom
+          const distance = Math.max(0, Math.min(HINT_BOUNCE_DISTANCE, space))
+          return { data: { y: above ? -distance : distance } }
+        },
+      },
     ],
   })
 
@@ -117,7 +136,7 @@ function AnchoredHintContent({
         )}
         style={
           {
-            '--hint-bounce-y': `${placeAbove ? -HINT_BOUNCE_DISTANCE : HINT_BOUNCE_DISTANCE}px`,
+            '--hint-bounce-y': `${middlewareData.bounce?.y ?? 0}px`,
           } as CSSProperties
         }
       >
