@@ -13,6 +13,7 @@
     "security": {
       "capabilities": [
         "profile-handoff",
+        "macos-library-activation",
         "included-srd",
         "local-catalog",
         "file-export",
