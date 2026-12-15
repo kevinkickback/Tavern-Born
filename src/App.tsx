@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ErrorBoundary } from 'react-error-boundary'
 import { HashRouter, Link, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { preloadCharacterCreator } from '@/components/character/CharacterCreatorProvider'
 import { reportCharacterSaveError } from '@/components/character/characterSaveFeedback'
@@ -38,6 +39,7 @@ import { applyUiScale, useAppPreferencesStore } from '@/store/appPreferencesStor
 import { useGameDataStore } from '@/store/gameDataStore'
 import { useNotificationStore } from '@/store/notificationStore'
 import { toast } from '@/store/notificationToast'
+import { ErrorFallback } from './ErrorFallback'
 
 const ChangelogModal = lazy(() =>
   import('@/components/updates/ChangelogModal').then(({ ChangelogModal }) => ({
@@ -225,7 +227,7 @@ function CloseConfirmDialog() {
   )
 }
 
-function App() {
+function AppWorkspace() {
   useDataInit()
   useAppUpdatePreference()
 
@@ -475,13 +477,13 @@ function App() {
               <Route path="*" element={workspaceRoute} />
             </Routes>
           </AppLayout>
-          <AppToaster />
+          {!import.meta.env.TAURI_DESKTOP && <AppToaster />}
           {(canOpenStartupDialogs || choosingRecoverySource) && <DataSourceStartupModal />}
           <AppLoadingOverlay
             initialRoutePending={!initialRouteReady || !creatorPrepared}
             onStartupComplete={startupComplete ? undefined : finishStartup}
           />
-          <CloseConfirmDialog />
+          {!import.meta.env.TAURI_DESKTOP && <CloseConfirmDialog />}
           {canOpenStartupDialogs && updateData && (
             <Suspense fallback={null}>
               <ChangelogModal
@@ -544,4 +546,18 @@ function App() {
   )
 }
 
-export default App
+export default function App() {
+  return (
+    <>
+      <ErrorBoundary FallbackComponent={ErrorFallback}>
+        <AppWorkspace />
+      </ErrorBoundary>
+      {import.meta.env.TAURI_DESKTOP && (
+        <>
+          <CloseConfirmDialog />
+          <AppToaster />
+        </>
+      )}
+    </>
+  )
+}

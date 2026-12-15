@@ -24,6 +24,7 @@ const { invoke, mountTauriTitleBar, openLibrary } = vi.hoisted(() => ({
 vi.unmock('@/lib/storage/idb-storage')
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 vi.mock('@/components/layout/TauriTitleBar', () => ({ mountTauriTitleBar }))
+vi.mock('@/components/layout/tauriExternalLinks', () => ({ openTauriExternalLink: vi.fn() }))
 vi.mock('@/lib/5etools/tauriCatalog', () => ({ installTauriCatalog: () => undefined }))
 vi.mock('@/hooks/tauriWindowClose', () => ({ installTauriWindowClose: () => undefined }))
 

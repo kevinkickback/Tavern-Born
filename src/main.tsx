@@ -1,9 +1,7 @@
 import { createRoot } from 'react-dom/client'
-import { ErrorBoundary } from 'react-error-boundary'
 import { initThemeFromStorage } from '@/lib/themeManager'
 import { useCharacterStore } from '@/store/characterStore'
 import App from './App.tsx'
-import { ErrorFallback } from './ErrorFallback.tsx'
 
 import './styles/main.css'
 
@@ -27,8 +25,4 @@ if (!rootElement) {
   throw new Error('Root element not found')
 }
 
-createRoot(rootElement).render(
-  <ErrorBoundary FallbackComponent={ErrorFallback}>
-    <App />
-  </ErrorBoundary>,
-)
+createRoot(rootElement).render(<App />)
