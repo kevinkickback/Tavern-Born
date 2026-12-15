@@ -111,7 +111,7 @@ jobs:
         name: Install the WebKitGTK and packaging libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 xvfb xauth xdotool dbus
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 libgtk-3-bin xvfb xauth xdotool dbus
       - name: Install the Rust target
         run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --target ${{ matrix.target }}
       - run: npm ci
@@ -346,13 +346,32 @@ jobs:
           debs=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/tavern-born_*_amd64.deb)
           test "${#debs[@]}" -eq 1
           candidate="$(realpath "${debs[0]}")"
-          legacy="$(mktemp -d "$RUNNER_TEMP/tavern-born-installed.XXXXXX")/tavern-born_1.1.0_amd64.deb"
+          clean_profile="$(mktemp -d "$RUNNER_TEMP/tavern-born-clean-debian.XXXXXX")"
+          mkdir "$clean_profile"/{config,data,cache}
+          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "$candidate"
+          xvfb-run -a dbus-run-session -- env \
+            XDG_CONFIG_HOME="$clean_profile/config" \
+            XDG_DATA_HOME="$clean_profile/data" \
+            XDG_CACHE_HOME="$clean_profile/cache" \
+            bash -euo pipefail -c '
+              gtk-launch tavern-born
+              window="$(timeout 45s xdotool search --onlyvisible --sync --limit 1 --name "^Tavern Born$")"
+              pid="$(xdotool getwindowpid "$window")"
+              test "$(readlink "/proc/$pid/exe")" = /usr/bin/tavern-born
+              test ! -e "$XDG_CONFIG_HOME/tavern-born"
+              test ! -e "$XDG_CONFIG_HOME/Tavern-Born"
+              test ! -e "$XDG_DATA_HOME/com.tavernborn.app/electron-debian-transfer-v1"
+              kill -TERM "$pid"
+              timeout 15s tail --pid="$pid" -f /dev/null
+            '
+          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get remove -y tavern-born
+          legacy="$(mktemp -d "$RUNNER_TEMP/tavern-born-installed.XXXXXX")/tavern-born_1.0.0_amd64.deb"
           curl --proto '=https' --fail --location --retry 3 --max-time 120 \
-            'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.1.0/tavern-born_1.1.0_amd64.deb' \
+            'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.0.0/tavern-born_1.0.0_amd64.deb' \
             --output "$legacy"
-          printf '%s  %s\n' 16a145598f8abffe26a970bbe3a4adc2b183bf4f8a97e3cd6698e1597e1e8ee4 "$legacy" | sha256sum --check
+          printf '%s  %s\n' 8d3d302376aa0405bf6c5d1a7bb51b9dc4393ed6fe63992448c9759127bc6310 "$legacy" | sha256sum --check
           sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "$legacy"
-          test "$(dpkg-query -W -f='${Version}' tavern-born)" = 1.1.0
+          test "$(dpkg-query -W -f='${Version}' tavern-born)" = 1.0.0
           grep -Fx 'Exec=/opt/Tavern-Born/tavern-born %U' /usr/share/applications/tavern-born.desktop
           fixture="$(mktemp -d "$RUNNER_TEMP/tavern-born-debian-save.XXXXXX")"
           xvfb-run -a dbus-run-session -- node --input-type=module - "$fixture" <<'NODE'
@@ -372,12 +391,10 @@ jobs:
           legacy_binary="$(sha256sum /opt/Tavern-Born/tavern-born | cut -d' ' -f1)"
           legacy_renderer="$(sha256sum /opt/Tavern-Born/resources/app.asar | cut -d' ' -f1)"
           xvfb-run -a dbus-run-session -- node scripts/ci/smoke-debian-updater.mjs "$candidate" "$fixture"
-          if [[ "$(dpkg-query -W -f='${Version}' tavern-born)" != "$(dpkg-deb -f "$candidate" Version)" ]]; then
-            sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades "$candidate"
-          fi
+          test "$(dpkg-query -W -f='${Version}' tavern-born)" = "$(dpkg-deb -f "$candidate" Version)"
           grep -Fx 'Exec=/usr/bin/tavern-born' /usr/share/applications/tavern-born.desktop
           cmp build/debian/electron-relaunch /opt/Tavern-Born/tavern-born
-          rollback=/var/lib/tavern-born/electron-rollback/1.1.0
+          rollback=/var/lib/tavern-born/electron-rollback/1.0.0
           test -x "$rollback/opt/Tavern-Born/tavern-born"
           test "$rollback/opt/Tavern-Born/tavern-born" -ef "$rollback-reader/tavern-born"
           test ! -L "$rollback-reader/resources/app.asar"
@@ -395,7 +412,7 @@ jobs:
           helpers=(.tmp/electron-source-bridge-*/package/linux-unpacked/tavern-born)
           test "${#helpers[@]}" -eq 1
           xvfb-run -a dbus-run-session -- node scripts/ci/smoke-electron-source-bridge.mjs "${helpers[0]}" \
-            /usr/bin/tavern-born /var/lib/tavern-born/electron-rollback/1.1.0/opt/Tavern-Born/tavern-born \
+            /usr/bin/tavern-born /var/lib/tavern-born/electron-rollback/1.0.0/opt/Tavern-Born/tavern-born \
             "$TAVERN_BORN_DEBIAN_FIXTURE"
       - if: runner.os == 'Linux'
         name: Upgrade a save from the publicly released Electron AppImage

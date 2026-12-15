@@ -16,7 +16,7 @@ assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted')
 assert(packagePath && seededProfile && RUNNER_TEMP && !extra.length)
 const run = promisify(execFile)
 const fixture = await realpath(seededProfile)
-const incoming = await realpath(packagePath)
+const asset = await realpath(packagePath)
 const work = await mkdtemp(join(await realpath(RUNNER_TEMP), 'tavern-born-debian-updater-'))
 const legacy = '/opt/Tavern-Born/tavern-born'
 const native = '/usr/bin/tavern-born'
@@ -36,42 +36,13 @@ async function packageField(file, field) {
   return (await run('/usr/bin/dpkg-deb', ['-f', file, field])).stdout.trim()
 }
 
-assert.equal(await packageField(incoming, 'Package'), 'tavern-born')
-assert.equal(await packageField(incoming, 'Architecture'), 'amd64')
-const incomingVersion = await packageField(incoming, 'Version')
-assert.match(incomingVersion, /^\d+\.\d+\.\d+$/)
-const version = incomingVersion === '1.1.0' ? '1.1.1' : incomingVersion
-await run('/usr/bin/dpkg', ['--compare-versions', version, 'gt', '1.1.0'])
+assert.equal(await packageField(asset, 'Package'), 'tavern-born')
+assert.equal(await packageField(asset, 'Architecture'), 'amd64')
+const version = await packageField(asset, 'Version')
+const producer = await run('/usr/bin/dpkg-query', ['-W', `-f=\${Version}`, 'tavern-born'])
+assert.match(version, /^\d+\.\d+\.\d+$/)
+await run('/usr/bin/dpkg', ['--compare-versions', version, 'gt', producer.stdout.trim()])
 const name = `tavern-born_${version}_amd64.deb`
-let asset = incoming
-if (version !== incomingVersion) {
-  // A same-version development candidate is invisible to the released updater.
-  // Give the private rehearsal a newer control version and preserve its data archive.
-  const members = (await run('/usr/bin/ar', ['t', incoming])).stdout.trim().split('\n')
-  const dataArchive = members.find((member) => /^data\.tar(?:\.(?:xz|zst|gz))?$/.test(member))
-  assert(dataArchive && members.length === 3 && members[0] === 'debian-binary')
-  await run('/usr/bin/ar', ['x', incoming, 'debian-binary', dataArchive], { cwd: work })
-  const control = join(work, 'control')
-  await run('/usr/bin/dpkg-deb', ['-e', incoming, control])
-  const fields = join(control, 'control')
-  const text = await readFile(fields, 'utf8')
-  assert(text.includes('Version: 1.1.0\n'))
-  await writeFile(fields, text.replace('Version: 1.1.0\n', 'Version: 1.1.1\n'))
-  await run('/usr/bin/tar', [
-    '--owner=0',
-    '--group=0',
-    '-cJf',
-    join(work, 'control.tar.xz'),
-    '-C',
-    control,
-    '.',
-  ])
-  asset = join(work, name)
-  await run('/usr/bin/ar', ['rcs', asset, 'debian-binary', 'control.tar.xz', dataArchive], {
-    cwd: work,
-  })
-  assert.equal(await packageField(asset, 'Version'), version)
-}
 
 const expected = createHash('sha512')
 for await (const chunk of createReadStream(asset)) expected.update(chunk)

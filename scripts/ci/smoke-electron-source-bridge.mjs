@@ -254,7 +254,12 @@ async function checkCorruptIndexedDb() {
 
 async function exerciseInstalledDebianTransfer(expected) {
   assert.equal(deployedReceiver, '/usr/bin/tavern-born')
-  const reader = '/var/lib/tavern-born/electron-rollback/1.1.0-reader/tavern-born'
+  const rollback =
+    /^(\/var\/lib\/tavern-born\/electron-rollback\/1\.[01]\.0)\/opt\/Tavern-Born\/tavern-born$/.exec(
+      publishedSource,
+    )
+  assert(rollback, 'Expected a retained binary from a supported Debian release.')
+  const reader = `${rollback[1]}-reader/tavern-born`
   const shell = promisify(execFile)
   const { payload } = JSON.parse(
     await readFile(join(profile, 'tauri-migration', expected.backup.file)),
