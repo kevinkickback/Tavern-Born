@@ -7,6 +7,10 @@ import { ErrorFallback } from './ErrorFallback.tsx'
 
 import './styles/main.css'
 
+if (window.electronAPI?.platform === 'darwin') {
+  document.documentElement.dataset.electronPlatform = 'darwin'
+}
+
 const syncUnsavedStateToElectron = () => {
   const hasUnsavedChanges = useCharacterStore.getState().hasUnsavedChanges()
   window.electronAPI?.setUnsavedChanges?.(hasUnsavedChanges)

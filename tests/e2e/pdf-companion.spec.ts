@@ -39,15 +39,149 @@ import {
 } from '../fixtures/optionalClassDeclarationFixtures'
 import {
   ensureStartupPromptResolved,
+  MINIMAL_GAME_DATA,
   openCharacterFromHome,
   readPersistedCharacters,
   seedAppState,
+  selectCharacterFromHome,
 } from './helpers/startup'
 
 const tinyCover = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=',
   'base64',
 )
+
+async function addCompanionRule(dialog: Locator, type: string) {
+  await dialog.getByRole('button', { name: 'Add rule', exact: true }).click()
+  await dialog.page().getByRole('menuitem', { name: type, exact: true }).click()
+}
+
+async function filterCompanionRules(dialog: Locator, type: string) {
+  await dialog.getByRole('combobox', { name: 'Filter rules', exact: true }).click()
+  await dialog.page().getByRole('option', { name: type, exact: true }).click()
+}
+
+test('groups companion rules and opens tag help only if it fits', async ({ page }) => {
+  const character = makeCharacterFixture({ id: 'tag-help-sizing', name: 'Tag help sizing' })
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-tag-help-sizing',
+    gameData: MINIMAL_GAME_DATA,
+    characters: [character],
+    activeCharacterId: character.id,
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-tag-help-sizing')
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Companions', exact: true }).click()
+  await page.getByRole('button', { name: 'Add companion', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Add companion' })
+  await setup.getByRole('textbox', { name: 'Name', exact: true }).fill('Scout')
+  await setup.getByRole('combobox', { name: 'Companion type' }).click()
+  await page.getByRole('option', { name: 'Pet', exact: true }).click()
+  const next = setup.getByRole('button', { name: 'Next', exact: true })
+  await next.click()
+  const dividerStyle = (heading: Locator) =>
+    heading.evaluate((node) => {
+      const text = getComputedStyle(node)
+      const line = getComputedStyle(node, '::after')
+      return [text.fontSize, text.fontWeight, text.color, line.height, line.backgroundColor]
+    })
+  const statsHeading = setup
+    .getByRole('navigation', { name: 'Stat sections' })
+    .getByRole('heading', { name: 'Stats', exact: true })
+  const statsStyle = await dividerStyle(statsHeading)
+  await next.click()
+  const rail = setup.getByRole('navigation', { name: 'Companion rules' })
+  const addRule = rail.getByRole('button', { name: 'Add rule', exact: true })
+  const typeFilter = rail.getByRole('combobox', { name: 'Filter rules', exact: true })
+  const actionsHeading = rail.getByRole('heading', { name: 'Actions', exact: true })
+  await expect(rail.getByRole('heading')).toHaveText([
+    'Actions',
+    'Traits',
+    'Bonus actions',
+    'Reactions',
+  ])
+  expect(await dividerStyle(actionsHeading)).toEqual(statsStyle)
+  await expect(rail.getByRole('heading').locator('svg')).toHaveCount(4)
+  await expect(typeFilter).toHaveText('All types')
+  await expect(typeFilter.locator('svg').first()).toBeVisible()
+  const [addBox, filterBox, headingBox] = await Promise.all([
+    addRule.boundingBox(),
+    typeFilter.boundingBox(),
+    actionsHeading.boundingBox(),
+  ])
+  if (!addBox || !filterBox || !headingBox) throw new Error('Expected the rule controls and list')
+  expect(Math.abs(addBox.y - filterBox.y)).toBeLessThan(2)
+  expect(addBox.x + addBox.width).toBeLessThan(filterBox.x)
+  expect(filterBox.y + filterBox.height).toBeLessThan(headingBox.y)
+  await addRule.press('Enter')
+  await page.getByRole('menuitem', { name: 'Action', exact: true }).press('Enter')
+  const editor = setup.getByRole('region', { name: 'Rule editor' })
+  const firstName = editor.getByRole('textbox', { name: 'Action name' })
+  await expect(firstName).toBeFocused()
+  await expect(editor.getByRole('heading', { name: 'Action', exact: true })).toBeVisible()
+  await expect(editor.getByText('Custom', { exact: true })).toBeVisible()
+  const toggle = setup.getByText('Tag help', { exact: true })
+  const help = toggle.locator('..')
+  await expect(help).toHaveAttribute('open', '')
+  await toggle.click()
+  await expect(help).not.toHaveAttribute('open')
+  await firstName.fill('First action')
+  const firstDescription = editor.getByRole('textbox', { name: 'Description editor', exact: true })
+  await firstDescription.fill('Searches the area.')
+  await expect(firstDescription.locator('..').getByText('Tag help', { exact: true })).toBeVisible()
+  await expect(editor.getByRole('heading', { name: 'Preview Action', exact: true })).toBeVisible()
+  await expect(editor.getByRole('region', { name: 'Rule preview' })).toContainText(
+    'Searches the area.',
+  )
+  await expect(help).not.toHaveAttribute('open')
+
+  await page.setViewportSize({ width: 1024, height: 640 })
+  await addCompanionRule(setup, 'Bonus action')
+  await expect(help).not.toHaveAttribute('open')
+  await toggle.click()
+  await expect(help).toHaveAttribute('open', '')
+  await expect(help.getByRole('button', { name: /Damage/ })).toBeVisible()
+  await filterCompanionRules(setup, 'Traits')
+  await expect(rail.getByRole('heading')).toHaveText(['Traits'])
+  await setup.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(editor.getByRole('textbox', { name: 'Bonus action name' })).toHaveValue(
+    'New bonus action',
+  )
+  const description = editor.getByRole('textbox', { name: 'Description' })
+  await expect(description).toBeFocused()
+  await expect(description).toHaveAccessibleDescription(
+    'Replace the starter text with a description.',
+  )
+  await expect(typeFilter).toHaveText('All types')
+  await expect(rail.getByRole('button', { name: /^New bonus action/ })).toBeInViewport()
+  await editor.getByRole('textbox', { name: 'Bonus action name' }).fill('Quick Step')
+  await description.fill('Moves without provoking opportunity attacks.')
+  for (const [type, name, text] of [
+    ['Trait', 'Keen Hearing', 'Has advantage on checks that rely on hearing.'],
+    ['Reaction', 'Warning Cry', 'Alerts its owner when surprised.'],
+  ]) {
+    await addCompanionRule(setup, type)
+    await editor.getByRole('textbox', { name: `${type} name` }).fill(name)
+    await description.fill(text)
+  }
+  await setup.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(setup).toBeHidden()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = (await readPersistedCharacters(page)).map((row) =>
+    characterPersistenceSchema.parse(row),
+  )
+  expect(saved.customCompanions?.[0]?.rules).toMatchObject({
+    actions: { added: [{ name: 'First action' }] },
+    traits: { added: [{ name: 'Keen Hearing' }] },
+    bonusActions: { added: [{ name: 'Quick Step' }] },
+    reactions: { added: [{ name: 'Warning Cry' }] },
+  })
+})
 
 test('keeps companion rosters character-specific and prints saved edits in both forms', async ({
   page,
@@ -761,17 +895,24 @@ test('keeps companion rosters character-specific and prints saved edits in both 
       .getByRole('group', { name: 'Preset action: Talons' })
       .getByRole('textbox', { name: 'Description' }),
   ).toHaveValue(talonsTag)
-  await setup.getByRole('button', { name: 'Add action' }).click()
-  const firstRule = setup
-    .getByRole('navigation', { name: 'Companion rules' })
+  await addCompanionRule(setup, 'Action')
+  const actionRows = setup
+    .getByRole('region', { name: 'Actions', exact: true })
     .getByRole('listitem')
-    .first()
-  expect(
-    await firstRule.evaluate((row) => {
-      const divider = getComputedStyle(row, '::after')
-      return [divider.marginInlineEnd, divider.marginBlockStart, divider.borderBottomWidth]
-    }),
-  ).toEqual(['12px', '2px', '1px'])
+  const firstRule = actionRows.first()
+  const [firstRuleBox, nextRuleBox] = await Promise.all([
+    firstRule.boundingBox(),
+    actionRows.nth(1).boundingBox(),
+  ])
+  if (!firstRuleBox || !nextRuleBox) throw new Error('Expected two action rows')
+  expect(nextRuleBox.y).toBeGreaterThan(firstRuleBox.y + firstRuleBox.height)
+  expect(await firstRule.evaluate((row) => getComputedStyle(row, '::after').content)).toBe('none')
+  const firstRuleButton = firstRule.getByRole('button')
+  const restingColor = await firstRuleButton.evaluate(
+    (row) => getComputedStyle(row).backgroundColor,
+  )
+  await firstRuleButton.hover()
+  await expect(firstRuleButton).not.toHaveCSS('background-color', restingColor)
   const dustCloud = setup.getByRole('group', { name: /^Custom action/ })
   const dustName = dustCloud.getByRole('textbox', { name: 'Action name' })
   await expect(dustName).toBeFocused()
@@ -788,7 +929,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     'Replace the starter text with a description.',
   )
   const tagHelp = dustCloud.getByText('Tag help', { exact: true })
-  await expect(tagHelp.locator('..')).toHaveAttribute('open', '')
+  if ((await tagHelp.locator('..').getAttribute('open')) === null) await tagHelp.click()
   await dustCloud.getByRole('button', { name: /Condition.*prone/ }).click()
   await expect(dustDescription).toBeFocused()
   await expect(dustDescription).not.toHaveAttribute('aria-invalid', 'true')
@@ -859,12 +1000,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(
     livePreview.getByText('The preview appears when you enter a description.'),
   ).toBeVisible()
-  await setup.getByRole('tab', { name: 'Traits', exact: true }).click()
+  await filterCompanionRules(setup, 'Traits')
   await setup.getByRole('button', { name: 'Create', exact: true }).click()
-  await expect(setup.getByRole('tab', { name: 'Actions', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  )
+  await expect(setup.getByRole('combobox', { name: 'Filter rules' })).toHaveText('All types')
   await expect(dustCloud.getByRole('textbox', { name: 'Description' })).toBeFocused()
   await expect(dustDescription).toHaveAccessibleDescription('Enter a description.')
   await dustCloud
@@ -1146,25 +1284,31 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const rulesRail = coverPicker.getByRole('navigation', { name: 'Companion rules' })
   const rulesRailWidth = await rulesRail.evaluate((rail) => rail.getBoundingClientRect().width)
   expect(rulesRailWidth).toBeCloseTo(statsRailWidth, 0)
-  const actionsTab = rulesRail.getByRole('tab', { name: 'Actions', exact: true })
-  const traitsTab = rulesRail.getByRole('tab', { name: 'Traits', exact: true })
   const actionsPanel = rulesRail.getByRole('region', { name: 'Actions', exact: true })
   const traitsPanel = rulesRail.getByRole('region', { name: 'Traits', exact: true })
   const actionRow = actionsPanel.getByRole('button', { name: /^Talons.*Owl preset/ })
-  const addActionRow = actionsPanel.getByRole('button', { name: 'Add action', exact: true })
-  const rowHeight = await actionRow.evaluate((row) => row.getBoundingClientRect().height)
-  expect(await addActionRow.evaluate((row) => row.getBoundingClientRect().height)).toBeCloseTo(
-    rowHeight,
-    0,
-  )
-  await expect(rulesRail.getByRole('combobox')).toHaveCount(0)
+  const addRule = rulesRail.getByRole('button', { name: 'Add rule', exact: true })
+  expect((await addRule.boundingBox())!.y).toBeLessThan((await actionRow.boundingBox())!.y)
+  await expect(traitsPanel).toBeVisible()
+  await actionRow.click()
   const editedTalons = coverPicker.getByRole('group', { name: 'Preset action: Talons' })
   const inheritedActionTemplate = editedTalons.getByRole('combobox', { name: 'Action template' })
   await expect(inheritedActionTemplate).toHaveText('Talons')
+  await expect(inheritedActionTemplate).toHaveAccessibleDescription(
+    'Replaces this rule’s name and description.',
+  )
   await inheritedActionTemplate.click()
+  await expect(
+    page
+      .getByRole('listbox')
+      .getByText('Replaces this rule’s name and description.', { exact: true }),
+  ).toBeInViewport()
   await page.getByRole('option', { name: 'Multiattack', exact: true }).click()
   await expect(editedTalons.getByRole('textbox', { name: 'Action name' })).toHaveValue(
     'Multiattack',
+  )
+  await expect(editedTalons.getByRole('textbox', { name: 'Description' })).not.toHaveValue(
+    talonsTag,
   )
   await expect(actionsPanel.getByText('Edited from Owl preset', { exact: true })).toBeVisible()
   await inheritedActionTemplate.click()
@@ -1178,9 +1322,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await editedTalons
     .getByRole('textbox', { name: 'Description' })
     .fill(talonsTag.replace('{@hit 3}', '{@hit 4}'))
-  await actionsTab.focus()
-  await actionsTab.press('ArrowRight')
-  await expect(traitsTab).toHaveAttribute('aria-selected', 'true')
+  await filterCompanionRules(coverPicker, 'Traits')
   await expect(actionsPanel).toBeHidden()
   await traitsPanel.getByRole('button', { name: /^Keen Hearing and Sight.*Owl preset/ }).click()
   const inheritedTrait = coverPicker.getByRole('group', {
@@ -1199,7 +1341,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await coverPicker
     .getByRole('button', { name: 'Remove Keen Hearing and Sight', exact: true })
     .click()
-  await actionsTab.click()
+  await filterCompanionRules(coverPicker, 'All types')
   await actionsPanel.getByRole('button', { name: /^Dust Cloud.*Custom/ }).click()
   const actionName = coverPicker
     .getByRole('group', { name: /^Custom action/ })
@@ -1207,8 +1349,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(actionName).toHaveValue('Dust Cloud')
   await actionName.fill('Dust Burst')
   await expect(coverPicker.getByRole('combobox', { name: 'Action template' })).toHaveCount(0)
-  await traitsTab.click()
-  await traitsPanel.getByRole('button', { name: 'Add trait' }).click()
+  await addCompanionRule(coverPicker, 'Trait')
   const watchful = coverPicker.getByRole('group', { name: /^Custom trait/ })
   await watchful.getByRole('textbox', { name: 'Trait name' }).fill('Watchful')
   await watchful
@@ -1216,45 +1357,45 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     .fill(
       'You can add your proficiency bonus to any ability check or saving throw in our house rules.',
     )
-  await actionsTab.click()
-  await actionsPanel.getByRole('button', { name: 'Add action', exact: true }).click()
-  const actionsEditor = coverPicker.getByRole('tabpanel', { name: 'Actions', exact: true })
-  await actionsEditor.getByRole('combobox', { name: 'Action template' }).click()
+  await addCompanionRule(coverPicker, 'Action')
+  const ruleEditor = coverPicker.getByRole('region', { name: 'Rule editor' })
+  await ruleEditor.getByRole('combobox', { name: 'Action template' }).click()
   await expect(page.getByRole('option', { name: /SRD/ })).toHaveCount(0)
   await page.getByRole('option', { name: 'Multiattack', exact: true }).click()
   await expect(actionName).toHaveValue('Multiattack')
-  await traitsTab.click()
-  await traitsPanel.getByRole('button', { name: 'Add trait', exact: true }).click()
-  const traitsEditor = coverPicker.getByRole('tabpanel', { name: 'Traits', exact: true })
-  await traitsEditor.getByRole('combobox', { name: 'Trait template' }).click()
+  await addCompanionRule(coverPicker, 'Trait')
+  await ruleEditor.getByRole('combobox', { name: 'Trait template' }).click()
   await expect(
     page.getByRole('option', { name: 'Keen Hearing and Sight · Owl', exact: true }),
   ).toBeVisible()
   await page.getByRole('option', { name: 'Pack Tactics', exact: true }).click()
-  await expect(traitsEditor.getByRole('combobox', { name: 'Trait template' })).toHaveText(
+  await expect(ruleEditor.getByRole('combobox', { name: 'Trait template' })).toHaveText(
     'Pack Tactics',
   )
   await expect(watchful.getByRole('textbox', { name: 'Trait name' })).toHaveValue('Pack Tactics')
   const packTactics = coverPicker.getByRole('region', { name: 'Rule preview' })
+  await expect(
+    packTactics.getByRole('heading', { name: 'Preview Trait', exact: true }),
+  ).toBeVisible()
   await expect(
     packTactics.getByRole('button', { name: 'incapacitated', exact: true }),
   ).toBeVisible()
   await coverPicker
     .getByRole('heading', { name: 'Actions & Traits', exact: true })
     .scrollIntoViewIfNeeded()
-  await page.screenshot({
+  await coverPicker.locator('.companion-rule-layout').screenshot({
     path: testInfo.outputPath('companion-actions-traits.png'),
     animations: 'disabled',
   })
   await page.setViewportSize({ width: 390, height: 844 })
-  await actionsTab.click()
-  await actionsPanel.getByRole('button', { name: 'Add action', exact: true }).click()
+  await addCompanionRule(coverPicker, 'Action')
   await expect(coverPicker.getByRole('textbox', { name: 'Action name' })).toBeFocused()
   expect(
-    await actionsPanel.getByRole('list').evaluate((list) => list.scrollHeight > list.clientHeight),
+    await rulesRail
+      .locator('.companion-rule-list')
+      .evaluate((list) => list.scrollHeight > list.clientHeight),
   ).toBe(true)
   await coverPicker.getByRole('button', { name: 'Remove New action', exact: true }).click()
-  await traitsTab.click()
   await traitsPanel.getByRole('button', { name: /^Pack Tactics.*From template/ }).press('Enter')
   const packName = coverPicker.getByRole('textbox', { name: 'Trait name' })
   await expect(packName).toBeFocused()
@@ -1268,12 +1409,11 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await packTactics.scrollIntoViewIfNeeded()
   await expect(packTactics).toBeInViewport()
   await page.setViewportSize({ width: 1440, height: 1040 })
-  for (const { tab, label, template } of [
-    { tab: 'Bonus actions', label: 'Bonus action', template: 'Nimble Escape' },
-    { tab: 'Reactions', label: 'Reaction', template: 'Parry' },
+  for (const { label, template } of [
+    { label: 'Bonus action', template: 'Nimble Escape' },
+    { label: 'Reaction', template: 'Parry' },
   ]) {
-    await rulesRail.getByRole('tab', { name: tab, exact: true }).click()
-    await rulesRail.getByRole('button', { name: `Add ${label.toLowerCase()}`, exact: true }).click()
+    await addCompanionRule(coverPicker, label)
     await coverPicker.getByRole('combobox', { name: `${label} template`, exact: true }).click()
     await page.getByRole('option', { name: template, exact: true }).click()
     await expect(
@@ -1686,7 +1826,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(earnedAC).toHaveValue('16')
   await earnedAC.fill('18')
   await nextStep('Actions & Traits')
-  await coverPicker.getByRole('tab', { name: 'Reactions', exact: true }).click()
+  await filterCompanionRules(coverPicker, 'Reactions')
   const infusedStrikes = coverPicker.getByRole('group', {
     name: 'Preset reaction: Infused Strikes',
   })
@@ -1708,7 +1848,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await coverPicker.getByRole('button', { name: 'Reset Armor Class', exact: true }).click()
   await expect(earnedAC).toHaveValue('16')
   await nextStep('Actions & Traits')
-  await coverPicker.getByRole('tab', { name: 'Reactions', exact: true }).click()
+  await filterCompanionRules(coverPicker, 'Reactions')
   await infusedStrikes.getByRole('button', { name: 'Restore source', exact: true }).click()
   await expect(infusedStrikes.getByRole('textbox', { name: 'Reaction name' })).toHaveValue(
     'Infused Strikes',
@@ -1984,27 +2124,10 @@ test('edits, removes, and restores the Abjurer Wizard spellcasting action', asyn
     }
   }
   await editRules()
-  const categories = setup.getByRole('tablist', { name: 'Rule categories' })
-  await expect(categories.getByRole('tab')).toHaveCount(4)
-  await expect(categories).toHaveCSS('border-top-width', '1px')
-  await expect(categories).toHaveCSS('padding-top', '0px')
-  await expect(categories).toHaveCSS('gap', '1px')
-  await expect(categories).toHaveCSS('overflow', 'hidden')
   const ruleRail = setup.getByRole('navigation', { name: 'Companion rules' })
-  const tabBox = await categories.boundingBox()
-  const railBox = await ruleRail.boundingBox()
-  if (!tabBox || !railBox) throw new Error('Missing companion rule navigation')
-  expect(tabBox.y).toBe(railBox.y)
-  const railWidth = await ruleRail.evaluate((rail) => rail.clientWidth)
-  expect(await categories.evaluate((tabs) => tabs.getBoundingClientRect().width)).toBeCloseTo(
-    railWidth,
-    0,
-  )
-  const addWidth = await ruleRail
-    .getByRole('button', { name: /^Add / })
-    .evaluate((add) => add.getBoundingClientRect().width)
-  expect(addWidth).toBeLessThan(railWidth)
-  await categories.getByRole('tab', { name: 'Reactions', exact: true }).click()
+  await expect(ruleRail.getByRole('region', { name: 'Actions', exact: true })).toBeVisible()
+  await expect(ruleRail.getByRole('region', { name: 'Reactions', exact: true })).toBeVisible()
+  await filterCompanionRules(setup, 'Reactions')
   const ward = setup.getByRole('button', { name: /^Arcane Ward/ })
   const reactionName = setup.getByRole('textbox', { name: 'Reaction name', exact: true })
   const reactionTemplate = setup.getByRole('combobox', { name: 'Reaction template', exact: true })
@@ -2023,7 +2146,7 @@ test('edits, removes, and restores the Abjurer Wizard spellcasting action', asyn
   await expect(rulePreview.getByText('(Recharge 4-6)', { exact: true })).toHaveCount(1)
   await setup.getByRole('button', { name: 'Restore source', exact: true }).click()
   await expect(reactionName).toHaveValue('Arcane Ward')
-  await setup.getByRole('button', { name: 'Add reaction', exact: true }).click()
+  await addCompanionRule(setup, 'Reaction')
   await reactionTemplate.click()
   await page.getByRole('option', { name: 'Arcane Ward · Abjurer Wizard', exact: true }).click()
   await expect(reactionName).toHaveValue('Arcane Ward')
@@ -2031,10 +2154,11 @@ test('edits, removes, and restores the Abjurer Wizard spellcasting action', asyn
   await setup.getByRole('button', { name: 'Remove Arcane Ward', exact: true }).click()
   await expect(ward).toHaveCount(1)
   await reactionName.fill('Renamed Ward {@recharge 4}')
-  await categories.getByRole('tab', { name: 'Traits', exact: true }).click()
+  await filterCompanionRules(setup, 'Traits')
   await expect(setup.getByRole('button', { name: /^Spellcasting/ })).toHaveCount(0)
-  await categories.getByRole('tab', { name: 'Actions', exact: true }).click()
+  await filterCompanionRules(setup, 'Actions')
   await setup.getByRole('button', { name: /^Spellcasting/ }).click()
+  await expect(setup.getByRole('textbox', { name: 'Action name' })).toBeFocused()
   const description = setup.getByRole('textbox', { name: 'Description' })
   const authoredTags = /\{@spell mage hand\}[\s\S]*\{@spell wall of force\}/
   await expect(description).toHaveValue(authoredTags)
@@ -2043,6 +2167,7 @@ test('edits, removes, and restores the Abjurer Wizard spellcasting action', asyn
     .getByRole('region', { name: 'Rule preview' })
     .getByRole('button', { name: 'mage hand', exact: true })
     .press('Enter')
+  await expect(mageHand.getByRole('button', { name: 'Unpin tooltip' })).toBeFocused()
   await expect(mageHand).toContainText('Casting Time:')
   await expect(mageHand).toContainText('PHB p. 256')
   await page.keyboard.press('Escape')
@@ -2075,10 +2200,10 @@ test('edits, removes, and restores the Abjurer Wizard spellcasting action', asyn
     },
   ])
   await editRules()
-  await categories.getByRole('tab', { name: 'Reactions', exact: true }).click()
+  await filterCompanionRules(setup, 'Reactions')
   await expect(reactionName).toHaveValue('Renamed Ward')
   await expect(rulePreview.getByText('(Recharge 4-6)', { exact: true })).toHaveCount(1)
-  await categories.getByRole('tab', { name: 'Actions', exact: true }).click()
+  await filterCompanionRules(setup, 'Actions')
   await setup.getByRole('button', { name: /^Abjuration/ }).click()
   await setup.getByRole('button', { name: 'Remove Abjuration', exact: true }).click()
   await setup.getByRole('button', { name: 'Done', exact: true }).click()

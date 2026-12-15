@@ -11,6 +11,7 @@ import {
 
 interface PreviewMeasurements {
   previewWidth: number
+  previewHeight: number
   canvasWidth: number
   titleHeight: number
 }
@@ -23,6 +24,7 @@ function measurePreview(page: Page): Promise<PreviewMeasurements> {
 
     return {
       previewWidth: preview.getBoundingClientRect().width,
+      previewHeight: preview.getBoundingClientRect().height,
       canvasWidth: canvas.getBoundingClientRect().width,
       titleHeight: title.getBoundingClientRect().height,
     }
@@ -122,6 +124,31 @@ test('portrait preview enlarges the complete card when its pane expands', async 
         ((restoredPreviewBounds?.y ?? 0) + (restoredPreviewBounds?.height ?? 0) + 16),
     ),
   ).toBeLessThan(2)
+
+  await page.setViewportSize({ width: 1024, height: 720 })
+  await expect(page.getByRole('tab', { name: 'Portrait library' })).toBeVisible()
+  await expect
+    .poll(async () => {
+      const { previewHeight, previewWidth } = await measurePreview(page)
+      return Math.abs(previewHeight - (previewWidth * 2) / 3)
+    })
+    .toBeLessThan(2)
+  await expect(preview).toBeInViewport({ ratio: 1 })
+  await resetView.scrollIntoViewIfNeeded()
+  await expect(resetView).toBeInViewport({ ratio: 1 })
+
+  await page.goto('/#/details/characteristics')
+  for (const name of ['Character Name', 'Player Name', 'Experience Points']) {
+    const input = page.getByRole('textbox', { name, exact: true })
+    const label = page.locator('label').filter({ hasText: name })
+    const icon = label.locator('svg')
+    await expect(icon).toBeVisible()
+    const labelBounds = await label.boundingBox()
+    const iconBounds = await icon.boundingBox()
+    const inputBounds = await input.boundingBox()
+    expect(iconBounds!.y).toBeGreaterThanOrEqual(labelBounds!.y)
+    expect(iconBounds!.y + iconBounds!.height).toBeLessThanOrEqual(inputBounds!.y)
+  }
 })
 
 test('portrait PDF framing survives save and is embedded separately from the card framing', async ({

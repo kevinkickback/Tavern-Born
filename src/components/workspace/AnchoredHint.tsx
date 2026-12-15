@@ -1,11 +1,13 @@
 import { arrow, autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react-dom'
 import { X } from '@phosphor-icons/react'
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { AnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import { getTitleBarSafeTop } from '@/lib/overlayPosition'
 import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
+
+const HINT_BOUNCE_DISTANCE = 20
 
 interface AnchoredHintProps {
   position: AnchoredHintPosition | null
@@ -70,16 +72,21 @@ function AnchoredHintContent({
 }) {
   const [animate] = useState(animateOnMount)
   const uiScale = useAppPreferencesStore((state) => state.uiScale)
-  const safeTop = getTitleBarSafeTop(uiScale)
+  const padding = {
+    top: getTitleBarSafeTop(uiScale) + HINT_BOUNCE_DISTANCE,
+    right: 16,
+    bottom: 16 + HINT_BOUNCE_DISTANCE,
+    left: 16,
+  }
   const arrowRef = useRef<HTMLDivElement>(null)
-  const { refs, floatingStyles, middlewareData, placement } = useFloating({
+  const { refs, floatingStyles, isPositioned, middlewareData, placement } = useFloating({
     placement: position.placement,
     strategy: 'fixed',
     whileElementsMounted: autoUpdate,
     middleware: [
       offset(position.gap),
-      flip({ padding: { top: safeTop, right: 16, bottom: 16, left: 16 } }),
-      shift({ padding: { top: safeTop, right: 16, bottom: 16, left: 16 } }),
+      flip({ padding }),
+      shift({ padding }),
       arrow({ element: arrowRef, padding: 14 }),
     ],
   })
@@ -87,7 +94,9 @@ function AnchoredHintContent({
   useEffect(() => {
     refs.setReference(position.reference)
   }, [position.reference, refs])
-  useEffect(onShown, [onShown])
+  useEffect(() => {
+    if (isPositioned) onShown()
+  }, [isPositioned, onShown])
 
   const arrowX = middlewareData.arrow?.x
   const side = placement.split('-')[0]
@@ -96,21 +105,21 @@ function AnchoredHintContent({
   return (
     <div
       ref={refs.setFloating}
-      className={cn(
-        'pointer-events-none z-[70]',
-        animate && 'motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200',
-        animate &&
-          (placeAbove ? 'motion-safe:slide-in-from-bottom-2' : 'motion-safe:slide-in-from-top-2'),
-      )}
+      className={cn('pointer-events-none z-[70]', !isPositioned && 'invisible')}
       style={{ ...floatingStyles, width: `${width / 16}rem` }}
       role="status"
     >
       <div
         className={cn(
           'pointer-events-none relative rounded-lg border border-primary bg-surface-raised px-3 py-2 text-sm text-foreground shadow-2xl',
-          animate && 'motion-safe:animate-hint-bounce',
+          animate && isPositioned && 'motion-safe:animate-hint-bounce',
           className,
         )}
+        style={
+          {
+            '--hint-bounce-y': `${placeAbove ? -HINT_BOUNCE_DISTANCE : HINT_BOUNCE_DISTANCE}px`,
+          } as CSSProperties
+        }
       >
         <div
           ref={arrowRef}

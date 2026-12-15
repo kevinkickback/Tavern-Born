@@ -18,6 +18,7 @@ import {
 import type { CharacterSheetTemplate } from '@/lib/pdf/types'
 
 const TECH_STACK = [
+  ...(import.meta.env.TAURI_DESKTOP ? [{ icon: Code, label: 'Tauri 2' }] : []),
   { icon: Code, label: 'React 19' },
   { icon: Books, label: 'Radix UI + Tailwind CSS v4' },
 ]
@@ -71,12 +72,6 @@ export function AboutPanel() {
   const infoRows = [
     { label: 'Version', value: appVersion || '—' },
     { label: 'License', value: 'GPL-3.0' },
-    {
-      label: 'Platform',
-      value: import.meta.env.TAURI_DESKTOP
-        ? 'Tauri desktop application'
-        : 'Electron desktop application',
-    },
   ]
 
   return (
