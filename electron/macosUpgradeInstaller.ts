@@ -92,18 +92,20 @@ async function waitForMacAppApproval(
   while (true) {
     await verifyMacNativeBundle(candidate, digest)
     try {
-      const { stdout } = await run(receiver, ['--check-macos-upgrade-launch'], { timeout: 30_000 })
+      const { stdout } = await run(receiver, ['--check-macos-upgrade-launch'], {
+        timeout: 30_000,
+        killSignal: 'SIGKILL',
+      })
       if (stdout !== 'TAVERN_BORN_MAC_LAUNCH_OK\n') {
         throw new Error('The macOS app did not confirm it was ready to transfer data.')
       }
       return
     } catch (error) {
-      const { code, signal, killed } = error as NodeJS.ErrnoException & {
+      const { code, signal } = error as NodeJS.ErrnoException & {
         signal?: string
-        killed?: boolean
       }
-      // Gatekeeper can deny exec or terminate the new process before it starts.
-      if (code !== 'EACCES' && code !== 'EPERM' && (signal !== 'SIGKILL' || killed)) throw error
+      // Gatekeeper can deny exec, kill the probe, or hold it until the timeout while its notice is open.
+      if (code !== 'EACCES' && code !== 'EPERM' && signal !== 'SIGKILL') throw error
       if (!(await askForApproval(candidate))) throw new MacInstallerCanceled()
     }
   }
