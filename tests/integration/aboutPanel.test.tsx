@@ -6,6 +6,8 @@ import { AboutPanel } from '@/components/settings/AboutPanel'
 import type { BundledSrdManifestSummary } from '@/lib/5etools/bundledManifest'
 import { registerBundledManifestReader } from '@/lib/5etools/bundledSource'
 
+vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '1.2.0' }))
+
 describe('About panel', () => {
   afterEach(() => {
     cleanup()
@@ -13,7 +15,7 @@ describe('About panel', () => {
     vi.unstubAllGlobals()
   })
 
-  test.each(['Electron', 'Tauri'])('shows official SRD attribution in %s', async (host) => {
+  test.each(['Electron', 'Tauri'])('shows version and SRD attribution in %s', async (host) => {
     const user = userEvent.setup()
     const getBundledManifest = async (): Promise<BundledSrdManifestSummary> => ({
       schemaVersion: 1,
@@ -49,6 +51,7 @@ describe('About panel', () => {
       </MemoryRouter>,
     )
 
+    expect(await screen.findByText(host === 'Tauri' ? '1.2.0' : '0.5.0')).toBeTruthy()
     await waitFor(() => expect(screen.getByText('SRD Attribution')).toBeTruthy())
     expect(
       screen.getByRole('button', { name: 'SRD Attribution' }).getAttribute('aria-expanded'),

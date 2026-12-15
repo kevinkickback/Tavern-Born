@@ -4,12 +4,13 @@ import {
   CheckCircle,
   Newspaper,
 } from '@phosphor-icons/react'
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { ChangelogModal } from '@/components/updates/ChangelogModal'
 import { TauriMigrationAction } from '@/components/updates/TauriMigrationAction'
 import { Section } from '@/components/workspace'
+import { useDesktopAppVersion } from '@/hooks/useDesktopAppVersion'
 import type { AppUpdateInstall } from '@/hooks/useInstallAppUpdate'
 import { type ChangelogEntry, getReleaseHistory } from '@/lib/changelog'
 import { resetAllHints, restoreDismissedConfirmations } from '@/lib/storage/hints'
@@ -40,18 +41,11 @@ export function GeneralPanel({ pendingUpdate, deferredUpdateNotice }: GeneralPan
   const autoUpdate = useAppPreferencesStore((s) => s.autoUpdate)
   const setAutoUpdate = useAppPreferencesStore((s) => s.setAutoUpdate)
 
-  const [appVersion, setAppVersion] = useState('')
+  const appVersion = useDesktopAppVersion()
   const [checking, setChecking] = useState(false)
   const [statusMessage, setStatusMessage] = useState('')
   const [currentChangelogOpen, setCurrentChangelogOpen] = useState(false)
   const [releaseHistory, setReleaseHistory] = useState<ChangelogEntry[]>()
-
-  useEffect(() => {
-    const version = import.meta.env.TAURI_DESKTOP
-      ? import('@tauri-apps/api/app').then(({ getVersion }) => getVersion())
-      : window.electronAPI?.getAppVersion()
-    void version?.then(setAppVersion).catch(() => {})
-  }, [])
 
   async function openReleaseHistory() {
     setCurrentChangelogOpen(true)

@@ -8,6 +8,7 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion'
 import { Section } from '@/components/workspace'
+import { useDesktopAppVersion } from '@/hooks/useDesktopAppVersion'
 import type { BundledSrdManifestSummary } from '@/lib/5etools/bundledManifest'
 import { getBundledManifestReader } from '@/lib/5etools/bundledSource'
 import { getBundledFileUrl } from '@/lib/assetUrls'
@@ -41,15 +42,8 @@ function SrdAttributionLink({ href, label }: { href: string; label: string }) {
 
 export function AboutPanel() {
   const location = useLocation()
-  const [appVersion, setAppVersion] = useState('')
+  const appVersion = useDesktopAppVersion()
   const [srdManifest, setSrdManifest] = useState<BundledSrdManifestSummary | null>(null)
-
-  useEffect(() => {
-    window.electronAPI
-      ?.getAppVersion()
-      .then(setAppVersion)
-      .catch(() => {})
-  }, [])
 
   useEffect(() => {
     if (!location.hash) return
