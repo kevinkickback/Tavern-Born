@@ -4,9 +4,10 @@ import { invokeTitleBarWindow } from './lib/tauriTitleBar'
 import './styles/tauri-title-bar.css'
 
 const userAgent = navigator.userAgent
+const isMacOS = userAgent.includes('Macintosh')
 document.documentElement.dataset.tauriTitleBar = userAgent.includes('Windows')
   ? 'windows'
-  : userAgent.includes('Macintosh')
+  : isMacOS
     ? 'macos'
     : 'linux'
 
@@ -70,6 +71,25 @@ async function inspectTransferDestination() {
   return inspectDesktopLibraryDestination().catch(() => 'uncertain' as const)
 }
 
+async function reconcileMacActivation() {
+  if (!isMacOS) return false
+  const activation = await invoke<{
+    id: string
+    digest: string
+    revision: string
+    frameSha256: string
+  } | null>('read_macos_activation')
+  if (!activation) return false
+  const { reconcileMacDesktopLibraryActivation } = await import(
+    './lib/storage/desktopLibraryHandoff'
+  )
+  const { id, digest, revision } = activation
+  await reconcileMacDesktopLibraryActivation({ id, digest, revision }, () =>
+    invoke<ArrayBuffer>('read_macos_activation_frame'),
+  )
+  return true
+}
+
 async function restoreTransferPreferences(): Promise<boolean> {
   const { restorePendingDesktopLocalPreferences } = await import(
     './lib/storage/desktopLibraryHandoff'
@@ -108,7 +128,7 @@ async function canOpenWithoutTransfer(): Promise<boolean> {
   const destination = receiptedDestination ?? (await inspectTransferDestination())
   if (destination === 'transferred') return restoreTransferPreferences()
   if (destination === 'staged') {
-    if (userAgent.includes('Macintosh')) {
+    if (isMacOS) {
       pauseStartup(
         'Tavern Born update needs to finish',
         'Close this window and reopen the installer from the disk image. Keep your old Tavern Born and any profile backups until the update opens your characters.',
@@ -165,6 +185,7 @@ async function startTauri() {
         step = 'confirm'
         await invoke('finish_profile_handoff', { transferId })
       } else if (mode === 'probe') {
+        await reconcileMacActivation()
         const installedProbe = '{"installed":true}'
         const classifiedProbe = '{"installed":true,"classify":true}'
         if (
@@ -222,9 +243,9 @@ async function startTauri() {
         await invoke('finish_profile_handoff', { transferId: id, revision })
         return
       }
-    } else if (!(await canOpenWithoutTransfer())) {
-      return
-    }
+    } else if (await reconcileMacActivation()) {
+      if (!(await restoreTransferPreferences())) return
+    } else if (!(await canOpenWithoutTransfer())) return
   } catch {
     void invoke('abort_profile_handoff', { step }).catch(() => undefined)
     pauseStartup(

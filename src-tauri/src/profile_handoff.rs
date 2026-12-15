@@ -316,15 +316,23 @@ impl ProfileHandoff {
         Ok(pid)
     }
 
-    fn authorize_promotion(&self, bytes: &[u8], digest: &[u8; 32]) -> Result<(), &'static str> {
+    fn authorize_promotion(
+        &self,
+        #[cfg(target_os = "macos")] app: &tauri::AppHandle,
+        bytes: &[u8],
+        digest: &[u8; 32],
+    ) -> Result<(), &'static str> {
         #[derive(Deserialize)]
         struct Payload {
             id: Uuid,
         }
         #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct Request {
             payload: Payload,
             revision: Uuid,
+            #[cfg(target_os = "macos")]
+            expected_digest: Option<String>,
         }
         let request: Request = serde_json::from_slice(bytes)
             .map_err(|_| "The promotion request has an invalid transfer or revision.")?;
@@ -345,11 +353,29 @@ impl ProfileHandoff {
             return Err("The installer did not authorize this library promotion.");
         }
         #[cfg(unix)]
-        crate::posix_source::require_held_source(
-            self.source_control
+        {
+            let control = self
+                .source_control
                 .as_ref()
-                .ok_or("The Electron source control descriptor is missing.")?,
-        )?;
+                .ok_or("The Electron source control descriptor is missing.")?;
+            crate::posix_source::require_held_source(control)?;
+            #[cfg(target_os = "macos")]
+            if self.mode == HandoffMode::Promote {
+                let activation = crate::macos_activation::Activation {
+                    id: request.payload.id,
+                    digest: request
+                        .expected_digest
+                        .ok_or("The verified library digest is missing.")?,
+                    revision: request.revision,
+                    frame_sha256: digest,
+                };
+                crate::macos_activation::activate(app, control, activation, challenge, bytes)
+                    .map_err(|error| {
+                        eprintln!("The macOS library activation paused: {error}");
+                        "The macOS installer could not verify the library activation."
+                    })?;
+            }
+        }
         Ok(())
     }
 }
@@ -524,6 +550,10 @@ pub async fn read_profile_handoff(
     if window.label() != "main" {
         return Err("The character transfer is restricted to the main window.");
     }
+    #[cfg(target_os = "macos")]
+    if state.mode == HandoffMode::Stage {
+        crate::macos_activation::require_unsealed(window.app_handle())?;
+    }
     #[cfg(unix)]
     if let Some(control) = &state.source_control {
         crate::posix_source::require_held_source(control)?;
@@ -577,9 +607,12 @@ pub async fn read_profile_handoff(
     let (delivered, authorization) = tauri::async_runtime::spawn_blocking({
         let app = window.app_handle().clone();
         move || {
-            let authorization = app
-                .state::<ProfileHandoff>()
-                .authorize_promotion(&delivered, &digest);
+            let authorization = app.state::<ProfileHandoff>().authorize_promotion(
+                #[cfg(target_os = "macos")]
+                &app,
+                &delivered,
+                &digest,
+            );
             (delivered, authorization)
         }
     })

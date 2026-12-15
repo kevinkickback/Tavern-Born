@@ -61,7 +61,12 @@ export async function startPackagedSourceCapture(
         throw new Error('The source capture report exceeds its size limit.')
       }
       await pipeline([report], process.stdout)
-      await waitForSetupRelease(process.stdin, releaseTimeout)
+      if (process.platform === 'darwin') {
+        const { holdMacActivationSource } = await import('./macosProfileActivation')
+        await holdMacActivationSource(profile.path, result.transfer, releaseTimeout ?? 900_000)
+      } else {
+        await waitForSetupRelease(process.stdin, releaseTimeout)
+      }
     } finally {
       source.destroy()
     }

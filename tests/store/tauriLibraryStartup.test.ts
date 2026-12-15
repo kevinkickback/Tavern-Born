@@ -55,6 +55,7 @@ beforeEach(() => {
   openLibrary.mockClear()
   invoke.mockReset().mockImplementation((command: string) => {
     if (command === 'read_profile_handoff') return Promise.resolve(new ArrayBuffer(0))
+    if (command === 'read_macos_activation') return Promise.resolve(null)
     if (command === 'inspect_electron_profile') return Promise.resolve('absent')
     return Promise.reject(new Error(`Unexpected Tauri command: ${command}`))
   })
@@ -303,6 +304,77 @@ test('keeps the Mac library provisional until the installer completes the update
   expect(await characterLibraryStorage.read()).toEqual(before)
 })
 
+test('finishes the exact Mac activation on cold start after the installer loses its acknowledgement', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh)')
+  const {
+    inspectDesktopLibraryDestination,
+    probeStagedDesktopLibrary,
+    stageDesktopLibraryHandoff,
+  } = await import('@/lib/storage/desktopLibraryHandoff')
+  const bytes = transfer()
+  const encoder = new TextEncoder()
+  const payload = JSON.parse(new TextDecoder().decode(bytes))
+  await stageDesktopLibraryHandoff(bytes)
+  const staged = await probeStagedDesktopLibrary(Uint8Array.from(encoder.encode('{}')).buffer)
+  if (!staged) throw new Error('Missing staged Mac transfer')
+  const frame = Uint8Array.from(
+    encoder.encode(
+      JSON.stringify({ revision: staged.revision, payload, expectedDigest: staged.digest }),
+    ),
+  ).buffer
+  invoke.mockImplementation((command: string) => {
+    if (command === 'read_profile_handoff') return Promise.resolve(new ArrayBuffer(0))
+    if (command === 'read_macos_activation') return Promise.resolve(staged)
+    if (command === 'read_macos_activation_frame') return Promise.resolve(frame)
+    return Promise.reject(new Error(`Unexpected Tauri command: ${command}`))
+  })
+
+  await import('@/tauri-main')
+
+  await vi.waitFor(() => expect(openLibrary).toHaveBeenCalledOnce())
+  expect(await inspectDesktopLibraryDestination()).toBe('transferred')
+  expect(invoke).not.toHaveBeenCalledWith('inspect_electron_profile')
+})
+
+test('opens an activated Mac library after later saves without reading the verification payload again', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh)')
+  const { probeStagedDesktopLibrary, stageDesktopLibraryHandoff, promoteDesktopLibraryHandoff } =
+    await import('@/lib/storage/desktopLibraryHandoff')
+  const { characterLibraryStorage } = await import('@/lib/storage/idb-storage')
+  const bytes = transfer()
+  await stageDesktopLibraryHandoff(bytes)
+  const staged = await probeStagedDesktopLibrary(
+    Uint8Array.from(new TextEncoder().encode('{}')).buffer,
+  )
+  if (!staged) throw new Error('Missing staged Mac transfer')
+  await promoteDesktopLibraryHandoff(
+    Uint8Array.from(
+      new TextEncoder().encode(
+        JSON.stringify({
+          revision: staged.revision,
+          payload: JSON.parse(new TextDecoder().decode(bytes)),
+          expectedDigest: staged.digest,
+        }),
+      ),
+    ).buffer,
+  )
+  const { snapshot, revision } = await characterLibraryStorage.read()
+  if (!snapshot) throw new Error('Missing activated character library')
+  const edited = await characterLibraryStorage.write(revision, snapshot)
+  expect(edited).not.toBe(staged.revision)
+  invoke.mockImplementation((command: string) => {
+    if (command === 'read_profile_handoff') return Promise.resolve(new ArrayBuffer(0))
+    if (command === 'read_macos_activation') return Promise.resolve(staged)
+    return Promise.reject(new Error(`Unexpected Tauri command: ${command}`))
+  })
+
+  await import('@/tauri-main')
+
+  await vi.waitFor(() => expect(openLibrary).toHaveBeenCalledOnce())
+  expect(invoke.mock.calls).toEqual([['read_profile_handoff'], ['read_macos_activation']])
+  expect(await characterLibraryStorage.read()).toEqual({ snapshot, revision: edited })
+})
+
 test('pauses startup if a completed receipt has lost its library', async () => {
   const { importDesktopLibraryHandoff } = await import('@/lib/storage/desktopLibraryHandoff')
   await importDesktopLibraryHandoff(transfer())
@@ -372,7 +444,7 @@ test('keeps the app name above transfer instructions when an old installation is
   invoke.mockImplementation((command: string) => {
     if (command === 'read_profile_handoff') return Promise.resolve(new ArrayBuffer(0))
     if (command === 'inspect_electron_profile') return Promise.resolve('found')
-    throw new Error(`Unexpected Tauri command: ${command}`)
+    return Promise.reject(new Error(`Unexpected Tauri command: ${command}`))
   })
 
   await import('@/tauri-main')

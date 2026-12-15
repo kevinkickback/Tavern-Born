@@ -64,8 +64,9 @@ function readTransferCharacters(entries: unknown[]): Character[] {
   return characters
 }
 
-export async function inspectDesktopLibraryDestination() {
-  const saved = await readExistingDesktopLibraryTransferState()
+function classifyDesktopLibraryDestination(
+  saved: Awaited<ReturnType<typeof readExistingDesktopLibraryTransferState>>,
+) {
   if (!saved) return 'empty'
   const { snapshot, revision, receipt } = saved
   if (snapshot === undefined && revision === undefined && receipt === undefined) return 'empty'
@@ -100,6 +101,10 @@ export async function inspectDesktopLibraryDestination() {
     }
   }
   return 'existing'
+}
+
+export async function inspectDesktopLibraryDestination() {
+  return classifyDesktopLibraryDestination(await readExistingDesktopLibraryTransferState())
 }
 
 function readTransfer(bytes: ArrayBuffer): unknown {
@@ -288,6 +293,29 @@ export async function promoteDesktopLibraryHandoff(bytes: ArrayBuffer) {
     throw new Error('The reopened library no longer matches the verified transfer.')
   }
   return { id: expected.identity.id, revision: expected.revision }
+}
+
+export async function reconcileMacDesktopLibraryActivation(
+  identity: unknown,
+  readFrame: () => Promise<ArrayBuffer>,
+) {
+  const expected = stagedLibraryReceipt.parse(identity)
+  const saved = await readExistingDesktopLibraryTransferState()
+  const receipt = saved?.receipt
+  if (
+    !isRecord(receipt) ||
+    receipt.id !== expected.id ||
+    receipt.digest !== expected.digest ||
+    receipt.revision !== expected.revision
+  ) {
+    throw new Error('The macOS activation does not match this library.')
+  }
+  // A normal save advances the live revision, not the original import receipt.
+  if (receipt.staged === undefined && classifyDesktopLibraryDestination(saved) === 'transferred') {
+    return
+  }
+  if (receipt.staged !== true) throw new Error('The activated macOS library needs recovery.')
+  await promoteDesktopLibraryHandoff(await readFrame())
 }
 
 export async function probeStagedDesktopLibrary(bytes: ArrayBuffer) {
