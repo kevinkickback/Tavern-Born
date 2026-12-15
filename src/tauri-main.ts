@@ -159,15 +159,20 @@ async function startTauri() {
         await invoke('finish_profile_handoff', { transferId })
       } else if (mode === 'probe') {
         const installedProbe = '{"installed":true}'
+        const classifiedProbe = '{"installed":true,"classify":true}'
         if (
-          bytes.byteLength === installedProbe.length &&
-          new TextDecoder().decode(bytes) === installedProbe
+          bytes.byteLength === installedProbe.length ||
+          bytes.byteLength === classifiedProbe.length
         ) {
-          const state = await library.inspectDesktopLibraryDestination()
-          await invoke('finish_profile_handoff', {
-            transferId: state === 'transferred' ? 'transferred' : 'pending',
-          })
-          return
+          const request = new TextDecoder().decode(bytes)
+          if (request === installedProbe || request === classifiedProbe) {
+            const state = await library.inspectDesktopLibraryDestination()
+            const classify = request === classifiedProbe && state !== 'empty' && state !== 'staged'
+            await invoke('finish_profile_handoff', {
+              transferId: classify || state === 'transferred' ? state : 'pending',
+            })
+            return
+          }
         }
         const candidate = await library.probeStagedDesktopLibrary(bytes)
         step = 'confirm'

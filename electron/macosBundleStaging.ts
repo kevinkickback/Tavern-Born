@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { constants } from 'node:fs'
+import { type BigIntStats, constants } from 'node:fs'
 import { lstat, mkdir, open, realpath, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { basename, dirname, join } from 'node:path'
@@ -107,44 +107,83 @@ export async function withMacInstallStage(
   installed: string,
   candidate: string,
   nativeExecutableSha256: string,
-  place: (receiver: string) => Promise<void>,
+  place: (receiver: string, candidateIdentity: BigIntStats) => Promise<void>,
+  previous?: { dev: bigint; ino: bigint },
 ) {
   const uid = process.getuid?.()
   const parent = dirname(installed)
   if (process.platform !== 'darwin' || !uid || basename(installed) !== APP) {
     throw new Error('The macOS Applications directory is invalid.')
   }
-  await mkdir(parent, { mode: 0o755 }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'EEXIST') throw error
-  })
-  const applications = await lstat(parent, { bigint: true })
-  if (
-    (await realpath(parent)) !== parent ||
-    !applications.isDirectory() ||
-    applications.uid !== BigInt(uid) ||
-    (applications.mode & 0o022n) !== 0n
-  ) {
-    throw new Error('The macOS Applications directory must belong to the current user.')
+  if (!previous) {
+    await mkdir(parent, { mode: 0o755 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EEXIST') throw error
+    })
   }
-  await requireNoMacDirectoryAcl(parent)
+  const applications = await lstat(parent, { bigint: true })
+  if (previous) {
+    const { original, parentIdentity } = await requireMacInstallLocation(installed)
+    if (
+      original.dev !== previous.dev ||
+      original.ino !== previous.ino ||
+      applications.dev !== parentIdentity.dev ||
+      applications.ino !== parentIdentity.ino
+    ) {
+      throw new Error('The installed macOS app changed before the update.')
+    }
+  } else {
+    if (
+      (await realpath(parent)) !== parent ||
+      !applications.isDirectory() ||
+      applications.uid !== BigInt(uid) ||
+      (applications.mode & 0o022n) !== 0n
+    ) {
+      throw new Error('The macOS Applications directory must belong to the current user.')
+    }
+    await requireNoMacDirectoryAcl(parent)
+  }
   const staging = join(parent, `.tavern-born-upgrade-${randomUUID()}`)
   await mkdir(staging, { mode: 0o700 })
   const created = await lstat(staging, { bigint: true })
+  const app = join(staging, APP)
+  let updated = false
+  let candidateIdentity: BigIntStats | undefined
+  let placing = false
+  function readStageIdentity() {
+    return lstat(app, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+      return undefined
+    })
+  }
   try {
     await requireNoMacDirectoryAcl(staging)
-    const app = join(staging, APP)
     await run('/usr/bin/ditto', [candidate, app], { timeout: 120_000 })
+    candidateIdentity = await readStageIdentity()
+    if (!candidateIdentity?.isDirectory() || candidateIdentity.dev !== applications.dev) {
+      throw new Error('The staged macOS bundle is invalid.')
+    }
     const receiver = await verifyMacNativeBundle(app, nativeExecutableSha256)
     const current = await lstat(parent, { bigint: true })
     if (current.dev !== applications.dev || current.ino !== applications.ino) {
       throw new Error('The macOS Applications directory changed during installation.')
     }
-    await place(receiver)
-    await verifyMacNativeBundle(installed, nativeExecutableSha256)
+    placing = true
+    await place(receiver, candidateIdentity)
+    await verifyInstalledMacNativeBundle(installed, nativeExecutableSha256)
+    updated = true
   } finally {
     const current = await lstat(staging, { bigint: true }).catch(() => undefined)
     if (current?.isDirectory() && current.dev === created.dev && current.ino === created.ino) {
-      await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+      // Keep the old app if the exchange completed but verification failed.
+      const stageApp = await readStageIdentity().catch(() => null)
+      const containsOnlyCandidate =
+        stageApp === undefined ||
+        (candidateIdentity &&
+          stageApp?.dev === candidateIdentity.dev &&
+          stageApp.ino === candidateIdentity.ino)
+      if (!previous || !placing || containsOnlyCandidate || updated) {
+        await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+      }
     }
   }
 }
@@ -188,7 +227,7 @@ export async function requireMacInstallLocation(installed: string) {
   return { uid, parent, parentIdentity, original, systemApplications }
 }
 
-export async function verifyInstalledMacNativeBundle(installed: string, digest: string) {
+export async function inspectInstalledMacNativeBundle(installed: string) {
   const { uid, original, systemApplications } = await requireMacInstallLocation(installed)
   const trusted = new Set([uid, ...(systemApplications ? [0] : [])])
   const components: Array<[string, 'directory' | 'file']> = [
@@ -212,10 +251,18 @@ export async function verifyInstalledMacNativeBundle(installed: string, digest: 
     }
     await requireSafeMacAcl(path, kind)
   }
-  await verifyMacNativeBundle(installed, digest)
+  await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', installed], { timeout: 60_000 })
+  const digest = await macBundleDigest(join(installed, EXECUTABLE))
   const { original: current } = await requireMacInstallLocation(installed)
   if (current.dev !== original.dev || current.ino !== original.ino) {
     throw new Error('The installed macOS app changed before launch.')
+  }
+  return { identity: original, digest }
+}
+
+export async function verifyInstalledMacNativeBundle(installed: string, digest: string) {
+  if ((await inspectInstalledMacNativeBundle(installed)).digest !== digest) {
+    throw new Error('The macOS upgrade file did not match the expected SHA-256.')
   }
 }
 

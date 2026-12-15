@@ -609,6 +609,13 @@ pub fn finish_profile_handoff(
             {
                 transfer_id.to_owned()
             }
+            #[cfg(target_os = "macos")]
+            ("transferred" | "pending" | "existing" | "uncertain", None, None)
+                if Sha256::digest(br#"{"installed":true,"classify":true}"#).as_slice()
+                    == request_digest.as_slice() =>
+            {
+                transfer_id.to_owned()
+            }
             (id, Some(revision), Some(prior_digest)) => {
                 let id = Uuid::parse_str(id).map_err(|_| "The staged transfer ID is invalid.")?;
                 let revision = Uuid::parse_str(revision)

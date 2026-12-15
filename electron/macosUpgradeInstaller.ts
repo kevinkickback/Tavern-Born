@@ -9,6 +9,7 @@ import {
 } from './legacySourceProfile'
 import {
   hasMacElectronRenderer,
+  inspectInstalledMacNativeBundle,
   selectMacElectronRenderer,
   stageMacBundleUpgrade,
   verifyInstalledMacNativeBundle,
@@ -86,7 +87,8 @@ async function withMacPayload<T>(
 async function waitForMacAppApproval(
   receiver: string,
   digest: string,
-  askForApproval: (app: string) => Promise<boolean>,
+  askForApproval: (app: string, updatingNative?: boolean) => Promise<boolean>,
+  updatingNative = false,
 ) {
   const candidate = dirname(dirname(dirname(receiver)))
   while (true) {
@@ -106,7 +108,7 @@ async function waitForMacAppApproval(
       }
       // Gatekeeper can deny exec, kill the probe, or hold it until the timeout while its notice is open.
       if (code !== 'EACCES' && code !== 'EPERM' && signal !== 'SIGKILL') throw error
-      if (!(await askForApproval(candidate))) throw new MacInstallerCanceled()
+      if (!(await askForApproval(candidate, updatingNative))) throw new MacInstallerCanceled()
     }
   }
 }
@@ -156,7 +158,7 @@ export async function installPackagedMacUpgrade(
   resources: string,
   self: string,
   digests: MacInstallerDigests,
-  askForApproval: (app: string) => Promise<boolean>,
+  askForApproval: (app: string, updatingNative?: boolean) => Promise<boolean>,
 ) {
   const { path: original, installed } = await installLocation(home)
   if (!installed) {
@@ -180,6 +182,39 @@ export async function installPackagedMacUpgrade(
       }),
     )
   } else if (!(await hasMacElectronRenderer(original))) {
+    const previous = await inspectInstalledMacNativeBundle(original)
+    if (previous.digest !== digests.nativeExecutable) {
+      await withMacPayload(resources, temporary, digests, (candidate) =>
+        withMacInstallStage(
+          original,
+          candidate,
+          digests.nativeExecutable,
+          async (receiver, identity) => {
+            await waitForMacAppApproval(receiver, digests.nativeExecutable, askForApproval, true)
+            const current = await inspectInstalledMacNativeBundle(original)
+            if (
+              current.digest !== previous.digest ||
+              current.identity.dev !== previous.identity.dev ||
+              current.identity.ino !== previous.identity.ino
+            ) {
+              throw new Error('The installed macOS app changed during the update.')
+            }
+            const stagedApp = dirname(dirname(dirname(receiver)))
+            await verifyMacNativeBundle(stagedApp, digests.nativeExecutable)
+            const staged = await lstat(stagedApp, { bigint: true })
+            if (staged.dev !== identity.dev || staged.ino !== identity.ino) {
+              throw new Error('The staged macOS app changed during approval.')
+            }
+            await run(
+              receiver,
+              ['--refresh-macos-bundle', previous.identity.ino.toString(), identity.ino.toString()],
+              { timeout: 30_000 },
+            )
+          },
+          previous.identity,
+        ),
+      )
+    }
     // Another desktop user can already have installed the shared app. Each
     // account still owns its own saves and transfer receipt.
     const recorded = await findMacBundlePublication(
@@ -194,7 +229,7 @@ export async function installPackagedMacUpgrade(
     if (!recorded) {
       const receiver = await verifyMacNativeBundle(original, digests.nativeExecutable)
       await waitForMacAppApproval(receiver, digests.nativeExecutable, askForApproval)
-      const probe = Buffer.from('{"installed":true}')
+      const probe = Buffer.from('{"installed":true,"classify":true}')
       const prefix = `TAVERN_BORN_POSIX_HANDOFF_PROBE_V1 ${transferHash(probe)} `
       const result = await runPosixHandoffReceiver(receiver, '--probe-electron-profile', probe)
       if (result === `${prefix}pending\n`) {
@@ -204,7 +239,7 @@ export async function installPackagedMacUpgrade(
             transferHeldPosixLibrary(receiver, source, held),
           )
         }
-      } else if (result !== `${prefix}transferred\n`) {
+      } else if (result !== `${prefix}transferred\n` && result !== `${prefix}existing\n`) {
         throw new Error('The installed Tauri library could not be checked.')
       }
     }

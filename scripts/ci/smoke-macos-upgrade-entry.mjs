@@ -233,7 +233,37 @@ assert.equal(archives.length, 1)
 const archived = join('/Applications', archives[0], 'Tavern-Born.app')
 assert.equal(await getInode(archived), electronInode)
 assert.equal(await digest(join(archived, renderer)), rendererHash)
-await verifyColdSave(shared, await verifyBackup(sharedSave))
+const sharedBackup = await verifyBackup(sharedSave)
+await verifyColdSave(shared, sharedBackup)
 console.log(
   'The installer backed up the released v1.0.0 save and replaced the app in shared Applications.',
 )
+
+// A previous Tauri install must accept the next DMG even with an Electron
+// publication record referring to its inode. Re-sign the fixture with an older
+// sealed bundle version to exercise a distinct, earlier native executable.
+const previousNative = await getInode(shared)
+const previousIntent = join('/Applications', archives[0], 'bundle-swap.json')
+const intent = await readFile(previousIntent, 'utf8')
+await run('/usr/bin/plutil', [
+  '-replace',
+  'CFBundleShortVersionString',
+  '-string',
+  '0.0.1',
+  join(shared, 'Contents/Info.plist'),
+])
+await run('/usr/bin/codesign', ['--force', '--sign', '-', shared], { timeout: 60_000 })
+assert.notEqual(await digest(join(shared, binary)), await digest(receiver))
+await install()
+await verifyAndClose(shared)
+assert.notEqual(await getInode(shared), previousNative)
+assert.equal(await getInode(archived), electronInode)
+assert.equal(await readFile(previousIntent, 'utf8'), intent)
+assert.equal(await backupBytes(), sharedBackup)
+await verifyColdSave(shared, sharedBackup)
+const refreshed = await getInode(shared)
+await install()
+await verifyAndClose(shared)
+assert.equal(await getInode(shared), refreshed)
+assert.equal(await backupBytes(), sharedBackup)
+console.log('The same DMG updated an earlier native app without repeating the Electron transfer.')

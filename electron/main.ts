@@ -951,14 +951,15 @@ async function startPackagedMacUpgrade(digests: MacInstallerDigests) {
       process.resourcesPath,
       process.execPath,
       digests,
-      async (candidate) => {
+      async (candidate, updatingNative) => {
         shell.showItemInFolder(candidate)
         const { response } = await dialog.showMessageBox({
           type: 'info',
           title: 'Tavern Born',
           message: 'Approve Tavern Born to finish updating',
-          detail:
-            'Tavern Born has moved to a new framework. macOS may ask you to approve the new app once. Open System Settings, choose Privacy & Security, and select Open Anyway for Tavern Born. If the option is missing, open the Tavern Born copy shown in Finder first. If the app stays open after approval, quit it. Then return here and choose Continue. The installer will transfer and check your data, replace the old app, and keep a backup.',
+          detail: updatingNative
+            ? 'macOS may ask you to approve the new version. Open System Settings, choose Privacy & Security, and select Open Anyway for Tavern Born. If Open Anyway is missing, open the copy shown in Finder first. Close the current Tavern Born app and any staged copy that macOS opens, then return here and choose Continue. Your characters and settings stay in your existing library.'
+            : 'Tavern Born has moved to a new framework. macOS may ask you to approve the new app once. Open System Settings, choose Privacy & Security, and select Open Anyway for Tavern Born. If the option is missing, open the Tavern Born copy shown in Finder first. If the app stays open after approval, quit it. Then return here and choose Continue. The installer will transfer and check your data, replace the old app, and keep a backup.',
           buttons: ['Continue', 'Finish Later'],
           defaultId: 0,
           cancelId: 1,

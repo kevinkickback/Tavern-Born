@@ -15,12 +15,14 @@ use std::{
         unix::{ffi::OsStringExt, fs::MetadataExt as StdMetadataExt},
     },
     path::Path,
+    process::Command,
 };
 use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
 pub(crate) const PUBLISH_FLAG: &str = "--publish-electron-macos-bundle";
 pub(crate) const PLACE_FLAG: &str = "--place-macos-bundle";
+const REFRESH_FLAG: &str = "--refresh-macos-bundle";
 const APP: &str = "Tavern-Born.app";
 const STAGING_PREFIX: &str = ".tavern-born-upgrade-";
 const BUNDLE_NAME: &CStr = c"Tavern-Born.app";
@@ -341,18 +343,7 @@ impl BundleSwap {
     ) -> io::Result<()> {
         self.check(false)?;
         require_source().map_err(io::Error::other)?;
-        if unsafe {
-            libc::renameatx_np(
-                self.location.staging.as_raw_fd(),
-                BUNDLE_NAME.as_ptr(),
-                self.location.applications.as_raw_fd(),
-                BUNDLE_NAME.as_ptr(),
-                libc::RENAME_SWAP,
-            )
-        } != 0
-        {
-            return Err(io::Error::last_os_error());
-        }
+        self.location.rename(libc::RENAME_SWAP)?;
         self.check(true)?;
         self.location.staging.open(".")?.sync_all()?;
         self.location.applications.open(".")?.sync_all()
@@ -427,18 +418,7 @@ impl BundleLocation {
         require_native_bundle(&staged)?;
         let identity = staged.dir_metadata()?;
         require_source()?;
-        if unsafe {
-            libc::renameatx_np(
-                self.staging.as_raw_fd(),
-                BUNDLE_NAME.as_ptr(),
-                self.applications.as_raw_fd(),
-                BUNDLE_NAME.as_ptr(),
-                libc::RENAME_EXCL,
-            )
-        } != 0
-        {
-            return Err(io::Error::last_os_error());
-        }
+        self.rename(libc::RENAME_EXCL)?;
         let placed = self.applications.open_dir_nofollow(APP)?.dir_metadata()?;
         if placed.ino() != identity.ino() || placed.dev() != identity.dev() {
             return Err(invalid());
@@ -446,16 +426,150 @@ impl BundleLocation {
         self.staging.open(".")?.sync_all()?;
         self.applications.open(".")?.sync_all()
     }
+
+    fn rename(&self, flags: u32) -> io::Result<()> {
+        // Both directory descriptors remain open and were checked on this volume.
+        if unsafe {
+            libc::renameatx_np(
+                self.staging.as_raw_fd(),
+                BUNDLE_NAME.as_ptr(),
+                self.applications.as_raw_fd(),
+                BUNDLE_NAME.as_ptr(),
+                flags,
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn refresh(&self, parent: &Path, previous_inode: u64, candidate_inode: u64) -> io::Result<()> {
+        self.require_attached()?;
+        let installed = self.applications.open_dir_nofollow(APP)?;
+        let staged = self.staging.open_dir_nofollow(APP)?;
+        let previous = installed.dir_metadata()?;
+        let candidate = staged.dir_metadata()?;
+        let device = self.applications.dir_metadata()?.dev();
+        if previous.ino() != previous_inode
+            || candidate.ino() != candidate_inode
+            || previous.ino() == candidate.ino()
+            || previous.dev() != device
+            || candidate.dev() != device
+        {
+            return Err(invalid());
+        }
+        let installed_info = require_native_bundle(&installed)?;
+        let staged_info = require_native_bundle(&staged)?;
+        if mac_bundle_version(&installed_info)? >= mac_bundle_version(&staged_info)? {
+            return Err(io::Error::other(
+                "The downloaded installer must be newer than the installed app.",
+            ));
+        }
+        for bundle in [parent.join(APP), parent.join(&self.stage_name).join(APP)] {
+            let verified = Command::new("/usr/bin/codesign")
+                .args(["--verify", "--deep", "--strict"])
+                .arg(bundle)
+                .status()?;
+            if !verified.success() {
+                return Err(io::Error::other(
+                    "A macOS bundle code seal could not be verified.",
+                ));
+            }
+        }
+        let own_pid = std::process::id();
+        let processes = Command::new("/usr/bin/pgrep")
+            .args(["-x", "Tavern-Born"])
+            .output()?;
+        let matching = std::str::from_utf8(&processes.stdout).map_err(io::Error::other)?;
+        if !(processes.status.success() || processes.status.code() == Some(1))
+            || matching
+                .lines()
+                .any(|pid| pid.parse::<u32>().ok() != Some(own_pid))
+        {
+            return Err(io::Error::other(
+                "Quit Tavern Born in all macOS sessions before updating.",
+            ));
+        }
+        self.require_attached()?;
+        if self
+            .applications
+            .open_dir_nofollow(APP)?
+            .dir_metadata()?
+            .ino()
+            != previous_inode
+            || self.staging.open_dir_nofollow(APP)?.dir_metadata()?.ino() != candidate_inode
+        {
+            return Err(invalid());
+        }
+        self.rename(libc::RENAME_SWAP)?;
+        if self
+            .applications
+            .open_dir_nofollow(APP)?
+            .dir_metadata()?
+            .ino()
+            != candidate_inode
+            || self.staging.open_dir_nofollow(APP)?.dir_metadata()?.ino() != previous_inode
+        {
+            return Err(invalid());
+        }
+        self.staging.open(".")?.sync_all()?;
+        self.applications.open(".")?.sync_all()
+    }
+}
+
+fn mac_bundle_version(info: &plist::Dictionary) -> io::Result<[u32; 3]> {
+    if info
+        .get("CFBundleExecutable")
+        .and_then(plist::Value::as_string)
+        != Some("Tavern-Born")
+    {
+        return Err(invalid());
+    }
+    let version = info
+        .get("CFBundleShortVersionString")
+        .and_then(plist::Value::as_string)
+        .ok_or_else(invalid)?;
+    let mut parts = version.split('.');
+    let mut result = [0; 3];
+    for value in &mut result {
+        let part = parts.next().ok_or_else(invalid)?;
+        if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(invalid());
+        }
+        *value = part.parse().map_err(|_| invalid())?;
+    }
+    if parts.next().is_some() {
+        return Err(invalid());
+    }
+    Ok(result)
 }
 
 pub(crate) fn place_from_launch(identifier: &str) -> Option<io::Result<()>> {
     let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() != Some(std::ffi::OsStr::new(PLACE_FLAG)) {
+    let flag = args.next()?;
+    let updating = flag == REFRESH_FLAG;
+    if flag != PLACE_FLAG && !updating {
         return None;
     }
     Some((|| {
         if identifier != crate::APP_IDENTIFIER || tauri::is_dev() {
             return Err(invalid());
+        }
+        if updating {
+            let inode = |arg: Option<OsString>| {
+                arg.and_then(|value| value.to_str()?.parse::<u64>().ok())
+                    .ok_or_else(invalid)
+            };
+            let previous = inode(args.next())?;
+            let candidate = inode(args.next())?;
+            let executable = std::env::current_exe()?;
+            let home = std::env::home_dir().and_then(|path| path.canonicalize().ok());
+            let parent = executable.ancestors().nth(5).ok_or_else(invalid)?;
+            if args.next().is_some() || !is_installed_app_path(&parent.join(APP), home.as_deref()) {
+                return Err(invalid());
+            }
+            return BundleLocation::open(&executable)?.refresh(parent, previous, candidate);
         }
         let control = match args.next() {
             None => None,
@@ -476,8 +590,8 @@ pub(crate) fn place_from_launch(identifier: &str) -> Option<io::Result<()>> {
     })())
 }
 
-fn require_native_bundle(bundle: &Dir) -> io::Result<()> {
-    require_identifier(bundle)?;
+fn require_native_bundle(bundle: &Dir) -> io::Result<plist::Dictionary> {
+    let info = require_identifier(bundle)?;
     let resources = bundle
         .open_dir_nofollow("Contents")?
         .open_dir_nofollow("Resources");
@@ -486,10 +600,10 @@ fn require_native_bundle(bundle: &Dir) -> io::Result<()> {
     {
         return Err(invalid());
     }
-    Ok(())
+    Ok(info)
 }
 
-fn require_identifier(bundle: &Dir) -> io::Result<()> {
+fn require_identifier(bundle: &Dir) -> io::Result<plist::Dictionary> {
     let contents = bundle.open_dir_nofollow("Contents")?;
     let info = contents.open_with(
         "Info.plist",
@@ -502,16 +616,18 @@ fn require_identifier(bundle: &Dir) -> io::Result<()> {
     if !metadata.is_file() || metadata.len() > 64 * 1024 {
         return Err(invalid());
     }
-    let info = plist::Value::from_reader(info).map_err(io::Error::other)?;
+    let info = plist::Value::from_reader(info)
+        .map_err(io::Error::other)?
+        .into_dictionary()
+        .ok_or_else(invalid)?;
     if info
-        .as_dictionary()
-        .and_then(|dictionary| dictionary.get("CFBundleIdentifier"))
+        .get("CFBundleIdentifier")
         .and_then(plist::Value::as_string)
         != Some(crate::APP_IDENTIFIER)
     {
         return Err(invalid());
     }
-    Ok(())
+    Ok(info)
 }
 
 fn invalid() -> io::Error {
