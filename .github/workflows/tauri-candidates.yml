@@ -374,14 +374,21 @@ jobs:
           test "$(dpkg-query -W -f='${Version}' tavern-born)" = 1.0.0
           grep -Fx 'Exec=/opt/Tavern-Born/tavern-born %U' /usr/share/applications/tavern-born.desktop
           fixture="$(mktemp -d "$RUNNER_TEMP/tavern-born-debian-save.XXXXXX")"
-          xvfb-run -a dbus-run-session -- node --input-type=module - "$fixture" <<'NODE'
+          legacy_save="$fixture/equipment-v17.tbc"
+          curl --proto '=https' --fail --location --retry 3 --max-time 45 \
+            'https://raw.githubusercontent.com/kevinkickback/Tavern-Born/f59e5e57d3153be04ecfc0f132353491122a8e61/tests/fixtures/equipment-e2e.tbc' \
+            --output "$legacy_save"
+          printf '%s  %s\n' 6ee951c883891537cb6eec6fbb7b096d864476c119eb2e906fcc5a7693c3d81c "$legacy_save" | sha256sum --check
+          xvfb-run -a dbus-run-session -- node --input-type=module - "$fixture" "$legacy_save" <<'NODE'
+          import assert from 'node:assert/strict'
           import { mkdir, readFile, writeFile } from 'node:fs/promises'
           import { join } from 'node:path'
           import { seedReleasedElectronSave } from './scripts/ci/seed-released-electron-save.mjs'
           const root = process.argv[2]
           const profile = join(root, 'tavern-born')
           await mkdir(profile)
-          const fixture = JSON.parse(await readFile('tests/fixtures/equipment-e2e.tbc', 'utf8'))
+          const fixture = JSON.parse(await readFile(process.argv[3], 'utf8'))
+          assert.equal(fixture.schemaVersion, 17)
           const saved = await seedReleasedElectronSave('/opt/Tavern-Born/tavern-born', profile, fixture,
             { ...process.env, XDG_CONFIG_HOME: root }, undefined,
             { offline: true, fixtureName: 'Released Debian Migration Hero' })
