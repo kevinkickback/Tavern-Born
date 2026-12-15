@@ -30,8 +30,8 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
 
 const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
-  // Native renderer with its catalog Web Worker, measured on Node 24.
-  rendererCode: 8090 * KIB,
+  // Measured at 8092.3 KiB on Node 24 with offline release notes and external link routing.
+  rendererCode: 8094 * KIB,
   largestLazyScript: 900 * KIB,
 })
 
