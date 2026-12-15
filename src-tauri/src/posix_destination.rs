@@ -15,7 +15,6 @@ use crate::profile_handoff::lock_profile;
 
 pub(crate) struct ProfileLease {
     _file: File,
-    #[cfg(target_os = "macos")]
     pub(crate) root: Dir,
 }
 
@@ -65,10 +64,6 @@ pub(crate) fn reserve_profile(app: &AppHandle, terminal: bool) -> tauri::Result<
     }
     let file = file.into_std();
     lock_profile(&file, !terminal)?;
-    app.manage(ProfileLease {
-        _file: file,
-        #[cfg(target_os = "macos")]
-        root,
-    });
+    app.manage(ProfileLease { _file: file, root });
     Ok(Some(path))
 }

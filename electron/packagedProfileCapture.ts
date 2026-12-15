@@ -61,9 +61,9 @@ export async function startPackagedSourceCapture(
         throw new Error('The source capture report exceeds its size limit.')
       }
       await pipeline([report], process.stdout)
-      if (process.platform === 'darwin') {
-        const { holdMacActivationSource } = await import('./macosProfileActivation')
-        await holdMacActivationSource(profile.path, result.transfer, releaseTimeout ?? 900_000)
+      if (process.platform !== 'win32' && fstatSync(0).isSocket()) {
+        const { holdPosixActivationSource } = await import('./posixProfileActivation')
+        await holdPosixActivationSource(profile.path, result.transfer, releaseTimeout ?? 900_000)
       } else {
         await waitForSetupRelease(process.stdin, releaseTimeout)
       }

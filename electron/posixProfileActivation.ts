@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { link, lstat, open, realpath, unlink } from 'node:fs/promises'
 import { Socket } from 'node:net'
-import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join } from 'node:path'
 import { addAbortSignal } from 'node:stream'
 import { promisify } from 'node:util'
 import { MAX_PACKAGED_BACKUP_BYTES } from '@/lib/character/libraryHandoffProtocol'
@@ -30,12 +31,22 @@ async function publishActivation(
     id !== transfer.id ||
     digest !== transfer.digest
   ) {
-    throw new Error('The macOS activation does not match the held Electron capture.')
+    throw new Error('The activation does not match the held Electron capture.')
   }
   const uid = BigInt(process.getuid?.() ?? -1)
-  const destination = join(dirname(profile), 'com.tavernborn.app')
-  if ((await realpath(destination)) !== destination) {
-    throw new Error('The macOS activation directory is redirected.')
+  const xdg = process.env.XDG_DATA_HOME
+  const data =
+    process.platform === 'darwin'
+      ? dirname(profile)
+      : xdg && isAbsolute(xdg)
+        ? xdg
+        : join(homedir(), '.local', 'share')
+  // Native holds and identifies the canonical profile directory before sending
+  // the request, so a redirected or newly-created directory cannot substitute.
+  const expectedDestination = join(data, 'com.tavernborn.app')
+  const destination = await realpath(expectedDestination)
+  if (process.platform === 'darwin' && destination !== expectedDestination) {
+    throw new Error('The activation directory is redirected.')
   }
   const root = await open(destination, FILE_FLAGS | constants.O_DIRECTORY)
   try {
@@ -46,7 +57,7 @@ async function publishActivation(
       directory.dev.toString() !== device ||
       directory.ino.toString() !== inode
     ) {
-      throw new Error('The macOS activation directory changed.')
+      throw new Error('The activation directory changed.')
     }
     const frame = await open(join(destination, FRAME), FILE_FLAGS)
     try {
@@ -57,7 +68,7 @@ async function publishActivation(
         (metadata.mode & 0o077n) !== 0n ||
         metadata.size > BigInt(MAX_PACKAGED_BACKUP_BYTES)
       ) {
-        throw new Error('The staged macOS verification file is invalid.')
+        throw new Error('The staged verification file is invalid.')
       }
       const hash = createHash('sha256')
       for await (const bytes of frame.createReadStream({ autoClose: false })) hash.update(bytes)
@@ -68,7 +79,7 @@ async function publishActivation(
     }
     const current = await lstat(destination, { bigint: true })
     if (!current.isDirectory() || current.dev !== directory.dev || current.ino !== directory.ino) {
-      throw new Error('The macOS activation directory changed before publication.')
+      throw new Error('The activation directory changed before publication.')
     }
     const contents = Buffer.from(JSON.stringify({ id, digest, revision, frameSha256 }))
     const temporary = join(destination, `.electron-activation-${randomUUID()}`)
@@ -94,7 +105,7 @@ async function publishActivation(
             (metadata.mode & 0o077n) !== 0n ||
             !contents.equals(buffer.subarray(0, bytesRead))
           ) {
-            throw new Error('A different macOS library activation already exists.')
+            throw new Error('A different library activation already exists.')
           }
         } finally {
           await existing.close()
@@ -103,7 +114,7 @@ async function publishActivation(
       await root.sync()
       const after = await lstat(destination, { bigint: true })
       if (!after.isDirectory() || after.dev !== directory.dev || after.ino !== directory.ino) {
-        throw new Error('The macOS activation directory changed during publication.')
+        throw new Error('The activation directory changed during publication.')
       }
     } finally {
       const after = await lstat(destination, { bigint: true }).catch(() => undefined)
@@ -117,7 +128,7 @@ async function publishActivation(
   }
 }
 
-export async function holdMacActivationSource(
+export async function holdPosixActivationSource(
   profile: string,
   transfer: { id: string; digest: string },
   timeout: number,
@@ -130,18 +141,18 @@ export async function holdMacActivationSource(
   try {
     for await (const chunk of control) {
       pending += Buffer.from(chunk).toString('latin1')
-      if (pending.length > 512) throw new Error('The macOS source control request is too large.')
+      if (pending.length > 512) throw new Error('The source control request is too large.')
       const newline = pending.indexOf('\n')
       if (newline < 0) continue
-      if (newline + 1 !== pending.length) throw new Error('Invalid macOS source control framing.')
+      if (newline + 1 !== pending.length) throw new Error('Invalid source control framing.')
       const command = pending.slice(0, newline)
       if (command === RELEASE) return
-      if (activated) throw new Error('The Electron capture already activated a macOS library.')
+      if (activated) throw new Error('The Electron capture already activated a library.')
       await write(await publishActivation(profile, transfer, command.split(' ')))
       activated = true
       pending = ''
     }
-    throw new Error('The macOS installer disconnected before releasing the Electron source.')
+    throw new Error('The installer disconnected before releasing the Electron source.')
   } finally {
     control.destroy()
   }

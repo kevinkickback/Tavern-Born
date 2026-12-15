@@ -5,11 +5,8 @@ import './styles/tauri-title-bar.css'
 
 const userAgent = navigator.userAgent
 const isMacOS = userAgent.includes('Macintosh')
-document.documentElement.dataset.tauriTitleBar = userAgent.includes('Windows')
-  ? 'windows'
-  : isMacOS
-    ? 'macos'
-    : 'linux'
+const isWindows = userAgent.includes('Windows')
+document.documentElement.dataset.tauriTitleBar = isWindows ? 'windows' : isMacOS ? 'macos' : 'linux'
 
 if (document.documentElement.dataset.tauriTitleBar === 'windows') {
   const appearance = document.documentElement.dataset.appearance === 'light' ? 'light' : 'dark'
@@ -71,23 +68,19 @@ async function inspectTransferDestination() {
   return inspectDesktopLibraryDestination().catch(() => 'uncertain' as const)
 }
 
-async function reconcileMacActivation() {
-  if (!isMacOS) return false
-  const activation = await invoke<{
-    id: string
-    digest: string
-    revision: string
-    frameSha256: string
-  } | null>('read_macos_activation')
-  if (!activation) return false
-  const { reconcileMacDesktopLibraryActivation } = await import(
-    './lib/storage/desktopLibraryHandoff'
+async function reconcileActivation() {
+  if (isWindows) return 'none'
+  const { seal, required } = await invoke<{
+    seal: { id: string; digest: string; revision: string } | null
+    required: boolean
+  }>('read_posix_activation')
+  if (!seal) return required ? 'required' : 'none'
+  const { reconcileDesktopLibraryActivation } = await import('./lib/storage/desktopLibraryHandoff')
+  const { id, digest, revision } = seal
+  await reconcileDesktopLibraryActivation({ id, digest, revision }, () =>
+    invoke<ArrayBuffer>('read_posix_activation_frame'),
   )
-  const { id, digest, revision } = activation
-  await reconcileMacDesktopLibraryActivation({ id, digest, revision }, () =>
-    invoke<ArrayBuffer>('read_macos_activation_frame'),
-  )
-  return true
+  return 'reconciled'
 }
 
 async function restoreTransferPreferences(): Promise<boolean> {
@@ -106,7 +99,7 @@ async function restoreTransferPreferences(): Promise<boolean> {
   }
 }
 
-async function canOpenWithoutTransfer(): Promise<boolean> {
+async function canOpenWithoutTransfer(activationRequired: boolean): Promise<boolean> {
   const { hasDesktopTransferMarkers } = await import('./lib/storage/idb-storage')
   const hasReceipt = await hasDesktopTransferMarkers().catch(() => 'unreadable' as const)
   const receiptedDestination = hasReceipt === true ? await inspectTransferDestination() : undefined
@@ -128,10 +121,10 @@ async function canOpenWithoutTransfer(): Promise<boolean> {
   const destination = receiptedDestination ?? (await inspectTransferDestination())
   if (destination === 'transferred') return restoreTransferPreferences()
   if (destination === 'staged') {
-    if (isMacOS) {
+    if (activationRequired) {
       pauseStartup(
         'Tavern Born update needs to finish',
-        'Close this window and reopen the installer from the disk image. Keep your old Tavern Born and any profile backups until the update opens your characters.',
+        'Close this window and retry the update. Keep your old Tavern Born and any profile backups until the update opens your characters.',
       )
       return false
     }
@@ -185,7 +178,7 @@ async function startTauri() {
         step = 'confirm'
         await invoke('finish_profile_handoff', { transferId })
       } else if (mode === 'probe') {
-        await reconcileMacActivation()
+        await reconcileActivation()
         const installedProbe = '{"installed":true}'
         const classifiedProbe = '{"installed":true,"classify":true}'
         if (
@@ -243,9 +236,14 @@ async function startTauri() {
         await invoke('finish_profile_handoff', { transferId: id, revision })
         return
       }
-    } else if (await reconcileMacActivation()) {
-      if (!(await restoreTransferPreferences())) return
-    } else if (!(await canOpenWithoutTransfer())) return
+    } else {
+      const activation = await reconcileActivation()
+      const ready =
+        activation === 'reconciled'
+          ? await restoreTransferPreferences()
+          : await canOpenWithoutTransfer(activation === 'required')
+      if (!ready) return
+    }
   } catch {
     void invoke('abort_profile_handoff', { step }).catch(() => undefined)
     pauseStartup(

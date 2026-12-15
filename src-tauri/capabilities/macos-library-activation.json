@@ -1,6 +1,0 @@
-{
-  "identifier": "macos-library-activation",
-  "webviews": ["main"],
-  "platforms": ["macOS"],
-  "permissions": ["allow-read-macos-activation", "allow-read-macos-activation-frame"]
-}

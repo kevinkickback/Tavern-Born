@@ -205,6 +205,21 @@ try {
     await readFile(join(profile, 'tauri-migration', 'library-backup.json'), 'utf8'),
   )
   assert.deepEqual(backup.payload.characters, [character])
+  const seal = JSON.parse(
+    await readFile(join(migratedProfile, 'electron-library-activation.json'), 'utf8'),
+  )
+  const verification = await readFile(join(migratedProfile, 'electron-library-verification.json'))
+  assert.equal(seal.id, backup.payload.id)
+  assert.equal(
+    seal.digest,
+    createHash('sha256').update(JSON.stringify(backup.payload)).digest('hex'),
+  )
+  assert.equal(seal.frameSha256, createHash('sha256').update(verification).digest('hex'))
+  assert.deepEqual(JSON.parse(verification.toString('utf8')), {
+    revision: seal.revision,
+    payload: backup.payload,
+    expectedDigest: seal.digest,
+  })
   await expect
     .poll(
       async () => {

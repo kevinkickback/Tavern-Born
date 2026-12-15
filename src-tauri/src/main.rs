@@ -15,11 +15,11 @@ mod linux_debian_migration;
 #[cfg(target_os = "linux")]
 mod linux_debian_relaunch;
 mod local_catalog;
-mod macos_activation;
 #[cfg(target_os = "macos")]
 mod macos_bundle_cutover;
 #[cfg(target_os = "macos")]
 mod macos_quit;
+mod posix_activation;
 #[cfg(unix)]
 mod posix_destination;
 #[cfg(unix)]
@@ -304,8 +304,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             read_profile_handoff,
-            macos_activation::read_macos_activation,
-            macos_activation::read_macos_activation_frame,
+            posix_activation::read_posix_activation,
+            posix_activation::read_posix_activation_frame,
             finish_profile_handoff,
             profile_handoff_mode,
             abort_profile_handoff,

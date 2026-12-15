@@ -295,7 +295,7 @@ export async function promoteDesktopLibraryHandoff(bytes: ArrayBuffer) {
   return { id: expected.identity.id, revision: expected.revision }
 }
 
-export async function reconcileMacDesktopLibraryActivation(
+export async function reconcileDesktopLibraryActivation(
   identity: unknown,
   readFrame: () => Promise<ArrayBuffer>,
 ) {
@@ -308,7 +308,7 @@ export async function reconcileMacDesktopLibraryActivation(
     receipt.digest !== expected.digest ||
     receipt.revision !== expected.revision
   ) {
-    throw new Error('The macOS activation does not match this library.')
+    throw new Error('The activation does not match this library.')
   }
   // A normal save advances the live revision, not the original import receipt.
   if (receipt.staged === undefined && classifyDesktopLibraryDestination(saved) === 'transferred') {

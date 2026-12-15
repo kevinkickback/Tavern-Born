@@ -47,8 +47,8 @@ fn main() {
         )
         .app_manifest(tauri_build::AppManifest::new().commands(&[
             "read_profile_handoff",
-            "read_macos_activation",
-            "read_macos_activation_frame",
+            "read_posix_activation",
+            "read_posix_activation_frame",
             "finish_profile_handoff",
             "profile_handoff_mode",
             "abort_profile_handoff",

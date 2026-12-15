@@ -27,6 +27,7 @@ vi.mock('@/components/layout/TauriTitleBar', () => ({ mountTauriTitleBar }))
 vi.mock('@/components/layout/tauriExternalLinks', () => ({ openTauriExternalLink: vi.fn() }))
 vi.mock('@/lib/5etools/tauriCatalog', () => ({ installTauriCatalog: () => undefined }))
 vi.mock('@/hooks/tauriWindowClose', () => ({ installTauriWindowClose: () => undefined }))
+vi.mock('@/lib/tauriTitleBar', () => ({ invokeTitleBarWindow: () => Promise.resolve() }))
 
 function transfer(playerState?: object) {
   return Uint8Array.from(
@@ -45,6 +46,7 @@ function transfer(playerState?: object) {
 
 beforeEach(() => {
   vi.resetModules()
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0)')
   vi.doMock('@/main', () => {
     openLibrary()
     return {}
@@ -55,7 +57,7 @@ beforeEach(() => {
   openLibrary.mockClear()
   invoke.mockReset().mockImplementation((command: string) => {
     if (command === 'read_profile_handoff') return Promise.resolve(new ArrayBuffer(0))
-    if (command === 'read_macos_activation') return Promise.resolve(null)
+    if (command === 'read_posix_activation') return Promise.resolve({ seal: null, required: false })
     if (command === 'inspect_electron_profile') return Promise.resolve('absent')
     return Promise.reject(new Error(`Unexpected Tauri command: ${command}`))
   })
@@ -267,7 +269,11 @@ test('opens a completed transfer before Electron discovery, even after a normal 
   expect(await characterLibraryStorage.read()).toEqual({ snapshot, revision: savedRevision })
 })
 
-test('keeps a staged library behind the recovery prompt even when Electron is absent', async () => {
+test.each([
+  'Windows NT 10.0',
+  'X11; Linux x86_64',
+])('offers recovery for a staged %s library when sealing is optional and Electron absent', async (platform) => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(`Mozilla/5.0 (${platform})`)
   const { stageDesktopLibraryHandoff } = await import('@/lib/storage/desktopLibraryHandoff')
   await stageDesktopLibraryHandoff(transfer())
 
@@ -285,12 +291,21 @@ test('keeps a staged library behind the recovery prompt even when Electron is ab
   expect(openLibrary).not.toHaveBeenCalled()
 })
 
-test('keeps the Mac library provisional until the installer completes the update', async () => {
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh)')
+test.each([
+  'Macintosh',
+  'X11; Linux x86_64',
+])('keeps the %s library provisional until the installer completes the update', async (platform) => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(`Mozilla/5.0 (${platform})`)
   const { stageDesktopLibraryHandoff } = await import('@/lib/storage/desktopLibraryHandoff')
   const { characterLibraryStorage } = await import('@/lib/storage/idb-storage')
   await stageDesktopLibraryHandoff(transfer())
   const before = await characterLibraryStorage.read()
+  invoke.mockImplementation((command: string) => {
+    if (command === 'read_profile_handoff') return Promise.resolve(new ArrayBuffer(0))
+    if (command === 'read_posix_activation') return Promise.resolve({ seal: null, required: true })
+    if (command === 'inspect_electron_profile') return Promise.resolve('absent')
+    return Promise.reject(new Error(`Unexpected startup command: ${command}`))
+  })
 
   await import('@/tauri-main')
 
@@ -324,8 +339,9 @@ test('finishes the exact Mac activation on cold start after the installer loses 
   ).buffer
   invoke.mockImplementation((command: string) => {
     if (command === 'read_profile_handoff') return Promise.resolve(new ArrayBuffer(0))
-    if (command === 'read_macos_activation') return Promise.resolve(staged)
-    if (command === 'read_macos_activation_frame') return Promise.resolve(frame)
+    if (command === 'read_posix_activation')
+      return Promise.resolve({ seal: { ...staged, frameSha256: 'a'.repeat(64) }, required: true })
+    if (command === 'read_posix_activation_frame') return Promise.resolve(frame)
     return Promise.reject(new Error(`Unexpected Tauri command: ${command}`))
   })
 
@@ -364,14 +380,15 @@ test('opens an activated Mac library after later saves without reading the verif
   expect(edited).not.toBe(staged.revision)
   invoke.mockImplementation((command: string) => {
     if (command === 'read_profile_handoff') return Promise.resolve(new ArrayBuffer(0))
-    if (command === 'read_macos_activation') return Promise.resolve(staged)
+    if (command === 'read_posix_activation')
+      return Promise.resolve({ seal: { ...staged, frameSha256: 'a'.repeat(64) }, required: true })
     return Promise.reject(new Error(`Unexpected Tauri command: ${command}`))
   })
 
   await import('@/tauri-main')
 
   await vi.waitFor(() => expect(openLibrary).toHaveBeenCalledOnce())
-  expect(invoke.mock.calls).toEqual([['read_profile_handoff'], ['read_macos_activation']])
+  expect(invoke.mock.calls).toEqual([['read_profile_handoff'], ['read_posix_activation']])
   expect(await characterLibraryStorage.read()).toEqual({ snapshot, revision: edited })
 })
 

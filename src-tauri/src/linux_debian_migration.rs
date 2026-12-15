@@ -36,6 +36,13 @@ pub(crate) fn before_open(app: &AppHandle) -> Result<(), Box<dyn std::error::Err
     {
         return Ok(());
     }
+    let destination = app.path().app_local_data_dir()?;
+    let destination = Path::new(destination.to_str().ok_or("invalid Debian profile path")?);
+    if let Some(root) = open_destination(destination, uid)? {
+        if crate::posix_activation::has_seal(&root)? || completed(&root)? {
+            return Ok(());
+        }
+    }
     let Some(runtime) = RUNTIMES
         .iter()
         .map(Path::new)
@@ -47,13 +54,6 @@ pub(crate) fn before_open(app: &AppHandle) -> Result<(), Box<dyn std::error::Err
         return Err("the Debian save reader is missing or cannot be verified".into());
     }
 
-    let destination = app.path().app_local_data_dir()?;
-    let destination = Path::new(destination.to_str().ok_or("invalid Debian profile path")?);
-    if let Some(root) = open_destination(destination, uid)? {
-        if completed(&root)? {
-            return Ok(());
-        }
-    }
     if std::env::var_os("XDG_CONFIG_HOME")
         .is_some_and(|root| !root.is_empty() && !Path::new(&root).is_absolute())
         || electron_profile::inspect(&app.path().config_dir()?) != ElectronProfile::Found
@@ -64,7 +64,7 @@ pub(crate) fn before_open(app: &AppHandle) -> Result<(), Box<dyn std::error::Err
     crate::posix_destination::create_private_profile_directory(destination)?;
     let root = open_destination(destination, uid)?.ok_or("the Debian profile is missing")?;
     let _lease = reserve_transfer(&root, uid)?;
-    if completed(&root)? {
+    if crate::posix_activation::has_seal(&root)? || completed(&root)? {
         return Ok(());
     }
     let status = Command::new(runtime)

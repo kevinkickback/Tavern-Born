@@ -11,48 +11,77 @@ pub(crate) struct Activation {
     pub(crate) frame_sha256: String,
 }
 
-const UNAVAILABLE: &str = "The macOS library activation could not be verified.";
+const UNAVAILABLE: &str = "The library activation could not be verified.";
 
-#[tauri::command]
-pub fn read_macos_activation(window: WebviewWindow) -> Result<Option<Activation>, &'static str> {
-    if window.label() != "main" {
-        return Err(UNAVAILABLE);
-    }
-    #[cfg(target_os = "macos")]
-    return platform::read(window.app_handle()).map_err(|_| UNAVAILABLE);
-    #[cfg(not(target_os = "macos"))]
-    Ok(None)
+#[derive(Serialize)]
+pub(crate) struct ActivationStatus {
+    seal: Option<Activation>,
+    required: bool,
 }
 
 #[tauri::command]
-pub async fn read_macos_activation_frame(window: WebviewWindow) -> Result<Response, &'static str> {
+pub fn read_posix_activation(window: WebviewWindow) -> Result<ActivationStatus, &'static str> {
     if window.label() != "main" {
         return Err(UNAVAILABLE);
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
+    return Ok(ActivationStatus {
+        seal: platform::read(window.app_handle()).map_err(|_| UNAVAILABLE)?,
+        required: requires_seal(),
+    });
+    #[cfg(not(unix))]
+    Ok(ActivationStatus {
+        seal: None,
+        required: false,
+    })
+}
+
+#[tauri::command]
+pub async fn read_posix_activation_frame(window: WebviewWindow) -> Result<Response, &'static str> {
+    if window.label() != "main" {
+        return Err(UNAVAILABLE);
+    }
+    #[cfg(unix)]
     return tauri::async_runtime::spawn_blocking(move || platform::read_frame(window.app_handle()))
         .await
         .map_err(|_| UNAVAILABLE)?
         .map(Response::new)
         .map_err(|_| UNAVAILABLE);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(unix))]
     Err(UNAVAILABLE)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub(crate) use platform::activate;
 
-#[cfg(target_os = "macos")]
+#[cfg(target_os = "linux")]
+pub(crate) fn has_seal(root: &cap_std::fs::Dir) -> std::io::Result<bool> {
+    Ok(platform::read_seal(root)?.is_some())
+}
+
+#[cfg(unix)]
+pub(crate) fn requires_seal() -> bool {
+    #[cfg(target_os = "macos")]
+    return true;
+    #[cfg(target_os = "linux")]
+    return std::env::current_exe().is_ok_and(|exe| {
+        exe == std::path::Path::new(crate::linux_debian_migration::INSTALLED_BINARY)
+    });
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    false
+}
+
+#[cfg(unix)]
 pub(crate) fn require_unsealed(app: &tauri::AppHandle) -> Result<(), &'static str> {
     if platform::read(app).map_err(|_| UNAVAILABLE)?.is_some() {
-        return Err("The macOS installer already activated this library.");
+        return Err("The installer already activated this library.");
     }
     Ok(())
 }
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 use tauri::Manager;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 mod platform {
     use super::Activation;
     use crate::posix_destination::ProfileLease;
@@ -111,7 +140,7 @@ mod platform {
         Ok(file)
     }
 
-    fn read_seal(root: &Dir) -> io::Result<Option<Activation>> {
+    pub(super) fn read_seal(root: &Dir) -> io::Result<Option<Activation>> {
         let file = match private_file(root, SEAL, MAX_SEAL) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),

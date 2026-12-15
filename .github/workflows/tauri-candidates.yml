@@ -25,7 +25,7 @@ on:
       - electron/debianMigrationReader.ts
       - electron/legacySourceProfile.ts
       - electron/macosBundleStaging.ts
-      - electron/macosProfileActivation.ts
+      - electron/posixProfileActivation.ts
       - electron/macosUpgradeInstaller.ts
       - electron/posixHandoffReceiver.ts
       - electron/packagedProfileCapture.ts
