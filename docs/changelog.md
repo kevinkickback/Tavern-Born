@@ -6,8 +6,9 @@
 ## Upgrading to Tavern Born 1.2.0
 
 * If you currently run the Linux Electron AppImage, download `Tavern-Born_1.2.0_amd64.AppImage` from this release and keep your old AppImage in place until your saves reopen. The new AppImage transfers your saves automatically on first launch.
-* Tavern Born now uses Tauri 2 on Windows, Apple Silicon Macs, and Linux. The upgrade transfers your characters and settings automatically and retains a backup.
-* Windows Setup and Debian users can use the in-app update. Windows Portable users can extract the new ZIP and start Tavern Born under the same Windows account. Mac users can quit Tavern Born and open the installer in the new DMG.
+* Tavern Born now uses Tauri 2 on Windows, Apple Silicon Macs, and Linux. The upgrade transfers your characters, portraits, online game-data settings, and preferences such as your theme. It keeps a backup of your original library.
+* Windows Setup and Debian users can use the in-app update. Windows Setup keeps your existing install folder. Windows Portable users can extract the new ZIP and start Tavern Born under the same Windows account. Mac users can quit Tavern Born and open the installer in the new DMG.
+* If you use a local game-data folder, open **Add additional content** in **Settings → Game Data**, then choose **This Computer** and select the folder again. Tavern Born shows your previous folder path.
 * Later updates are available in the app for per-user Windows Setup, Linux AppImage, and Debian. Windows ZIP and macOS use the official release download.
 * For Windows installations shared by all users, use a later Setup only when its release notes confirm that it can update an existing shared Tauri installation.
 
@@ -23,6 +24,8 @@
 * Fixed the first-launch welcome so it opens without highlighting the **Add additional content** button.
 * Fixed macOS window controls covering the Characters sidebar button in Electron.
 * Simplified About by removing the Platform field and listing Tauri 2 under **Built With** in the Tauri app.
+* On packages with in-app updates, download progress, cancellation, and installation controls are now in **Settings → General → App Updates**. Tavern Born saves your active character before restarting to install an update.
+* The Tauri app on macOS keeps the option to save, discard, or cancel when you quit from the Dock with unsaved changes.
 * Added an app description to the Linux Debian installer and software-center details to the Debian and AppImage packages.
 
 </details>
