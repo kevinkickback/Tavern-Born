@@ -15,7 +15,7 @@ import {
   rm,
   stat,
 } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -42,6 +42,11 @@ assert(RUNNER_ENVIRONMENT === 'github-hosted' && RUNNER_TEMP && !extra.length)
 assert(legacyPath && legacyLauncher && imagePath && (standard || upgradePath))
 assert(Boolean(successor) === Boolean(feed))
 const legacy = await realpath(legacyPath)
+const schemaVersion = new Map([
+  ['Tavern-Born-1.0.0.AppImage', 17],
+  ['Tavern-Born-1.1.0.AppImage', 18],
+]).get(basename(legacy))
+assert(schemaVersion, 'The old AppImage must be an explicitly supported released fixture.')
 const upgrade = standard ? undefined : await realpath(upgradePath)
 const image = await realpath(imagePath)
 const scratch = await realpath(RUNNER_TEMP)
@@ -105,7 +110,7 @@ async function createReleasedSave(fixtureName = name, existingProfile) {
     resolve(legacyLauncher),
     [
       '--remote-debugging-port=0',
-      ...(successor
+      ...(standard || successor
         ? ['--proxy-server=http://127.0.0.1:9', '--disable-background-networking']
         : []),
     ],
@@ -169,6 +174,7 @@ async function createReleasedSave(fixtureName = name, existingProfile) {
       buffer: Buffer.from(
         JSON.stringify({
           ...fixture,
+          schemaVersion,
           ...(existingProfile && { id: randomUUID() }),
           name: fixtureName,
           background: 'Acolyte',
