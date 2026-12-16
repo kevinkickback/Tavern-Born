@@ -179,16 +179,16 @@ export function CharacteristicsPage() {
     const file = event.currentTarget.files?.[0]
     if (!file) return
     event.currentTarget.value = ''
-    const request = ++emblemRequest.current
-    const isCurrent = () => {
-      const current = useCharacterStore.getState().activeCharacter
-      return (
-        request === emblemRequest.current &&
-        current?.id === characterId &&
-        current?.details.organizationSelectionKey === CUSTOM_ORGANIZATION_KEY
-      )
-    }
     runCharacterEdit(async () => {
+      const request = ++emblemRequest.current
+      const isCurrent = () => {
+        const current = useCharacterStore.getState().activeCharacter
+        return (
+          request === emblemRequest.current &&
+          current?.id === characterId &&
+          current?.details.organizationSelectionKey === CUSTOM_ORGANIZATION_KEY
+        )
+      }
       try {
         const image = await readCharacterImage(file, 'emblem')
         if (isCurrent()) updateActiveCharacterDetails({ organizationCustomImage: image })
