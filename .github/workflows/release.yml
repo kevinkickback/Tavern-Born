@@ -381,15 +381,24 @@ jobs:
         run: |
           jq -e --arg version "$RELEASE_VERSION" --arg source "$SOURCE_SHA" '
             .version == $version and .source == $source and
-            (.files | length == 10 and (map(.name) | unique | length == 10)) and
-            any(.files[]; .name == "tauri-updates.json") and
-            all(.files[]; (.name | test("^[A-Za-z0-9][A-Za-z0-9._-]*$")) and
-              (.size | type == "number" and . > 0 and . == floor) and
+            (.files | type == "array") and
+            (.files | map(.name) | sort) == ([
+              "Tavern-Born-Setup-\($version).exe",
+              "Tavern-Born-\($version)-windows-x64-updater.nsis.zip",
+              "Tavern-Born-\($version)-windows-x64.zip",
+              "Tavern-Born-\($version)-arm64.dmg",
+              "Tavern-Born_\($version)_amd64.AppImage",
+              "tavern-born_\($version)_amd64.deb",
+              "latest.yml",
+              "latest-linux.yml",
+              "tauri-updates.json"
+            ] | sort) and
+            all(.files[]; (.size | type == "number" and . > 0 and . == floor) and
               (.sha256 | test("^[a-f0-9]{64}$")))
           ' cutover/inventory.json >/dev/null
           shopt -s nullglob dotglob
           assets=(cutover/release-assets/*)
-          test "${#assets[@]}" -eq 10
+          test "${#assets[@]}" -eq "$(jq -r '.files | length' cutover/inventory.json)"
           entries="$(jq -r '.files[] | [.name, (.size | tostring), .sha256] | @tsv' cutover/inventory.json)"
           while IFS=$'\t' read -r name size digest; do
             path="cutover/release-assets/$name"
