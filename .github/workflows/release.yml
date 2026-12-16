@@ -398,14 +398,16 @@ jobs:
           ' cutover/inventory.json >/dev/null
           shopt -s nullglob dotglob
           assets=(cutover/release-assets/*)
-          test "${#assets[@]}" -eq "$(jq -r '.files | length' cutover/inventory.json)"
           entries="$(jq -r '.files[] | [.name, (.size | tostring), .sha256] | @tsv' cutover/inventory.json)"
-          while IFS=$'\t' read -r name size digest; do
+          mapfile -t inventory_rows <<<"$entries"
+          test "${#assets[@]}" -eq "${#inventory_rows[@]}"
+          for row in "${inventory_rows[@]}"; do
+            IFS=$'\t' read -r name size digest <<<"$row"
             path="cutover/release-assets/$name"
             [[ -f "$path" && ! -L "$path" ]]
             test "$(stat -c %s -- "$path")" = "$size"
             printf '%s  %s\n' "$digest" "$path" | sha256sum --check
-          done <<<"$entries"
+          done
           expected="$(jq -c '[.files[] | {name, size, digest: ("sha256:" + .sha256)}] | sort_by(.name)' cutover/inventory.json)"
           mv -- cutover/release-assets release-artifacts
           echo "assets=$expected" >> "$GITHUB_OUTPUT"

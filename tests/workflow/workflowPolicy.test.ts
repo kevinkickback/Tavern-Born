@@ -89,7 +89,9 @@ describe('trusted workflow policy', () => {
     expect(workflow.match(/overwrite: true/g)).toHaveLength(2)
     expect(workflow).toContain('Verify the release asset inventory against the downloaded bytes')
     expect(workflow).toContain('(.files | map(.name) | sort) == ([')
-    expect(workflow).toContain(['test "$', '{#assets[@]}" -eq "$(jq -r'].join(''))
+    expect(workflow).toContain(
+      ['test "$', '{#assets[@]}" -eq "$', '{#inventory_rows[@]}"'].join(''),
+    )
     expect(workflow).toContain('Expected exactly one draft for $RELEASE_TAG')
     expect(workflow).toContain('              "tauri-updates.json"')
     expect(workflow).toContain('draft(s) already exist for $RELEASE_TAG')
