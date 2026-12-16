@@ -33,7 +33,7 @@ const temp = join(home, 'tmp')
 const tools = join(home, 'bin')
 const installLog = join(home, 'package-installed')
 const marker = join(data, 'com.tavernborn.app', 'electron-debian-transfer-v1')
-const backup = join(profile, 'tauri-migration', 'library-backup.json')
+const sealPath = join(data, 'com.tavernborn.app', 'electron-library-activation.json')
 await mkdir(home, { mode: 0o700 })
 await Promise.all(
   [profile, data, cache, temp, tools].map((path) => mkdir(path, { recursive: true, mode: 0o700 })),
@@ -97,6 +97,10 @@ const fingerprint = async (path) => ({
   updated: (await stat(path, { bigint: true })).mtimeNs,
 })
 const originalMarker = await fingerprint(marker)
+const { id } = JSON.parse(await readFile(sealPath, 'utf8'))
+assert.match(id, /^[a-f0-9-]{36}$/)
+const backup = join(dirname(sealPath), 'electron-debian-backups', `${id}.json`)
+const originalSeal = await fingerprint(sealPath)
 const originalBackup = await fingerprint(backup)
 const { payload } = JSON.parse(await readFile(backup, 'utf8'))
 assert.deepEqual(payload.characters, [saved.fixture])
@@ -169,6 +173,7 @@ await rehearseSignedUpdate({
   },
 })
 assert.deepEqual(await fingerprint(marker), originalMarker)
+assert.deepEqual(await fingerprint(sealPath), originalSeal)
 assert.deepEqual(await fingerprint(backup), originalBackup)
 assert.equal(hash(await readFile(retained)), originalBinary)
 assert.equal(restoredCharacter?.id, saved.fixture.id)

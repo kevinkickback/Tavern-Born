@@ -64,6 +64,7 @@ if (process.platform === 'darwin') {
   await runTauri('icon', 'build/icon-mac.png', '--output', icons)
   await runTauri('--unsigned-macos-candidate', ...build, '--config', macConfig, '--', '--locked')
 } else if (process.platform === 'linux') {
+  const browserFreeReader = await buildAppImageReader(scratch)
   const appImageConfig = debOnly
     ? []
     : [
@@ -73,7 +74,7 @@ if (process.platform === 'darwin') {
             linux: {
               appimage: {
                 files: {
-                  '/usr/lib/tavern-born/appimage-migration': await buildAppImageReader(scratch),
+                  '/usr/lib/tavern-born/appimage-migration': browserFreeReader,
                 },
               },
             },
@@ -107,24 +108,31 @@ if (process.platform === 'darwin') {
             ),
             '/opt/Tavern-Born/tavern-born': shim,
             '/usr/lib/tavern-born/legacy-reader.asar': reader,
+            '/usr/lib/tavern-born/debian-migration': browserFreeReader,
           },
         },
       },
     },
   })
-  await runTauri(
-    'bundle',
-    '--target',
-    triple,
-    '--config',
-    linuxConfig,
-    '--config',
-    debianConfig,
-    '--config',
-    readerConfig,
-    ...updates,
-    ...versionOverride,
-  )
+  // Tauri archives custom directory modes created with the bundler's umask.
+  const previousUmask = process.umask(0o022)
+  try {
+    await runTauri(
+      'bundle',
+      '--target',
+      triple,
+      '--config',
+      linuxConfig,
+      '--config',
+      debianConfig,
+      '--config',
+      readerConfig,
+      ...updates,
+      ...versionOverride,
+    )
+  } finally {
+    process.umask(previousUmask)
+  }
 } else if (flavor === '--current-user-setup') {
   const override = JSON.stringify({ bundle: { windows: { nsis: { installMode: 'currentUser' } } } })
   await run(

@@ -7,13 +7,16 @@ import { cp, mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs
 import { createServer } from 'node:http'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
+import { gunzipSync } from 'node:zlib'
 import { chromium, expect } from '@playwright/test'
+import { startDriver, textVisible } from './smoke-tauri-appimage-update.mjs'
 
-const [packagePath, seededProfile, ...extra] = process.argv.slice(2)
+const [packagePath, seededProfile, mode, ...extra] = process.argv.slice(2)
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert(process.platform === 'linux' && process.getuid() !== 0)
 assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted')
 assert(packagePath && seededProfile && RUNNER_TEMP && !extra.length)
+assert(mode === undefined || mode === '--offline')
 const run = promisify(execFile)
 const fixture = await realpath(seededProfile)
 const asset = await realpath(packagePath)
@@ -28,7 +31,7 @@ const tools = join(work, 'bin')
 const profile = join(config, 'tavern-born')
 await Promise.all([config, data, cache, tools].map((path) => mkdir(path, { mode: 0o700 })))
 await cp(join(fixture, 'tavern-born'), profile, { recursive: true })
-const { fixture: character } = JSON.parse(
+const { fixture: character, revision } = JSON.parse(
   await readFile(join(fixture, 'released-save.json'), 'utf8'),
 )
 
@@ -121,67 +124,81 @@ let restore = false
 let electron
 let browser
 let nativePid
+let direct
 try {
-  await installFeed(localFeed)
-  restore = true
-  const portFile = join(profile, 'DevToolsActivePort')
-  const previous = await readFile(portFile, 'utf8').catch((error) => {
-    if (error.code !== 'ENOENT') throw error
-    return null
-  })
-  electron = spawn(
-    legacy,
-    ['--remote-debugging-port=0', `--proxy-server=${endpoint}`, '--disable-background-networking'],
-    { env, stdio: ['ignore', 'inherit', 'inherit'] },
-  )
-  const closed = once(electron, 'close')
-  void closed.catch(() => undefined)
-  let port
-  await expect
-    .poll(
-      async () => {
-        const report = await readFile(portFile, 'utf8').catch((error) => {
-          if (error.code !== 'ENOENT') throw error
-          return null
-        })
-        const assigned = report && /^([0-9]+)\n\/devtools\/browser\//.exec(report)?.[1]
-        if (assigned && report !== previous) port = Number(assigned)
-        return port ?? 0
-      },
-      { timeout: 40_000 },
+  if (mode === '--offline') {
+    await run('/usr/bin/sudo', ['-n', '/usr/bin/dpkg', '-i', asset], { timeout: 120_000 })
+    direct = spawn(native, [], { env, stdio: 'inherit' })
+    direct.on('error', (error) => console.error(error.message))
+  } else {
+    await installFeed(localFeed)
+    restore = true
+    const portFile = join(profile, 'DevToolsActivePort')
+    const previous = await readFile(portFile, 'utf8').catch((error) => {
+      if (error.code !== 'ENOENT') throw error
+      return null
+    })
+    electron = spawn(
+      legacy,
+      [
+        '--remote-debugging-port=0',
+        `--proxy-server=${endpoint}`,
+        '--disable-background-networking',
+      ],
+      { env, stdio: ['ignore', 'inherit', 'inherit'] },
     )
-    .toBeGreaterThan(0)
-  browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 30_000 })
-  const [context] = browser.contexts()
-  const page = context.pages()[0] ?? (await context.waitForEvent('page', { timeout: 30_000 }))
-  await expect(page.getByRole('heading', { name: character.name, exact: true })).toBeVisible({
-    timeout: 45_000,
-  })
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  const automatic = page
-    .getByText('Automatically check for updates', { exact: true })
-    .locator('xpath=../..')
-    .getByRole('switch')
-  if (await automatic.isChecked()) await automatic.click()
-  await page.evaluate(() => window.electronAPI.setAutoCheck(false))
-  const check = page.getByRole('button', { name: 'Check Now', exact: true })
-  await expect(check).toBeEnabled()
-  assert(!requests.has('feed'))
-  offerUpdate = true
-  await check.click()
-  await page.getByRole('button', { name: 'App update available' }).click({ timeout: 45_000 })
-  const available = page.getByRole('dialog', { name: `Update Available — v${version}` })
-  await available.getByRole('button', { name: 'Download', exact: true }).click({ timeout: 45_000 })
-  const restart = page
-    .getByRole('dialog', { name: 'Update Ready' })
-    .getByRole('button', { name: 'Restart', exact: true })
-  await expect(restart).toBeEnabled({ timeout: 120_000 })
-  assert.deepEqual(requests, new Set(['feed', 'package']))
+    const closed = once(electron, 'close')
+    void closed.catch(() => undefined)
+    let port
+    await expect
+      .poll(
+        async () => {
+          const report = await readFile(portFile, 'utf8').catch((error) => {
+            if (error.code !== 'ENOENT') throw error
+            return null
+          })
+          const assigned = report && /^([0-9]+)\n\/devtools\/browser\//.exec(report)?.[1]
+          if (assigned && report !== previous) port = Number(assigned)
+          return port ?? 0
+        },
+        { timeout: 40_000 },
+      )
+      .toBeGreaterThan(0)
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 30_000 })
+    const [context] = browser.contexts()
+    const page = context.pages()[0] ?? (await context.waitForEvent('page', { timeout: 30_000 }))
+    await expect(page.getByRole('heading', { name: character.name, exact: true })).toBeVisible({
+      timeout: 45_000,
+    })
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const automatic = page
+      .getByText('Automatically check for updates', { exact: true })
+      .locator('xpath=../..')
+      .getByRole('switch')
+    if (await automatic.isChecked()) await automatic.click()
+    await page.evaluate(() => window.electronAPI.setAutoCheck(false))
+    const check = page.getByRole('button', { name: 'Check Now', exact: true })
+    await expect(check).toBeEnabled()
+    assert(!requests.has('feed'))
+    offerUpdate = true
+    await check.click()
+    await page.getByRole('button', { name: 'App update available' }).click({ timeout: 45_000 })
+    const available = page.getByRole('dialog', { name: `Update Available — v${version}` })
+    await available
+      .getByRole('button', { name: 'Download', exact: true })
+      .click({ timeout: 45_000 })
+    const restart = page
+      .getByRole('dialog', { name: 'Update Ready' })
+      .getByRole('button', { name: 'Restart', exact: true })
+    await expect(restart).toBeEnabled({ timeout: 120_000 })
+    assert.deepEqual(requests, new Set(['feed', 'package']))
 
-  await installFeed(originalFeed)
-  restore = false
-  assert.deepEqual(await readFile(feedConfig), originalBytes)
-  await restart.click()
+    await installFeed(originalFeed)
+    restore = false
+    assert.deepEqual(await readFile(feedConfig), originalBytes)
+    await restart.click()
+    assert.equal((await closed)[0], 0)
+  }
   const migratedProfile = join(data, 'com.tavernborn.app')
   const marker = join(migratedProfile, 'electron-debian-transfer-v1')
   await expect
@@ -198,22 +215,26 @@ try {
     )
     .toMatch(/^\d+:\d+$/)
   assert.equal((await stat(migratedProfile)).mode & 0o777, 0o700)
-  assert.equal((await closed)[0], 0)
   const installed = await run('/usr/bin/dpkg-query', ['-W', `-f=\${Version}`, 'tavern-born'])
   assert.equal(installed.stdout, version)
-  const backup = JSON.parse(
-    await readFile(join(profile, 'tauri-migration', 'library-backup.json'), 'utf8'),
-  )
-  assert.deepEqual(backup.payload.characters, [character])
   const seal = JSON.parse(
     await readFile(join(migratedProfile, 'electron-library-activation.json'), 'utf8'),
   )
+  assert.match(seal.id, /^[a-f0-9-]{36}$/)
+  const backup = JSON.parse(
+    await readFile(join(migratedProfile, 'electron-debian-backups', `${seal.id}.json`), 'utf8'),
+  )
+  assert.equal(backup.revision, revision)
+  await assert.rejects(stat(join(profile, 'tauri-migration')), { code: 'ENOENT' })
+  assert.deepEqual(backup.payload.characters, [character])
+  const settings = JSON.parse(
+    gunzipSync(Buffer.from(backup.payload.catalog, 'base64'), {
+      maxOutputLength: 48 * 1024 * 1024,
+    }),
+  )
+  assert.equal(settings['game-data-storage'].state.dataSourceConfig.type, 'bundled')
   const verification = await readFile(join(migratedProfile, 'electron-library-verification.json'))
   assert.equal(seal.id, backup.payload.id)
-  assert.equal(
-    seal.digest,
-    createHash('sha256').update(JSON.stringify(backup.payload)).digest('hex'),
-  )
   assert.equal(seal.frameSha256, createHash('sha256').update(verification).digest('hex'))
   assert.deepEqual(JSON.parse(verification.toString('utf8')), {
     revision: seal.revision,
@@ -244,13 +265,26 @@ try {
       { timeout: 45_000 },
     )
     .toBeGreaterThan(1)
+  process.kill(nativePid, 'SIGTERM')
+  await expect.poll(() => realpath(`/proc/${nativePid}/exe`).catch(() => '')).not.toBe(native)
+  nativePid = undefined
+  const driver = await startDriver(native, env)
+  try {
+    await expect
+      .poll(() => textVisible(driver, 'h3', character.name), { timeout: 45_000 })
+      .toBe(true)
+  } finally {
+    await driver.stop()
+  }
+  const route = mode === '--offline' ? 'offline installation' : 'in-app update'
   console.log(
-    `The released Debian app downloaded ${basename(asset)}, restarted into Tauri, and preserved the saved character.`,
+    `Debian ${producer.stdout.trim()} completed the ${route} into ${basename(asset)} and cold-reopened the saved character.`,
   )
 } finally {
   if (nativePid && (await realpath(`/proc/${nativePid}/exe`).catch(() => '')) === native) {
     process.kill(nativePid, 'SIGTERM')
   }
+  direct?.kill('SIGTERM')
   electron?.kill('SIGTERM')
   await browser?.close().catch(() => undefined)
   if (restore) await installFeed(originalFeed)

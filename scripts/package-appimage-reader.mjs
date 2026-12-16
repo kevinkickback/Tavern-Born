@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { copyFile, cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -68,7 +68,9 @@ export async function buildAppImageReader(scratch) {
     // only the bundled storage modules without changing their decoder code.
     await writeFile(join(reader, 'ccl_chromium_reader', '__init__.py'), '')
     for (const name of ['chromium_snapshot.py', 'migrate.py']) {
-      await copyFile(join(source, name), join(reader, name))
+      const target = join(reader, name)
+      await copyFile(join(source, name), target)
+      await chmod(target, 0o644)
     }
     const python = join(reader, 'python/bin/python3')
     await exec(python, [
