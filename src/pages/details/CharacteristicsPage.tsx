@@ -31,6 +31,7 @@ import {
   resolveOrganizationImageSrc,
 } from '@/lib/character/organizationConstants'
 import { readCharacterImage } from '@/lib/characterImageUpload'
+import { runCharacterEdit } from '@/lib/pendingCharacterEdits'
 import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
 import { toast } from '@/store/notificationToast'
@@ -187,17 +188,17 @@ export function CharacteristicsPage() {
         current?.details.organizationSelectionKey === CUSTOM_ORGANIZATION_KEY
       )
     }
-    void readCharacterImage(file, 'emblem')
-      .then((image) => {
-        if (!isCurrent()) return
-        updateActiveCharacterDetails({ organizationCustomImage: image })
-      })
-      .catch((error: unknown) => {
+    runCharacterEdit(async () => {
+      try {
+        const image = await readCharacterImage(file, 'emblem')
+        if (isCurrent()) updateActiveCharacterDetails({ organizationCustomImage: image })
+      } catch (error: unknown) {
         if (isCurrent())
           toast.error(error instanceof Error ? error.message : 'The emblem could not be read.', {
             history: { title: 'The emblem could not be read.' },
           })
-      })
+      }
+    })
   }
 
   const handleClearCustomImage = () => {

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { PortraitPicker } from '@/components/character/PortraitPicker'
+import { commitTauriExit } from '@/hooks/saveDraftForExit'
 import { PLACEHOLDER_PORTRAITS } from '@/lib/portraitConstants'
 import { listSavedPortraits, PORTRAIT_LIBRARY_STORAGE_KEY } from '@/lib/portraitLibrary'
 
@@ -150,6 +151,36 @@ describe('PortraitPicker transform controls', () => {
       expect(screen.getByRole('button', { name: 'Upload' }).hasAttribute('disabled')).toBe(false),
     )
     expect(screen.queryByRole('button', { name: 'Choose uploaded portrait 1' })).toBeNull()
+  })
+
+  test('holds a clean native exit until an initiated portrait can mark the draft dirty', async () => {
+    let finishDecode!: () => void
+    const decoded = new Promise<void>((resolve) => {
+      finishDecode = resolve
+    })
+    decode.mockReturnValueOnce(decoded)
+    const onPortraitChange = vi.fn()
+    const exit = vi.fn(() => Promise.reject(new Error('Unexpected native exit')))
+    render(<PortraitPicker onPortraitChange={onPortraitChange} onTransformChange={vi.fn()} />)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Upload' }).hasAttribute('disabled')).toBe(false),
+    )
+    const file = new File([new Uint8Array([137, 80, 78, 71])], 'portrait.png', {
+      type: 'image/png',
+    })
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } })
+    await waitFor(() => expect(decode).toHaveBeenCalledOnce())
+    const closing = commitTauriExit(() => onPortraitChange.mock.calls.length === 0, exit).catch(
+      (error: unknown) => error,
+    )
+    await act(() => {
+      finishDecode()
+      return decoded
+    })
+    await expect(closing).resolves.toBe(false)
+    expect(onPortraitChange).toHaveBeenCalledOnce()
+    expect(exit).not.toHaveBeenCalled()
+    expect(document.body.inert).toBeFalsy()
   })
 
   test('a pending upload cannot replace a later portrait choice', async () => {

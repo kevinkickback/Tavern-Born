@@ -10,6 +10,7 @@ import {
   onTauriClosePrompt,
   resolveTauriClose,
 } from '@/hooks/tauriWindowClose'
+import { runCharacterEdit } from '@/lib/pendingCharacterEdits'
 import { characterLibraryStorage } from '@/lib/storage/idb-storage'
 import { useCharacterStore, withStableCharacterLibrary } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -482,6 +483,82 @@ describe('close-confirmation preload and application lifecycle', () => {
       persist.mockRestore()
       useCharacterStore.setState({ hasUnsavedChanges: library.hasUnsavedChanges })
       document.body.inert = previousInert
+    }
+  })
+
+  test.each([
+    'save',
+    'discard',
+  ] as const)('honors a native %s decision after an admitted edit settles', async (decision) => {
+    vi.stubEnv('TAURI_DESKTOP', 'true')
+    const user = userEvent.setup()
+    const character = makeCharacterFixture({ id: 'pending-edit-' + decision })
+    const initialPortrait = character.portrait
+    const newPortrait = '/portraits/test-upload.png'
+    const library = useCharacterStore.getState()
+    let finishDecode!: () => void
+    const decode = new Promise<void>((resolve) => {
+      finishDecode = resolve
+    })
+    const lateEdit = vi.fn(() => Promise.resolve())
+    const id = 'close-with-pending-edit-' + decision
+    const approval = { id, approved: true }
+    try {
+      await library.importCharacters([character])
+      library.setActiveCharacter(character.id)
+      if (decision === 'discard') library.updateActiveCharacter({ name: 'Unsaved name' })
+      runCharacterEdit(async () => {
+        await decode
+        library.updateActiveCharacter({ portrait: newPortrait })
+      })
+      tauri.invoke.mockImplementation((command, args) => {
+        if (command === 'resolve_window_close' && (args as typeof approval).approved) {
+          runCharacterEdit(lateEdit)
+          return Promise.reject(new Error('Keep the test window open'))
+        }
+        return Promise.resolve()
+      })
+      render(<App />)
+      await installTauriWindowClose()
+      const args = tauri.invoke.mock.calls.find(([name]) => name === 'watch_window_close')?.[1]
+      const { listener } = args as { listener: { onmessage: (request: string) => void } }
+      act(() => listener.onmessage(id))
+      if (decision === 'save') {
+        expect(screen.queryByRole('alertdialog')).toBeNull()
+        await act(() => {
+          finishDecode()
+          return decode
+        })
+      }
+      const dialog = await screen.findByRole('alertdialog')
+      await user.click(
+        within(dialog).getByRole('button', {
+          name: decision === 'save' ? 'Save & close' : 'Discard & close',
+        }),
+      )
+      if (decision === 'discard') {
+        expect(tauri.invoke).not.toHaveBeenCalledWith('resolve_window_close', approval)
+        await act(() => {
+          finishDecode()
+          return decode
+        })
+      }
+      await waitFor(() => {
+        expect(tauri.invoke).toHaveBeenCalledWith('resolve_window_close', approval)
+        expect(document.body.inert).toBeFalsy()
+      })
+      expect(lateEdit).not.toHaveBeenCalled()
+      const current = useCharacterStore.getState()
+      expect(current.activeCharacter?.portrait).toBe(newPortrait)
+      expect(current.characters.find(({ id }) => id === character.id)?.portrait).toBe(
+        decision === 'save' ? newPortrait : initialPortrait,
+      )
+    } finally {
+      finishDecode()
+      await decode
+      await resolveTauriClose(false).catch(() => undefined)
+      await library.deleteCharacter(character.id)
+      vi.unstubAllEnvs()
     }
   })
 
