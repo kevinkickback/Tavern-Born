@@ -64,8 +64,16 @@ const name = 'Released AppImage Upgrade Hero'
 const legacyOnlyName = 'Legacy-only AppImage Hero'
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
-function start(executable, args, childEnv, timeout) {
-  const child = spawn(executable, args, { env: childEnv, stdio: 'inherit', detached: true })
+function start(executable, args, childEnv, timeout, onStderr) {
+  const child = spawn(executable, args, {
+    env: childEnv,
+    stdio: onStderr ? ['inherit', 'inherit', 'pipe'] : 'inherit',
+    detached: true,
+  })
+  if (onStderr) {
+    child.stderr.on('data', onStderr)
+    child.stderr.pipe(process.stderr, { end: false })
+  }
   function stop() {
     if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
     try {
@@ -381,7 +389,7 @@ async function verifyLockedSourcePauses(image, sourceProfile, data) {
   )
   const closed = once(lock, 'close')
   const timer = setTimeout(() => lock.kill(), 15_000)
-  let driver
+  let app
   try {
     const [ready] = await Promise.race([
       once(lock.stdout, 'data'),
@@ -391,20 +399,33 @@ async function verifyLockedSourcePauses(image, sourceProfile, data) {
     ])
     clearTimeout(timer)
     assert.equal(ready.toString('ascii').trim(), 'locked')
-    driver = await startDriver(image, env)
-    await waitFor(
-      () =>
-        driver.script(() => document.body.textContent.includes('could not transfer your saves')),
-      'The AppImage did not pause while the Electron profile was locked.',
-    )
+    let stderr = ''
+    app = start(image, [], env, 90_000, (chunk) => {
+      stderr = (stderr + chunk.toString('utf8')).slice(-8192)
+    })
+    await Promise.race([
+      waitFor(
+        () =>
+          stderr.includes('The Electron profile is locked or inaccessible.') &&
+          stderr.includes('Tavern Born paused the AppImage save transfer:'),
+        'Ordinary AppImage launch did not report the occupied Electron profile.',
+      ),
+      app.closed.then(() => {
+        throw new Error('The AppImage exited before reporting the occupied Electron profile.')
+      }),
+    ])
     await assert.rejects(readFile(join(data, 'electron-library-activation.json')), {
       code: 'ENOENT',
     })
   } finally {
-    await driver?.stop()
-    clearTimeout(timer)
-    lock.stdin.end()
-    assert.deepEqual(await closed, [0, null])
+    try {
+      app?.stop()
+      await app?.closed
+    } finally {
+      clearTimeout(timer)
+      lock.stdin.end()
+      assert.deepEqual(await closed, [0, null])
+    }
   }
 }
 
