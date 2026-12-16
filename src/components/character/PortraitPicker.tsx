@@ -7,6 +7,7 @@ import { ImageChoiceTile, ImageUploadTile } from '@/components/ui/ImagePickerTil
 import { SplitPane } from '@/components/ui/SplitPane'
 import { WorkspacePaneHeader } from '@/components/workspace'
 import { readCharacterImage } from '@/lib/characterImageUpload'
+import { runCharacterEdit } from '@/lib/pendingCharacterEdits'
 import {
   DEFAULT_PDF_PORTRAIT_TRANSFORM,
   DEFAULT_PORTRAIT_TRANSFORM,
@@ -129,21 +130,22 @@ export function PortraitPicker({
   }
 
   const handleUpload = (file: File) => {
-    const selectionVersion = ++selectionVersionRef.current
-    void readCharacterImage(file, 'portrait')
-      .then(async (image) => {
+    runCharacterEdit(async () => {
+      const selectionVersion = ++selectionVersionRef.current
+      try {
+        const image = await readCharacterImage(file, 'portrait')
         if (mountedRef.current && selectionVersion === selectionVersionRef.current) {
           onPortraitChange(image)
           resetImageTransforms()
         }
         const saved = await savePortrait(image)
         if (mountedRef.current) setSavedPortraits(saved)
-      })
-      .catch((error: unknown) =>
+      } catch (error: unknown) {
         toast.error(error instanceof Error ? error.message : 'Portrait could not be saved.', {
           history: { title: 'Portrait could not be saved.' },
-        }),
-      )
+        })
+      }
+    })
   }
 
   const handleDeleteSaved = (id: string) => {

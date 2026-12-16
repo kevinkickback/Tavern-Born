@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { commitTauriExit } from '@/hooks/saveDraftForExit'
 import { CUSTOM_ORGANIZATION_KEY } from '@/lib/character/organizationConstants'
 import { readCharacterImage } from '@/lib/characterImageUpload'
 import { CharacteristicsPage } from '@/pages/details/CharacteristicsPage'
@@ -186,6 +187,40 @@ describe('CharacteristicsPage', () => {
       })
     })
     expect(screen.getByText('covert network').tagName).toBe('STRONG')
+  })
+
+  test('an emblem picked after exit begins cannot cancel an earlier admitted upload', async () => {
+    setActiveCharacter(
+      makeCharacterFixture({ details: { organizationSelectionKey: CUSTOM_ORGANIZATION_KEY } }),
+    )
+    let finishUpload!: (image: string) => void
+    const upload = new Promise<string>((resolve) => {
+      finishUpload = resolve
+    })
+    vi.mocked(readCharacterImage).mockReturnValueOnce(upload)
+    const { container } = render(<CharacteristicsPage />)
+    await userEvent.click(screen.getByRole('tab', { name: 'Connections' }))
+    const input = container.querySelector('input[type="file"]')!
+    fireEvent.change(input, {
+      target: { files: [new File(['first'], 'first.png', { type: 'image/png' })] },
+    })
+
+    const emblem = () =>
+      useCharacterStore.getState().activeCharacter?.details.organizationCustomImage
+    const exit = vi.fn(() => Promise.reject(new Error('Unexpected native exit')))
+    const closing = commitTauriExit(() => !emblem(), exit).catch((error: unknown) => error)
+    fireEvent.change(input, {
+      target: { files: [new File(['later'], 'later.png', { type: 'image/png' })] },
+    })
+    await act(() => {
+      finishUpload('data:image/png;base64,c2F2ZWQ=')
+      return upload
+    })
+
+    await expect(closing).resolves.toBe(false)
+    expect(emblem()).toBe('data:image/png;base64,c2F2ZWQ=')
+    expect(readCharacterImage).toHaveBeenCalledOnce()
+    expect(exit).not.toHaveBeenCalled()
   })
 
   test('a pending emblem upload cannot replace the image on another character', async () => {

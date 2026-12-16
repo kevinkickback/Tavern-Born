@@ -31,6 +31,7 @@ import {
   resolveOrganizationImageSrc,
 } from '@/lib/character/organizationConstants'
 import { readCharacterImage } from '@/lib/characterImageUpload'
+import { runCharacterEdit } from '@/lib/pendingCharacterEdits'
 import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
 import { toast } from '@/store/notificationToast'
@@ -178,26 +179,26 @@ export function CharacteristicsPage() {
     const file = event.currentTarget.files?.[0]
     if (!file) return
     event.currentTarget.value = ''
-    const request = ++emblemRequest.current
-    const isCurrent = () => {
-      const current = useCharacterStore.getState().activeCharacter
-      return (
-        request === emblemRequest.current &&
-        current?.id === characterId &&
-        current?.details.organizationSelectionKey === CUSTOM_ORGANIZATION_KEY
-      )
-    }
-    void readCharacterImage(file, 'emblem')
-      .then((image) => {
-        if (!isCurrent()) return
-        updateActiveCharacterDetails({ organizationCustomImage: image })
-      })
-      .catch((error: unknown) => {
+    runCharacterEdit(async () => {
+      const request = ++emblemRequest.current
+      const isCurrent = () => {
+        const current = useCharacterStore.getState().activeCharacter
+        return (
+          request === emblemRequest.current &&
+          current?.id === characterId &&
+          current?.details.organizationSelectionKey === CUSTOM_ORGANIZATION_KEY
+        )
+      }
+      try {
+        const image = await readCharacterImage(file, 'emblem')
+        if (isCurrent()) updateActiveCharacterDetails({ organizationCustomImage: image })
+      } catch (error: unknown) {
         if (isCurrent())
           toast.error(error instanceof Error ? error.message : 'The emblem could not be read.', {
             history: { title: 'The emblem could not be read.' },
           })
-      })
+      }
+    })
   }
 
   const handleClearCustomImage = () => {

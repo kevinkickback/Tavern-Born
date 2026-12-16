@@ -32,15 +32,11 @@ export async function resolveTauriClose(
   try {
     const exit = () => invoke('resolve_window_close', { id, approved })
     if (approved) {
-      const draft = useCharacterStore.getState()
-      const ready = () => {
-        if (savedSession) return isSavedDraftForExit(savedSession)
-        const current = useCharacterStore.getState()
-        return (
-          current.editSession === draft.editSession &&
-          current.activeCharacter === draft.activeCharacter
-        )
-      }
+      const session = useCharacterStore.getState().editSession
+      // Discard applies to the same editing session, including edits already in flight.
+      const ready = savedSession
+        ? () => isSavedDraftForExit(savedSession)
+        : () => useCharacterStore.getState().editSession === session
       if (!(await commitTauriExit(ready, exit))) return false
     } else {
       await exit()
