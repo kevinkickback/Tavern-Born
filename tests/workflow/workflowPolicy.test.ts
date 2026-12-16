@@ -88,10 +88,25 @@ describe('trusted workflow policy', () => {
     expect(workflow).toContain('release-metadata/published-tags.txt')
     expect(workflow.match(/overwrite: true/g)).toHaveLength(2)
     expect(workflow).toContain('Verify the release asset inventory against the downloaded bytes')
-    expect(workflow).toContain('.files | length == 10 and (map(.name) | unique | length == 10)')
-    expect(workflow).toContain(['test "$', '{#assets[@]}" -eq 10'].join(''))
+    const assetNames = workflow
+      .match(/\(\.files \| map\(\.name\) \| sort\) == \(\[([\s\S]*?)\] \| sort\)/)?.[1]
+      .split(',')
+      .map((name) => name.trim())
+    expect(assetNames).toEqual([
+      String.raw`"Tavern-Born-Setup-\($version).exe"`,
+      String.raw`"Tavern-Born-\($version)-windows-x64-updater.nsis.zip"`,
+      String.raw`"Tavern-Born-\($version)-windows-x64.zip"`,
+      String.raw`"Tavern-Born-\($version)-arm64.dmg"`,
+      String.raw`"Tavern-Born_\($version)_amd64.AppImage"`,
+      String.raw`"tavern-born_\($version)_amd64.deb"`,
+      '"latest.yml"',
+      '"latest-linux.yml"',
+      '"tauri-updates.json"',
+    ])
+    expect(workflow).toContain(
+      ['test "$', '{#assets[@]}" -eq "$', '{#inventory_rows[@]}"'].join(''),
+    )
     expect(workflow).toContain('Expected exactly one draft for $RELEASE_TAG')
-    expect(workflow).toContain('any(.files[]; .name == "tauri-updates.json")')
     expect(workflow).toContain('draft(s) already exist for $RELEASE_TAG')
     expect(workflow).toContain('inspect and remove the unpublished tag before rerunning')
     expect(workflow).toContain('main changed while release artifacts were building')

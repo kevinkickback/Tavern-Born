@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { lstat, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -31,30 +31,47 @@ if (!privateKey || !password) {
 const root = resolve(directory)
 const inventoryPath = join(root, 'inventory.json')
 const inventory = JSON.parse(await readFile(inventoryPath, 'utf8'))
-if (
-  inventory.version !== version ||
-  inventory.source !== source ||
-  inventory.files?.length !== 9 ||
-  new Set(inventory.files.map(({ name }) => name)).size !== 9
-) {
-  throw new Error('The updater packages must come from the verified cutover build.')
-}
 const assets = join(root, 'release-assets')
 const updateFiles = [
   ['nsis', `Tavern-Born-${version}-windows-x64-updater.nsis.zip`],
   ['appimage', `Tavern-Born_${version}_amd64.AppImage`],
   ['deb', `tavern-born_${version}_amd64.deb`],
 ]
+const expectedNames = [
+  ...updateFiles.map(([, name]) => name),
+  `Tavern-Born-Setup-${version}.exe`,
+  `Tavern-Born-${version}-windows-x64.zip`,
+  `Tavern-Born-${version}-arm64.dmg`,
+  'latest.yml',
+  'latest-linux.yml',
+].sort()
+if (
+  inventory.version !== version ||
+  inventory.source !== source ||
+  !Array.isArray(inventory.files) ||
+  JSON.stringify(inventory.files.map((file) => file?.name).sort()) !==
+    JSON.stringify(expectedNames) ||
+  JSON.stringify((await readdir(assets)).sort()) !== JSON.stringify(expectedNames)
+) {
+  throw new Error('Expected exactly the verified cutover packages and legacy update feeds.')
+}
 const run = promisify(execFile)
 const tauri = fileURLToPath(new URL('../node_modules/@tauri-apps/cli/tauri.js', import.meta.url))
 const writer = fileURLToPath(new URL('./write-tauri-update-manifest.mjs', import.meta.url))
 
 async function summarize(path, name) {
   const file = await lstat(path)
-  if (!file.isFile() || !file.size) throw new Error(`Invalid signed updater asset ${name}.`)
+  if (!file.isFile() || !file.size) throw new Error(`Invalid cutover asset ${name}.`)
   const hash = createHash('sha256')
   for await (const bytes of createReadStream(path)) hash.update(bytes)
   return { name, size: file.size, sha256: hash.digest('hex') }
+}
+
+for (const { name, size, sha256 } of inventory.files) {
+  const summary = await summarize(join(assets, name), name)
+  if (size !== summary.size || sha256 !== summary.sha256) {
+    throw new Error(`The release inventory does not match ${name}.`)
+  }
 }
 
 const staging = await mkdtemp(join(root, '.tauri-signing-'))
@@ -65,11 +82,6 @@ try {
   const options = ['--version', version, '--output', join(staging, 'tauri-updates.json')]
   for (const [option, name] of updateFiles) {
     const path = join(assets, name)
-    const staged = inventory.files.find((file) => file.name === name)
-    const summary = await summarize(path, name)
-    if (!staged || staged.size !== summary.size || staged.sha256 !== summary.sha256) {
-      throw new Error(`The release inventory does not match ${name}.`)
-    }
     const signature = `${path}.sig`
     await run(process.execPath, [tauri, 'signer', 'sign', '--app-version', version, path], {
       env: {
