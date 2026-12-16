@@ -1,3 +1,4 @@
+import { ArrowsClockwise, CheckCircle } from '@phosphor-icons/react'
 import { type PropsWithChildren, useState } from 'react'
 import {
   AlertDialog,
@@ -27,92 +28,87 @@ export default function TauriAppUpdates({ children }: PropsWithChildren) {
   const preferencesReady = useAppPreferencesHydrated()
   const { result, busy, error, progress } = useTauriAppUpdates()
   const [confirm, setConfirm] = useState(false)
-  const available = result?.status === 'available'
+  const current = result?.status === 'current'
   const ready = result?.status === 'ready'
+  const checking = busy === 'checking'
   const downloading = busy === 'downloading' || busy === 'cancelling'
   const installing = busy === 'installing'
+
+  let label = current ? 'Up to Date' : 'Check Now'
+  let onAction: () => void = () => void checkTauriAppUpdate()
+  if (checking) {
+    label = 'Checking…'
+  } else if (downloading) {
+    label = busy === 'cancelling' ? 'Cancelling…' : 'Cancel download'
+    onAction = cancelTauriAppUpdateDownload
+  } else if (ready) {
+    label = installing ? 'Preparing to restart…' : 'Install update'
+    onAction = () => setConfirm(true)
+  } else if (result?.status === 'available') {
+    label = 'Download update'
+    onAction = downloadTauriAppUpdate
+  } else if (result?.status === 'manual') {
+    label = 'Open releases'
+    onAction = openTauriReleaseDownloads
+  }
 
   return (
     <Section title="App Updates" className="pt-0">
       <div className="space-y-4">
-        {result?.status !== 'manual' && (
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium">Automatically check for updates</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Check for new releases when Tavern Born starts.
-              </p>
-            </div>
-            <Switch
-              aria-label="Automatically check for updates"
-              checked={autoUpdate}
-              disabled={!preferencesReady}
-              onCheckedChange={setAutoUpdate}
-            />
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-sm font-medium">Automatically check for updates</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Check for new releases when Tavern Born starts.
+            </p>
           </div>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          {result?.status !== 'manual' && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!!busy}
-              onClick={() => void checkTauriAppUpdate()}
-            >
-              {busy === 'checking' ? 'Checking…' : 'Check Now'}
-            </Button>
-          )}
-          {available && !downloading && (
-            <Button size="sm" disabled={!!busy} onClick={() => void downloadTauriAppUpdate()}>
-              Download v{result.version}
-            </Button>
-          )}
-          {ready && (
-            <Button size="sm" disabled={!!busy} onClick={() => setConfirm(true)}>
-              Install v{result.version}
-            </Button>
-          )}
-          {downloading && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!progress || busy === 'cancelling'}
-              onClick={() => void cancelTauriAppUpdateDownload()}
-            >
-              {busy === 'cancelling' ? 'Cancelling…' : 'Cancel download'}
-            </Button>
-          )}
+          <Switch
+            aria-label="Automatically check for updates"
+            checked={autoUpdate}
+            disabled={!preferencesReady}
+            onCheckedChange={setAutoUpdate}
+          />
+        </div>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-sm font-medium">{ready ? 'Update Ready' : 'Manual Update'}</p>
+            <p role="status" className="mt-0.5 text-xs text-muted-foreground">
+              {current
+                ? 'No newer release is available.'
+                : result
+                  ? `v${result.version} is ${ready ? 'ready to install' : 'available'}.`
+                  : 'Check for a new release right now.'}
+            </p>
+            {downloading && (
+              <progress
+                aria-label="Update download progress"
+                max={progress?.total ?? undefined}
+                value={progress?.total ? progress.transferred : undefined}
+              />
+            )}
+            {error && !confirm && (
+              <p role="alert" className="mt-0.5 text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
-            disabled={installing}
-            onClick={() => void openTauriReleaseDownloads()}
+            className={`shrink-0 ${
+              current ? 'border-success text-success hover:text-success hover:bg-success/10' : ''
+            }`}
+            disabled={!!busy && (busy !== 'downloading' || !progress)}
+            onClick={onAction}
           >
-            Open releases
+            {current ? (
+              <CheckCircle weight="bold" />
+            ) : (
+              <ArrowsClockwise weight="bold" className={checking ? 'animate-spin' : undefined} />
+            )}
+            {label}
           </Button>
         </div>
-        {downloading && (
-          <progress
-            aria-label="Update download progress"
-            max={progress?.total ?? undefined}
-            value={progress?.total ? progress.transferred : undefined}
-          />
-        )}
-        {result?.status === 'current' && !error && (
-          <p role="status" className="text-sm text-muted-foreground">
-            You are on the latest version.
-          </p>
-        )}
-        {result?.status === 'manual' && (
-          <p className="text-sm text-muted-foreground">
-            Download updates for this package from the releases page.
-          </p>
-        )}
-        {error && !confirm && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
         {children}
       </div>
 

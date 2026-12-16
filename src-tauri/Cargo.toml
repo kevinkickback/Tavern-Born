@@ -13,6 +13,8 @@ cap-fs-ext = "4.0.3"
 cap-std = "4.0.3"
 dunce = "1"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "system-proxy", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.11"

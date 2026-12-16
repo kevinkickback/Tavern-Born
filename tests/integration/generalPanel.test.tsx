@@ -1,3 +1,4 @@
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -158,6 +159,100 @@ describe('general update settings', () => {
     } finally {
       localStorage.removeItem(confirmationKey)
       setHintDismissed(tip, false)
+    }
+  })
+
+  test('uses one update button for Tauri manual downloads', async () => {
+    vi.stubGlobal('electronAPI', undefined)
+    vi.stubEnv('TAURI_DESKTOP', 'true')
+    vi.resetModules()
+    const { GeneralPanel: NativeGeneralPanel } = await import('@/components/settings/GeneralPanel')
+    const commands: string[] = []
+    let finishCheck!: (value: { status: 'current' }) => void
+    const checking = new Promise<{ status: 'current' }>((resolve) => {
+      finishCheck = resolve
+    })
+    const results = [checking, { status: 'manual', version: '1.3.0' }]
+    mockIPC((command) => {
+      commands.push(command)
+      if (command === 'check_app_update') return results.shift()
+    })
+
+    try {
+      render(<NativeGeneralPanel />)
+
+      const check = await screen.findByRole('button', { name: 'Check Now' })
+      expect(screen.queryByRole('button', { name: 'Open releases' })).toBeNull()
+      await userEvent.click(check)
+      expect(screen.getByRole('button', { name: 'Checking…' })).toBe(check)
+      expect(check.hasAttribute('disabled')).toBe(true)
+      expect(check.querySelector('svg.animate-spin')).toBeTruthy()
+
+      await act(async () => finishCheck({ status: 'current' }))
+      expect(await screen.findByRole('button', { name: 'Up to Date' })).toBe(check)
+      expect(check.classList.contains('border-success')).toBe(true)
+      expect(screen.getByRole('status').textContent).toBe('No newer release is available.')
+      expect(screen.getByRole('switch', { name: 'Automatically check for updates' })).toBeTruthy()
+
+      await userEvent.click(check)
+      expect(await screen.findByRole('button', { name: 'Open releases' })).toBe(check)
+      expect(screen.getByRole('status').textContent).toBe('v1.3.0 is available.')
+      expect(
+        screen.queryByRole('button', { name: /^(Check Now|Download update|Install update)$/ }),
+      ).toBeNull()
+
+      await userEvent.click(check)
+      expect(commands).toEqual(['check_app_update', 'check_app_update', 'open_app_releases'])
+    } finally {
+      clearMocks()
+    }
+  })
+
+  test('uses the same button to download and prepare a signed Tauri update', async () => {
+    vi.stubGlobal('electronAPI', undefined)
+    vi.stubEnv('TAURI_DESKTOP', 'true')
+    vi.resetModules()
+    const { GeneralPanel: NativeGeneralPanel } = await import('@/components/settings/GeneralPanel')
+    const commands: string[] = []
+    let downloadAttempts = 0
+    mockIPC((command) => {
+      commands.push(command)
+      if (command === 'check_app_update') return { status: 'available', version: '1.3.0' }
+      if (command === 'download_app_update') {
+        if (downloadAttempts++ === 0) throw new Error('The update could not be downloaded.')
+        return { status: 'ready', version: '1.3.0' }
+      }
+    })
+
+    try {
+      render(<NativeGeneralPanel />)
+
+      const action = await screen.findByRole('button', { name: 'Check Now' })
+      await userEvent.click(action)
+      expect(await screen.findByRole('button', { name: 'Download update' })).toBe(action)
+      expect(screen.queryByRole('button', { name: 'Open releases' })).toBeNull()
+      await userEvent.click(action)
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        'The update could not be downloaded.',
+      )
+      expect(screen.getByRole('button', { name: 'Check Now' })).toBe(action)
+      await userEvent.click(action)
+      expect(await screen.findByRole('button', { name: 'Download update' })).toBe(action)
+      await userEvent.click(action)
+      expect(await screen.findByRole('button', { name: 'Install update' })).toBe(action)
+      await userEvent.click(action)
+      expect(
+        await screen.findByRole('alertdialog', { name: 'Restart to install the update?' }),
+      ).toBeTruthy()
+      await userEvent.click(screen.getByRole('button', { name: 'Later' }))
+      expect(commands).toEqual([
+        'check_app_update',
+        'download_app_update',
+        'check_app_update',
+        'download_app_update',
+      ])
+    } finally {
+      clearMocks()
     }
   })
 

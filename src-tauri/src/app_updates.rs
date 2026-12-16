@@ -1,5 +1,6 @@
 use crate::window_close::WindowClose;
-use serde::Serialize;
+use semver::Version;
+use serde::{Deserialize, Serialize};
 use std::{
     sync::{Arc, Mutex as SyncMutex},
     time::Duration,
@@ -14,6 +15,8 @@ use tauri_plugin_updater::{Config, Update, UpdaterExt};
 use tokio_util::sync::CancellationToken;
 
 const RELEASES: &str = "https://github.com/kevinkickback/Tavern-Born/releases";
+const LATEST_RELEASE: &str =
+    "https://api.github.com/repos/kevinkickback/Tavern-Born/releases/latest";
 const MAX_UPDATE_BYTES: usize = 256 * 1024 * 1024;
 
 #[derive(Default)]
@@ -30,7 +33,7 @@ struct AvailableUpdate {
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum UpdateStatus {
-    Manual,
+    Manual { version: String },
     Current,
     Available { version: String },
     Ready { version: String },
@@ -149,13 +152,57 @@ fn release_redirects(client: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
     }))
 }
 
+#[derive(Deserialize)]
+struct PublicRelease {
+    tag_name: String,
+}
+
+impl PublicRelease {
+    fn newer_version(&self, current: &Version) -> Result<Option<String>, semver::Error> {
+        let version = Version::parse(self.tag_name.strip_prefix('v').unwrap_or(&self.tag_name))?;
+        Ok(version
+            .cmp_precedence(current)
+            .is_gt()
+            .then(|| version.to_string()))
+    }
+}
+
+async fn check_public_release(current: &Version) -> Result<UpdateStatus, &'static str> {
+    const CHECK_ERROR: &str = "Tavern Born could not check for updates.";
+    // Manual-download builds do not enter the updater plugin, which initializes TLS.
+    #[allow(deprecated, reason = "Match the existing Tauri updater TLS provider.")]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(20))
+        .user_agent("Tavern-Born")
+        .build()
+        .map_err(|_| CHECK_ERROR)?;
+    let response = client
+        .get(LATEST_RELEASE)
+        .send()
+        .await
+        .map_err(|_| CHECK_ERROR)?;
+    if !response.status().is_success() {
+        return Err(CHECK_ERROR);
+    }
+    let json = response.bytes().await.map_err(|_| CHECK_ERROR)?;
+    let release: PublicRelease = serde_json::from_slice(&json).map_err(|_| CHECK_ERROR)?;
+    let version = release.newer_version(current).map_err(|_| CHECK_ERROR)?;
+    Ok(
+        version.map_or(UpdateStatus::Current, |version| UpdateStatus::Manual {
+            version,
+        }),
+    )
+}
+
 #[tauri::command]
 pub async fn check_app_update(
     app: AppHandle,
     state: State<'_, AppUpdates>,
 ) -> Result<UpdateStatus, &'static str> {
     let Some(target) = configured_target(&app) else {
-        return Ok(UpdateStatus::Manual);
+        return check_public_release(&app.package_info().version).await;
     };
     let mut available = state
         .available
@@ -339,6 +386,22 @@ pub fn open_app_releases() -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_release_checks_semver_precedence_against_the_running_version() {
+        let current = Version::parse("1.2.0+local").unwrap();
+        let check = |tag_name: &str| {
+            PublicRelease {
+                tag_name: tag_name.to_owned(),
+            }
+            .newer_version(&current)
+        };
+
+        assert_eq!(check("v1.10.0").unwrap().as_deref(), Some("1.10.0"));
+        assert_eq!(check("v1.2.0").unwrap(), None);
+        assert_eq!(check("v1.1.0").unwrap(), None);
+        assert!(check("nightly").is_err());
+    }
     use serde_json::json;
 
     #[test]
