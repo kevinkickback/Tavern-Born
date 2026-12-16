@@ -22,7 +22,6 @@ on:
       - config/vite.config.ts
       - config/vite.tauri.ts
       - electron/main.ts
-      - electron/debianMigrationReader.ts
       - electron/legacySourceProfile.ts
       - electron/macosBundleStaging.ts
       - electron/posixProfileActivation.ts
@@ -39,7 +38,6 @@ on:
       - scripts/check-bundle-budget.mjs
       - scripts/embed-tauri-srd.mjs
       - scripts/embed-windows-snapshot-reader.mjs
-      - scripts/package-debian-reader.mjs
       - scripts/package-tauri-candidate.mjs
       - scripts/package-windows-migration-candidate.mjs
       - scripts/package-windows-cutover.mjs
@@ -322,7 +320,9 @@ jobs:
           grep -Fx 'Exec=/usr/bin/tavern-born' "${desktop_entries[0]}"
           test -x "$deb_root/opt/Tavern-Born/tavern-born"
           cmp build/debian/electron-relaunch "$deb_root/opt/Tavern-Born/tavern-born"
-          test -s "$deb_root/usr/lib/tavern-born/legacy-reader.asar"
+          test ! -e "$deb_root/usr/lib/tavern-born/legacy-reader.asar"
+          test ! -L "$deb_root/usr/lib/tavern-born/legacy-reader.asar"
+          cmp build/debian/apparmor-legacy-reader "$deb_root/etc/apparmor.d/tavern-born-legacy-reader"
           reader="$deb_root/usr/lib/tavern-born/debian-migration"
           test "$(stat -c %a "$reader")" = 755
           test -s "$reader/migrate.py"
@@ -430,9 +430,9 @@ jobs:
             cmp build/debian/electron-relaunch /opt/Tavern-Born/tavern-born
             rollback=/var/lib/tavern-born/electron-rollback/$released
             test -x "$rollback/opt/Tavern-Born/tavern-born"
-            test "$rollback/opt/Tavern-Born/tavern-born" -ef "$rollback-reader/tavern-born"
-            test ! -L "$rollback-reader/resources/app.asar"
-            cmp /usr/lib/tavern-born/legacy-reader.asar "$rollback-reader/resources/app.asar"
+            test ! -e "$rollback-reader"
+            test ! -L "$rollback-reader"
+            cmp build/debian/apparmor-legacy-reader /etc/apparmor.d/tavern-born-legacy-reader
             test ! -u "$rollback/opt/Tavern-Born/chrome-sandbox"
             printf '%s  %s\n' "$legacy_binary" "$rollback/opt/Tavern-Born/tavern-born" \
               "$legacy_renderer" "$rollback/opt/Tavern-Born/resources/app.asar" | sha256sum --check

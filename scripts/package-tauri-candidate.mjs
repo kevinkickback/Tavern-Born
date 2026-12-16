@@ -1,9 +1,8 @@
 import { spawn } from 'node:child_process'
 import { chmod, copyFile, mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildAppImageReader } from './package-appimage-reader.mjs'
-import { buildDebianReader } from './package-debian-reader.mjs'
 import { updaterConfig } from './tauri-update-public-key.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -93,8 +92,8 @@ if (process.platform === 'darwin') {
     '--locked',
   )
   if (appImageOnly) process.exit(0)
-  const reader = await buildDebianReader()
-  const shim = join(dirname(reader), 'electron-relaunch')
+  const shimDirectory = await mkdtemp(join(scratch, 'debian-relaunch-'))
+  const shim = join(shimDirectory, 'electron-relaunch')
   await copyFile(join(root, 'build/debian/electron-relaunch'), shim)
   await chmod(shim, 0o755)
   const readerConfig = JSON.stringify({
@@ -107,7 +106,6 @@ if (process.platform === 'darwin') {
               'build/debian/apparmor-legacy-reader',
             ),
             '/opt/Tavern-Born/tavern-born': shim,
-            '/usr/lib/tavern-born/legacy-reader.asar': reader,
             '/usr/lib/tavern-born/debian-migration': browserFreeReader,
           },
         },
