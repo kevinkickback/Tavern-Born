@@ -31,7 +31,11 @@ import {
   UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE,
   V1_0_CHARACTER_SCHEMA_VERSION,
 } from '@/lib/schema/characterSchemaVersion'
-import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
+import {
+  useCharacterStore,
+  validateCharacterData,
+  withStableCharacterLibrary,
+} from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Race5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -780,6 +784,54 @@ describe('characterStore', () => {
       ])
       expect(storageMocks.setItem).toHaveBeenCalledTimes(5)
       expect(useCharacterStore.getState().activeCharacterId).toBeNull()
+    })
+
+    test('holds the acknowledged library across transfer and releases queued writes on failure', async () => {
+      const character = makeCharacterFixture({ id: 'first', name: 'Saved character' })
+      const store = useCharacterStore.getState()
+      await store.setCharacters([character])
+      storageMocks.setItem.mockClear()
+
+      let acknowledgeSave = () => {}
+      let finishTransfer = () => {}
+      storageMocks.setItem.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            acknowledgeSave = resolve
+          }),
+      )
+      const transferResponse = new Promise<void>((resolve) => {
+        finishTransfer = resolve
+      })
+      const snapshot = vi.fn(() => useCharacterStore.getState().characters.map(({ name }) => name))
+
+      const earlier = store.updateCharacter(character.id, { name: 'Saved before transfer' })
+      const transfer = withStableCharacterLibrary(async () => {
+        snapshot()
+        await transferResponse
+        throw new Error('The destination is busy')
+      })
+      const rejected = expect(transfer).rejects.toThrow('The destination is busy')
+      const later = store.addCharacter(
+        makeCharacterFixture({ id: 'second', name: 'Saved after transfer' }),
+      )
+      try {
+        await vi.waitFor(() => expect(storageMocks.setItem).toHaveBeenCalledTimes(1))
+        expect(snapshot).not.toHaveBeenCalled()
+        acknowledgeSave()
+        await earlier
+        await vi.waitFor(() => expect(snapshot).toHaveReturnedWith(['Saved before transfer']))
+        expect(storageMocks.setItem).toHaveBeenCalledTimes(1)
+      } finally {
+        acknowledgeSave()
+        finishTransfer()
+        await Promise.all([earlier, rejected, later])
+      }
+      expect(snapshot).toHaveBeenCalledTimes(1)
+      expect(useCharacterStore.getState().characters.map(({ name }) => name)).toEqual([
+        'Saved before transfer',
+        'Saved after transfer',
+      ])
     })
 
     test('saves the requested draft after a queued write even if another character becomes active', async () => {

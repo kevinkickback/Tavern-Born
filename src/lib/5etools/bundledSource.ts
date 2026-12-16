@@ -1,14 +1,23 @@
 import type { BundledDataSourceConfig } from '@/types/5etools'
+import type { BundledSrdManifestSummary } from './bundledManifest'
 
 export type { BundledDataSourceConfig } from '@/types/5etools'
 
+let nativeReader: (() => Promise<BundledSrdManifestSummary>) | undefined
+
+export function registerBundledManifestReader(reader: () => Promise<BundledSrdManifestSummary>) {
+  nativeReader = reader
+}
+
+export function getBundledManifestReader() {
+  return import.meta.env.TAURI_DESKTOP ? nativeReader : window.electronAPI?.getBundledManifest
+}
+
 export async function resolveDefaultBundledSource(): Promise<BundledDataSourceConfig | null> {
-  const getBundledManifest = window.electronAPI?.getBundledManifest
+  const getBundledManifest = getBundledManifestReader()
   if (!getBundledManifest) return null
 
   try {
-    // Electron admits review-required snapshots only for unpackaged development. Packaged builds
-    // reject them before the manifest or any bundled JSON reaches the renderer.
     const manifest = await getBundledManifest()
     return {
       type: 'bundled',

@@ -200,13 +200,26 @@ describe('update modals', () => {
     expect(installUpdate).not.toHaveBeenCalled()
 
     await act(async () => acknowledgeSave?.())
-    expect(screen.getByRole('alert').textContent).toMatch(/still has unsaved changes/)
+    expect(screen.getByRole('alert').textContent).toMatch(/Review your active character/)
     expect(installUpdate).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'Save and restart' }))
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(installUpdate).not.toHaveBeenCalled()
+    const readState = vi.spyOn(useCharacterStore, 'getState')
+    readState.mockReturnValue({ ...store, editSession: Symbol('new active character') })
     dirty = false
     await act(async () => acknowledgeSave?.())
-    expect(save).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('alert').textContent).toMatch(/Review your active character/)
+    expect(installUpdate).not.toHaveBeenCalled()
+    readState.mockRestore()
+
+    dirty = true
+    await user.click(screen.getByRole('button', { name: /^Restart$/ }))
+    expect(save).toHaveBeenCalledTimes(3)
+    expect(installUpdate).not.toHaveBeenCalled()
+    dirty = false
+    await act(async () => acknowledgeSave?.())
     expect(installUpdate).toHaveBeenCalledTimes(1)
   })
 

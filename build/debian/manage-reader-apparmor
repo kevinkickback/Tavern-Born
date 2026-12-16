@@ -1,0 +1,64 @@
+#!/bin/sh
+set -eu
+
+case "${1-}" in
+  configure) action=--replace ;;
+  remove) action=--remove ;;
+  *) exit 0 ;;
+esac
+
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[ "${DPKG_ROOT:-/}" = / ] || exit 0
+
+install_reader_archive() (
+  reader=$1
+  resources=$reader/resources
+  archive=/usr/lib/tavern-born/legacy-reader.asar
+  [ -e "$reader" ] || [ -L "$reader" ] || exit 0
+  [ "$(realpath -e /var/lib)" = /var/lib ] || exit 1
+
+  # Protect the root operation even on a retry with a partially installed reader.
+  for parent in /var/lib /var/lib/tavern-born /var/lib/tavern-born/electron-rollback "$reader" "$resources"; do
+    [ -d "$parent" ] && [ ! -L "$parent" ] || exit 1
+    unexpected=$(find "$parent" -maxdepth 0 \( ! -uid 0 -o -perm /022 \) -print) || exit 1
+    [ -z "$unexpected" ] || exit 1
+  done
+  [ "$(realpath -e "$archive")" = "$archive" ] && [ -f "$archive" ] || exit 1
+  unexpected=$(find "$archive" -maxdepth 0 \( ! -uid 0 -o -perm /022 \) -print) || exit 1
+  [ -z "$unexpected" ] || exit 1
+
+  # Electron looks inside app.asar while resolving modules and cannot use a
+  # symbolic link at that path. Copy only the package's small reader archive.
+  pending=$(mktemp "$resources/.legacy-reader.XXXXXXXX") || exit 1
+  trap 'rm -f -- "$pending"' EXIT
+  trap 'exit 1' HUP INT TERM
+  install -m 0644 -- "$archive" "$pending" || exit 1
+  cmp -s -- "$archive" "$pending" || exit 1
+  sync -f "$pending" || exit 1
+  mv -T -- "$pending" "$resources/app.asar" || exit 1
+  sync -f "$resources"
+)
+
+if [ "$action" = --replace ]; then
+  for version in 1.0.0 1.1.0; do
+    install_reader_archive "/var/lib/tavern-born/electron-rollback/$version-reader" || {
+      printf '%s\n' 'Tavern Born could not install the Debian save reader.' >&2
+      exit 1
+    }
+  done
+fi
+
+if command -v ischroot >/dev/null 2>&1 && ischroot; then
+  exit 0
+fi
+
+profile=/etc/apparmor.d/tavern-born-legacy-reader
+# The user-namespace rule is for hosts with the corresponding AppArmor ABI.
+[ -f /etc/apparmor.d/abi/4.0 ] && [ -f "$profile" ] || exit 0
+command -v apparmor_parser >/dev/null 2>&1 || exit 0
+apparmor_status --enabled >/dev/null 2>&1 || exit 0
+if [ "$action" = --remove ]; then
+  apparmor_parser --remove "$profile" || true
+else
+  apparmor_parser --replace --skip-read-cache "$profile"
+fi

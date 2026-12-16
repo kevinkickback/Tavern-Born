@@ -36,7 +36,10 @@ import { useCharacterStore } from '@/store/characterStore'
 import { toast } from '@/store/notificationToast'
 import { MAX_CHARACTER_NAME_LENGTH } from '@/types/characterSchema'
 import { NoCharCard } from '../_shared'
-import { CharacteristicsField as Field } from './characteristics/CharacteristicsField'
+import {
+  CharacteristicsIdentityTile,
+  CharacteristicsField as Field,
+} from './characteristics/CharacteristicsField'
 import { CharacteristicsSectionHeader } from './characteristics/CharacteristicsSectionHeader'
 import { CharacteristicsTabs } from './characteristics/CharacteristicsTabs'
 import { type CharacteristicsSection, getCharacteristicsFields } from './characteristics/model'
@@ -239,96 +242,63 @@ export function CharacteristicsPage() {
         />
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-7xl px-6 py-5">
+          <div className="@container mx-auto w-full max-w-7xl px-6 py-5">
             {/* Top input tiles */}
             <div
               className={cn(
-                'mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3',
+                'mb-4 grid grid-cols-1 gap-3 @min-[32rem]:grid-cols-3',
                 activeSection !== 'identity' && 'hidden',
               )}
             >
-              <div className="overflow-hidden rounded-md border border-border bg-surface-raised">
-                <div className="flex items-center gap-3 p-4">
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-selected">
-                    <TextAa className="size-4 text-primary" weight="bold" />
-                  </div>
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                      Character Name
-                    </p>
-                    <Input
-                      id={charNameId}
-                      maxLength={MAX_CHARACTER_NAME_LENGTH}
-                      value={
-                        blankName?.session === editSession && blankName.characterName === charName
-                          ? blankName.value
-                          : charName
-                      }
-                      onChange={({ target: { value } }) => {
-                        if (value.trim()) {
-                          setBlankName(undefined)
-                          updateCharacter(activeCharacter.id, { name: value })
-                        } else {
-                          setBlankName({ session: editSession, characterName: charName, value })
-                        }
-                      }}
-                      placeholder="Character name"
-                      className="h-8 border-border bg-workspace-detail px-2 text-sm font-semibold shadow-sm transition-colors hover:border-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
-                    />
-                  </div>
-                </div>
-              </div>
+              <CharacteristicsIdentityTile id={charNameId} label="Character Name" icon={TextAa}>
+                <Input
+                  id={charNameId}
+                  maxLength={MAX_CHARACTER_NAME_LENGTH}
+                  value={
+                    blankName?.session === editSession && blankName.characterName === charName
+                      ? blankName.value
+                      : charName
+                  }
+                  onChange={({ target: { value } }) => {
+                    if (value.trim()) {
+                      setBlankName(undefined)
+                      updateCharacter(activeCharacter.id, { name: value })
+                    } else {
+                      setBlankName({ session: editSession, characterName: charName, value })
+                    }
+                  }}
+                  placeholder="Character name"
+                  className="h-8 border-border bg-workspace-detail px-2 text-sm font-semibold shadow-sm transition-colors hover:border-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
+                />
+              </CharacteristicsIdentityTile>
 
-              <div className="overflow-hidden rounded-md border border-border bg-surface-raised">
-                <div className="flex items-center gap-3 p-4">
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-selected">
-                    <TextAa className="size-4 text-primary" weight="bold" />
-                  </div>
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                      Player Name
-                    </p>
-                    <Input
-                      id={playerNameId}
-                      value={playerName}
-                      onChange={(e) => updateActiveCharacterDetails({ playerName: e.target.value })}
-                      placeholder="Player name"
-                      className="h-8 border-border bg-workspace-detail px-2 text-sm font-semibold shadow-sm transition-colors hover:border-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
-                    />
-                  </div>
-                </div>
-              </div>
+              <CharacteristicsIdentityTile id={playerNameId} label="Player Name" icon={TextAa}>
+                <Input
+                  id={playerNameId}
+                  value={playerName}
+                  onChange={(e) => updateActiveCharacterDetails({ playerName: e.target.value })}
+                  placeholder="Player name"
+                  className="h-8 border-border bg-workspace-detail px-2 text-sm font-semibold shadow-sm transition-colors hover:border-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
+                />
+              </CharacteristicsIdentityTile>
 
-              <div className="overflow-hidden rounded-md border border-border bg-surface-raised">
-                <div className="flex items-center gap-3 p-4">
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-selected">
-                    <Star className="size-4 text-primary" weight="bold" />
-                  </div>
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <Label
-                      htmlFor={xpId}
-                      className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
-                    >
-                      Experience Points
-                    </Label>
-                    <Input
-                      id={xpId}
-                      inputMode="numeric"
-                      value={xp ? (editingXp ? XP_EDIT_FORMAT : XP_FORMAT).format(xp) : ''}
-                      onFocus={() => setEditingXp(true)}
-                      onBlur={() => setEditingXp(false)}
-                      onChange={({ target: { value } }) => {
-                        const digits = value.replace(/[,\s]/g, '')
-                        const experiencePoints = Number(digits)
-                        if (/^\d*$/.test(digits) && Number.isInteger(experiencePoints))
-                          updateCharacter(activeCharacter.id, { experiencePoints })
-                      }}
-                      placeholder="0"
-                      className="h-8 border-border bg-workspace-detail px-2 text-sm font-semibold shadow-sm transition-colors hover:border-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
-                    />
-                  </div>
-                </div>
-              </div>
+              <CharacteristicsIdentityTile id={xpId} label="Experience Points" icon={Star}>
+                <Input
+                  id={xpId}
+                  inputMode="numeric"
+                  value={xp ? (editingXp ? XP_EDIT_FORMAT : XP_FORMAT).format(xp) : ''}
+                  onFocus={() => setEditingXp(true)}
+                  onBlur={() => setEditingXp(false)}
+                  onChange={({ target: { value } }) => {
+                    const digits = value.replace(/[,\s]/g, '')
+                    const experiencePoints = Number(digits)
+                    if (/^\d*$/.test(digits) && Number.isInteger(experiencePoints))
+                      updateCharacter(activeCharacter.id, { experiencePoints })
+                  }}
+                  placeholder="0"
+                  className="h-8 border-border bg-workspace-detail px-2 text-sm font-semibold shadow-sm transition-colors hover:border-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
+                />
+              </CharacteristicsIdentityTile>
             </div>
 
             {/* Cards */}

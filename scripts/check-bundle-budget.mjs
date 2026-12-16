@@ -22,6 +22,19 @@ export const BUNDLE_BUDGETS = Object.freeze({
   pdfWorker: 2.2 * MIB,
 })
 
+const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
+  ...BUNDLE_BUDGETS,
+  // The opt-in transfer UI adds about 4 KiB of renderer code on Node 24.
+  rendererCode: 6995 * KIB,
+})
+
+const TAURI_BUNDLE_BUDGETS = Object.freeze({
+  ...BUNDLE_BUDGETS,
+  // Measured at 8092.3 KiB on Node 24 with offline release notes and external link routing.
+  rendererCode: 8095 * KIB,
+  largestLazyScript: 900 * KIB,
+})
+
 const normalizePath = (path) => path.replaceAll('\\', '/')
 const formatBytes = (bytes) => `${(bytes / KIB).toFixed(1)} KiB`
 const APPROVED_DISTRIBUTION_STATUS = 'approved-for-distribution'
@@ -83,10 +96,12 @@ export function measureBundle(files, bundledSrdFiles = []) {
 }
 
 const checksum = (contents) => createHash('sha256').update(contents).digest('hex')
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 async function readRequiredJson(root, relativePath) {
   try {
-    return JSON.parse(await readFile(resolve(root, relativePath), 'utf8'))
+    const bytes = await readFile(resolve(root, relativePath))
+    return { bytes, value: JSON.parse(utf8.decode(bytes)) }
   } catch (error) {
     throw new Error(`Bundled SRD ${relativePath} is missing or invalid JSON.`, { cause: error })
   }
@@ -98,12 +113,19 @@ function assertMatchingMetadata(manifest, provenance, field) {
   }
 }
 
-export async function validateBundledSrdPack(resourceDirectory = resolve('resources/srd')) {
+export async function validateBundledSrdPack(
+  resourceDirectory = resolve('resources/srd'),
+  { captureBytes = false } = {},
+) {
   const files = await collectFiles(resourceDirectory)
   const packagedFiles = files.filter((file) => PACKAGED_SRD_FILE.test(file.path))
   const packagedPaths = new Set(packagedFiles.map((file) => file.path))
-  const manifest = await readRequiredJson(resourceDirectory, 'manifest.json')
-  const provenance = await readRequiredJson(resourceDirectory, 'provenance.json')
+  const { value: manifest, bytes: manifestBytes } = await readRequiredJson(
+    resourceDirectory,
+    'manifest.json',
+  )
+  const { value: provenance } = await readRequiredJson(resourceDirectory, 'provenance.json')
+  const captured = captureBytes ? new Map([['manifest.json', manifestBytes]]) : undefined
 
   if (
     manifest.distributionStatus !== APPROVED_DISTRIBUTION_STATUS ||
@@ -154,13 +176,14 @@ export async function validateBundledSrdPack(resourceDirectory = resolve('resour
     if (!/^[a-f0-9]{64}$/.test(expectedChecksum) || checksum(contents) !== expectedChecksum) {
       throw new Error(`Bundled SRD checksum mismatch: ${relativePath}`)
     }
+    captured?.set(relativePath, contents)
   }
 
   if (!packagedPaths.has('THIRD_PARTY_NOTICES.md')) {
     throw new Error('Bundled SRD packaged third-party notices are missing.')
   }
-  const notices = await readFile(resolve(resourceDirectory, 'THIRD_PARTY_NOTICES.md'), 'utf8')
-  const normalizedNotices = notices.replaceAll(/\s+/g, ' ').trim()
+  const notices = await readFile(resolve(resourceDirectory, 'THIRD_PARTY_NOTICES.md'))
+  const normalizedNotices = utf8.decode(notices).replaceAll(/\s+/g, ' ').trim()
   const requiredNotices = [
     `Pack version: ${manifest.packVersion}`,
     manifest.license?.url,
@@ -177,7 +200,9 @@ export async function validateBundledSrdPack(resourceDirectory = resolve('resour
   ) {
     throw new Error('Bundled SRD packaged third-party notices are incomplete or stale.')
   }
-  return packagedFiles
+  if (!captured) return packagedFiles
+  captured.set('THIRD_PARTY_NOTICES.md', notices)
+  return packagedFiles.map((file) => ({ ...file, bytes: captured.get(file.path) }))
 }
 
 export function evaluateBundleBudgets(measurements, budgets = BUNDLE_BUDGETS) {
@@ -189,13 +214,23 @@ export function evaluateBundleBudgets(measurements, budgets = BUNDLE_BUDGETS) {
 
 export async function checkBundleBudget(
   distDirectory = resolve('dist'),
-  { requireBundledSrd = false, resourceDirectory = resolve('resources/srd') } = {},
+  {
+    requireBundledSrd = false,
+    resourceDirectory = resolve('resources/srd'),
+    windowsBridge = false,
+    tauri = false,
+  } = {},
 ) {
+  if (tauri && windowsBridge) throw new Error('Choose one renderer package for the bundle check.')
   const bundledSrdFiles = requireBundledSrd
     ? await validateBundledSrdPack(resourceDirectory)
     : (await collectFiles(resourceDirectory)).filter((file) => PACKAGED_SRD_FILE.test(file.path))
   const measurements = measureBundle(await collectFiles(distDirectory), bundledSrdFiles)
-  const violations = evaluateBundleBudgets(measurements)
+  const budgets = tauri ? TAURI_BUNDLE_BUDGETS : BUNDLE_BUDGETS
+  const violations = evaluateBundleBudgets(
+    measurements,
+    windowsBridge ? WINDOWS_BRIDGE_BUDGETS : budgets,
+  )
   if (violations.length > 0) {
     const details = violations
       .map(
@@ -220,9 +255,14 @@ const isMain =
   process.argv[1] !== undefined && pathToFileURL(resolve(process.argv[1])).href === import.meta.url
 if (isMain) {
   const arguments_ = process.argv.slice(2)
-  const unknown = arguments_.filter((argument) => argument !== '--require-srd')
+  const unknown = arguments_.filter(
+    (argument) => !['--require-srd', '--windows-bridge', '--tauri'].includes(argument),
+  )
   if (unknown.length > 0) throw new Error(`Unknown argument: ${unknown[0]}`)
-  await checkBundleBudget(resolve('dist'), {
+  const tauri = arguments_.includes('--tauri')
+  await checkBundleBudget(resolve(tauri ? 'dist-tauri' : 'dist'), {
     requireBundledSrd: arguments_.includes('--require-srd'),
+    windowsBridge: arguments_.includes('--windows-bridge'),
+    tauri,
   })
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { CatalogRefreshCheck } from '@/lib/5etools/catalogRefreshPolicy'
-import type { DataSourceConfig, GameData } from '@/types/5etools'
+import type { BundledDataSourceConfig, DataSourceConfig, GameData } from '@/types/5etools'
 
 const {
   loadDataFromSourceMock,
@@ -19,7 +19,9 @@ const {
   readGameDataSettingsMock: vi.fn(),
 }))
 const { resolveDefaultBundledSourceMock } = vi.hoisted(() => ({
-  resolveDefaultBundledSourceMock: vi.fn<() => Promise<DataSourceConfig | null>>(async () => null),
+  resolveDefaultBundledSourceMock: vi.fn<() => Promise<BundledDataSourceConfig | null>>(
+    async () => null,
+  ),
 }))
 const { refreshStorage } = vi.hoisted(() => ({
   refreshStorage: { check: undefined as CatalogRefreshCheck | undefined },
@@ -35,7 +37,8 @@ vi.mock(import('@/lib/5etools/contentLayers'), async (importOriginal) => ({
   loadGameDataSourceStack: loadGameDataSourceStackMock,
 }))
 
-vi.mock('@/lib/5etools/bundledSource', () => ({
+vi.mock(import('@/lib/5etools/bundledSource'), async (importOriginal) => ({
+  ...(await importOriginal()),
   resolveDefaultBundledSource: resolveDefaultBundledSourceMock,
 }))
 
@@ -182,7 +185,10 @@ describe('gameDataStore', () => {
     })
   })
 
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+  })
 
   const remote: DataSourceConfig = {
     type: 'remote',
@@ -200,6 +206,23 @@ describe('gameDataStore', () => {
   const nonempty = (name: string) => ({
     ...makeGameDataFixture(),
     races: [{ name, source: 'PHB' }] as GameData['races'],
+  })
+
+  test('Tauri opens a standalone remote cache before loading Included SRD', async () => {
+    vi.stubEnv('TAURI_DESKTOP', 'true')
+    const cached = nonempty('Existing content')
+    readGameDataCacheMock.mockResolvedValue({
+      data: cached,
+      sourceSnapshot: { type: 'remote', path: remote.path },
+      cachedAt: '2026-01-01T00:00:00.000Z',
+    })
+    resolveDefaultBundledSourceMock.mockResolvedValue(bundled)
+    useGameDataStore.setState({ dataSourceConfig: remote })
+    await useGameDataStore.getState().loadFromCache()
+    expect(useGameDataStore.getState().gameData?.races).toEqual(cached.races)
+    expect(useGameDataStore.getState().sessionBundledSource).toBeNull()
+    expect(loadDataFromSourceMock).not.toHaveBeenCalled()
+    expect(loadGameDataSourceStackMock).not.toHaveBeenCalled()
   })
 
   test('a matching cache opens before the optional check settles', async () => {
@@ -1167,7 +1190,7 @@ describe('gameDataStore', () => {
   })
 
   test('does not switch sources after a newer request completes during bundled manifest lookup', async () => {
-    const manifest = deferred<DataSourceConfig | null>()
+    const manifest = deferred<BundledDataSourceConfig | null>()
     resolveDefaultBundledSourceMock.mockReturnValueOnce(manifest.promise)
     const state = useGameDataStore.getState()
     const removing = state.restoreBundledData()

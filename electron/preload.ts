@@ -1,7 +1,7 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from 'electron'
+import type { BundledSrdManifestSummary } from '@/lib/5etools/bundledManifest'
 import type { CatalogRequestMessage, CatalogWorkerMessage } from '@/lib/5etools/catalogProtocol'
 import type { ChangelogEntry } from '@/lib/changelog'
-import type { BundledSrdManifestSummary } from './bundledResources'
 import type { UpdateEventPayloads, UpdateSignal } from './updateEvents'
 import type { UpdateStatus } from './updateManager'
 
@@ -69,6 +69,11 @@ const electronAPI = {
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('update:get-version'),
   getReleaseHistory: (): Promise<ChangelogEntry[]> =>
     ipcRenderer.invoke('update:get-release-history'),
+  canPrepareTauriMigration: (): Promise<boolean> => ipcRenderer.invoke('migration:available'),
+  beginTauriMigration: (): Promise<string | null> => ipcRenderer.invoke('migration:begin'),
+  prepareTauriMigration: (token: string): Promise<boolean> =>
+    ipcRenderer.invoke('migration:prepare', token),
+  finishTauriMigration: (token: string): void => ipcRenderer.send('migration:finish', token),
 
   onUpdateChecking: (callback: () => void) => onIpcEvent('update-checking', callback),
   onUpdateAvailable: subscribeToUpdate('update-available'),

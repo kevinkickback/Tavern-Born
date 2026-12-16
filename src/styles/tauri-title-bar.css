@@ -1,0 +1,83 @@
+:root[data-tauri-title-bar] {
+  --workspace-titlebar-height: max(32px, 2rem);
+}
+
+.app-title-bar {
+  position: fixed;
+  inset: 0 0 auto 4rem;
+  z-index: 10000;
+  display: flex;
+  height: var(--workspace-titlebar-height);
+  background: var(--app-shell);
+  pointer-events: auto;
+}
+
+.app-title-drag {
+  flex: 1;
+  min-width: 0;
+}
+
+[data-tauri-title-bar="windows"] .app-title-bar {
+  padding-inline-end: 140px;
+}
+
+[data-tauri-title-bar="macos"] .app-title-bar {
+  inset-inline-start: 0;
+  padding-inline-start: max(88px, 4rem);
+}
+
+[data-tauri-title-bar="linux"] .app-title-bar {
+  inset-inline-start: clamp(0px, calc(100vw - 132px), 4rem);
+}
+
+.startup-title-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 32px;
+}
+
+[data-tauri-title-bar="windows"] .startup-title-bar {
+  inset-inline-end: 140px;
+}
+
+[data-tauri-title-bar="windows"] :is(.app-title-drag, .startup-title-bar) {
+  app-region: drag;
+}
+
+[data-tauri-title-bar="macos"] .startup-title-bar {
+  inset-inline-start: 88px;
+}
+
+.app-caption-controls {
+  display: flex;
+  flex-shrink: 0;
+  width: 132px;
+  min-width: 0;
+  max-width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.app-caption-controls button {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  place-items: center;
+  color: var(--foreground);
+}
+
+.app-caption-controls button:hover {
+  background: var(--surface-hover);
+}
+
+.app-caption-controls button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.app-caption-controls .app-caption-close:hover {
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+}

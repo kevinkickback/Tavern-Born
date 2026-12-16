@@ -19,6 +19,7 @@ export type CatalogCommand =
       base?: GameDataSourceStack['base']
       verifiedRevision?: string | CatalogResourceProof
       allowPartial?: boolean
+      folderGrant?: string
     }
   | { kind: 'bundled'; config: BundledDataSourceConfig }
   | { kind: 'repair'; data: GameData; contentFingerprint?: string }
@@ -27,7 +28,7 @@ export type CatalogCommand =
 
 export type CatalogReply =
   | { text: string; stamp?: string }
-  | { bytes: ArrayBuffer; stamp?: string }
+  | { bytes: ArrayBuffer; stamp?: string; offset?: number }
   | { stamp: string }
   | { unchanged: true }
   | { error: string; status?: number }

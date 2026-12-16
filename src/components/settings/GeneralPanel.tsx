@@ -4,16 +4,22 @@ import {
   CheckCircle,
   Newspaper,
 } from '@phosphor-icons/react'
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { ChangelogModal } from '@/components/updates/ChangelogModal'
+import { TauriMigrationAction } from '@/components/updates/TauriMigrationAction'
 import { Section } from '@/components/workspace'
+import { useDesktopAppVersion } from '@/hooks/useDesktopAppVersion'
 import type { AppUpdateInstall } from '@/hooks/useInstallAppUpdate'
-import type { ChangelogEntry } from '@/lib/changelog'
+import { type ChangelogEntry, getReleaseHistory } from '@/lib/changelog'
 import { resetAllHints, restoreDismissedConfirmations } from '@/lib/storage/hints'
 import { useAppPreferencesHydrated, useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { toast } from '@/store/notificationToast'
+
+const TauriAppUpdates = import.meta.env.TAURI_DESKTOP
+  ? lazy(() => import('./TauriAppUpdates'))
+  : undefined
 
 interface UpdateCheckStatus {
   status: 'available' | 'downloaded' | 'not-available' | 'error'
@@ -35,20 +41,21 @@ export function GeneralPanel({ pendingUpdate, deferredUpdateNotice }: GeneralPan
   const autoUpdate = useAppPreferencesStore((s) => s.autoUpdate)
   const setAutoUpdate = useAppPreferencesStore((s) => s.setAutoUpdate)
 
-  const [appVersion, setAppVersion] = useState('')
+  const appVersion = useDesktopAppVersion()
   const [checking, setChecking] = useState(false)
   const [statusMessage, setStatusMessage] = useState('')
   const [currentChangelogOpen, setCurrentChangelogOpen] = useState(false)
   const [releaseHistory, setReleaseHistory] = useState<ChangelogEntry[]>()
 
-  useEffect(() => {
-    void window.electronAPI?.getAppVersion().then(setAppVersion)
-  }, [])
-
   async function openReleaseHistory() {
     setCurrentChangelogOpen(true)
     try {
-      setReleaseHistory(await window.electronAPI.getReleaseHistory())
+      if (import.meta.env.TAURI_DESKTOP) {
+        const { default: markdown } = await import('../../../docs/changelog.md?raw')
+        setReleaseHistory(getReleaseHistory(markdown, appVersion))
+      } else {
+        setReleaseHistory(await window.electronAPI.getReleaseHistory())
+      }
     } catch {
       setReleaseHistory([])
     }
@@ -142,91 +149,104 @@ export function GeneralPanel({ pendingUpdate, deferredUpdateNotice }: GeneralPan
       ? 'Up to Date'
       : 'Check Now'
 
+  const releaseHistoryAction = appVersion && (
+    <div className="flex items-start justify-between gap-4">
+      <div>
+        <p className="text-sm font-medium">What's New?</p>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          Browse release notes for this version and earlier versions.
+        </p>
+      </div>
+      <Button variant="outline" size="sm" onClick={openReleaseHistory} className="shrink-0">
+        <Newspaper weight="duotone" />
+        {`Changelog (v${appVersion})`}
+      </Button>
+    </div>
+  )
+
   return (
     <div>
-      <Section
-        title="App Updates"
-        description="Check for new releases and install downloaded updates."
-        className="pt-0"
-      >
-        <div className="space-y-4">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium">Automatically check for updates</p>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Check for new releases when Tavern Born starts and notify you when one is available.
-              </p>
-            </div>
-            <Switch
-              checked={autoUpdate}
-              disabled={!preferencesReady}
-              onCheckedChange={(v) => {
-                setAutoUpdate(v)
-                toast.success(
-                  v ? 'Automatic update checks enabled' : 'Automatic update checks disabled',
-                )
-              }}
-            />
-          </div>
-
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium">
-                {pendingUpdate ? 'Update Ready' : 'Manual Update'}
-              </p>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {pendingUpdate
-                  ? `v${pendingUpdate.version} is ready. Tavern Born will restart to install it.`
-                  : 'Check for a new release right now.'}
-              </p>
-              {deferredUpdateNotice && (
-                <p className="text-xs text-destructive mt-0.5">
-                  {deferredUpdateNotice} Check for updates to download it again.
-                </p>
-              )}
-              {pendingUpdate?.error && (
-                <p role="alert" className="text-xs text-destructive mt-0.5">
-                  {pendingUpdate.error}
-                </p>
-              )}
-              {!pendingUpdate && statusMessage && !upToDate && (
-                <p className="text-xs text-muted-foreground mt-0.5">{statusMessage}</p>
-              )}
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={pendingUpdate?.start ?? handleCheckNow}
-              disabled={busy}
-              className={`shrink-0 ${
-                upToDate ? 'border-success text-success hover:text-success hover:bg-success/10' : ''
-              }`}
-            >
-              {upToDate ? (
-                <CheckCircle weight="bold" />
-              ) : (
-                <ArrowsClockwise weight="bold" className={busy ? 'animate-spin' : ''} />
-              )}
-              {updateAction}
-            </Button>
-          </div>
-
-          {appVersion && (
+      {TauriAppUpdates ? (
+        <Suspense fallback={null}>
+          <TauriAppUpdates>{releaseHistoryAction}</TauriAppUpdates>
+        </Suspense>
+      ) : (
+        <Section
+          title="App Updates"
+          description="Check for new releases and install downloaded updates."
+          className="pt-0"
+        >
+          <div className="space-y-4">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-sm font-medium">What's New?</p>
+                <p className="text-sm font-medium">Automatically check for updates</p>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Browse release notes for this version and earlier versions.
+                  Check for new releases when Tavern Born starts and notify you when one is
+                  available.
                 </p>
               </div>
-              <Button variant="outline" size="sm" onClick={openReleaseHistory} className="shrink-0">
-                <Newspaper weight="duotone" />
-                {`Changelog (v${appVersion})`}
+              <Switch
+                checked={autoUpdate}
+                disabled={!preferencesReady}
+                onCheckedChange={(v) => {
+                  setAutoUpdate(v)
+                  toast.success(
+                    v ? 'Automatic update checks enabled' : 'Automatic update checks disabled',
+                  )
+                }}
+              />
+            </div>
+
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium">
+                  {pendingUpdate ? 'Update Ready' : 'Manual Update'}
+                </p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {pendingUpdate
+                    ? `v${pendingUpdate.version} is ready. Tavern Born will restart to install it.`
+                    : 'Check for a new release right now.'}
+                </p>
+                {deferredUpdateNotice && (
+                  <p className="text-xs text-destructive mt-0.5">
+                    {deferredUpdateNotice} Check for updates to download it again.
+                  </p>
+                )}
+                {pendingUpdate?.error && (
+                  <p role="alert" className="text-xs text-destructive mt-0.5">
+                    {pendingUpdate.error}
+                  </p>
+                )}
+                {!pendingUpdate && statusMessage && !upToDate && (
+                  <p className="text-xs text-muted-foreground mt-0.5">{statusMessage}</p>
+                )}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={pendingUpdate?.start ?? handleCheckNow}
+                disabled={busy}
+                className={`shrink-0 ${
+                  upToDate
+                    ? 'border-success text-success hover:text-success hover:bg-success/10'
+                    : ''
+                }`}
+              >
+                {upToDate ? (
+                  <CheckCircle weight="bold" />
+                ) : (
+                  <ArrowsClockwise weight="bold" className={busy ? 'animate-spin' : ''} />
+                )}
+                {updateAction}
               </Button>
             </div>
-          )}
-        </div>
-      </Section>
+
+            {import.meta.env.TAVERN_BORN_WINDOWS_BRIDGE && <TauriMigrationAction />}
+
+            {releaseHistoryAction}
+          </div>
+        </Section>
+      )}
 
       <Section title="Hints and Confirmations">
         <div className="space-y-4">

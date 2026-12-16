@@ -1,101 +1,87 @@
-import { defineConfig, normalizePath, type Rollup } from 'vite'
+import { join } from 'node:path'
+import { defineConfig } from 'vite'
 import electron from 'vite-plugin-electron/simple'
-import { createRendererConfig } from './renderer'
+import { createDesktopRendererConfig, onRendererBuildWarning } from './renderer'
 
-const renderer = createRendererConfig()
-
-// Zod mentions pure annotations in prose in these two comments. See zod#6619.
-const onwarn: Rollup.WarningHandlerWithDefault = (warning, warn) => {
-  if (warning.code === 'INVALID_ANNOTATION' && warning.id) {
-    const id = normalizePath(warning.id)
-    if (
-      (id.endsWith('/node_modules/zod/v4/core/regexes.js') &&
-        warning.message.includes('Anchors a pattern source.')) ||
-      (id.endsWith('/node_modules/zod/v4/core/util.js') &&
-        warning.message.includes('Wrapped in a `@__PURE__` IIFE:'))
-    )
-      return
-  }
-  warn(warning)
+const renderer = createDesktopRendererConfig()
+const bridgeDigest = process.env.TAVERN_BORN_BUILD_BRIDGE_SHA256
+const appImageDigest = process.env.TAVERN_BORN_BUILD_LINUX_APPIMAGE_SHA256
+const macInstallerArchive = process.env.TAVERN_BORN_BUILD_MAC_INSTALLER_ARCHIVE_SHA256
+const macInstallerElectron = process.env.TAVERN_BORN_BUILD_MAC_INSTALLER_ELECTRON_SHA256
+const macInstallerElectronDigests = macInstallerElectron?.split(',') ?? []
+const macInstallerNative = process.env.TAVERN_BORN_BUILD_MAC_INSTALLER_NATIVE_SHA256
+const captureLegacyProfile = process.env.TAVERN_BORN_BUILD_PROFILE_CAPTURE === '1'
+const bridgeOutput = process.env.TAVERN_BORN_ELECTRON_BRIDGE_OUTPUT
+const macInstaller = [macInstallerArchive, macInstallerElectron, macInstallerNative].some(
+  (digest) => digest !== undefined,
+)
+if (
+  macInstaller &&
+  (!captureLegacyProfile ||
+    !macInstallerElectronDigests.length ||
+    new Set(macInstallerElectronDigests).size !== macInstallerElectronDigests.length ||
+    ![macInstallerArchive, ...macInstallerElectronDigests, macInstallerNative].every((digest) =>
+      /^[a-f0-9]{64}$/.test(digest ?? ''),
+    ))
+) {
+  throw new Error(
+    'A macOS upgrade build requires an isolated source and the complete package digests.',
+  )
 }
+if (bridgeDigest !== undefined && !/^[a-f0-9]{64}$/.test(bridgeDigest)) {
+  throw new Error('A Windows bridge build requires a valid receiver digest.')
+}
+if (captureLegacyProfile && !bridgeOutput) {
+  throw new Error('A legacy source bridge requires an isolated build directory.')
+}
+if (
+  appImageDigest !== undefined &&
+  (!captureLegacyProfile || !/^[a-f0-9]{64}$/.test(appImageDigest))
+) {
+  throw new Error(
+    'An AppImage upgrade build requires an isolated legacy source and receiver digest.',
+  )
+}
+const electronOutput = bridgeOutput ? { outDir: join(bridgeOutput, 'dist-electron') } : {}
 
-// https://vite.dev/config/
 export default defineConfig({
   ...renderer,
-  define: { 'import.meta.env.DESKTOP_CATALOG_WORKER': 'true' },
-  // Required for Electron: loadFile() uses file:// — relative paths must be used
-  // so all asset references resolve from the dist/ directory, not the filesystem root.
-  base: './',
+  build: {
+    ...renderer.build,
+    ...(bridgeOutput && { outDir: join(bridgeOutput, 'dist') }),
+  },
+  define: {
+    'import.meta.env.DESKTOP_CATALOG_WORKER': 'true',
+    'import.meta.env.TAVERN_BORN_WINDOWS_BRIDGE': JSON.stringify(Boolean(bridgeDigest)),
+  },
   plugins: [
     ...renderer.plugins,
     electron({
       main: {
         entry: { main: 'electron/main.ts', catalogWorker: 'electron/catalogWorker.ts' },
-        vite: { resolve: renderer.resolve, build: { rollupOptions: { onwarn } } },
+        vite: {
+          define: {
+            __TAVERN_BORN_BRIDGE_SHA256__: JSON.stringify(bridgeDigest ?? null),
+            __TAVERN_BORN_LINUX_APPIMAGE_SHA256__: JSON.stringify(appImageDigest ?? null),
+            __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__: JSON.stringify(captureLegacyProfile),
+            __TAVERN_BORN_MAC_INSTALLER__: JSON.stringify(
+              macInstaller
+                ? {
+                    archive: macInstallerArchive,
+                    electronRenderers: macInstallerElectronDigests,
+                    nativeExecutable: macInstallerNative,
+                  }
+                : null,
+            ),
+          },
+          resolve: { alias: renderer.resolve.alias },
+          build: { ...electronOutput, rollupOptions: { onwarn: onRendererBuildWarning } },
+        },
       },
       preload: {
         input: 'electron/preload.ts',
+        vite: { build: electronOutput },
       },
     }),
   ],
-  server: {
-    watch: {
-      // Temporary build and validation copies must not delay development startup.
-      ignored: ['**/.tmp/**'],
-    },
-  },
-  build: {
-    // Electron/Chromium supports module preloading natively; disable the inline
-    // polyfill so it doesn't trigger the script-src CSP in production.
-    modulePreload: { polyfill: false },
-    // The largest remaining chunk is the lazy-loaded PDF engine (~593 kB minified).
-    // Keep warnings just above that intentional boundary so future regressions still surface.
-    chunkSizeWarningLimit: 600,
-    rollupOptions: {
-      onwarn,
-      output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return undefined
-          if (id.includes('@cantoo/pdf-lib')) return 'vendor-pdf-lib'
-          if (id.includes('pdfjs-dist')) return 'vendor-pdfjs'
-          if (id.includes('/zod/')) return 'vendor-schema'
-          if (id.includes('/dompurify/')) return 'vendor-sanitize'
-          if (id.includes('/react-router')) return 'vendor-router'
-          if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
-            return 'vendor-react'
-          }
-          if (id.includes('@radix-ui') || id.includes('/cmdk/')) return 'vendor-ui'
-          if (id.includes('@phosphor-icons') || id.includes('/lucide-react/')) {
-            return 'vendor-icons'
-          }
-          if (
-            id.includes('/react-markdown/') ||
-            id.includes('/remark-') ||
-            id.includes('/unified/') ||
-            id.includes('/micromark') ||
-            id.includes('/mdast-') ||
-            id.includes('/hast-')
-          ) {
-            return 'vendor-markdown'
-          }
-          return undefined
-        },
-      },
-    },
-  },
-  resolve: {
-    ...renderer.resolve,
-    dedupe: ['react', 'react-dom'],
-  },
-  optimizeDeps: {
-    // Lazy routes must not discover shared UI dependencies after Electron has loaded Vite's
-    // initial graph. A late optimizer pass replaces common chunks while an in-flight route may
-    // still reference the earlier files.
-    include: [
-      '@radix-ui/react-dropdown-menu',
-      '@radix-ui/react-radio-group',
-      '@radix-ui/react-separator',
-      '@radix-ui/react-toggle-group',
-    ],
-  },
 })

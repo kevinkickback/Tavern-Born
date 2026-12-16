@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "title-bar-windows",
+  "description": "Match Windows caption controls to the Tavern Born appearance preference.",
+  "platforms": ["windows"],
+  "webviews": ["main"],
+  "permissions": ["core:window:allow-set-theme"]
+}

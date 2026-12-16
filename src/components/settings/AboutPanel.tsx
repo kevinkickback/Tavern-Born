@@ -8,6 +8,9 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion'
 import { Section } from '@/components/workspace'
+import { useDesktopAppVersion } from '@/hooks/useDesktopAppVersion'
+import type { BundledSrdManifestSummary } from '@/lib/5etools/bundledManifest'
+import { getBundledManifestReader } from '@/lib/5etools/bundledSource'
 import { getBundledFileUrl } from '@/lib/assetUrls'
 import {
   CHARACTER_SHEET_TEMPLATES,
@@ -15,24 +18,32 @@ import {
 } from '@/lib/pdf/characterSheetTemplates'
 import type { CharacterSheetTemplate } from '@/lib/pdf/types'
 
-type BundledManifest = Awaited<ReturnType<Window['electronAPI']['getBundledManifest']>>
-
 const TECH_STACK = [
-  { icon: Code, label: 'Electron + React 19' },
+  ...(import.meta.env.TAURI_DESKTOP ? [{ icon: Code, label: 'Tauri 2' }] : []),
+  { icon: Code, label: 'React 19' },
   { icon: Books, label: 'Radix UI + Tailwind CSS v4' },
 ]
 
+function SrdAttributionLink({ href, label }: { href: string; label: string }) {
+  if (!import.meta.env.TAURI_DESKTOP && !window.electronAPI) {
+    return <span className="break-all">{href}</span>
+  }
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="text-primary underline underline-offset-2"
+    >
+      {label}
+    </a>
+  )
+}
+
 export function AboutPanel() {
   const location = useLocation()
-  const [appVersion, setAppVersion] = useState('')
-  const [srdManifest, setSrdManifest] = useState<BundledManifest | null>(null)
-
-  useEffect(() => {
-    window.electronAPI
-      ?.getAppVersion()
-      .then(setAppVersion)
-      .catch(() => {})
-  }, [])
+  const appVersion = useDesktopAppVersion()
+  const [srdManifest, setSrdManifest] = useState<BundledSrdManifestSummary | null>(null)
 
   useEffect(() => {
     if (!location.hash) return
@@ -40,7 +51,7 @@ export function AboutPanel() {
   }, [location.hash])
 
   useEffect(() => {
-    const getBundledManifest = window.electronAPI?.getBundledManifest
+    const getBundledManifest = getBundledManifestReader()
     if (!getBundledManifest) return
 
     let active = true
@@ -57,7 +68,6 @@ export function AboutPanel() {
   const infoRows = [
     { label: 'Version', value: appVersion || '—' },
     { label: 'License', value: 'GPL-3.0' },
-    { label: 'Platform', value: 'Electron desktop application' },
   ]
 
   return (
@@ -104,27 +114,22 @@ export function AboutPanel() {
                 {srdManifest.documents.map((document) => (
                   <p key={document.version}>
                     <span>{document.attribution}</span>{' '}
-                    <a
+                    <SrdAttributionLink
                       href={document.landingPage}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-primary underline underline-offset-2"
-                    >
-                      View the official SRD {document.version}
-                    </a>
+                      label={`View the official SRD ${document.version}`}
+                    />
                   </p>
                 ))}
                 <p>
                   Available under the{' '}
-                  <a
+                  <SrdAttributionLink
                     href={srdManifest.license.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-primary underline underline-offset-2"
-                  >
-                    {srdManifest.license.name}
-                  </a>
+                    label={srdManifest.license.name}
+                  />
                   .
+                </p>
+                <p>
+                  Pack {srdManifest.packVersion}. {srdManifest.transformationNotice}
                 </p>
               </div>
             </AccordionContent>

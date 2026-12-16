@@ -64,19 +64,6 @@
       outline: none;
     }
 
-    .startup-overlay::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      border: 1px solid var(--tb-accent-base);
-      pointer-events: none;
-    }
-
-    :root[data-platform="win32"] .startup-overlay::before {
-      /* The native resize frame can cover the first row in a restored window. */
-      top: 1px;
-    }
-
     .startup-brand {
       margin-bottom: 56px;
       text-align: center;
@@ -146,6 +133,37 @@
       text-align: center;
     }
 
+    .startup-paused .startup-brand {
+      margin-bottom: 32px;
+    }
+
+    .startup-paused .startup-progress {
+      width: 440px;
+    }
+
+    .startup-notice {
+      margin: 0;
+      font-size: 16px;
+      text-align: center;
+    }
+
+    .startup-paused .startup-status {
+      font-size: 14px;
+      line-height: 1.5;
+      white-space: pre-line;
+    }
+
+    .startup-action {
+      align-self: center;
+      border: 1px solid var(--tb-loader-indicator);
+      border-radius: 6px;
+      background: var(--tb-loader-track);
+      color: var(--tb-loader-fg);
+      cursor: pointer;
+      font: inherit;
+      padding: 8px 16px;
+    }
+
     @keyframes tb-loader-indeterminate {
       0% {
         transform: translateX(-150%);
@@ -174,6 +192,7 @@
             <div id="tb-pre-loader-bar" class="startup-indeterminate"></div>
           </div>
         </div>
+        <h2 id="tb-pre-loader-notice" class="startup-notice" hidden></h2>
         <div class="startup-status">Warming up the dice...</div>
       </div>
     </div>

@@ -283,8 +283,8 @@ export function PortraitPicker({
           'grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-4',
           isCreator ? 'gap-3 px-0 pt-3' : 'p-4',
           libraryCollapsed
-            ? 'grid-rows-[minmax(0,1fr)_auto] overflow-hidden'
-            : 'content-start grid-rows-[auto_auto] overflow-y-auto',
+            ? 'grid-rows-[minmax(10rem,1fr)_max-content] overflow-y-auto'
+            : 'content-start grid-rows-[max-content_max-content] overflow-y-auto',
         )}
       >
         {pdfPreview ? (
@@ -369,10 +369,10 @@ export function PortraitPicker({
       <div className={cn('flex min-h-0 flex-1 flex-col', isCreator ? 'p-2 pt-3' : 'gap-4 p-4')}>
         <div
           className={cn(
-            'grid flex-1 content-start overflow-y-auto pr-1',
+            'grid min-h-0 flex-1 auto-rows-max content-start overflow-y-auto pr-1',
             isCreator
-              ? 'auto-rows-max grid-cols-4 gap-2 md:min-h-0 [&>*]:aspect-[7/6]'
-              : 'grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3',
+              ? 'grid-cols-4 gap-2 [&>*]:aspect-[7/6]'
+              : 'grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-3',
           )}
         >
           <ImageUploadTile
@@ -388,7 +388,6 @@ export function PortraitPicker({
               <ImageChoiceTile
                 src={saved.src}
                 imageAlt={`Uploaded portrait ${index + 1}`}
-                imageClassName="size-full object-cover"
                 onClick={() => handlePlaceholder(saved.src)}
                 aria-label={`Choose uploaded portrait ${index + 1}`}
                 aria-pressed={portrait === saved.src}
@@ -416,7 +415,6 @@ export function PortraitPicker({
               key={src}
               src={src}
               imageAlt={`Placeholder ${i + 1}`}
-              imageClassName="w-full h-full object-cover"
               onClick={() => handlePlaceholder(src)}
               aria-pressed={Boolean(portrait && resolvePortraitSrc(portrait) === src)}
               className={cn(

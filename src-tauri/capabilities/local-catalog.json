@@ -1,0 +1,13 @@
+{
+  "identifier": "local-catalog",
+  "webviews": ["main"],
+  "permissions": [
+    "allow-pick-local-catalog",
+    "allow-discard-local-catalog",
+    "allow-approve-local-catalog",
+    "allow-begin-local-catalog",
+    "allow-verify-local-catalog",
+    "allow-end-local-catalog",
+    "allow-read-local-catalog"
+  ]
+}

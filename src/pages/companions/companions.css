@@ -365,11 +365,11 @@
 
   .companion-rule-layout {
     > .companion-inspector-rail {
-      @apply flex flex-col p-0;
+      @apply flex min-h-0 flex-col overflow-hidden p-0;
     }
   }
 
-  .companion-rule-panel:not([hidden]) {
+  .companion-rule-panel {
     @apply flex min-h-0 min-w-0 flex-col;
   }
 
@@ -383,7 +383,7 @@
       grid-template-rows: auto minmax(0, 1fr);
     }
 
-    .companion-rule-panel:not([hidden]) {
+    .companion-rule-panel {
       @apply overflow-y-auto;
     }
 
@@ -392,31 +392,42 @@
     }
   }
 
-  .companion-rule-group {
-    @apply flex min-h-0 flex-col p-3;
+  .companion-rule-list {
+    @apply min-h-0 flex-1 overflow-y-auto;
+  }
 
-    > ul {
-      @apply min-h-0 overflow-y-auto;
+  .companion-rule-group {
+    @apply px-3 py-2;
+
+    > .companion-section-heading {
+      @apply px-2 pb-2;
     }
 
     small {
       @apply text-xs font-normal text-muted-foreground;
     }
 
-    li:not(:last-child)::after {
-      @apply my-0.5 me-3 block border-b border-border/60 content-[''];
+    > ul {
+      @apply grid gap-1.5;
     }
   }
 
   @media (max-width: 819px) {
-    .companion-rule-group > ul {
-      @apply overflow-y-auto;
+    .companion-rule-list {
       max-block-size: 10.5rem;
     }
   }
 
   .companion-rule-nav {
-    @apply flex min-h-14 w-full items-center justify-between gap-2 wrap-anywhere;
+    @apply flex min-h-14 w-full items-center justify-between gap-2 rounded-md wrap-anywhere;
+
+    &:not([aria-current="true"]) {
+      @apply bg-surface-raised text-foreground hover:bg-surface-hover;
+    }
+
+    &[aria-current="true"] {
+      @apply hover:bg-primary/20;
+    }
 
     small {
       @apply mt-0.5 block;
@@ -424,14 +435,6 @@
 
     svg {
       @apply size-3 shrink-0 text-primary;
-    }
-  }
-
-  .companion-rule-add {
-    @apply mt-2 shrink-0 border border-dashed border-border font-medium disabled:opacity-50;
-
-    > span {
-      @apply flex items-center gap-2;
     }
   }
 
@@ -460,17 +463,29 @@
   }
 
   .companion-rule-description {
-    @apply flex flex-1 flex-col;
+    @apply flex min-w-0 flex-1 flex-col rounded-lg border border-border bg-surface-raised/40;
+
+    > label {
+      @apply px-3 pt-3 pb-1 text-xs text-muted-foreground;
+    }
 
     textarea {
       @apply min-h-24 flex-1;
     }
+
+    &:has(textarea[aria-invalid="true"]) {
+      @apply border-destructive;
+    }
+
+    > .companion-rule-tag-help {
+      @apply border-t border-border px-3 py-2;
+    }
   }
 
   .companion-rule-preview {
-    @apply mx-4 mb-4 shrink-0 space-y-2 overflow-y-auto border-s-2 border-primary bg-primary/10 p-4 text-sm wrap-anywhere sm:mx-6;
-    /* The rule name takes one line above the three description lines. */
-    block-size: calc(4lh + 3.75rem);
+    @apply mx-4 mb-4 shrink-0 space-y-2 overflow-y-auto rounded-lg border border-border bg-workspace-canvas p-4 text-sm wrap-anywhere sm:mx-6;
+    /* Allow one name line, three description lines, and both 1px borders. */
+    block-size: calc(4lh + 3.75rem + 2px);
   }
 
   .companion-rule-tag-help {
@@ -637,10 +652,6 @@
       @apply aspect-square min-h-0;
     }
 
-    .companion-cover-option > img {
-      @apply size-full;
-    }
-
     .companion-cover-upload {
       @apply gap-1 p-1;
     }
@@ -655,10 +666,6 @@
 
     &[aria-pressed="true"] {
       @apply border-accent ring-1 ring-accent/50;
-    }
-
-    > img {
-      @apply aspect-[5/4] w-full object-cover;
     }
   }
 

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ErrorBoundary } from 'react-error-boundary'
 import { HashRouter, Link, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { preloadCharacterCreator } from '@/components/character/CharacterCreatorProvider'
 import { reportCharacterSaveError } from '@/components/character/characterSaveFeedback'
@@ -20,6 +21,12 @@ import {
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useDataInit } from '@/hooks/data/useDataInit'
+import { isSavedDraftForExit, saveDraftForExit } from '@/hooks/saveDraftForExit'
+import {
+  onTauriClosePrompt,
+  reportTauriCloseError,
+  resolveTauriClose,
+} from '@/hooks/tauriWindowClose'
 import { useAsyncAction } from '@/hooks/ui/useAsyncAction'
 import { useAppUpdatePreference } from '@/hooks/useAppUpdatePreference'
 import { useInstallAppUpdate } from '@/hooks/useInstallAppUpdate'
@@ -29,10 +36,10 @@ import { setAccentTheme, setAppearanceTheme } from '@/lib/themeManager'
 import { OverviewRoute } from '@/pages/build/overview/OverviewRoute'
 import { CompendiumRoute, preloadCompendium } from '@/pages/compendium/CompendiumRoute'
 import { applyUiScale, useAppPreferencesStore } from '@/store/appPreferencesStore'
-import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { useNotificationStore } from '@/store/notificationStore'
 import { toast } from '@/store/notificationToast'
+import { ErrorFallback } from './ErrorFallback'
 
 const ChangelogModal = lazy(() =>
   import('@/components/updates/ChangelogModal').then(({ ChangelogModal }) => ({
@@ -147,6 +154,7 @@ function CloseConfirmDialog() {
   }, [])
 
   useEffect(() => {
+    if (import.meta.env.TAURI_DESKTOP) return onTauriClosePrompt(handleConfirmClose)
     return window.electronAPI?.onConfirmClose(handleConfirmClose)
   }, [handleConfirmClose])
   useLayoutEffect(() => {
@@ -155,14 +163,19 @@ function CloseConfirmDialog() {
 
   const saveAndClose = () => {
     void run(async () => {
-      const draft = useCharacterStore.getState()
-      if (draft.hasUnsavedChanges()) await draft.saveActiveCharacter()
-      const current = useCharacterStore.getState()
-      if (current.editSession !== draft.editSession || current.hasUnsavedChanges()) {
-        toast.error('Your draft changed while saving. Select Save & close again.')
+      const session = await saveDraftForExit()
+      if (import.meta.env.TAURI_DESKTOP) {
+        try {
+          if (await resolveTauriClose(true, session)) return
+        } catch (error) {
+          reportTauriCloseError(error)
+          return
+        }
+      } else if (isSavedDraftForExit(session)) {
+        window.electronAPI?.forceClose()
         return
       }
-      window.electronAPI?.forceClose()
+      toast.error('Your draft changed while saving. Select Save & close again.')
     }, reportCharacterSaveError)
   }
 
@@ -170,7 +183,14 @@ function CloseConfirmDialog() {
     <AlertDialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!isPending) setOpen(nextOpen)
+        if (isPending) return
+        if (import.meta.env.TAURI_DESKTOP && !nextOpen) {
+          void run(async () => {
+            if (await resolveTauriClose(false)) setOpen(false)
+          }, reportTauriCloseError)
+        } else {
+          setOpen(nextOpen)
+        }
       }}
     >
       <AlertDialogContent>
@@ -186,8 +206,16 @@ function CloseConfirmDialog() {
             variant="outline"
             disabled={isPending}
             onClick={() => {
-              window.electronAPI?.forceClose()
-              setOpen(false)
+              if (import.meta.env.TAURI_DESKTOP) {
+                void run(async () => {
+                  if (!(await resolveTauriClose(true))) {
+                    toast.error('Your draft changed. Review it and try again.')
+                  }
+                }, reportTauriCloseError)
+              } else {
+                window.electronAPI?.forceClose()
+                setOpen(false)
+              }
             }}
           >
             Discard & close
@@ -201,7 +229,7 @@ function CloseConfirmDialog() {
   )
 }
 
-function App() {
+function AppWorkspace() {
   useDataInit()
   useAppUpdatePreference()
 
@@ -451,13 +479,13 @@ function App() {
               <Route path="*" element={workspaceRoute} />
             </Routes>
           </AppLayout>
-          <AppToaster />
+          {!import.meta.env.TAURI_DESKTOP && <AppToaster />}
           {(canOpenStartupDialogs || choosingRecoverySource) && <DataSourceStartupModal />}
           <AppLoadingOverlay
             initialRoutePending={!initialRouteReady || !creatorPrepared}
             onStartupComplete={startupComplete ? undefined : finishStartup}
           />
-          <CloseConfirmDialog />
+          {!import.meta.env.TAURI_DESKTOP && <CloseConfirmDialog />}
           {canOpenStartupDialogs && updateData && (
             <Suspense fallback={null}>
               <ChangelogModal
@@ -520,4 +548,18 @@ function App() {
   )
 }
 
-export default App
+export default function App() {
+  return (
+    <>
+      <ErrorBoundary FallbackComponent={ErrorFallback}>
+        <AppWorkspace />
+      </ErrorBoundary>
+      {import.meta.env.TAURI_DESKTOP && (
+        <>
+          <CloseConfirmDialog />
+          <AppToaster />
+        </>
+      )}
+    </>
+  )
+}

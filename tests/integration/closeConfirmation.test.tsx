@@ -4,15 +4,35 @@ import { ipcRenderer } from 'electron'
 import { type PropsWithChildren, StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import App from '@/App'
-import { useCharacterStore } from '@/store/characterStore'
+import { commitTauriExit } from '@/hooks/saveDraftForExit'
+import {
+  installTauriWindowClose,
+  onTauriClosePrompt,
+  resolveTauriClose,
+} from '@/hooks/tauriWindowClose'
+import { characterLibraryStorage } from '@/lib/storage/idb-storage'
+import { useCharacterStore, withStableCharacterLibrary } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { useNotificationStore } from '@/store/notificationStore'
 import '../../electron/preload'
+import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 const bridge = vi.hoisted(() => ({
   expose: vi.fn<(name: string, api: Window['electronAPI']) => void>(),
   invoke: vi.fn<(channel: string, ...args: unknown[]) => Promise<unknown>>(async () => undefined),
   send: vi.fn(),
+}))
+
+const tauri = vi.hoisted(() => ({
+  invoke: vi.fn<(command: string, args?: unknown) => Promise<unknown>>(async () => undefined),
+  workspaceError: undefined as Error | undefined,
+}))
+
+vi.mock('@tauri-apps/api/core', () => ({
+  Channel: class {
+    constructor(readonly onmessage: (id: string) => void) {}
+  },
+  invoke: tauri.invoke,
 }))
 
 vi.mock('electron', async () => {
@@ -29,16 +49,19 @@ vi.mock('@/components/layout/AppLayout', () => ({
   AppLayout: ({
     children,
     onOpenAppUpdate,
-  }: PropsWithChildren<{ onOpenAppUpdate?: () => void }>) => (
-    <>
-      {children}
-      {onOpenAppUpdate && (
-        <button type="button" onClick={onOpenAppUpdate}>
-          App update available
-        </button>
-      )}
-    </>
-  ),
+  }: PropsWithChildren<{ onOpenAppUpdate?: () => void }>) => {
+    if (tauri.workspaceError) throw tauri.workspaceError
+    return (
+      <>
+        {children}
+        {onOpenAppUpdate && (
+          <button type="button" onClick={onOpenAppUpdate}>
+            App update available
+          </button>
+        )}
+      </>
+    )
+  },
 }))
 vi.mock('@/components/editor/RulesPreviewManager', () => ({
   RulesPreviewManager: ({ children }: PropsWithChildren) => <>{children}</>,
@@ -406,5 +429,140 @@ describe('close-confirmation preload and application lifecycle', () => {
     expect(ipcRenderer.listenerCount('app:confirmClose')).toBe(0)
     expect(screen.queryByRole('alertdialog')).toBeNull()
     view.unmount()
+  })
+
+  test('waits for an admitted import before approving a clean Tauri close', async () => {
+    const library = useCharacterStore.getState()
+    const previousInert = document.body.inert
+    let startWrite!: () => void
+    let finishWrite!: () => void
+    const started = new Promise<void>((resolve) => {
+      startWrite = resolve
+    })
+    const write = new Promise<void>((resolve) => {
+      finishWrite = resolve
+    })
+    const writeLibrary = characterLibraryStorage.write
+    const persist = vi
+      .spyOn(characterLibraryStorage, 'write')
+      .mockImplementationOnce(async (expected, snapshot) => {
+        startWrite()
+        await write
+        return writeLibrary(expected, snapshot)
+      })
+    const character = makeCharacterFixture({ name: 'Import during quit' })
+    useCharacterStore.setState({ hasUnsavedChanges: () => false })
+    try {
+      const importing = library.importCharacters([character])
+      await started
+      await installTauriWindowClose()
+      const [, args] = tauri.invoke.mock.calls.find(([name]) => name === 'watch_window_close') ?? []
+      const { listener } = args as { listener: { onmessage: (id: string) => void } }
+      tauri.invoke.mockRejectedValueOnce('The desktop stayed open.')
+      listener.onmessage('close-during-import')
+      expect(tauri.invoke).not.toHaveBeenCalledWith('resolve_window_close', expect.anything())
+      expect(document.body.inert).toBe(true)
+      await expect(library.duplicateCharacter(character.id)).rejects.toThrow('closing')
+
+      finishWrite()
+      await expect(importing).resolves.toMatchObject([{ id: character.id }])
+      await waitFor(() => {
+        expect(tauri.invoke).toHaveBeenCalledWith('resolve_window_close', {
+          id: 'close-during-import',
+          approved: true,
+        })
+        expect(document.body.inert).toBe(previousInert)
+      })
+      await expect(library.duplicateCharacter(character.id)).resolves.toMatchObject({
+        name: expect.stringContaining(character.name),
+      })
+      await resolveTauriClose(false)
+    } finally {
+      finishWrite()
+      persist.mockRestore()
+      useCharacterStore.setState({ hasUnsavedChanges: library.hasUnsavedChanges })
+      document.body.inert = previousInert
+    }
+  })
+
+  test('offers a response to a native Quit while an update waits for earlier writes', async () => {
+    let settle!: () => void
+    const queued = new Promise<void>((resolve) => {
+      settle = resolve
+    })
+    const library = withStableCharacterLibrary(() => queued)
+    const install = vi.fn(async () => {})
+    const update = commitTauriExit(() => false, install)
+    const prompt = vi.fn()
+    const stop = onTauriClosePrompt(prompt)
+    try {
+      await installTauriWindowClose()
+      const [, args] = tauri.invoke.mock.calls.find(([name]) => name === 'watch_window_close') ?? []
+      const { listener } = args as { listener: { onmessage: (id: string) => void } }
+      listener.onmessage('quit-during-update')
+      await vi.waitFor(() => expect(prompt).toHaveBeenCalledOnce())
+      expect(tauri.invoke).not.toHaveBeenCalledWith('resolve_window_close', expect.anything())
+      settle()
+      await library
+      await expect(update).resolves.toBe(false)
+      expect(install).not.toHaveBeenCalled()
+      await resolveTauriClose(false)
+      expect(tauri.invoke).toHaveBeenCalledWith('resolve_window_close', {
+        id: 'quit-during-update',
+        approved: false,
+      })
+    } finally {
+      settle()
+      await update
+      stop()
+    }
+  })
+
+  test('keeps the same Tauri close request and in-flight save across a workspace render error', async () => {
+    vi.stubEnv('TAURI_DESKTOP', 'true')
+    vi.stubEnv('DEV', false)
+    const { hasUnsavedChanges, saveActiveCharacter } = useCharacterStore.getState()
+    let finishSave!: () => void
+    const save = new Promise<void>((resolve) => {
+      finishSave = resolve
+    })
+    let dirty = true
+    const saveDraft = vi.fn(() => save)
+    const wasInert = document.body.inert
+    useCharacterStore.setState({ hasUnsavedChanges: () => dirty, saveActiveCharacter: saveDraft })
+    try {
+      const view = render(<App />)
+      await installTauriWindowClose()
+      const [command, args] = tauri.invoke.mock.calls[0]
+      expect(command).toBe('watch_window_close')
+      const { listener } = args as { listener: { onmessage: (id: string) => void } }
+      act(() => listener.onmessage('close-during-render-error'))
+      const dialog = await screen.findByRole('alertdialog', {
+        name: 'Save changes before closing?',
+      })
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save & close' }))
+      expect(saveDraft).toHaveBeenCalledOnce()
+      tauri.workspaceError = new Error('Workspace render failed')
+      view.rerender(<App />)
+      expect(screen.getByText('Workspace render failed')).toBeTruthy()
+      expect(screen.getByRole('alertdialog')).toBe(dialog)
+      expect(
+        within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled,
+      ).toBe(true)
+      await act(() => {
+        dirty = false
+        finishSave()
+        return save
+      })
+      expect(tauri.invoke).toHaveBeenCalledWith('resolve_window_close', {
+        id: 'close-during-render-error',
+        approved: true,
+      })
+    } finally {
+      tauri.workspaceError = undefined
+      document.body.inert = wasInert
+      useCharacterStore.setState({ hasUnsavedChanges, saveActiveCharacter })
+      vi.unstubAllEnvs()
+    }
   })
 })

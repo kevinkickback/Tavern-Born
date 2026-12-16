@@ -1,0 +1,548 @@
+name: Tauri candidate packages
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      windows_payload_artifact_id:
+        value: ${{ jobs.package.outputs.windows_payload_artifact_id }}
+    inputs:
+      source_sha:
+        type: string
+        required: true
+      updater_public_key:
+        type: string
+        required: true
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/tauri-candidates.yml
+      - build/debian/**
+      - build/linux/**
+      - config/vite.config.ts
+      - config/vite.tauri.ts
+      - electron/main.ts
+      - electron/debianMigrationReader.ts
+      - electron/legacySourceProfile.ts
+      - electron/macosBundleStaging.ts
+      - electron/posixProfileActivation.ts
+      - electron/macosUpgradeInstaller.ts
+      - electron/posixHandoffReceiver.ts
+      - electron/packagedProfileCapture.ts
+      - electron/profileHandoffCapture.ts
+      - electron/profileHandoffSnapshot.js
+      - electron/profileHandoffPreview.ts
+      - electron/profileHandoffRenderer.ts
+      - electron/windowsSnapshotReader.ts
+      - package.json
+      - package-lock.json
+      - scripts/check-bundle-budget.mjs
+      - scripts/embed-tauri-srd.mjs
+      - scripts/embed-windows-snapshot-reader.mjs
+      - scripts/package-debian-reader.mjs
+      - scripts/package-tauri-candidate.mjs
+      - scripts/package-windows-migration-candidate.mjs
+      - scripts/package-windows-cutover.mjs
+      - scripts/stage-windows-setup-preflight.mjs
+      - scripts/stage-tauri-cutover.mjs
+      - scripts/tauri-update-public-key.mjs
+      - scripts/windows-nsis-receiver.mjs
+      - .github/scripts/setup-cutover-nsis.ps1
+      - build/windows-electron-upgrade.nsi
+      - scripts/run-tauri.mjs
+      - scripts/ci/prepare-posix-migration.ts
+      - scripts/ci/smoke-tauri-receiver.mjs
+      - scripts/ci/smoke-electron-source-bridge.mjs
+      - scripts/ci/smoke-debian-updater.mjs
+      - scripts/ci/seed-released-electron-save.mjs
+      - scripts/package-appimage-reader.mjs
+      - scripts/ci/smoke-appimage-upgrade.mjs
+      - scripts/ci/smoke-tauri-appimage-update.mjs
+      - scripts/ci/rehearse-signed-linux-*.sh
+      - scripts/ci/smoke-signed-tauri-deb.mjs
+      - scripts/ci/smoke-macos-upgrade-entry.mjs
+      - scripts/ci/smoke-windows-portable-migration.mjs
+      - scripts/package-windows-bridge.mjs
+      - scripts/package-windows-snapshot-reader.mjs
+      - src-tauri/**
+      - src/tauri-main.ts
+      - src/lib/storage/desktopLibraryHandoff.ts
+      - src/lib/storage/legacyDesktopSnapshot.ts
+      - src/hooks/useTauriAppUpdates.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tauri-candidates-${{ inputs.source_sha && 'protected-release' || github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: '1.100.1'
+  CUTOVER_SOURCE: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  package:
+    name: Package ${{ matrix.platform }}
+    outputs:
+      windows_payload_artifact_id: ${{ steps.windows_payload.outputs.artifact-id }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - platform: macos-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - platform: linux-x64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.CUTOVER_SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - if: runner.os == 'Linux'
+        name: Install the WebKitGTK and packaging libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 libgtk-3-bin xvfb xauth xdotool dbus
+      - name: Install the Rust target
+        run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --target ${{ matrix.target }}
+      - run: npm ci
+      - name: Test the native host
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --target ${{ matrix.target }}
+      - if: runner.os == 'Windows'
+        name: Reopen a disposable Electron save with the packaged snapshot reader
+        shell: pwsh
+        run: |
+          npm exec --no -- install-electron
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run package:windows-snapshot-reader
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $reader = @(Get-ChildItem -Path '.tmp/windows-snapshot-reader-*/package/win-unpacked/tavern-born-snapshot-reader.exe')
+          if ($reader.Count -ne 1) { throw 'Expected one packaged Windows snapshot reader.' }
+          $env:TAVERN_BORN_SNAPSHOT_TEST_ELECTRON = (Resolve-Path 'node_modules/electron/dist/electron.exe').Path
+          $env:TAVERN_BORN_SNAPSHOT_TEST_PACKAGED_READER = $reader[0].FullName
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --target ${{ matrix.target }} waits_for_real_chromium_storage_and_reopens_the_copy -- --ignored
+      - name: Build Tauri packages for review
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          TAVERN_BORN_UPDATER_PUBLIC_KEY: ${{ inputs.updater_public_key }}
+        run: npm run package:tauri:candidate
+      - name: Validate the packaged renderer and bundled rules
+        run: node scripts/check-bundle-budget.mjs --tauri --require-srd
+      - if: runner.os == 'Windows' && inputs.source_sha
+        name: Install the pinned compiler for shared Windows release packaging
+        shell: pwsh
+        run: ./.github/scripts/setup-cutover-nsis.ps1
+      - if: runner.os == 'Windows' && inputs.source_sha
+        name: Build the unsigned shared Windows release payload
+        shell: pwsh
+        env:
+          TAVERN_BORN_UPDATER_PUBLIC_KEY: ${{ inputs.updater_public_key }}
+        run: |
+          $compiler = Join-Path $env:NSIS_PATH 'makensis.exe'
+          npm run package:windows-migration-candidate -- $compiler --shared-unsigned
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - if: runner.os == 'Windows' && inputs.source_sha
+        name: Retain the tested unsigned Windows bridge and native payloads
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        id: windows_payload
+        with:
+          name: windows-shared-release-${{ env.CUTOVER_SOURCE }}-${{ github.run_attempt }}
+          path: .tmp/windows-shared-release/
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: true
+      - if: runner.os == 'Windows' && !inputs.source_sha
+        name: Assemble the package and feed consumed by the released Windows updater
+        shell: pwsh
+        run: |
+          npm run package:windows-migration-candidate
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - if: runner.os == 'Windows' && !inputs.source_sha
+        name: Retain the paired Windows migration package before the portable checks
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-electron-upgrade-${{ env.CUTOVER_SOURCE }}
+          path: |
+            .tmp/windows-electron-upgrade-*/Tavern-Born-Setup-*.exe
+            .tmp/windows-electron-upgrade-*/latest.yml
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: true
+          overwrite: true
+
+      - if: runner.os == 'Windows'
+        name: Build and inspect the Windows no-install ZIP and Setup
+        shell: pwsh
+        run: |
+          npm run package:tauri:candidate -- --zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zip = @(Get-ChildItem -Path '.tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip')
+          $setup = @(Get-ChildItem -Path 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe')
+          if ($zip.Count -ne 1 -or $setup.Count -ne 1) { throw 'Expected one Setup and one no-install ZIP.' }
+          $entries = @(tar.exe -tf $zip[0].FullName)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Compare-Object @('LICENSE', 'Read me.txt', 'Tavern-Born.exe') @($entries | Sort-Object)) {
+            throw 'The Windows no-install ZIP contains unexpected files.'
+          }
+          $sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
+          $sevenZipPath = if ($sevenZip) { $sevenZip.Source } else { Join-Path $env:ProgramFiles '7-Zip/7z.exe' }
+          $inventory = & $sevenZipPath l -slt -tNsis $setup[0].FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ('Type = Nsis' -notin $inventory -or 'Path = Tavern-Born.exe' -notin $inventory) {
+            throw 'The Setup package does not contain the Tavern Born NSIS payload.'
+          }
+          $version = node -p 'require("./package.json").version'
+          $updaterDirectory = New-Item -ItemType Directory -Path '.tmp/tauri-windows-updater'
+          $updater = Join-Path $updaterDirectory.FullName "Tavern-Born-$version-windows-x64-updater.nsis.zip"
+          Compress-Archive -LiteralPath $setup[0].FullName -DestinationPath $updater
+          $updaterEntries = @(tar.exe -tf $updater)
+          if ($LASTEXITCODE -ne 0 -or $updaterEntries.Count -ne 1 -or $updaterEntries[0] -cne $setup[0].Name) {
+            throw 'The Windows updater ZIP must contain only the tested native Setup.'
+          }
+          Get-FileHash -LiteralPath $updater, $zip[0].FullName
+      - if: runner.os == 'Windows'
+        name: Back up and reopen released Portable saves through the normal Windows ZIP launch
+        shell: pwsh
+        run: |
+          $zip = @(Get-ChildItem -Path '.tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip')
+          if ($zip.Count -ne 1) { throw 'Expected one no-install ZIP.' }
+          node scripts/ci/smoke-windows-portable-migration.mjs $zip[0].FullName
+      - if: runner.os == 'Windows'
+        name: Check the Windows desktop session for installed migration rehearsal
+        shell: pwsh
+        run: |
+          $binary = (Resolve-Path 'src-tauri/target/x86_64-pc-windows-msvc/release/Tavern-Born.exe').Path
+          $report = Join-Path $env:RUNNER_TEMP 'tavern-born-setup-probe.json'
+          $probe = Start-Process -FilePath $binary -ArgumentList '--probe-electron-setup' -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $report
+          if ($probe.ExitCode -ne 0) { throw "The read-only Windows Setup probe exited $($probe.ExitCode)." }
+          $status = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate
+          $probeStates = @('interactive-user-required', 'no-registration', 'ambiguous-registration', 'uncertain-registration', 'uncertain-profile', 'candidate')
+          if ($status -isnot [System.Collections.IDictionary] -or $status.status -isnot [string] -or $status.status -cnotin $probeStates) {
+            throw 'The Windows Setup probe returned an invalid status.'
+          }
+          if ($status.status -cin @('no-registration', 'candidate')) {
+            if ($status.library -isnot [string] -or $status.library -cnotin @('absent', 'found')) {
+              throw 'The Windows Setup probe returned an invalid library result.'
+            }
+            Write-Host "Windows Setup probe reported $($status.status) and legacy library $($status.library)."
+            if ($status.status -ceq 'no-registration' -and $status.library -ceq 'absent') {
+              Write-Host 'The matching non-elevated desktop logon has no Electron Setup registration or detectable legacy character library.'
+            }
+          } else {
+            Write-Host "The Windows Setup probe returned $($status.status). Installed migration qualification remains open."
+          }
+      - if: runner.os == 'macOS'
+        name: Rehearse Apple Silicon installs and transfers from both Electron releases
+        shell: bash
+        run: |
+          shopt -s nullglob
+          images=(src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg)
+          test "${#images[@]}" -eq 1
+          shasum -a 256 "${images[0]}"
+          mount="$RUNNER_TEMP/tavern-born-tauri-dmg"
+          legacy_mount="$RUNNER_TEMP/tavern-born-released-dmg"
+          first_mount="$RUNNER_TEMP/tavern-born-first-released-dmg"
+          installer_mount="$RUNNER_TEMP/tavern-born-migration-installer"
+          legacy="$RUNNER_TEMP/Tavern-Born-1.1.0-arm64.dmg"
+          first="$RUNNER_TEMP/Tavern-Born-1.0.0-arm64.dmg"
+          curl --proto '=https' --fail --location --retry 3 --max-time 120 \
+            'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.1.0/Tavern-Born-1.1.0-arm64.dmg' \
+            --output "$legacy"
+          printf '%s  %s\n' 84cb84ead605b9701d1056b2b431fd2e51095b89b89332caf1eafac40d34045e "$legacy" | shasum -a 256 -c
+          curl --proto '=https' --fail --location --retry 3 --max-time 120 \
+            'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.0.0/Tavern-Born-1.0.0-arm64.dmg' \
+            --output "$first"
+          printf '%s  %s\n' 93f4936f31cc8b8875797d1decea48a6a14c5600e7d357ad0491a27ad9090331 "$first" | shasum -a 256 -c
+          mkdir -p "$mount" "$legacy_mount" "$first_mount" "$installer_mount"
+          hdiutil attach "${images[0]}" -mountpoint "$mount" -readonly -nobrowse
+          trap 'hdiutil detach "$installer_mount" 2>/dev/null || true; hdiutil detach "$first_mount" 2>/dev/null || true; hdiutil detach "$legacy_mount" 2>/dev/null || true; hdiutil detach "$mount"' EXIT
+          hdiutil attach "$legacy" -mountpoint "$legacy_mount" -readonly -nobrowse
+          hdiutil attach "$first" -mountpoint "$first_mount" -readonly -nobrowse
+          test "$(lipo -archs "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born")" = arm64
+          codesign --verify --deep --strict "$mount/Tavern-Born.app"
+          legacy_renderer="$(shasum -a 256 "$legacy_mount/Tavern-Born.app/Contents/Resources/app.asar")"
+          first_renderer="$(shasum -a 256 "$first_mount/Tavern-Born.app/Contents/Resources/app.asar")"
+          npm run package:electron-macos-upgrade -- "$mount/Tavern-Born.app" "${legacy_renderer%% *},${first_renderer%% *}"
+          installers=(.tmp/macos-upgrade-*/package/*.dmg)
+          test "${#installers[@]}" -eq 1
+          hdiutil attach "${installers[0]}" -mountpoint "$installer_mount" -readonly -nobrowse
+          apps=("$installer_mount"/*.app)
+          installer="$installer_mount/Tavern Born Installer.app"
+          test "${#apps[@]}" -eq 1
+          test "${apps[0]}" = "$installer"
+          test ! -e "$installer_mount/Applications"
+          test ! -L "$installer_mount/Applications"
+          codesign --verify --deep --strict "$installer"
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$installer/Contents/Info.plist")" = com.tavernborn.macos-installer
+          unpacked="$(mktemp -d "$RUNNER_TEMP/tavern-born-mac-payload.XXXXXX")"
+          ditto -x -k "$installer/Contents/Resources/tauri-migration/Tavern-Born.app.zip" "$unpacked"
+          codesign --verify --deep --strict "$unpacked/Tavern-Born.app"
+          cmp "$unpacked/Tavern-Born.app/Contents/MacOS/Tavern-Born" "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
+          helper="$(plutil -extract CFBundleExecutable raw -o - "$installer/Contents/Info.plist")"
+          node scripts/ci/smoke-electron-source-bridge.mjs "$installer/Contents/MacOS/$helper" \
+            "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born" \
+            "$legacy_mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
+          node scripts/ci/smoke-macos-upgrade-entry.mjs "$installer/Contents/MacOS/$helper" \
+            "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born" \
+            "$legacy_mount/Tavern-Born.app" "$first_mount/Tavern-Born.app"
+      - if: runner.os == 'Linux'
+        name: Inspect the x64 AppImage and Debian package
+        shell: bash
+        run: |
+          shopt -s nullglob
+          images=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage)
+          debs=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/tavern-born_*_amd64.deb)
+          test "${#images[@]}" -eq 1
+          test "${#debs[@]}" -eq 1
+          test "$(dpkg-deb -f "${debs[0]}" Architecture)" = amd64
+          test "$(dpkg-deb -f "${debs[0]}" Package)" = tavern-born
+          deb_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-deb.XXXXXX")"
+          dpkg-deb --extract "${debs[0]}" "$deb_root"
+          deb_description="$(dpkg-deb -f "${debs[0]}" Description)"
+          expected_description="$(node -p 'const { shortDescription, longDescription } = require("./src-tauri/tauri.linux-candidate.conf.json").bundle; [shortDescription, longDescription].join("\n")')"
+          test "$(sed 's/^ //' <<< "$deb_description")" = "$expected_description"
+          cmp build/linux/com.tavernborn.app.metainfo.xml "$deb_root/usr/share/metainfo/com.tavernborn.app.metainfo.xml"
+          file "$deb_root/usr/bin/tavern-born" | grep -E 'ELF 64-bit.*x86-64'
+          desktop_entries=("$deb_root"/usr/share/applications/*.desktop)
+          test "${#desktop_entries[@]}" -eq 1
+          test "${desktop_entries[0]}" = "$deb_root/usr/share/applications/tavern-born.desktop"
+          grep -Fx 'Name=Tavern-Born' "${desktop_entries[0]}"
+          grep -Fx 'Exec=/usr/bin/tavern-born' "${desktop_entries[0]}"
+          test -x "$deb_root/opt/Tavern-Born/tavern-born"
+          cmp build/debian/electron-relaunch "$deb_root/opt/Tavern-Born/tavern-born"
+          test -s "$deb_root/usr/lib/tavern-born/legacy-reader.asar"
+          test ! -e "$deb_root/opt/Tavern-Born/resources/app.asar"
+          image_path="$(realpath "${images[0]}")"
+          image_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-appimage.XXXXXX")"
+          (
+            cd "$image_root"
+            "$image_path" --appimage-extract > /dev/null
+            file 'squashfs-root/usr/bin/tavern-born' | grep -E 'ELF 64-bit.*x86-64'
+          )
+          test -f "$image_root/squashfs-root/usr/share/applications/Tavern-Born.desktop"
+          cmp build/linux/com.tavernborn.app.appimage.metainfo.xml "$image_root/squashfs-root/usr/share/metainfo/com.tavernborn.app.metainfo.xml"
+          sha256sum "${images[0]}" "${debs[0]}"
+          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-tauri-receiver.mjs "$deb_root/usr/bin/tavern-born"
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a dbus-run-session -- node scripts/ci/smoke-tauri-receiver.mjs "$image_path"
+      - if: runner.os == 'Linux'
+        name: Preserve the installed Electron program during Debian replacement
+        shell: bash
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          if dpkg-query -W tavern-born >/dev/null 2>&1; then
+            printf '%s\n' 'Expected a disposable runner without Tavern Born installed.' >&2
+            exit 1
+          fi
+          # The hosted Jammy image opens /opt for its tool cache. Restore the
+          # normal package parent modes without touching the tools inside it.
+          test "$(realpath -e /opt)" = /opt
+          sudo -n chown root:root -- /opt
+          sudo -n chmod 0755 -- /opt
+          test "$(stat -c '%u:%a' /opt)" = 0:755
+          shopt -s nullglob
+          debs=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/tavern-born_*_amd64.deb)
+          test "${#debs[@]}" -eq 1
+          candidate="$(realpath "${debs[0]}")"
+          clean_profile="$(mktemp -d "$RUNNER_TEMP/tavern-born-clean-debian.XXXXXX")"
+          mkdir "$clean_profile"/{config,data,cache}
+          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "$candidate"
+          xvfb-run -a dbus-run-session -- env \
+            XDG_CONFIG_HOME="$clean_profile/config" \
+            XDG_DATA_HOME="$clean_profile/data" \
+            XDG_CACHE_HOME="$clean_profile/cache" \
+            bash -euo pipefail -c '
+              umask 0002
+              gtk-launch tavern-born
+              window="$(timeout 45s xdotool search --onlyvisible --sync --limit 1 --name "^Tavern Born$")"
+              pid="$(xdotool getwindowpid "$window")"
+              test "$(readlink "/proc/$pid/exe")" = /usr/bin/tavern-born
+              test ! -e "$XDG_CONFIG_HOME/tavern-born"
+              test ! -e "$XDG_CONFIG_HOME/Tavern-Born"
+              test ! -e "$XDG_DATA_HOME/com.tavernborn.app/electron-debian-transfer-v1"
+              test "$(stat -c %a "$XDG_DATA_HOME/com.tavernborn.app")" = 700
+              kill -TERM "$pid"
+              timeout 15s tail --pid="$pid" -f /dev/null
+            '
+          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get remove -y tavern-born
+          legacy="$(mktemp -d "$RUNNER_TEMP/tavern-born-installed.XXXXXX")/tavern-born_1.0.0_amd64.deb"
+          curl --proto '=https' --fail --location --retry 3 --max-time 120 \
+            'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.0.0/tavern-born_1.0.0_amd64.deb' \
+            --output "$legacy"
+          printf '%s  %s\n' 8d3d302376aa0405bf6c5d1a7bb51b9dc4393ed6fe63992448c9759127bc6310 "$legacy" | sha256sum --check
+          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "$legacy"
+          test "$(dpkg-query -W -f='${Version}' tavern-born)" = 1.0.0
+          grep -Fx 'Exec=/opt/Tavern-Born/tavern-born %U' /usr/share/applications/tavern-born.desktop
+          fixture="$(mktemp -d "$RUNNER_TEMP/tavern-born-debian-save.XXXXXX")"
+          legacy_save="$fixture/equipment-v17.tbc"
+          curl --proto '=https' --fail --location --retry 3 --max-time 45 \
+            'https://raw.githubusercontent.com/kevinkickback/Tavern-Born/f59e5e57d3153be04ecfc0f132353491122a8e61/tests/fixtures/equipment-e2e.tbc' \
+            --output "$legacy_save"
+          printf '%s  %s\n' 6ee951c883891537cb6eec6fbb7b096d864476c119eb2e906fcc5a7693c3d81c "$legacy_save" | sha256sum --check
+          xvfb-run -a dbus-run-session -- node --input-type=module - "$fixture" "$legacy_save" <<'NODE'
+          import assert from 'node:assert/strict'
+          import { mkdir, readFile, writeFile } from 'node:fs/promises'
+          import { join } from 'node:path'
+          import { seedReleasedElectronSave } from './scripts/ci/seed-released-electron-save.mjs'
+          const root = process.argv[2]
+          const profile = join(root, 'tavern-born')
+          await mkdir(profile)
+          const fixture = JSON.parse(await readFile(process.argv[3], 'utf8'))
+          assert.equal(fixture.schemaVersion, 17)
+          const saved = await seedReleasedElectronSave('/opt/Tavern-Born/tavern-born', profile, fixture,
+            { ...process.env, XDG_CONFIG_HOME: root }, undefined,
+            { offline: true, fixtureName: 'Released Debian Migration Hero' })
+          await writeFile(join(root, 'released-save.json'), JSON.stringify(saved), { flag: 'wx' })
+          NODE
+          printf 'TAVERN_BORN_DEBIAN_FIXTURE=%s\n' "$fixture" >> "$GITHUB_ENV"
+          legacy_binary="$(sha256sum /opt/Tavern-Born/tavern-born | cut -d' ' -f1)"
+          legacy_renderer="$(sha256sum /opt/Tavern-Born/resources/app.asar | cut -d' ' -f1)"
+          (
+            umask 0002
+            xvfb-run -a dbus-run-session -- node scripts/ci/smoke-debian-updater.mjs "$candidate" "$fixture"
+          )
+          test "$(dpkg-query -W -f='${Version}' tavern-born)" = "$(dpkg-deb -f "$candidate" Version)"
+          grep -Fx 'Exec=/usr/bin/tavern-born' /usr/share/applications/tavern-born.desktop
+          cmp build/debian/electron-relaunch /opt/Tavern-Born/tavern-born
+          rollback=/var/lib/tavern-born/electron-rollback/1.0.0
+          test -x "$rollback/opt/Tavern-Born/tavern-born"
+          test "$rollback/opt/Tavern-Born/tavern-born" -ef "$rollback-reader/tavern-born"
+          test ! -L "$rollback-reader/resources/app.asar"
+          cmp /usr/lib/tavern-born/legacy-reader.asar "$rollback-reader/resources/app.asar"
+          test ! -u "$rollback/opt/Tavern-Born/chrome-sandbox"
+          printf '%s  %s\n' "$legacy_binary" "$rollback/opt/Tavern-Born/tavern-born" \
+            "$legacy_renderer" "$rollback/opt/Tavern-Born/resources/app.asar" | sha256sum --check
+          (cd "$rollback" && md5sum --quiet --check files.md5)
+      - if: runner.os == 'Linux'
+        name: Transfer a library from the retained Electron program into the installed Debian app
+        shell: bash
+        run: |
+          npm run package:electron-migration-source
+          shopt -s nullglob
+          helpers=(.tmp/electron-source-bridge-*/package/linux-unpacked/tavern-born)
+          test "${#helpers[@]}" -eq 1
+          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-electron-source-bridge.mjs "${helpers[0]}" \
+            /usr/bin/tavern-born /var/lib/tavern-born/electron-rollback/1.0.0/opt/Tavern-Born/tavern-born \
+            "$TAVERN_BORN_DEBIAN_FIXTURE"
+      - if: runner.os == 'Linux'
+        name: Upgrade a save from the publicly released Electron AppImage
+        shell: bash
+        run: |
+          shopt -s nullglob
+          images=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage)
+          test "${#images[@]}" -eq 1
+          npm run package:electron-appimage-upgrade -- "${images[0]}"
+          upgrades=(.tmp/appimage-upgrade-*/package/Tavern-Born-Electron-Upgrade-*.AppImage)
+          test "${#upgrades[@]}" -eq 1
+          old_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-released.XXXXXX")"
+          old_image="$old_root/Tavern-Born-1.1.0.AppImage"
+          curl --proto '=https' --fail --location --retry 3 --max-time 120 \
+            'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.1.0/Tavern-Born-1.1.0.AppImage' \
+            --output "$old_image"
+          printf '%s  %s\n' c19dfa3fd0150a6e8131ca1680763ff239adc1b2306e3d75db6f9c75b4c263f2 "$old_image" | sha256sum --check
+          chmod +x "$old_image"
+          (cd "$old_root" && "$old_image" --appimage-extract >/dev/null)
+          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-appimage-upgrade.mjs \
+            "$old_image" "$old_root/squashfs-root/AppRun" "${upgrades[0]}" "${images[0]}"
+          sudo apt-get install -y webkit2gtk-driver
+          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-appimage-upgrade.mjs --standard \
+            "$old_image" "$old_root/squashfs-root/AppRun" "${images[0]}"
+          first_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-first-appimage.XXXXXX")"
+          first_image="$first_root/Tavern-Born-1.0.0.AppImage"
+          curl --proto '=https' --fail --location --retry 3 --max-time 120 \
+            'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.0.0/Tavern-Born-1.0.0.AppImage' \
+            --output "$first_image"
+          printf '%s  %s\n' 30152e69f26b730e95a7905e54fe36301d0d4e55d9a5e8c5b02716027fb6cc0f "$first_image" | sha256sum --check
+          chmod +x "$first_image"
+          (cd "$first_root" && "$first_image" --appimage-extract >/dev/null)
+          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-appimage-upgrade.mjs --standard \
+            "$first_image" "$first_root/squashfs-root/AppRun" "${images[0]}"
+      - if: success() || (failure() && runner.os == 'Linux')
+        name: Retain packages for CI review
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tauri-candidates-${{ matrix.platform }}-${{ env.CUTOVER_SOURCE }}
+          path: |
+            .tmp/tauri-windows-updater/*.nsis.zip
+            src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            src-tauri/target/${{ matrix.target }}/release/bundle/deb/tavern-born_*_amd64.deb
+            .tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip
+            .tmp/appimage-upgrade-*/package/Tavern-Born-Electron-Upgrade-*.AppImage
+            .tmp/macos-upgrade-*/package/*.dmg
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: true
+          overwrite: true
+
+  signed-linux:
+    name: Rehearse the private signed Linux update (${{ matrix.format }})
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [appimage, deb]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.CUTOVER_SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install the native packaging tools
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 xvfb xauth xdotool dbus
+      - name: Install the Rust target
+        run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --target x86_64-unknown-linux-gnu
+      - run: npm ci
+      - name: Reject modified bytes and reopen the once-migrated character after installing
+        run: bash "scripts/ci/rehearse-signed-linux-${{ matrix.format }}.sh"
+
+  stage-cutover:
+    name: Stage release assets from the tested packages
+    if: ${{ !inputs.source_sha }}
+    needs: package
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.CUTOVER_SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: '{tauri-candidates-*,windows-electron-upgrade}-${{ env.CUTOVER_SOURCE }}'
+          path: .tmp/cutover-input
+      - name: Validate and stage the release bundle
+        shell: bash
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          node scripts/stage-tauri-cutover.mjs "$version" "$CUTOVER_SOURCE" .tmp/cutover-input .tmp/cutover-output
+      - name: Retain verified cutover assets for review
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tauri-cutover-${{ env.CUTOVER_SOURCE }}
+          path: .tmp/cutover-output/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true

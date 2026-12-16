@@ -6,7 +6,7 @@ import {
   type SheetPresentationOptions,
 } from '@/lib/pdf/types'
 
-const KEY = 'tb:sheet-export-preferences:v1'
+import { SHEET_EXPORT_PREFERENCES_KEY as KEY } from './profileStorageKeys'
 export interface SheetExportPreferences {
   pages: CharacterSheetPageOptions
   content: SheetContentChoices

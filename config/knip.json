@@ -1,9 +1,15 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreBinaries": ["flock", "mkfifo", "WebKitWebDriver"],
   "entry": [
     "electron/main.ts!",
     "electron/catalogWorker.ts!",
     "electron/preload.ts!",
+    "electron/windowsSnapshotReader.ts!",
+    "electron/debianMigrationReader.ts!",
+    "src/tauri-main.ts!",
+    "src/devtools/react-backend.ts",
+    "src/devtools/react-inspector.ts",
     "public/theme-init.js!",
     "src/styles/accent-colors.css!",
     "scripts/**/*.{js,mjs,ts}",

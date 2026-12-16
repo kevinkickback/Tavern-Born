@@ -110,7 +110,19 @@ export function ChangelogModal({
             </p>
           ) : notes ? (
             <div className="changelog-markdown">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{notes}</ReactMarkdown>
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                components={{
+                  a: ({ node: _node, ...props }) =>
+                    import.meta.env.TAURI_DESKTOP && /^https:\/\//i.test(props.href ?? '') ? (
+                      <a {...props} target="_blank" rel="noreferrer" />
+                    ) : (
+                      <a {...props} />
+                    ),
+                }}
+              >
+                {notes}
+              </ReactMarkdown>
             </div>
           ) : (
             <div className="text-sm text-muted-foreground space-y-2">

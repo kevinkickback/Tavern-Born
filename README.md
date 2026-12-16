@@ -4,8 +4,8 @@
 
 **A desktop character creator and PDF exporter for Dungeons & Dragons**
 
-[![Latest](https://img.shields.io/badge/Latest-v1.1.0-brightgreen)](https://github.com/kevinkickback/Tavern-Born/releases/latest)
-[![Electron](https://img.shields.io/badge/Electron-45.3.2-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![Latest](https://img.shields.io/badge/Latest-v1.2.0-brightgreen)](https://github.com/kevinkickback/Tavern-Born/releases/latest)
+[![Tauri](https://img.shields.io/badge/Tauri-2-24C8D8?logo=tauri&logoColor=white)](https://v2.tauri.app/)
 ![Platforms: Windows, Linux, macOS](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-8757BC)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![5etools](https://img.shields.io/badge/Data-5etools-orange)](https://wiki.tercept.net/en/home)
@@ -89,13 +89,14 @@ Download the latest installer or portable build for your platform from the
 
 ### Option 2: Build from Source
 
-**Prerequisites:** [Node.js](https://nodejs.org/) 24 or newer and npm.
+Install Node.js 24 or newer, npm, Rust, and the system dependencies for your operating system.
+[Node.js](https://nodejs.org/) · [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
 git clone https://github.com/kevinkickback/Tavern-Born.git
 cd Tavern-Born
 npm ci
-npm run dev
+npm run dev:tauri
 ```
 
 ## 📊 Game Data

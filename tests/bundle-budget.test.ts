@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test } from 'vitest'
@@ -147,6 +147,8 @@ test('accepts an approved bundled SRD pack with exact checksums and notices', as
       expect.objectContaining({ path: 'THIRD_PARTY_NOTICES.md' }),
     ]),
   )
+  const captured = await validateBundledSrdPack(root, { captureBytes: true })
+  for (const file of captured) expect(file.bytes).toEqual(await readFile(join(root, file.path)))
 })
 
 test('rejects a bundled SRD pack that still requires provenance review', async () => {
@@ -182,4 +184,13 @@ test('rejects stale packaged SRD notices', async () => {
   await expect(validateBundledSrdPack(root)).rejects.toThrow(
     'packaged third-party notices are incomplete or stale',
   )
+})
+
+test('rejects invalid UTF-8 in packaged SRD notices even when required text is present', async () => {
+  const root = await createSrdFixture()
+  const path = join(root, 'THIRD_PARTY_NOTICES.md')
+  const notices = await readFile(path)
+  await writeFile(path, Buffer.concat([Buffer.from([0xff]), notices]))
+
+  await expect(validateBundledSrdPack(root, { captureBytes: true })).rejects.toThrow(/utf-8/i)
 })

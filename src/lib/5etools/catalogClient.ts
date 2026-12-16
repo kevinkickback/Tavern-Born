@@ -11,6 +11,7 @@ import type {
   CatalogCandidate,
   CatalogCommand,
   CatalogReply,
+  CatalogRequestMessage,
   CatalogSummary,
   CatalogWorkerMessage,
 } from './catalogProtocol'
@@ -25,10 +26,26 @@ interface PendingRequest {
   reads: Map<number, AbortController>
 }
 
+interface CatalogTransport {
+  sendCatalogMessage(message: CatalogRequestMessage): void
+  onCatalogMessage(receive: (message: CatalogWorkerMessage) => void): () => void
+}
+
 const pending = new Map<string, PendingRequest>()
 let unsubscribe: (() => void) | undefined
+let catalogTransport: CatalogTransport | undefined
 
-async function handleMessage(message: CatalogWorkerMessage) {
+export function registerCatalogTransport(transport: CatalogTransport) {
+  catalogTransport = transport
+}
+
+function getCatalogTransport() {
+  if (catalogTransport) return catalogTransport
+  const api = window.electronAPI
+  return typeof api?.sendCatalogMessage === 'function' ? api : undefined
+}
+
+async function handleMessage(message: CatalogWorkerMessage, transport: CatalogTransport) {
   if (message.kind === 'closed') {
     for (const request of pending.values())
       request.reject(new Error('Catalog worker stopped. Check the source again.'))
@@ -75,7 +92,7 @@ async function handleMessage(message: CatalogWorkerMessage) {
           }
         }
         if (!controller.signal.aborted)
-          window.electronAPI.sendCatalogMessage({
+          transport.sendCatalogMessage({
             kind: 'read-result',
             id: message.id,
             readId: message.readId,
@@ -83,7 +100,7 @@ async function handleMessage(message: CatalogWorkerMessage) {
           })
       } catch (error) {
         if (!controller.signal.aborted)
-          window.electronAPI.sendCatalogMessage({
+          transport.sendCatalogMessage({
             kind: 'read-result',
             id: message.id,
             readId: message.readId,
@@ -98,7 +115,11 @@ async function handleMessage(message: CatalogWorkerMessage) {
 }
 
 export function hasCatalogWorker() {
-  return typeof window.electronAPI?.sendCatalogMessage === 'function'
+  return getCatalogTransport() !== undefined
+}
+
+export function hasWebCatalogWorker() {
+  return catalogTransport !== undefined
 }
 
 async function run<T>(
@@ -108,10 +129,11 @@ async function run<T>(
   retainedId?: string,
 ): Promise<T> {
   signal.throwIfAborted()
-  const api = window.electronAPI
+  const api = getCatalogTransport()
+  if (!api) throw new Error('Catalog utility is unavailable.')
   const id = retainedId ?? crypto.randomUUID()
   unsubscribe ??= api.onCatalogMessage((message) => {
-    void handleMessage(message)
+    void handleMessage(message, api)
   })
   const reads = new Map<number, AbortController>()
   let succeeded = false
@@ -144,6 +166,7 @@ export function prepareCatalogCandidate(
   progress?: Progress,
   verifiedRevision?: undefined,
   allowPartial?: boolean,
+  folderGrant?: string,
 ): Promise<CatalogCandidate>
 export function prepareCatalogCandidate(
   config: PreparedCatalog['config'],
@@ -159,6 +182,7 @@ export async function prepareCatalogCandidate(
   progress?: Progress,
   verifiedRevision?: string | CatalogResourceProof,
   allowPartial = false,
+  folderGrant?: string,
 ): Promise<CatalogCandidate | null> {
   if (!hasCatalogWorker()) {
     if (import.meta.env.DESKTOP_CATALOG_WORKER) throw new Error('Catalog utility is unavailable.')
@@ -169,13 +193,13 @@ export async function prepareCatalogCandidate(
   }
   const workerId = crypto.randomUUID()
   const summary = await run<CatalogSummary | null>(
-    { kind: 'prepare', config, base, verifiedRevision, allowPartial },
+    { kind: 'prepare', config, base, verifiedRevision, allowPartial, folderGrant },
     signal,
     progress,
     workerId,
   )
   if (summary) return { ...summary, workerId }
-  window.electronAPI.sendCatalogMessage({ kind: 'drop', id: workerId })
+  getCatalogTransport()?.sendCatalogMessage({ kind: 'drop', id: workerId })
   return null
 }
 
@@ -200,7 +224,7 @@ export function materializeCatalogCandidate(candidate: CatalogCandidate, signal:
 
 export function releaseCatalogCandidate(candidate?: CatalogCandidate) {
   if (candidate && 'workerId' in candidate)
-    window.electronAPI.sendCatalogMessage({ kind: 'drop', id: candidate.workerId })
+    getCatalogTransport()?.sendCatalogMessage({ kind: 'drop', id: candidate.workerId })
 }
 
 export function loadBundledCatalog(

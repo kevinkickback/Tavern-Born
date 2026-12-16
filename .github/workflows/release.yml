@@ -23,6 +23,8 @@ jobs:
     outputs:
       tag: ${{ steps.release.outputs.tag }}
       version: ${{ steps.release.outputs.version }}
+      source_sha: ${{ steps.release.outputs.source_sha }}
+      updater_public_key: ${{ steps.updater-key.outputs.public_key }}
     steps:
       - name: Require the current main revision
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
@@ -34,6 +36,9 @@ jobs:
             const sourceSha = process.env.SOURCE_SHA ?? '';
             if (!/^[0-9a-f]{40}$/.test(sourceSha)) {
               throw new Error('A full main source SHA is required.');
+            }
+            if (context.ref !== 'refs/heads/main' || context.sha !== sourceSha) {
+              throw new Error('The release workflow and package inputs must use the same main revision.');
             }
             const { data: branch } = await github.rest.repos.getBranch({ owner, repo, branch: 'main' });
             if (branch.commit.sha !== sourceSha) {
@@ -47,6 +52,18 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 24
+      - name: Validate the production updater public key
+        id: updater-key
+        env:
+          TAVERN_BORN_UPDATER_PUBLIC_KEY: ${{ vars.TAVERN_BORN_UPDATER_PUBLIC_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs'
+          import { decodeUpdaterPublicKey } from './scripts/tauri-update-public-key.mjs'
+          const key = process.env.TAVERN_BORN_UPDATER_PUBLIC_KEY
+          decodeUpdaterPublicKey(key)
+          appendFileSync(process.env.GITHUB_OUTPUT, 'public_key=' + key.trim() + '\n')
+          NODE
       - name: Fetch published release tags
         shell: bash
         run: |
@@ -70,6 +87,7 @@ jobs:
 
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Preserve validated release notes
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -177,51 +195,170 @@ jobs:
           fi
 
   build:
-    name: Build (${{ matrix.os }})
+    name: Build and test the Tauri cutover packages
     needs: [validate-source, release-state]
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest, ubuntu-26.04]
-    runs-on: ${{ matrix.os }}
+    uses: ./.github/workflows/tauri-candidates.yml
+    permissions:
+      contents: read
+    with:
+      source_sha: ${{ needs.validate-source.outputs.source_sha }}
+      updater_public_key: ${{ needs.validate-source.outputs.updater_public_key }}
+
+  sign-windows-publisher:
+    name: Sign the shared Windows publisher from the protected build
+    needs: [validate-source, build]
+    runs-on: ubuntu-26.04
+    environment: tauri-release-signing
+    permissions:
+      contents: read
+    outputs:
+      signature_artifact_id: ${{ steps.artifact.outputs.artifact-id }}
+      signature_sha256: ${{ steps.publisher.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.validate-source.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+      - name: Install the pinned Tauri CLI and Minisign verifier
+        run: |
+          npm ci --ignore-scripts
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.build.outputs.windows_payload_artifact_id }}
+          path: windows-preflight
+      - name: Sign and authenticate the versioned publisher
+        id: publisher
+        env:
+          RELEASE_VERSION: ${{ needs.validate-source.outputs.version }}
+          TAVERN_BORN_UPDATER_PUBLIC_KEY: ${{ needs.validate-source.outputs.updater_public_key }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          : "${TAURI_SIGNING_PRIVATE_KEY:?Missing protected Tauri signing key}"
+          : "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:?Missing protected Tauri signing key password}"
+          digest="$(node scripts/release-shared-windows-upgrade.mjs sign "$RELEASE_VERSION" "$SOURCE_SHA" windows-preflight windows-signature)"
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        id: artifact
+        with:
+          name: windows-shared-signature-${{ env.SOURCE_SHA }}-${{ github.run_attempt }}
+          path: windows-signature/
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble-windows-upgrade:
+    name: Assemble and verify the signed Windows Electron upgrade
+    needs: [validate-source, build, sign-windows-publisher]
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    outputs:
+      upgrade_artifact_id: ${{ steps.artifact.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.validate-source.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+      - name: Install the pinned NSIS distribution
+        shell: pwsh
+        run: ./.github/scripts/setup-cutover-nsis.ps1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.build.outputs.windows_payload_artifact_id }}
+          path: windows-preflight
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.sign-windows-publisher.outputs.signature_artifact_id }}
+          path: windows-signature
+      - name: Bind the verified signature and assemble the Electron update feed
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.validate-source.outputs.version }}
+          SIGNATURE_SHA256: ${{ needs.sign-windows-publisher.outputs.signature_sha256 }}
+        run: |
+          node scripts/release-shared-windows-upgrade.mjs attach $env:RELEASE_VERSION $env:SOURCE_SHA windows-preflight windows-signature $env:SIGNATURE_SHA256
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $compiler = Join-Path $env:NSIS_PATH 'makensis.exe'
+          node scripts/package-windows-cutover.mjs windows-preflight $compiler --require-shared
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        id: artifact
+        with:
+          name: signed-windows-electron-upgrade-${{ env.SOURCE_SHA }}-${{ github.run_attempt }}
+          path: |
+            .tmp/windows-electron-upgrade-*/Tavern-Born-Setup-*.exe
+            .tmp/windows-electron-upgrade-*/latest.yml
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  sign-updates:
+    name: Sign the tested native updater packages
+    needs: [validate-source, assemble-windows-upgrade]
+    runs-on: ubuntu-26.04
+    environment: tauri-release-signing
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ env.SOURCE_SHA }}
+          ref: ${{ needs.validate-source.outputs.source_sha }}
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
-      - name: Build artifacts and update manifests without publishing
-        run: npm run dist -- --publish never
-      - name: Preserve build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - name: Install the pinned Tauri CLI and Minisign verifier
+        run: |
+          npm ci --ignore-scripts
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: release-build-${{ matrix.os }}
-          path: |
-            release/*.exe
-            release/*.dmg
-            release/*.AppImage
-            release/*.deb
-            release/*.blockmap
-            release/latest*.yml
+          pattern: tauri-candidates-*-${{ needs.validate-source.outputs.source_sha }}
+          path: cutover-input
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.assemble-windows-upgrade.outputs.upgrade_artifact_id }}
+          path: cutover-input/windows-electron-upgrade-${{ needs.validate-source.outputs.source_sha }}
+      - name: Stage the exact signed bridge and tested native packages
+        env:
+          RELEASE_VERSION: ${{ needs.validate-source.outputs.version }}
+        run: node scripts/stage-tauri-cutover.mjs "$RELEASE_VERSION" "$SOURCE_SHA" cutover-input cutover
+      - name: Sign and verify the Windows Setup and Linux updater assets
+        env:
+          RELEASE_VERSION: ${{ needs.validate-source.outputs.version }}
+          TAVERN_BORN_UPDATER_PUBLIC_KEY: ${{ needs.validate-source.outputs.updater_public_key }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/sign-tauri-cutover.mjs "$RELEASE_VERSION" "$SOURCE_SHA" cutover
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: signed-tauri-cutover-${{ needs.validate-source.outputs.source_sha }}
+          path: cutover/
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           overwrite: true
 
   publish-release:
     name: Create and populate draft release
-    needs: [validate-source, release-state, build]
+    needs: [validate-source, release-state, sign-updates]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
       id-token: write
       attestations: write
       artifact-metadata: write
+    outputs:
+      assets: ${{ steps.cutover.outputs.assets }}
     env:
       RELEASE_TAG: ${{ needs.validate-source.outputs.tag }}
       RELEASE_VERSION: ${{ needs.validate-source.outputs.version }}
@@ -233,71 +370,40 @@ jobs:
         with:
           name: release-notes
           path: release-metadata
-      - name: Download build artifacts
+      - name: Download the verified cutover bundle
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: release-build-*
-          path: release-artifacts
-          merge-multiple: true
-      - name: Validate completed artifact bundle
+          name: signed-tauri-cutover-${{ env.SOURCE_SHA }}
+          path: cutover
+      - name: Verify the release asset inventory against the downloaded bytes
+        id: cutover
         shell: bash
         run: |
-          require_file() {
-            if [[ ! -s "release-artifacts/$1" ]]; then
-              echo "::error::Missing or empty completed build artifact: $1"
-              exit 1
-            fi
-          }
-
-          require_manifest() {
-            local manifest="$1"
-            local expected="$2"
-            local manifest_path="release-artifacts/$manifest"
-            if [[ "$(grep -Fxc "path: $expected" "$manifest_path" || true)" -ne 1 ]] ||
-               [[ "$(grep -Fxc "  - url: $expected" "$manifest_path" || true)" -ne 1 ]] ||
-               ! grep -Eq '^sha512: [A-Za-z0-9+/=]+$' "$manifest_path"; then
-              echo "::error::$manifest does not describe the expected artifact $expected."
-              exit 1
-            fi
-          }
-
-          require_file "Tavern-Born-Setup-$RELEASE_VERSION.exe"
-          require_file "Tavern-Born-Setup-$RELEASE_VERSION.exe.blockmap"
-          require_file "Tavern-Born-$RELEASE_VERSION-portable.exe"
-          require_file "Tavern-Born-$RELEASE_VERSION.AppImage"
-          require_file "tavern-born_${RELEASE_VERSION}_amd64.deb"
-          require_file 'latest.yml'
-          require_file 'latest-mac.yml'
-          require_file 'latest-linux.yml'
-
-          shopt -s nullglob
-          dmg_files=(release-artifacts/Tavern-Born-"$RELEASE_VERSION"*.dmg)
-          if [[ "${#dmg_files[@]}" -ne 1 || ! -f "${dmg_files[0]}.blockmap" ]]; then
-            echo "::error::Expected exactly one macOS DMG and its blockmap."
-            exit 1
-          fi
-
-          dmg_name="$(basename "${dmg_files[0]}")"
-          require_manifest 'latest.yml' "Tavern-Born-Setup-$RELEASE_VERSION.exe"
-          require_manifest 'latest-mac.yml' "$dmg_name"
-          require_manifest 'latest-linux.yml' "Tavern-Born-$RELEASE_VERSION.AppImage"
-
-          artifact_files=(release-artifacts/*)
-          if [[ "${#artifact_files[@]}" -ne 10 ]]; then
-            echo "::error::Expected exactly 10 release artifacts; found ${#artifact_files[@]}."
-            printf '%s\n' "${artifact_files[@]}"
-            exit 1
-          fi
+          jq -e --arg version "$RELEASE_VERSION" --arg source "$SOURCE_SHA" '
+            .version == $version and .source == $source and
+            (.files | length == 10 and (map(.name) | unique | length == 10)) and
+            any(.files[]; .name == "tauri-updates.json") and
+            all(.files[]; (.name | test("^[A-Za-z0-9][A-Za-z0-9._-]*$")) and
+              (.size | type == "number" and . > 0 and . == floor) and
+              (.sha256 | test("^[a-f0-9]{64}$")))
+          ' cutover/inventory.json >/dev/null
+          shopt -s nullglob dotglob
+          assets=(cutover/release-assets/*)
+          test "${#assets[@]}" -eq 10
+          entries="$(jq -r '.files[] | [.name, (.size | tostring), .sha256] | @tsv' cutover/inventory.json)"
+          while IFS=$'\t' read -r name size digest; do
+            path="cutover/release-assets/$name"
+            [[ -f "$path" && ! -L "$path" ]]
+            test "$(stat -c %s -- "$path")" = "$size"
+            printf '%s  %s\n' "$digest" "$path" | sha256sum --check
+          done <<<"$entries"
+          expected="$(jq -c '[.files[] | {name, size, digest: ("sha256:" + .sha256)}] | sort_by(.name)' cutover/inventory.json)"
+          mv -- cutover/release-assets release-artifacts
+          echo "assets=$expected" >> "$GITHUB_OUTPUT"
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
-          subject-path: |
-            release-artifacts/*.exe
-            release-artifacts/*.dmg
-            release-artifacts/*.AppImage
-            release-artifacts/*.deb
-            release-artifacts/*.blockmap
-            release-artifacts/latest*.yml
+          subject-path: release-artifacts/*
       - name: Create draft from completed artifacts
         shell: bash
         env:
@@ -438,7 +544,7 @@ jobs:
       contents: write
     env:
       RELEASE_TAG: ${{ needs.validate-source.outputs.tag }}
-      RELEASE_VERSION: ${{ needs.validate-source.outputs.version }}
+      EXPECTED_ASSETS: ${{ needs.publish-release.outputs.assets }}
     steps:
       - name: Download validated release notes
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -474,8 +580,6 @@ jobs:
           fi
 
           release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/${release_ids[0]}")"
-          assets="$(jq -r '.assets[].name' <<<"$release_json")"
-          empty_assets="$(jq -r '.assets[] | select(.size <= 0) | .name' <<<"$release_json")"
           actual_notes="$(jq -r '.body // ""' <<<"$release_json")"
           expected_notes="$(cat release-metadata/release-notes.md)"
           if [[ "$actual_notes" != "$expected_notes" ]]; then
@@ -491,50 +595,9 @@ jobs:
             exit 1
           fi
 
-          missing=0
-          require_asset() {
-            local expected="$1"
-            if ! grep -Fxq "$expected" <<<"$assets"; then
-              echo "::error::Missing release asset: $expected"
-              missing=1
-            fi
-          }
-
-          require_asset "Tavern-Born-Setup-$RELEASE_VERSION.exe"
-          require_asset "Tavern-Born-Setup-$RELEASE_VERSION.exe.blockmap"
-          require_asset "Tavern-Born-$RELEASE_VERSION-portable.exe"
-          require_asset "Tavern-Born-$RELEASE_VERSION.AppImage"
-          require_asset "tavern-born_${RELEASE_VERSION}_amd64.deb"
-          require_asset 'latest.yml'
-          require_asset 'latest-mac.yml'
-          require_asset 'latest-linux.yml'
-
-          dmg_assets=()
-          while IFS= read -r asset; do
-            if [[ "$asset" == Tavern-Born-"$RELEASE_VERSION"*.dmg ]]; then
-              dmg_assets+=("$asset")
-            fi
-          done <<<"$assets"
-          if [[ "${#dmg_assets[@]}" -ne 1 ]]; then
-            echo "::error::Expected exactly one macOS DMG for Tavern-Born $RELEASE_VERSION."
-            missing=1
-          else
-            require_asset "${dmg_assets[0]}.blockmap"
-          fi
-
-          asset_count="$(grep -c . <<<"$assets")"
-          if [[ "$asset_count" -ne 10 ]]; then
-            echo "::error::Expected exactly 10 release assets; found $asset_count."
-            missing=1
-          fi
-          if [[ -n "$empty_assets" ]]; then
-            echo "::error::Release contains empty assets:"
-            echo "$empty_assets"
-            missing=1
-          fi
-
-          if [[ "$missing" -ne 0 ]]; then
-            echo "Uploaded assets:"
-            echo "$assets"
+          if ! jq -e --argjson expected "$EXPECTED_ASSETS" '
+            (.assets | map({name, size, digest}) | sort_by(.name)) == $expected
+          ' <<<"$release_json" >/dev/null; then
+            echo "::error::Uploaded draft assets differ from the tested cutover inventory."
             exit 1
           fi

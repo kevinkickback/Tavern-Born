@@ -1,0 +1,5 @@
+{
+  "identifier": "included-srd",
+  "webviews": ["main"],
+  "permissions": ["allow-included-srd-manifest", "allow-read-included-srd"]
+}

@@ -178,17 +178,15 @@ const startupThemes = [
     appearance: 'light',
     accent: 'radiant',
     background: 'rgb(205, 206, 214)',
-    perimeter: 'rgb(219, 182, 92)',
   },
   {
     appearance: 'dark',
     accent: 'rose',
     background: 'rgb(17, 17, 19)',
-    perimeter: 'rgb(184, 63, 75)',
   },
 ] as const
 
-for (const { appearance, accent, background, perimeter } of startupThemes) {
+for (const { appearance, accent, background } of startupThemes) {
   test(`matches the two startup overlays with web fonts blocked (${appearance})`, async ({
     page,
   }) => {
@@ -235,8 +233,9 @@ for (const { appearance, accent, background, perimeter } of startupThemes) {
         const [dim, bright] = [luminance(track), luminance(bar)].sort((a, b) => a - b)
         return {
           background: overlayStyle.backgroundColor,
-          frame: frameStyle.borderTopColor,
+          frameContent: frameStyle.content,
           frameWidth: frameStyle.borderTopWidth,
+          overlayBorderWidth: overlayStyle.borderTopWidth,
           outline: overlayStyle.outlineStyle,
           font: headingStyle.fontFamily,
           fontLoaded: [...document.fonts].some(
@@ -256,8 +255,9 @@ for (const { appearance, accent, background, perimeter } of startupThemes) {
       const first = await inspect(page.locator('#tb-pre-loader'))
       expect(first).toMatchObject({
         background,
-        frame: perimeter,
-        frameWidth: '1px',
+        frameContent: 'none',
+        frameWidth: '0px',
+        overlayBorderWidth: '0px',
         outline: 'none',
         font: '"Cinzel Startup", serif',
         fontLoaded: true,
@@ -832,6 +832,16 @@ test('opens and reads the Keyboard Shortcuts reference using the keyboard', asyn
     .poll(() => guide.evaluate((element) => element.scrollWidth - element.clientWidth))
     .toBe(0)
 
+  const primary = page.getByRole('navigation', { name: 'Primary workspaces' })
+  const characters = primary.getByRole('button', { name: 'Characters', exact: true })
+  const titleBar = page.locator('[data-slot="electron-title-bar"]')
+  const titleBarClearance = async () => {
+    const [bar, button] = await Promise.all([titleBar.boundingBox(), characters.boundingBox()])
+    if (!bar || !button) throw new Error('Title bar or Characters button is missing')
+    return button.y - (bar.y + bar.height)
+  }
+  expect(await titleBarClearance()).toBeLessThan(0)
+
   await page.addInitScript(() => {
     Object.defineProperty(window, 'electronAPI', {
       value: {
@@ -846,6 +856,10 @@ test('opens and reads the Keyboard Shortcuts reference using the keyboard', asyn
   await expect(guide).toBeVisible()
   await expect(guide.locator('kbd', { hasText: /^Command$/ })).toHaveCount(3)
   await expect(guide.locator('kbd', { hasText: /^Ctrl$/ })).toHaveCount(0)
+  expect(await titleBarClearance()).toBeGreaterThanOrEqual(0)
+  expect((await titleBar.boundingBox())?.x).toBeGreaterThanOrEqual(88)
+  await characters.click()
+  await expect(page.getByRole('heading', { name: 'Characters', exact: true })).toBeVisible()
 })
 
 test('browses bundled changelog history offline in a compact viewport', async ({ page }) => {
@@ -939,10 +953,21 @@ test('startup data source modal supports remote/local setup flow', async ({ page
   await page.evaluate(() => localStorage.removeItem('tb:bundled-srd-intro:v1'))
   await page.reload()
 
-  await expect(page.getByRole('heading', { name: 'Welcome to Tavern Born' })).toBeVisible()
+  const welcome = page.getByRole('dialog', { name: 'Welcome to Tavern Born' })
+  const addContent = welcome.getByRole('button', { name: 'Add additional content' })
+  const getStarted = welcome.getByRole('button', { name: 'Get started' })
+  await expect(welcome.getByRole('heading', { name: 'Welcome to Tavern Born' })).toBeFocused()
   await expect(page.getByText(/includes the 2014 and 2024 5e SRDs/)).toBeVisible()
 
-  await page.getByRole('button', { name: 'Add additional content' }).click()
+  await page.keyboard.press('Shift+Tab')
+  await expect(getStarted).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(addContent).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(getStarted).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(addContent).toBeFocused()
+  await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { name: 'Add additional content' })).toBeVisible()
   await expect(page.getByText('Expand your character choices.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Choose a Source' })).toBeVisible()

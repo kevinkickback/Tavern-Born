@@ -1,10 +1,11 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { resolveDefaultBundledSource } from '@/lib/5etools/bundledSource'
+import { getBundledManifestReader, resolveDefaultBundledSource } from '@/lib/5etools/bundledSource'
 import { CatalogCheckError, catalogWarningsForDisplay } from '@/lib/5etools/catalogCheckError'
 import {
   compareCatalogCandidate,
   hasCatalogWorker,
+  hasWebCatalogWorker,
   loadBundledCatalog,
   materializeCatalogCandidate,
   prepareCatalogCandidate,
@@ -23,6 +24,7 @@ import {
 } from '@/lib/5etools/catalogResourceProof'
 import { hasCatalogRecords } from '@/lib/5etools/contentLayers'
 import type { DataLoaderOptions } from '@/lib/5etools/dataLoader'
+import { approveLocalCatalogRoot, discardLocalCatalogGrant } from '@/lib/5etools/localCatalogAccess'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { settleOnAbort } from '@/lib/abortable'
 import {
@@ -109,10 +111,6 @@ interface CatalogRequest {
   startupRecoverySource?: Exclude<DataSourceConfig, { type: 'bundled' }>
   folderGrant?: string
   importWorkingContent?: true
-}
-
-function releaseFolderGrant(root: string | undefined) {
-  if (root) window.electronAPI?.discardLocalDataRoot?.(root)
 }
 
 export function migrateGameDataPersistedState(persistedState: unknown): unknown {
@@ -337,7 +335,7 @@ export const useGameDataStore = create<GameDataState>()(
           })
         }
         const { dataSourceConfig: config } = get()
-        const desktop = typeof window.electronAPI?.getBundledManifest === 'function'
+        const desktop = Boolean(getBundledManifestReader())
         set({ bundledUnavailable: desktop && !installed })
         const external = config?.type === 'bundled' ? null : config
         if (external) {
@@ -392,14 +390,25 @@ export const useGameDataStore = create<GameDataState>()(
                 data,
                 contentFingerprint?.length === 64 ? contentFingerprint : undefined,
                 repairController.signal,
-              )
-              const entry = await enqueueCacheMutation(() =>
-                persistCatalogRepair(availableCache, repaired, repairController.signal),
-              )
-              if (!entry || repairController.signal.aborted) return false
-              data = entry.data
-              contentFingerprint = entry.contentFingerprint
-              set({ cacheExpectation: cacheMetadata(entry) })
+              ).catch((error: unknown) => {
+                if (!hasWebCatalogWorker()) throw error
+                // A failed Web Worker can still leave a usable, matching cache for this session.
+                return undefined
+              })
+              if (repaired) {
+                const entry = await enqueueCacheMutation(() =>
+                  persistCatalogRepair(availableCache, repaired, repairController.signal),
+                )
+                if (!entry || repairController.signal.aborted) return false
+                data = entry.data
+                contentFingerprint = entry.contentFingerprint
+                set({ cacheExpectation: cacheMetadata(entry) })
+              } else if (
+                remoteStartupPreparation !== repairController ||
+                startupRequestId !== activeLoadRequestId
+              ) {
+                return false
+              }
             } catch {
               return false
             } finally {
@@ -422,8 +431,13 @@ export const useGameDataStore = create<GameDataState>()(
           })
           return true
         }
-        const opened = await openCache(identity)
+        let opened = await openCache(identity)
         if (startupRequestId !== activeLoadRequestId) return {}
+        if (!opened && import.meta.env.TAURI_DESKTOP && installed && external?.type === 'remote') {
+          // Use a verified standalone cache before falling back to a session of Included SRD.
+          opened = await openCache(external)
+          if (startupRequestId !== activeLoadRequestId) return {}
+        }
         if (!opened) {
           if (installed) {
             set({ remoteStartup: 'loading-srd' })
@@ -530,13 +544,13 @@ export const useGameDataStore = create<GameDataState>()(
             request?.folderGrant !== pending?.folderGrant &&
             request?.folderGrant !== activeApply?.folderGrant
           )
-            releaseFolderGrant(request?.folderGrant)
+            discardLocalCatalogGrant(request?.folderGrant)
           return { kind: 'rejected', message: blocked }
         }
         const expectation = request?.confirmed ? pending?.expectedCache : get().cacheExpectation
         if (pending?.candidate !== request?.prepared) releaseCatalogCandidate(pending?.candidate)
         const folderGrant = request?.confirmed ? pending?.folderGrant : request?.folderGrant
-        if (pending?.folderGrant !== folderGrant) releaseFolderGrant(pending?.folderGrant)
+        if (pending?.folderGrant !== folderGrant) discardLocalCatalogGrant(pending?.folderGrant)
         const requestId = ++activeLoadRequestId
         cancelRemoteStartup()
         activeLoadController?.abort()
@@ -654,7 +668,7 @@ export const useGameDataStore = create<GameDataState>()(
             const canRevalidate =
               background &&
               configured === config &&
-              (!window.electronAPI?.getBundledManifest || base) &&
+              (!getBundledManifestReader() || base) &&
               !state.bundledUnavailable &&
               state.gameData &&
               !state.sessionBundledSource &&
@@ -738,7 +752,8 @@ export const useGameDataStore = create<GameDataState>()(
           const sameSource =
             candidate &&
             priorSource?.type === candidate.config.type &&
-            priorSource.path === candidate.config.path
+            priorSource.path === candidate.config.path &&
+            priorSource.localRootId === candidate.config.localRootId
           const sameSourceBaseline =
             sameSource &&
             ((!prior.sessionBundledSource && prior.lastContentFingerprint) ||
@@ -897,9 +912,9 @@ export const useGameDataStore = create<GameDataState>()(
           const restoring = verifiedRestore || (request?.confirmed && pending?.restoreWhenIdle)
           const stageCatalog = async (review: NonNullable<GameDataState['pendingCatalog']>) => {
             const recorded = rememberCheck(true, true, expectedCache)
-            staged = review
+            staged = folderGrant ? { ...review, folderGrant } : review
             set({
-              pendingCatalog: review,
+              pendingCatalog: staged,
               isLoading: false,
               isBackgroundRefreshing: false,
               isStartupRecovering: false,
@@ -937,7 +952,6 @@ export const useGameDataStore = create<GameDataState>()(
               additions,
               removals,
               incompleteRemovalPreview,
-              ...(folderGrant ? { folderGrant } : {}),
             })
           }
 
@@ -1048,7 +1062,7 @@ export const useGameDataStore = create<GameDataState>()(
             try {
               if (config.type === 'local')
                 await settleOnAbort(
-                  Promise.resolve(window.electronAPI?.approveLocalDataRoot?.(config.path)),
+                  approveLocalCatalogRoot(config.path, folderGrant, config.localRootId),
                   signal,
                 )
               const fingerprint =
@@ -1172,7 +1186,7 @@ export const useGameDataStore = create<GameDataState>()(
             folderGrant !== staged?.folderGrant &&
             folderGrant !== get().pendingCatalog?.folderGrant
           )
-            releaseFolderGrant(folderGrant)
+            discardLocalCatalogGrant(folderGrant)
           if (activeLoadController === controller) {
             activeLoadController = null
             if (applying) {

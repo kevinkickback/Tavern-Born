@@ -55,7 +55,7 @@ export function AppLayout({ children, onOpenAppUpdate }: AppLayoutProps) {
       >
         Skip to main content
       </a>
-      <AppTitleBar />
+      {!import.meta.env.TAURI_DESKTOP && <AppTitleBar />}
       <AppSidebar libraryControlsRef={setLibrarySidebar} />
       <div className="col-start-3 row-start-2 mt-3 mr-3 flex min-w-0 flex-col overflow-hidden rounded-lg border border-border-strong bg-workspace-canvas">
         <AppHeader />

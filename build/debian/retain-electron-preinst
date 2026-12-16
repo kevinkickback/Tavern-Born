@@ -1,0 +1,115 @@
+#!/bin/sh
+set -eu
+
+case "${1-}:${2-}" in
+  upgrade:1.0.0|upgrade:1.1.0) ;;
+  *) exit 0 ;;
+esac
+
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+umask 022
+
+legacy=/opt/Tavern-Born
+
+fail() {
+  printf 'Tavern Born could not preserve the installed Electron program before upgrading: %s\n' "$1" >&2
+  exit 1
+}
+
+require_clean_tree() {
+  checked=$1
+  unexpected=$(find "$@") || fail "could not inspect $checked"
+  [ -z "$unexpected" ] || fail "unexpected ownership, permissions or file type under $checked"
+}
+
+[ "${DPKG_ROOT:-/}" = / ] || fail 'the package database uses a different root'
+[ "$(dpkg-query -W -f='${Version}' tavern-born)" = "$2" ] || fail 'the installed version changed'
+
+# A reinstall of the native package can have the same version as Electron.
+manifest=$(dpkg-query --control-show tavern-born md5sums) || fail 'could not read the installed file list'
+if printf '%s\n' "$manifest" | grep -q '  usr/lib/tavern-born/legacy-reader.asar$'; then
+  exit 0
+fi
+electron_files=$(printf '%s\n' "$manifest" | awk '$2 ~ /^opt\/Tavern-Born\//')
+[ -n "$electron_files" ] || exit 0
+[ "$(realpath -e /var/lib)" = /var/lib ] || fail 'the rollback parent is not canonical'
+require_clean_tree /var/lib -maxdepth 0 \( ! -uid 0 -o -perm /022 \) -print
+
+state=/var/lib/tavern-born
+rollback=$state/electron-rollback
+for directory in "$state" "$rollback"; do
+  if [ ! -e "$directory" ] && [ ! -L "$directory" ]; then
+    mkdir -m 0755 -- "$directory"
+  fi
+  [ -d "$directory" ] && [ ! -L "$directory" ] || fail "$directory is not a regular directory"
+  [ "$(stat -c '%u:%a' -- "$directory")" = 0:755 ] || fail "unexpected ownership or permissions on $directory"
+done
+
+target=$rollback/$2
+reader=$rollback/$2-reader
+work=$(mktemp -d "$rollback/.retaining.XXXXXXXX")
+reader_work=
+trap 'rm -rf -- "$work"; if [ -n "$reader_work" ]; then rm -rf -- "$reader_work"; fi' EXIT
+trap 'exit 1' HUP INT TERM
+
+prepare_reader() {
+  if [ -e "$reader" ] || [ -L "$reader" ]; then
+    [ -d "$reader" ] && [ ! -L "$reader" ] || fail 'the migration reader is not a regular directory'
+    require_clean_tree "$reader" \( ! -uid 0 -o -perm /6022 -o ! \( -type d -o -type f \) \) -print -quit
+    [ ! -L "$reader/tavern-born" ] && [ "$reader/tavern-born" -ef "$target/opt/Tavern-Born/tavern-born" ] || fail 'the migration runtime does not match the verified copy'
+  else
+    # Reuse the verified runtime without modifying any files in the rollback.
+    # The postinst installs the physical reader archive after dpkg unpacks it.
+    reader_work=$(mktemp -d "$rollback/.reader.XXXXXXXX")
+    cp -al -- "$target/opt/Tavern-Born/." "$reader_work"
+    rm -- "$reader_work/resources/app.asar"
+    chmod 0755 -- "$reader_work"
+    sync -f "$reader_work"
+    mv -T -- "$reader_work" "$reader"
+  fi
+  sync -f "$rollback"
+}
+
+printf '%s\n' "$electron_files" > "$work/files.md5"
+grep -q '  opt/Tavern-Born/tavern-born$' "$work/files.md5" || fail 'the executable is missing from the installed file list'
+grep -q '  opt/Tavern-Born/resources/app.asar$' "$work/files.md5" || fail 'the app archive is missing from the installed file list'
+while IFS=' ' read -r _checksum path; do
+  case "/$path/" in */../*|*/./*|*//*) fail 'unsafe path in the installed file list' ;; esac
+  case "$path" in opt/Tavern-Born/*) ;; *) fail 'unexpected path in the installed file list' ;; esac
+done < "$work/files.md5"
+
+if [ -e "$target" ] || [ -L "$target" ]; then
+  # An interrupted unpack may have already removed some of the original files.
+  [ -d "$target" ] && [ ! -L "$target" ] || fail 'the existing rollback is not a regular directory'
+  [ "$(stat -c '%u:%a' -- "$target")" = 0:755 ] || fail 'unexpected ownership or permissions on the existing rollback'
+  require_clean_tree "$target" \( ! -uid 0 -o -perm /6022 -o ! \( -type d -o -type f \) \) -print -quit
+  cmp -s -- "$work/files.md5" "$target/files.md5" || fail 'the existing rollback has a different file list'
+  [ -x "$target/opt/Tavern-Born/tavern-born" ] || fail 'the existing rollback is not executable'
+  (cd "$target" && md5sum --quiet --check files.md5) || fail 'the existing rollback failed verification'
+  sync -f "$rollback"
+  prepare_reader
+  exit 0
+fi
+
+[ "$(realpath -e "$legacy")" = "$legacy" ] || fail 'the existing installation path is not canonical'
+require_clean_tree /opt -maxdepth 0 \( ! -uid 0 -o -perm /022 \) -print
+require_clean_tree "$legacy" -type d \( ! -uid 0 -o -perm /022 \) -print -quit
+
+# Copy only files owned by the installed Debian package. Keep them outside its
+# install directory, where dpkg can safely finish the replacement.
+while IFS=' ' read -r _checksum path; do
+  [ -f "/$path" ] && [ "$(realpath -e -- "/$path")" = "/$path" ] || fail 'an installed file is missing or linked'
+  [ "$(stat -c '%u' -- "/$path")" = 0 ] || fail 'an installed file is not root-owned'
+  mkdir -p -- "$work/$(dirname -- "$path")"
+  cp -p -- "/$path" "$work/$path"
+  chmod u-s,g-s,go-w -- "$work/$path"
+done < "$work/files.md5"
+
+[ -x "$work/opt/Tavern-Born/tavern-born" ] || fail 'the rollback copy is not executable'
+(cd "$work" && md5sum --quiet --check files.md5) || fail 'the rollback copy failed verification'
+chmod 0755 -- "$work"
+sync -f "$work"
+mv -T -- "$work" "$target"
+sync -f "$rollback"
+prepare_reader

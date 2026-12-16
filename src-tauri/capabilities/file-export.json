@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "file-export",
+  "description": "Save a Tavern Born export to the destination selected in a native dialog.",
+  "webviews": ["main"],
+  "permissions": ["allow-begin-export", "allow-write-export-chunk", "allow-cancel-export"]
+}

@@ -273,7 +273,9 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
   const characterName = character?.name?.trim() || 'Unnamed Character'
   const downloadName = `${getSafeFileName(characterName)}.pdf`
   const pdfExportLabel =
-    typeof window.electronAPI?.savePdfFile === 'function' ? 'Save PDF' : 'Download PDF'
+    import.meta.env.TAURI_DESKTOP || typeof window.electronAPI?.savePdfFile === 'function'
+      ? 'Save PDF'
+      : 'Download PDF'
   const exportNotes = useMemo(
     () =>
       currentPreview && viewModel
@@ -398,10 +400,15 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
 
   const handleDownload = () => {
     if (!pdfBytes || isGenerating || isSaving) return
-    if (window.electronAPI?.savePdfFile) {
+    if (import.meta.env.TAURI_DESKTOP || window.electronAPI?.savePdfFile) {
       void runPdfSave(
         async () => {
-          if (await window.electronAPI.savePdfFile(downloadName, pdfBytes)) {
+          const saved = import.meta.env.TAURI_DESKTOP
+            ? await import('@/lib/storage/tauriFileExport').then(({ saveTauriExport }) =>
+                saveTauriExport(downloadName, pdfBytes),
+              )
+            : await window.electronAPI.savePdfFile(downloadName, pdfBytes)
+          if (saved) {
             toast.success('Character sheet PDF saved.')
           }
         },

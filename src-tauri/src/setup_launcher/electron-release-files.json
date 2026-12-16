@@ -1,0 +1,798 @@
+{
+  "1.0.0": {
+    "LICENSE.electron.txt": [
+      1096,
+      "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d"
+    ],
+    "LICENSES.chromium.html": [
+      5705935,
+      "7dac8267ac6da8d959cfe88f5f055b18a397f10230380b5329125e167bf5639b"
+    ],
+    "Tavern-Born.exe": [
+      250155520,
+      "1004dc1bebbffe30d33cd3b496e589950b5c30169f5c0cc6ce7fcd29e874fd5e"
+    ],
+    "Tavern-Born_wer.dll": [
+      425472,
+      "35d7eea7196b64f94966e7ba3d048d647526a9eea9b7e86e09c0400a0b217b80"
+    ],
+    "Uninstall Tavern-Born.exe": [
+      319928,
+      "294c8ba8442f5b4391cef3b21f332ac855d179db9c80f84c5d2bcc9c6866d8cb"
+    ],
+    "chrome_100_percent.pak": [
+      568479,
+      "d3bd0c80348ef27db06e1166f3bc2da9a3ceb18eb43ec1ea4a23bfc0fc613ab5"
+    ],
+    "chrome_200_percent.pak": [
+      927818,
+      "0627475518ecb15650c05a0c438ce27e84568739657f76ad6faf867b5d95ac4f"
+    ],
+    "d3dcompiler_47.dll": [
+      4753864,
+      "f5c95e919b4ffa1ac71049cd45b9f986d2965e6888395ca2806337985334fa56"
+    ],
+    "dxcompiler.dll": [
+      25779712,
+      "4ac7ec780c60170be2e20f20f01a9e50d98151eaf6b52691f30cd25b229796ce"
+    ],
+    "ffmpeg.dll": [3097600, "8d53e5f607e362b5420a165424a5b07d70ff8ab3e5af23be0e790158d8c79235"],
+    "icudtl.dat": [10824576, "e1ed8f674bb8449731b79cae956042da59f9ecbd37c8d3f86586a22b4836e5b2"],
+    "locales/af.pak": [641339, "10121e47f8fe41355dd8f4475907be7adea7f5b25459aa53c9f3ef07dafef05c"],
+    "locales/am.pak": [1037302, "5150bc6cfc63844816e305b9645cb8e15587ff826a2be1d8639f2087bfb0a5da"],
+    "locales/ar.pak": [1143037, "a4e733aa6122086f34fc2c3eb5be71b020e2204e3073885a182ac82eeb891474"],
+    "locales/bg.pak": [1189898, "3f9d18988748118895dc026e4f56a442f078d3a5d564000d177a52ce934346b7"],
+    "locales/bn.pak": [1526566, "e2d4d1c81b0218849880b01c896d1d92c2a28347860cb4d5f37d4c777e4aa7cb"],
+    "locales/ca.pak": [724870, "d8919779075e3c13a2690e46a039878e5dd5031d4076596590ce2400a06ce95b"],
+    "locales/cs.pak": [753878, "cdd8eb041d9e2231e737c5cacae51034d3e3935e2c33d31d216caa17e5d941ff"],
+    "locales/da.pak": [674463, "cdf0ea6c9f400af2374c88e50e0cd0a33d9a1ee58db797ad15f7b1ad99890a96"],
+    "locales/de.pak": [728061, "f2f8c9fdd2e4f964d639b9e1e981d0a2757cec382176f93b4fca451c4265cf93"],
+    "locales/el.pak": [1309811, "f8e4cc68aed45935d7311bd98627fce5934ffcc151d109093de689696c890ec0"],
+    "locales/en-GB.pak": [
+      585046,
+      "e2cf3bd4d2ec7f900c710346362b03bdedf0a46285fd32d9cf6b8fab373b2f20"
+    ],
+    "locales/en-US.pak": [
+      592299,
+      "de43db43fe0072543ab225f6d762cce3656a1639bf9e25f371fe0e80d9eabba7"
+    ],
+    "locales/es-419.pak": [
+      714500,
+      "21849404ab973bf6c51ca3a876974056140916fa3c32e07e62363fece70c4b4d"
+    ],
+    "locales/es.pak": [710820, "76afec5b52d120fc66b54cadf3efff4f6614f5139df6672599b2471263813709"],
+    "locales/et.pak": [649743, "6eea9c88d02f19bc90d2971eb515c3f6fca76c2cae4e3096ae131e9e5b2de644"],
+    "locales/fa.pak": [1078247, "4d70f9508c9afda53f7640a297380e3c9ea5f9826f7a07d5275b972f200660b7"],
+    "locales/fi.pak": [663455, "a3e8bcb525568ba1e1908e8cc57b9e05b3ee3d9245cd74894d0fb485eb79a9a7"],
+    "locales/fil.pak": [748590, "808d6f4620a9c4fee771dfcf39f382db42e83f1e66fe206f93797b86c22dea24"],
+    "locales/fr.pak": [774089, "a69c3908223e2f6d1cb4e1e7166a82af58ddf498f49a1522417cc4bbac72fbc1"],
+    "locales/gu.pak": [1508809, "71d29958f321c014b0d36625c9e7d5af7e42e5ab2d753ecd6bceaf02b64d652d"],
+    "locales/he.pak": [940972, "d4dd83d2381d0decd74250c4f849eb69f08049f67e39a246cddeabe44d06f433"],
+    "locales/hi.pak": [1601863, "e55d2c94104b5e4329c5f254cf670caa6414ca1137af260e86adeff986f4292f"],
+    "locales/hr.pak": [724777, "96506f22e560e838ae740bfd72e07ad7a484d4af2d52816a64b9b35742dbf5b3"],
+    "locales/hu.pak": [775366, "0d44b7669e37805786b3fe637f2291654c2698b8ec8b57ddec17c1cf4bea5857"],
+    "locales/id.pak": [642959, "7111a5623ece2362e16be5a785030a9a628937ab680db34c9dbab6ae7926d0e6"],
+    "locales/it.pak": [700983, "b78bca99c590f45b660ce446a0a094e3d7a101c987965ac4e697f79685c230c9"],
+    "locales/ja.pak": [853529, "489cdbde7e1ce5fab60086547e4cd6de5316ecee9520ca1ee71dd4911cba0fe0"],
+    "locales/kn.pak": [1738870, "cc9903cb7a98ac81c08b33d3f88e88f35b290eaf0f5eaa8fab67395b330d88f0"],
+    "locales/ko.pak": [730396, "d3d22df64bab98e36e5a5635e98b33323af0a4b7f1a649bc049e1a753cd70ccb"],
+    "locales/lt.pak": [785117, "2fe1400fc3e0010f30955171124c9c8bf0fbab6aaddfce967b997bdc31fa2977"],
+    "locales/lv.pak": [782864, "3ed091a6dbba7b8a5a4beff7191918f84ee0a7de23004d76f57826104094f02b"],
+    "locales/ml.pak": [1785503, "6e3480887885349cd3198c2f608da25bc7722dbad7c1fba695f95e0e6d564b36"],
+    "locales/mr.pak": [1481173, "7bb875ecd2f725eb037758e261dea1d53c2c6668ccbc6b10fedbb427d0947b8d"],
+    "locales/ms.pak": [677751, "e0a46e0f40cf0c197c2a1fcb2adca421a93d2ade3d1333b99489f8b7d4a335d3"],
+    "locales/nb.pak": [643919, "754820b5f3ec2a19f5a0177026541654bba2a9394a665cd3006e049edd71881d"],
+    "locales/nl.pak": [671742, "122fc0b9596008b8556822555f8831628c6e10a1f337f03ad81aa1f85f633f02"],
+    "locales/pl.pak": [751664, "364ac77a3f7f3aed3f42016b12a4c140dc7e89b0ff197cddfa968269a414cb62"],
+    "locales/pt-BR.pak": [
+      705460,
+      "d6a3e591d5622059e75336f106ba2bed60745752cfd650d21c3e94ab8005771c"
+    ],
+    "locales/pt-PT.pak": [
+      708345,
+      "3221980cfcc761036ab340c903d17630379e2b592736abe4e2d2513c5cbdcd1d"
+    ],
+    "locales/ro.pak": [733934, "c8bac592c3f94d10da90e072ef6940108916d18c3fd6782a182635707435393b"],
+    "locales/ru.pak": [1212171, "30e72ac33700097dbc4b6766792acdcc92b5803e1d6fc06dd4e037147c28a419"],
+    "locales/sk.pak": [766398, "97ff061baeac4437c53a5d0c332f381dfd1abb212886c785ee92fa8444f6fb3f"],
+    "locales/sl.pak": [729966, "4e9d2aa291c653c0b3a92c973e1d5d1ecd1b6c1cc64b569c0ae37a28b6d46bcd"],
+    "locales/sr.pak": [1124214, "847f575be1bb00072c1d8dad3365117b51de7ffa7ea70b09f3a76de44e804467"],
+    "locales/sv.pak": [654571, "9b7ada21987ccced94e15c5b0495f564ecbbaef3afd5746ed20b08fa3625578b"],
+    "locales/sw.pak": [692178, "580c759a4004ae1b15145ef6310a31965e4a99ed599572b00d7dcb077b11bc59"],
+    "locales/ta.pak": [1773876, "6ef6497441c04f7dcc18caa552d961c5f22e8b369c97a6632bca6b57d6bd7876"],
+    "locales/te.pak": [1648207, "301a6b26e82540bc6079c1e210f575950b1dbd8c03437a7817d8446c06c755e7"],
+    "locales/th.pak": [1377527, "acf2778d5abda266d91a534d8ceb14cfe2fe34bc41a157c4b7a2058ba778ccbb"],
+    "locales/tr.pak": [706608, "75f5b1647fb6e98a0ef9851918bd4bd47ba1cb95489304c6c3f6bcf569f8f24c"],
+    "locales/uk.pak": [1225347, "e9d26214e799ec895304952223dd3a5d13d3041e3984378c710fef5626d4d880"],
+    "locales/ur.pak": [1060438, "f4d5f15daf9f3dd422f52421b93f0b5f6791a9928facb0e1b6dfd894a3814281"],
+    "locales/vi.pak": [839399, "afa8c0da7f0ec483cc62fac9a60164603a9da911a22d211c0ca8aa00a67800d6"],
+    "locales/zh-CN.pak": [
+      600098,
+      "ec56f40036a2deb4cf98071c58a271c27c7faf5d07c8a8ad14b50ed14a44980d"
+    ],
+    "locales/zh-TW.pak": [
+      592026,
+      "f80658c660bf7765a802a881cc475f9c18e468299b417ceea7f5ee935450f384"
+    ],
+    "resources/app-update.yml": [
+      97,
+      "ab402082d627dc8e9c8ec6e2b4de138f426332e2df452c03fb3b2c112d26e6a8"
+    ],
+    "resources/app.asar": [
+      172213122,
+      "d9ff757eb350610f86d9cfc720d7711b4426d6fe30e8a920d8f4856a74c00e29"
+    ],
+    "resources/app.asar.unpacked/node_modules/@napi-rs/canvas-win32-x64-msvc/icudtl.dat": [
+      10468208,
+      "9ae98c06cbb0ea43c5cd6b5725310c008c65e46072421a1118cb88e1de9a8b92"
+    ],
+    "resources/app.asar.unpacked/node_modules/@napi-rs/canvas-win32-x64-msvc/package.json": [
+      638,
+      "71df45e930f5577386cab8950f9ac53baf652a8eb3bc8d1ce6db536466046bf1"
+    ],
+    "resources/app.asar.unpacked/node_modules/@napi-rs/canvas-win32-x64-msvc/skia.win32-x64-msvc.node": [
+      28348928,
+      "2f73f296e1aacec88e4600d97182d8cf13cfbfe8a0e5c27c6e60b7b33918158d"
+    ],
+    "resources/app.asar.unpacked/node_modules/@tailwindcss/oxide-win32-x64-msvc/LICENSE": [
+      1071,
+      "60e0b68c0f35c078eef3a5d29419d0b03ff84ec1df9c3f9d6e39a519a5ae7985"
+    ],
+    "resources/app.asar.unpacked/node_modules/@tailwindcss/oxide-win32-x64-msvc/package.json": [
+      529,
+      "117a74612e08b1a975185f80ff3b50cc4db4f206736a5df2ae2da5fbefbb3d86"
+    ],
+    "resources/app.asar.unpacked/node_modules/@tailwindcss/oxide-win32-x64-msvc/tailwindcss-oxide.win32-x64-msvc.node": [
+      3186176,
+      "cb1d811565673ff0ab5c822f19e6d1d67f53ccc6630648d6e94b42766c10c73a"
+    ],
+    "resources/app.asar.unpacked/node_modules/lightningcss-win32-x64-msvc/LICENSE": [
+      15648,
+      "5eba353fe5076ac3432177f8ab1cf75e3afcd0584251e37c3bfead5f447d040e"
+    ],
+    "resources/app.asar.unpacked/node_modules/lightningcss-win32-x64-msvc/lightningcss.win32-x64-msvc.node": [
+      9011712,
+      "6c899290befbf6ae66a9849460defae6d49dcfe14d5782db581777b00db8e167"
+    ],
+    "resources/app.asar.unpacked/node_modules/lightningcss-win32-x64-msvc/package.json": [
+      719,
+      "2ef2a77e52a92780bc5add8d85bc99d923b8994acbbfc9737afb017330f9a153"
+    ],
+    "resources/elevate.exe": [
+      107520,
+      "9b1fbf0c11c520ae714af8aa9af12cfd48503eedecd7398d8992ee94d1b4dc37"
+    ],
+    "resources/srd/core/THIRD_PARTY_NOTICES.md": [
+      1340,
+      "9d1b59ef7ba2c6ec0a5be6bd81a5dda513d3c1207793f55a6d23a1dd2243d1fb"
+    ],
+    "resources/srd/core/data/actions.json": [
+      31023,
+      "b3663477fe74742fd1a06a5bec9b1d97aa5127bf1a0399ab53bbb4b22b94c6f6"
+    ],
+    "resources/srd/core/data/adventures.json": [
+      22,
+      "b862f2019b9f853a703af5af72f38ea1b1418a588dc34a9ceead8e22c5437139"
+    ],
+    "resources/srd/core/data/backgrounds.json": [
+      20023,
+      "a2ef8bb633cd7e87174fc8fba3e0f48b38c446ee0b881994b8006d8bbab45db4"
+    ],
+    "resources/srd/core/data/books.json": [
+      17,
+      "9d4b37d8af74048969d41dd96276e602b686f7e021cb6a58f482bfedf3e25618"
+    ],
+    "resources/srd/core/data/class/class-barbarian.json": [
+      48168,
+      "31a99bd83f2b2d89dc9b54a018f16aa848ef3a244ec02d4af24d004244d23061"
+    ],
+    "resources/srd/core/data/class/class-bard.json": [
+      64943,
+      "0f94d39e57816eeeca8db68cb6e108bf91a45370dc965a52776a98d471fb4001"
+    ],
+    "resources/srd/core/data/class/class-cleric.json": [
+      63201,
+      "0109e94731de36c37234b59b598b05e92fb8f1ff192e933af0c5de950fb3d1fe"
+    ],
+    "resources/srd/core/data/class/class-druid.json": [
+      82209,
+      "04868d0a3dcbaced1cd0c18ec44819baa39026612618e76c08dda31e429ef69d"
+    ],
+    "resources/srd/core/data/class/class-fighter.json": [
+      42532,
+      "13e1f61a9730965807c441e7bd1550e2a36558915399a2e5fac2675bc82695b6"
+    ],
+    "resources/srd/core/data/class/class-monk.json": [
+      66546,
+      "c25e3e30874e8b5c710289821d862bd52cf3dec644de519fd3ad6ff9a3de41c1"
+    ],
+    "resources/srd/core/data/class/class-paladin.json": [
+      65243,
+      "384326710c057bb6552e39a25f6cba0430fcd2dec7bee9ac758353b507fc7556"
+    ],
+    "resources/srd/core/data/class/class-ranger.json": [
+      62762,
+      "c5d37fb8a40ac92be867abefcaeb6b86b168f08ce95d4cbfd064bd5834c1bf1f"
+    ],
+    "resources/srd/core/data/class/class-rogue.json": [
+      56913,
+      "413e4eedbeb4517ec14e01c61370f8a131d0eb9ec62fbaa416b8b6942049eca4"
+    ],
+    "resources/srd/core/data/class/class-sorcerer.json": [
+      64698,
+      "c144b35830ac7d6ea6cafa34c7278dea1ed4f53cbc45dea24b612de814f0865b"
+    ],
+    "resources/srd/core/data/class/class-warlock.json": [
+      59147,
+      "960a9004a1bacfb2f4f282d965f45336fb9dd5e03da24d3aa72340609ff76634"
+    ],
+    "resources/srd/core/data/class/class-wizard.json": [
+      56759,
+      "d7183062c38c232087a37d895aff35cd01ea69d49361f581937db75a0f701219"
+    ],
+    "resources/srd/core/data/class/fluff-class-barbarian.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-bard.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-cleric.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-druid.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-fighter.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-monk.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-paladin.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-ranger.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-rogue.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-sorcerer.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-warlock.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-wizard.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/index.json": [
+      403,
+      "cc53cc667b45a735c0b5991f4ad1c4c68d30e6262a860ff2599d5f3cd3f95106"
+    ],
+    "resources/srd/core/data/conditionsdiseases.json": [
+      41723,
+      "14c3a49b5e81078ffaa30ef3d475428cadfc8a778e047ec809335414b4b74d8e"
+    ],
+    "resources/srd/core/data/cultsboons.json": [
+      31,
+      "4b3b632221d35f27da3472bee68ad0b050045163f00cce22ef272596aaaf3ae9"
+    ],
+    "resources/srd/core/data/deities.json": [
+      13911,
+      "7c07761e84f03966e3644af97cad104b510b1785118b046df5466d347b5fafe5"
+    ],
+    "resources/srd/core/data/feats.json": [
+      24994,
+      "45b942e8d9b04dc469992107192d647a6523b7d00d249fdad15b7617317f17a6"
+    ],
+    "resources/srd/core/data/fluff-backgrounds.json": [
+      28,
+      "bb040fdf083e0421206845da3efedf0d34ce1d6c6faca8bbc8186f9640ff9eea"
+    ],
+    "resources/srd/core/data/fluff-races.json": [
+      22,
+      "6c987caed1a314bb0c00879821a75791994e9c903ae05917475eb82b060cffb6"
+    ],
+    "resources/srd/core/data/generated/gendata-spell-source-lookup.json": [
+      499748,
+      "d85731f65fffbec3b7b7f57610585d87e78d1accd5b903f73cdc8d82d4792961"
+    ],
+    "resources/srd/core/data/items-base.json": [
+      102480,
+      "85bef6c4ae30c3eb0066a0ba0f1de2e690ed59e3aed0b1a9de7e616ffbc4a161"
+    ],
+    "resources/srd/core/data/items.json": [
+      878256,
+      "e2ead0b123dd85337620abecde15ad4421686f7e6d3af4a2b4093245fc305d88"
+    ],
+    "resources/srd/core/data/languages.json": [
+      8694,
+      "e37cd45474b73677ea7ebb4c94f2029084a3ca3d273ebb18d7c11121db0d45a6"
+    ],
+    "resources/srd/core/data/magicvariants.json": [
+      25,
+      "aff14c12095a3ae501b63b6e26caba7a11d70a143679eb3400b1d6e46658ddb1"
+    ],
+    "resources/srd/core/data/optionalfeatures.json": [
+      57950,
+      "447c51209d050ef746350669475b8f960b0ae2fdb965a94d9b28ee0fecff5e82"
+    ],
+    "resources/srd/core/data/races.json": [
+      93983,
+      "65bb37c36a9990e3b90ead5a0a2a27b7b3fecc74f1d2d5cfe91c490e077afe93"
+    ],
+    "resources/srd/core/data/rewards.json": [
+      19,
+      "e7b0779f74d0958afe4c8bedf769b3324c58e973d59797bc68f16936f49bd6c2"
+    ],
+    "resources/srd/core/data/senses.json": [
+      4806,
+      "21b4ae13d020375d3be54ffa73fb6ef879a348d9e4684fedb9c50e508bf5f3d3"
+    ],
+    "resources/srd/core/data/skills.json": [
+      12059,
+      "9dfe505cbadb6691577ec71f413d7b2104cc108f744e6a2882a6680c84e48783"
+    ],
+    "resources/srd/core/data/spells/index.json": [
+      61,
+      "516fa4ae8fda3431e37876a5473cf8395e78c1a974c0280d34b09e5b8eecc972"
+    ],
+    "resources/srd/core/data/spells/spells-phb.json": [
+      566751,
+      "f720246aaf9ed42ec2e3f76d37ee9c9477c261790186459f2be5fe7b5eadf432"
+    ],
+    "resources/srd/core/data/spells/spells-xphb.json": [
+      564894,
+      "bd580a8e80fc7ca691c321240f81eddf990505b6daf4782fe215b7e918f18b13"
+    ],
+    "resources/srd/core/data/trapshazards.json": [
+      33377,
+      "e0f08122390f1858f9944559892e8cdd5e383d0235ca65d9d587186dd524532a"
+    ],
+    "resources/srd/core/data/variantrules.json": [
+      85893,
+      "b2bafc6d81050a206249254e851c956de50d1ee2d21ce765ba0e21af82070120"
+    ],
+    "resources/srd/core/manifest.json": [
+      1117503,
+      "0315543caeeb25444bf947538328465e5075ad16044558504af94d984b7c6ef1"
+    ],
+    "resources.pak": [13372221, "fad3e2667f8ea9f24a8dfe9a84d78ff48a2e67f167dfb1774c81ffa17c98eec2"],
+    "snapshot_blob.bin": [
+      374568,
+      "d4eba99ae13a00a254491e7b13fa1abf7500013c604fe57936556c9a56485d29"
+    ],
+    "v8_context_snapshot.bin": [
+      753600,
+      "8afc49b4203277e1d2ec92f36582ace05aaecf867fdaecfa658d7c9d935f8ed1"
+    ],
+    "vk_swiftshader.dll": [
+      5453312,
+      "389c5ecd95ef64106f73e4c90db64dda87e19bbc4d45fdc5f2a4de38c7599b06"
+    ],
+    "vk_swiftshader_icd.json": [
+      106,
+      "32d83ff113fef532a9f97e0d2831f8656628ab1c99e9060f0332b1532839afd9"
+    ],
+    "vulkan-1.dll": [957440, "05d885d451404f01ad99c99e915239e9e6c054ba99096d4042c5ad278d954c38"]
+  },
+  "1.1.0": {
+    "LICENSE.electron.txt": [
+      1096,
+      "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d"
+    ],
+    "LICENSES.chromium.html": [
+      5705935,
+      "7dac8267ac6da8d959cfe88f5f055b18a397f10230380b5329125e167bf5639b"
+    ],
+    "Tavern-Born.exe": [
+      250155520,
+      "b79dbfa5d7da85e50da64d78097c7c8c56a256577a6c4f2ddc4992a22999cc90"
+    ],
+    "Tavern-Born_wer.dll": [
+      425472,
+      "35d7eea7196b64f94966e7ba3d048d647526a9eea9b7e86e09c0400a0b217b80"
+    ],
+    "Uninstall Tavern-Born.exe": [
+      319925,
+      "2ca61109a4ee2584e81f24378f635bafa437c68a6f11ec9136388cf2c86beb42"
+    ],
+    "chrome_100_percent.pak": [
+      568479,
+      "d3bd0c80348ef27db06e1166f3bc2da9a3ceb18eb43ec1ea4a23bfc0fc613ab5"
+    ],
+    "chrome_200_percent.pak": [
+      927818,
+      "0627475518ecb15650c05a0c438ce27e84568739657f76ad6faf867b5d95ac4f"
+    ],
+    "d3dcompiler_47.dll": [
+      4753864,
+      "f5c95e919b4ffa1ac71049cd45b9f986d2965e6888395ca2806337985334fa56"
+    ],
+    "dxcompiler.dll": [
+      25779712,
+      "4ac7ec780c60170be2e20f20f01a9e50d98151eaf6b52691f30cd25b229796ce"
+    ],
+    "ffmpeg.dll": [3097600, "8d53e5f607e362b5420a165424a5b07d70ff8ab3e5af23be0e790158d8c79235"],
+    "icudtl.dat": [10824576, "e1ed8f674bb8449731b79cae956042da59f9ecbd37c8d3f86586a22b4836e5b2"],
+    "locales/af.pak": [641339, "10121e47f8fe41355dd8f4475907be7adea7f5b25459aa53c9f3ef07dafef05c"],
+    "locales/am.pak": [1037302, "5150bc6cfc63844816e305b9645cb8e15587ff826a2be1d8639f2087bfb0a5da"],
+    "locales/ar.pak": [1143037, "a4e733aa6122086f34fc2c3eb5be71b020e2204e3073885a182ac82eeb891474"],
+    "locales/bg.pak": [1189898, "3f9d18988748118895dc026e4f56a442f078d3a5d564000d177a52ce934346b7"],
+    "locales/bn.pak": [1526566, "e2d4d1c81b0218849880b01c896d1d92c2a28347860cb4d5f37d4c777e4aa7cb"],
+    "locales/ca.pak": [724870, "d8919779075e3c13a2690e46a039878e5dd5031d4076596590ce2400a06ce95b"],
+    "locales/cs.pak": [753878, "cdd8eb041d9e2231e737c5cacae51034d3e3935e2c33d31d216caa17e5d941ff"],
+    "locales/da.pak": [674463, "cdf0ea6c9f400af2374c88e50e0cd0a33d9a1ee58db797ad15f7b1ad99890a96"],
+    "locales/de.pak": [728061, "f2f8c9fdd2e4f964d639b9e1e981d0a2757cec382176f93b4fca451c4265cf93"],
+    "locales/el.pak": [1309811, "f8e4cc68aed45935d7311bd98627fce5934ffcc151d109093de689696c890ec0"],
+    "locales/en-GB.pak": [
+      585046,
+      "e2cf3bd4d2ec7f900c710346362b03bdedf0a46285fd32d9cf6b8fab373b2f20"
+    ],
+    "locales/en-US.pak": [
+      592299,
+      "de43db43fe0072543ab225f6d762cce3656a1639bf9e25f371fe0e80d9eabba7"
+    ],
+    "locales/es-419.pak": [
+      714500,
+      "21849404ab973bf6c51ca3a876974056140916fa3c32e07e62363fece70c4b4d"
+    ],
+    "locales/es.pak": [710820, "76afec5b52d120fc66b54cadf3efff4f6614f5139df6672599b2471263813709"],
+    "locales/et.pak": [649743, "6eea9c88d02f19bc90d2971eb515c3f6fca76c2cae4e3096ae131e9e5b2de644"],
+    "locales/fa.pak": [1078247, "4d70f9508c9afda53f7640a297380e3c9ea5f9826f7a07d5275b972f200660b7"],
+    "locales/fi.pak": [663455, "a3e8bcb525568ba1e1908e8cc57b9e05b3ee3d9245cd74894d0fb485eb79a9a7"],
+    "locales/fil.pak": [748590, "808d6f4620a9c4fee771dfcf39f382db42e83f1e66fe206f93797b86c22dea24"],
+    "locales/fr.pak": [774089, "a69c3908223e2f6d1cb4e1e7166a82af58ddf498f49a1522417cc4bbac72fbc1"],
+    "locales/gu.pak": [1508809, "71d29958f321c014b0d36625c9e7d5af7e42e5ab2d753ecd6bceaf02b64d652d"],
+    "locales/he.pak": [940972, "d4dd83d2381d0decd74250c4f849eb69f08049f67e39a246cddeabe44d06f433"],
+    "locales/hi.pak": [1601863, "e55d2c94104b5e4329c5f254cf670caa6414ca1137af260e86adeff986f4292f"],
+    "locales/hr.pak": [724777, "96506f22e560e838ae740bfd72e07ad7a484d4af2d52816a64b9b35742dbf5b3"],
+    "locales/hu.pak": [775366, "0d44b7669e37805786b3fe637f2291654c2698b8ec8b57ddec17c1cf4bea5857"],
+    "locales/id.pak": [642959, "7111a5623ece2362e16be5a785030a9a628937ab680db34c9dbab6ae7926d0e6"],
+    "locales/it.pak": [700983, "b78bca99c590f45b660ce446a0a094e3d7a101c987965ac4e697f79685c230c9"],
+    "locales/ja.pak": [853529, "489cdbde7e1ce5fab60086547e4cd6de5316ecee9520ca1ee71dd4911cba0fe0"],
+    "locales/kn.pak": [1738870, "cc9903cb7a98ac81c08b33d3f88e88f35b290eaf0f5eaa8fab67395b330d88f0"],
+    "locales/ko.pak": [730396, "d3d22df64bab98e36e5a5635e98b33323af0a4b7f1a649bc049e1a753cd70ccb"],
+    "locales/lt.pak": [785117, "2fe1400fc3e0010f30955171124c9c8bf0fbab6aaddfce967b997bdc31fa2977"],
+    "locales/lv.pak": [782864, "3ed091a6dbba7b8a5a4beff7191918f84ee0a7de23004d76f57826104094f02b"],
+    "locales/ml.pak": [1785503, "6e3480887885349cd3198c2f608da25bc7722dbad7c1fba695f95e0e6d564b36"],
+    "locales/mr.pak": [1481173, "7bb875ecd2f725eb037758e261dea1d53c2c6668ccbc6b10fedbb427d0947b8d"],
+    "locales/ms.pak": [677751, "e0a46e0f40cf0c197c2a1fcb2adca421a93d2ade3d1333b99489f8b7d4a335d3"],
+    "locales/nb.pak": [643919, "754820b5f3ec2a19f5a0177026541654bba2a9394a665cd3006e049edd71881d"],
+    "locales/nl.pak": [671742, "122fc0b9596008b8556822555f8831628c6e10a1f337f03ad81aa1f85f633f02"],
+    "locales/pl.pak": [751664, "364ac77a3f7f3aed3f42016b12a4c140dc7e89b0ff197cddfa968269a414cb62"],
+    "locales/pt-BR.pak": [
+      705460,
+      "d6a3e591d5622059e75336f106ba2bed60745752cfd650d21c3e94ab8005771c"
+    ],
+    "locales/pt-PT.pak": [
+      708345,
+      "3221980cfcc761036ab340c903d17630379e2b592736abe4e2d2513c5cbdcd1d"
+    ],
+    "locales/ro.pak": [733934, "c8bac592c3f94d10da90e072ef6940108916d18c3fd6782a182635707435393b"],
+    "locales/ru.pak": [1212171, "30e72ac33700097dbc4b6766792acdcc92b5803e1d6fc06dd4e037147c28a419"],
+    "locales/sk.pak": [766398, "97ff061baeac4437c53a5d0c332f381dfd1abb212886c785ee92fa8444f6fb3f"],
+    "locales/sl.pak": [729966, "4e9d2aa291c653c0b3a92c973e1d5d1ecd1b6c1cc64b569c0ae37a28b6d46bcd"],
+    "locales/sr.pak": [1124214, "847f575be1bb00072c1d8dad3365117b51de7ffa7ea70b09f3a76de44e804467"],
+    "locales/sv.pak": [654571, "9b7ada21987ccced94e15c5b0495f564ecbbaef3afd5746ed20b08fa3625578b"],
+    "locales/sw.pak": [692178, "580c759a4004ae1b15145ef6310a31965e4a99ed599572b00d7dcb077b11bc59"],
+    "locales/ta.pak": [1773876, "6ef6497441c04f7dcc18caa552d961c5f22e8b369c97a6632bca6b57d6bd7876"],
+    "locales/te.pak": [1648207, "301a6b26e82540bc6079c1e210f575950b1dbd8c03437a7817d8446c06c755e7"],
+    "locales/th.pak": [1377527, "acf2778d5abda266d91a534d8ceb14cfe2fe34bc41a157c4b7a2058ba778ccbb"],
+    "locales/tr.pak": [706608, "75f5b1647fb6e98a0ef9851918bd4bd47ba1cb95489304c6c3f6bcf569f8f24c"],
+    "locales/uk.pak": [1225347, "e9d26214e799ec895304952223dd3a5d13d3041e3984378c710fef5626d4d880"],
+    "locales/ur.pak": [1060438, "f4d5f15daf9f3dd422f52421b93f0b5f6791a9928facb0e1b6dfd894a3814281"],
+    "locales/vi.pak": [839399, "afa8c0da7f0ec483cc62fac9a60164603a9da911a22d211c0ca8aa00a67800d6"],
+    "locales/zh-CN.pak": [
+      600098,
+      "ec56f40036a2deb4cf98071c58a271c27c7faf5d07c8a8ad14b50ed14a44980d"
+    ],
+    "locales/zh-TW.pak": [
+      592026,
+      "f80658c660bf7765a802a881cc475f9c18e468299b417ceea7f5ee935450f384"
+    ],
+    "resources/app-update.yml": [
+      97,
+      "ab402082d627dc8e9c8ec6e2b4de138f426332e2df452c03fb3b2c112d26e6a8"
+    ],
+    "resources/app.asar": [
+      172530236,
+      "91c41e92926aefc05f8f3f39cd92cc8a61282fcb1ae9e0a8cf41349903b3738c"
+    ],
+    "resources/app.asar.unpacked/node_modules/@napi-rs/canvas-win32-x64-msvc/icudtl.dat": [
+      10468208,
+      "9ae98c06cbb0ea43c5cd6b5725310c008c65e46072421a1118cb88e1de9a8b92"
+    ],
+    "resources/app.asar.unpacked/node_modules/@napi-rs/canvas-win32-x64-msvc/package.json": [
+      638,
+      "71df45e930f5577386cab8950f9ac53baf652a8eb3bc8d1ce6db536466046bf1"
+    ],
+    "resources/app.asar.unpacked/node_modules/@napi-rs/canvas-win32-x64-msvc/skia.win32-x64-msvc.node": [
+      28348928,
+      "2f73f296e1aacec88e4600d97182d8cf13cfbfe8a0e5c27c6e60b7b33918158d"
+    ],
+    "resources/app.asar.unpacked/node_modules/@tailwindcss/oxide-win32-x64-msvc/LICENSE": [
+      1071,
+      "60e0b68c0f35c078eef3a5d29419d0b03ff84ec1df9c3f9d6e39a519a5ae7985"
+    ],
+    "resources/app.asar.unpacked/node_modules/@tailwindcss/oxide-win32-x64-msvc/package.json": [
+      529,
+      "117a74612e08b1a975185f80ff3b50cc4db4f206736a5df2ae2da5fbefbb3d86"
+    ],
+    "resources/app.asar.unpacked/node_modules/@tailwindcss/oxide-win32-x64-msvc/tailwindcss-oxide.win32-x64-msvc.node": [
+      3186176,
+      "cb1d811565673ff0ab5c822f19e6d1d67f53ccc6630648d6e94b42766c10c73a"
+    ],
+    "resources/app.asar.unpacked/node_modules/lightningcss-win32-x64-msvc/LICENSE": [
+      15648,
+      "5eba353fe5076ac3432177f8ab1cf75e3afcd0584251e37c3bfead5f447d040e"
+    ],
+    "resources/app.asar.unpacked/node_modules/lightningcss-win32-x64-msvc/lightningcss.win32-x64-msvc.node": [
+      9011712,
+      "6c899290befbf6ae66a9849460defae6d49dcfe14d5782db581777b00db8e167"
+    ],
+    "resources/app.asar.unpacked/node_modules/lightningcss-win32-x64-msvc/package.json": [
+      719,
+      "2ef2a77e52a92780bc5add8d85bc99d923b8994acbbfc9737afb017330f9a153"
+    ],
+    "resources/elevate.exe": [
+      107520,
+      "9b1fbf0c11c520ae714af8aa9af12cfd48503eedecd7398d8992ee94d1b4dc37"
+    ],
+    "resources/srd/core/THIRD_PARTY_NOTICES.md": [
+      1340,
+      "cbc9fd31f0fcdc5a8a20493c04af0f222b87b14f4866cee3ba5aed604b79ab10"
+    ],
+    "resources/srd/core/data/actions.json": [
+      31023,
+      "b3663477fe74742fd1a06a5bec9b1d97aa5127bf1a0399ab53bbb4b22b94c6f6"
+    ],
+    "resources/srd/core/data/adventures.json": [
+      22,
+      "b862f2019b9f853a703af5af72f38ea1b1418a588dc34a9ceead8e22c5437139"
+    ],
+    "resources/srd/core/data/backgrounds.json": [
+      20023,
+      "a2ef8bb633cd7e87174fc8fba3e0f48b38c446ee0b881994b8006d8bbab45db4"
+    ],
+    "resources/srd/core/data/bestiary/bestiary-mm.json": [
+      21207,
+      "b329650b4d71fd9bc0e96d37a746ae801e4b2e1444cfec564d3096257600e902"
+    ],
+    "resources/srd/core/data/bestiary/bestiary-xmm.json": [
+      11654,
+      "a2bf9b773a4182ffd93e1426ef8008285d6f0fdbe00281cda2b1e9c358a84cc7"
+    ],
+    "resources/srd/core/data/bestiary/bestiary-xphb.json": [
+      2568,
+      "880eb074b2c9df58fa3c3c99ecbbef683c18e13d036e535746d9e546c0d148d9"
+    ],
+    "resources/srd/core/data/bestiary/index.json": [
+      93,
+      "ba3812633b61a4e8a2454796830664eea58332b813033fe2055881d73c14476e"
+    ],
+    "resources/srd/core/data/books.json": [
+      17,
+      "9d4b37d8af74048969d41dd96276e602b686f7e021cb6a58f482bfedf3e25618"
+    ],
+    "resources/srd/core/data/class/class-barbarian.json": [
+      48168,
+      "31a99bd83f2b2d89dc9b54a018f16aa848ef3a244ec02d4af24d004244d23061"
+    ],
+    "resources/srd/core/data/class/class-bard.json": [
+      64943,
+      "0f94d39e57816eeeca8db68cb6e108bf91a45370dc965a52776a98d471fb4001"
+    ],
+    "resources/srd/core/data/class/class-cleric.json": [
+      63201,
+      "0109e94731de36c37234b59b598b05e92fb8f1ff192e933af0c5de950fb3d1fe"
+    ],
+    "resources/srd/core/data/class/class-druid.json": [
+      82209,
+      "04868d0a3dcbaced1cd0c18ec44819baa39026612618e76c08dda31e429ef69d"
+    ],
+    "resources/srd/core/data/class/class-fighter.json": [
+      42532,
+      "13e1f61a9730965807c441e7bd1550e2a36558915399a2e5fac2675bc82695b6"
+    ],
+    "resources/srd/core/data/class/class-monk.json": [
+      66546,
+      "c25e3e30874e8b5c710289821d862bd52cf3dec644de519fd3ad6ff9a3de41c1"
+    ],
+    "resources/srd/core/data/class/class-paladin.json": [
+      65243,
+      "384326710c057bb6552e39a25f6cba0430fcd2dec7bee9ac758353b507fc7556"
+    ],
+    "resources/srd/core/data/class/class-ranger.json": [
+      62762,
+      "c5d37fb8a40ac92be867abefcaeb6b86b168f08ce95d4cbfd064bd5834c1bf1f"
+    ],
+    "resources/srd/core/data/class/class-rogue.json": [
+      56913,
+      "413e4eedbeb4517ec14e01c61370f8a131d0eb9ec62fbaa416b8b6942049eca4"
+    ],
+    "resources/srd/core/data/class/class-sorcerer.json": [
+      64698,
+      "c144b35830ac7d6ea6cafa34c7278dea1ed4f53cbc45dea24b612de814f0865b"
+    ],
+    "resources/srd/core/data/class/class-warlock.json": [
+      59147,
+      "960a9004a1bacfb2f4f282d965f45336fb9dd5e03da24d3aa72340609ff76634"
+    ],
+    "resources/srd/core/data/class/class-wizard.json": [
+      56759,
+      "d7183062c38c232087a37d895aff35cd01ea69d49361f581937db75a0f701219"
+    ],
+    "resources/srd/core/data/class/fluff-class-barbarian.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-bard.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-cleric.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-druid.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-fighter.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-monk.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-paladin.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-ranger.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-rogue.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-sorcerer.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-warlock.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/fluff-class-wizard.json": [
+      23,
+      "1483843449385979417e9e9ee3cd4c337c96d0f7893bc50056bb337458aeac17"
+    ],
+    "resources/srd/core/data/class/index.json": [
+      403,
+      "cc53cc667b45a735c0b5991f4ad1c4c68d30e6262a860ff2599d5f3cd3f95106"
+    ],
+    "resources/srd/core/data/conditionsdiseases.json": [
+      41723,
+      "14c3a49b5e81078ffaa30ef3d475428cadfc8a778e047ec809335414b4b74d8e"
+    ],
+    "resources/srd/core/data/cultsboons.json": [
+      31,
+      "4b3b632221d35f27da3472bee68ad0b050045163f00cce22ef272596aaaf3ae9"
+    ],
+    "resources/srd/core/data/deities.json": [
+      13911,
+      "7c07761e84f03966e3644af97cad104b510b1785118b046df5466d347b5fafe5"
+    ],
+    "resources/srd/core/data/feats.json": [
+      24994,
+      "45b942e8d9b04dc469992107192d647a6523b7d00d249fdad15b7617317f17a6"
+    ],
+    "resources/srd/core/data/fluff-backgrounds.json": [
+      28,
+      "bb040fdf083e0421206845da3efedf0d34ce1d6c6faca8bbc8186f9640ff9eea"
+    ],
+    "resources/srd/core/data/fluff-races.json": [
+      22,
+      "6c987caed1a314bb0c00879821a75791994e9c903ae05917475eb82b060cffb6"
+    ],
+    "resources/srd/core/data/generated/gendata-spell-source-lookup.json": [
+      499748,
+      "d85731f65fffbec3b7b7f57610585d87e78d1accd5b903f73cdc8d82d4792961"
+    ],
+    "resources/srd/core/data/items-base.json": [
+      102480,
+      "85bef6c4ae30c3eb0066a0ba0f1de2e690ed59e3aed0b1a9de7e616ffbc4a161"
+    ],
+    "resources/srd/core/data/items.json": [
+      878256,
+      "e2ead0b123dd85337620abecde15ad4421686f7e6d3af4a2b4093245fc305d88"
+    ],
+    "resources/srd/core/data/languages.json": [
+      8694,
+      "e37cd45474b73677ea7ebb4c94f2029084a3ca3d273ebb18d7c11121db0d45a6"
+    ],
+    "resources/srd/core/data/magicvariants.json": [
+      25,
+      "aff14c12095a3ae501b63b6e26caba7a11d70a143679eb3400b1d6e46658ddb1"
+    ],
+    "resources/srd/core/data/optionalfeatures.json": [
+      57950,
+      "447c51209d050ef746350669475b8f960b0ae2fdb965a94d9b28ee0fecff5e82"
+    ],
+    "resources/srd/core/data/races.json": [
+      93983,
+      "65bb37c36a9990e3b90ead5a0a2a27b7b3fecc74f1d2d5cfe91c490e077afe93"
+    ],
+    "resources/srd/core/data/rewards.json": [
+      19,
+      "e7b0779f74d0958afe4c8bedf769b3324c58e973d59797bc68f16936f49bd6c2"
+    ],
+    "resources/srd/core/data/senses.json": [
+      4806,
+      "21b4ae13d020375d3be54ffa73fb6ef879a348d9e4684fedb9c50e508bf5f3d3"
+    ],
+    "resources/srd/core/data/skills.json": [
+      12059,
+      "9dfe505cbadb6691577ec71f413d7b2104cc108f744e6a2882a6680c84e48783"
+    ],
+    "resources/srd/core/data/spells/index.json": [
+      61,
+      "516fa4ae8fda3431e37876a5473cf8395e78c1a974c0280d34b09e5b8eecc972"
+    ],
+    "resources/srd/core/data/spells/spells-phb.json": [
+      566751,
+      "f720246aaf9ed42ec2e3f76d37ee9c9477c261790186459f2be5fe7b5eadf432"
+    ],
+    "resources/srd/core/data/spells/spells-xphb.json": [
+      564894,
+      "bd580a8e80fc7ca691c321240f81eddf990505b6daf4782fe215b7e918f18b13"
+    ],
+    "resources/srd/core/data/trapshazards.json": [
+      33377,
+      "e0f08122390f1858f9944559892e8cdd5e383d0235ca65d9d587186dd524532a"
+    ],
+    "resources/srd/core/data/variantrules.json": [
+      85893,
+      "b2bafc6d81050a206249254e851c956de50d1ee2d21ce765ba0e21af82070120"
+    ],
+    "resources/srd/core/manifest.json": [
+      1130171,
+      "44243048537fd8d13695defba51d6023c17d989731e5223a2aca85cbc46d6569"
+    ],
+    "resources.pak": [13372221, "fad3e2667f8ea9f24a8dfe9a84d78ff48a2e67f167dfb1774c81ffa17c98eec2"],
+    "snapshot_blob.bin": [
+      374568,
+      "d4eba99ae13a00a254491e7b13fa1abf7500013c604fe57936556c9a56485d29"
+    ],
+    "v8_context_snapshot.bin": [
+      753600,
+      "8afc49b4203277e1d2ec92f36582ace05aaecf867fdaecfa658d7c9d935f8ed1"
+    ],
+    "vk_swiftshader.dll": [
+      5453312,
+      "389c5ecd95ef64106f73e4c90db64dda87e19bbc4d45fdc5f2a4de38c7599b06"
+    ],
+    "vk_swiftshader_icd.json": [
+      106,
+      "32d83ff113fef532a9f97e0d2831f8656628ab1c99e9060f0332b1532839afd9"
+    ],
+    "vulkan-1.dll": [957440, "05d885d451404f01ad99c99e915239e9e6c054ba99096d4042c5ad278d954c38"]
+  }
+}

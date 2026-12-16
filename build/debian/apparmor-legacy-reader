@@ -1,0 +1,6 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+profile tavern-born-legacy-reader /var/lib/tavern-born/electron-rollback/{1.0.0/opt/Tavern-Born,1.1.0/opt/Tavern-Born,1.0.0-reader,1.1.0-reader}/tavern-born flags=(unconfined) {
+  userns,
+}

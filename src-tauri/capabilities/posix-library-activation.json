@@ -1,0 +1,6 @@
+{
+  "identifier": "posix-library-activation",
+  "webviews": ["main"],
+  "platforms": ["macOS", "linux"],
+  "permissions": ["allow-read-posix-activation", "allow-read-posix-activation-frame"]
+}

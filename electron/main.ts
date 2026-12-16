@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import {
   app,
@@ -15,18 +16,26 @@ import {
   session,
   shell,
 } from 'electron'
+import type { BundledSrdManifestSummary } from '@/lib/5etools/bundledManifest'
 import type { CatalogRequestMessage } from '@/lib/5etools/catalogProtocol'
 import { getReleaseHistory } from '@/lib/changelog'
 import changelogMarkdown from '../docs/changelog.md?raw'
 import {
   assertBundledManifestAllowed,
-  type BundledSrdManifestSummary,
   readBundledJsonText,
   readBundledManifestFromRoot,
   resolveBundledPackRoot,
 } from './bundledResources'
 import { createCatalogService } from './catalogService'
+import { findPosixLegacySourceProfile, recheckLegacySourceProfile } from './legacySourceProfile'
 import { readLocalCatalogResource } from './localCatalogResource'
+import type { MacInstallerDigests } from './macosUpgradeInstaller'
+import {
+  preparePackagedSourceCapture,
+  startInstalledDebianTransfer,
+  startPackagedSourceCapture,
+} from './packagedProfileCapture'
+import { createHandoffSource } from './profileHandoffRenderer'
 import { isTrustedRendererUrl, rendererRootFileUrl } from './security'
 import {
   acknowledgeInstallerHandoff,
@@ -51,9 +60,15 @@ import {
   MIN_WIDTH,
 } from './windowState'
 
+declare const __TAVERN_BORN_BRIDGE_SHA256__: string | null
+declare const __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__: boolean
+declare const __TAVERN_BORN_LINUX_APPIMAGE_SHA256__: string | null
+declare const __TAVERN_BORN_MAC_INSTALLER__: MacInstallerDigests | null
+
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 const RENDERER_ROOT_URL = rendererRootFileUrl(join(__dirname, '../dist') + sep)
+const RENDERER_ENTRY = join(__dirname, '../dist/index.html')
 const WINDOWS_TITLE_BAR_BACKGROUND = '#00000000'
 
 let mainWindow: BrowserWindow | null = null
@@ -67,6 +82,15 @@ let macQuitEvent: Electron.Event | undefined
 let resumeQuitAfterConfirmation = false
 let updateRestart: { window: BrowserWindow; cancelClose: (message: string) => void } | null = null
 let updateDeferral: Promise<void> | null = null
+interface MigrationPreparation {
+  token: string
+  window: BrowserWindow
+  contents: Electron.WebContents
+  phase: 'pending' | 'running' | 'settled'
+  interrupted: boolean
+  interrupt: () => void
+}
+let migration: MigrationPreparation | null = null
 let localDataRoots = new Set<string>()
 let selectingLocalDataRoot = false
 let pendingLocalDataRoot: string | null = null
@@ -94,6 +118,13 @@ function isTrustedIpcSender(event: TrustedIpcEvent): boolean {
 
 function assertTrustedIpcSender(event: TrustedIpcEvent): void {
   if (!isTrustedIpcSender(event)) throw new Error('IPC request rejected: untrusted sender')
+}
+
+function ownedMigration(event: TrustedIpcEvent, token: unknown) {
+  assertTrustedIpcSender(event)
+  return migration && event.sender === migration.contents && token === migration.token
+    ? migration
+    : null
 }
 
 function checkLocalRoot(root: unknown): asserts root is string {
@@ -272,7 +303,7 @@ async function createWindow(): Promise<void> {
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
   } else {
-    mainWindow.loadFile(join(__dirname, '../dist/index.html'))
+    mainWindow.loadFile(RENDERER_ENTRY)
   }
 
   mainWindow.on('closed', () => {
@@ -280,6 +311,10 @@ async function createWindow(): Promise<void> {
   })
 
   mainWindow.on('close', (event) => {
+    if (migration?.window === mainWindow) {
+      event.preventDefault()
+      return
+    }
     const quitEvent = macQuitEvent
     macQuitEvent = undefined
     if (hasUnsavedChanges && updateRestart && updateRestart.window === mainWindow) {
@@ -547,11 +582,13 @@ async function initializeDesktop(): Promise<void> {
   })
   ipcMain.on('state:setUnsavedChanges', (event, value: unknown) => {
     if (!isTrustedIpcSender(event) || event.sender !== mainWindow?.webContents) return
-    if (typeof value === 'boolean') hasUnsavedChanges = value
+    if (typeof value !== 'boolean') return
+    hasUnsavedChanges = value
+    if (value && migration?.phase === 'running') migration.interrupt()
   })
 
   ipcMain.on('app:forceClose', (event) => {
-    if (!isTrustedIpcSender(event)) return
+    if (!isTrustedIpcSender(event) || migration) return
     forceClose = true
     const shouldQuit = resumeQuitAfterConfirmation
     resumeQuitAfterConfirmation = false
@@ -624,8 +661,91 @@ async function initializeDesktop(): Promise<void> {
     assertTrustedIpcSender(event)
     const window = mainWindow
     if (!window || event.sender !== window.webContents) throw new Error('Update request rejected.')
+    if (migration) throw new Error('Wait for the library transfer to finish before restarting.')
     if (hasUnsavedChanges) throw new Error('Save your character before restarting.')
     return restartToInstallUpdate(window)
+  })
+
+  ipcMain.handle('migration:available', (event) => {
+    assertTrustedIpcSender(event)
+    return event.sender === mainWindow?.webContents && !!packagedMigrationDigest()
+  })
+
+  ipcMain.handle('migration:begin', (event) => {
+    assertTrustedIpcSender(event)
+    const window = mainWindow
+    if (
+      !window ||
+      event.sender !== window.webContents ||
+      !packagedMigrationDigest() ||
+      desktopState !== 'ready' ||
+      event.sender.isLoadingMainFrame() ||
+      migration ||
+      updateRestart
+    )
+      return null
+
+    const contents = window.webContents
+    const release = () => {
+      contents.removeListener('did-start-navigation', onNavigation)
+      contents.removeListener('did-navigate', operation.interrupt)
+      contents.removeListener('render-process-gone', operation.interrupt)
+      contents.removeListener('destroyed', operation.interrupt)
+      if (migration === operation) migration = null
+    }
+    const operation: MigrationPreparation = {
+      token: randomUUID(),
+      window,
+      contents,
+      phase: 'pending',
+      interrupted: false,
+      interrupt() {
+        operation.interrupted = true
+        if (operation.phase !== 'running') release()
+      },
+    }
+    const onNavigation = (
+      details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+    ) => {
+      if (details.isMainFrame && !details.isSameDocument) operation.interrupt()
+    }
+    migration = operation
+    contents.on('did-start-navigation', onNavigation)
+    contents.once('did-navigate', operation.interrupt)
+    contents.once('render-process-gone', operation.interrupt)
+    contents.once('destroyed', operation.interrupt)
+    return operation.token
+  })
+
+  ipcMain.handle('migration:prepare', async (event, token: unknown) => {
+    const operation = ownedMigration(event, token)
+    const digest = packagedMigrationDigest()
+    if (!operation || !digest || operation.phase !== 'pending' || hasUnsavedChanges) {
+      return false
+    }
+    const checkSource = () => {
+      if (operation.interrupted || mainWindow !== operation.window || hasUnsavedChanges) {
+        throw new Error('The Electron window or draft changed during transfer preparation.')
+      }
+    }
+
+    operation.phase = 'running'
+    try {
+      await runPackagedHandoff(digest, operation.contents, { checkSource })
+      checkSource()
+      return true
+    } catch (error) {
+      console.warn('The packaged migration bridge paused.', error)
+      return false
+    } finally {
+      operation.phase = 'settled'
+      if (operation.interrupted) operation.interrupt()
+    }
+  })
+
+  ipcMain.on('migration:finish', (event, token: unknown) => {
+    if (!isTrustedIpcSender(event)) return
+    if (migration?.contents === event.sender && token === migration.token) migration.interrupt()
   })
 
   ipcMain.handle('update:defer', (event) => {
@@ -667,6 +787,228 @@ async function initializeDesktop(): Promise<void> {
   if (!installing) await openDesktop()
 }
 
+async function startHandoffPreview(): Promise<void> {
+  let exitCode = 1
+  try {
+    const { runHandoffPreview, validateHandoffPreviewTarget } = await import(
+      './profileHandoffPreview'
+    )
+    const target = await validateHandoffPreviewTarget(
+      app.commandLine.getSwitchValue('tauri-handoff-preview'),
+      app.commandLine.getSwitchValue('tauri-handoff-sha256'),
+      app.commandLine.getSwitchValue('user-data-dir'),
+      app.getPath('userData'),
+      app.getPath('appData'),
+    )
+    const { source, entry } = await createHandoffSource(RENDERER_ENTRY)
+    try {
+      const preview = await runHandoffPreview(target, source.webContents, entry)
+      console.info('Tavern Born handoff preview confirmed. Receiver process:', preview.pid)
+      await preview.closed
+    } finally {
+      source.destroy()
+    }
+    exitCode = 0
+  } catch (error) {
+    console.warn('Tavern Born handoff preview paused.', error)
+  } finally {
+    app.exit(exitCode)
+  }
+}
+
+function packagedMigrationDigest() {
+  return app.isPackaged && process.platform === 'win32' && !isDev
+    ? __TAVERN_BORN_BRIDGE_SHA256__
+    : null
+}
+
+async function runPackagedHandoff(
+  digest: string,
+  renderer: Electron.WebContents,
+  options?: { checkSource?: () => void; usePinnedReceiver?: boolean; canRetryCommitted?: boolean },
+) {
+  const { BUNDLED_RECEIVER_FILENAME, stagePackagedHandoff } = await import(
+    './profileHandoffPreview'
+  )
+  return stagePackagedHandoff(
+    join(process.resourcesPath, 'tauri-migration', BUNDLED_RECEIVER_FILENAME),
+    digest,
+    app.getPath('userData'),
+    app.getPath('home'),
+    renderer,
+    rendererRootFileUrl(RENDERER_ENTRY),
+    options,
+  )
+}
+
+async function startPackagedHandoff(): Promise<void> {
+  let exitCode = 1
+  try {
+    const digest = packagedMigrationDigest()
+    if (!digest) throw new Error('This build does not include the Windows migration bridge.')
+    const usePinnedReceiver = app.commandLine.hasSwitch('use-pinned-tauri-receiver')
+    const controlPipe = app.commandLine.hasSwitch('setup-control-pipe')
+      ? app.commandLine.getSwitchValue('setup-control-pipe')
+      : undefined
+    const control = controlPipe === undefined ? undefined : await import('./setupBridgeControl')
+    if (
+      controlPipe !== undefined &&
+      (!usePinnedReceiver || !control?.isSetupControlPipe(controlPipe))
+    ) {
+      throw new Error(
+        'Holding the Electron source requires the pinned Setup bridge and a local control pipe.',
+      )
+    }
+    const { source } = await createHandoffSource(RENDERER_ENTRY)
+    try {
+      const result = await runPackagedHandoff(digest, source.webContents, {
+        usePinnedReceiver,
+        canRetryCommitted:
+          !!control && !!controlPipe && app.commandLine.hasSwitch('setup-publish-replacement'),
+      })
+      await pipeline([Buffer.from(`${JSON.stringify(result)}\n`)], process.stdout)
+      if (control && controlPipe) {
+        await control.waitForSetupReleaseOnPipe(controlPipe)
+      }
+    } finally {
+      source.destroy()
+    }
+    exitCode = 0
+  } catch (error) {
+    console.warn('The packaged migration bridge paused.', error)
+  } finally {
+    app.exit(exitCode)
+  }
+}
+
+async function holdEmptySetupSource(): Promise<void> {
+  let exitCode = 1
+  try {
+    const pipe = app.commandLine.getSwitchValue('setup-control-pipe')
+    const { isSetupControlPipe, waitForSetupReleaseOnPipe } = await import('./setupBridgeControl')
+    if (
+      !packagedMigrationDigest() ||
+      !isSetupControlPipe(pipe) ||
+      app.commandLine.hasSwitch('user-data-dir')
+    ) {
+      throw new Error('Holding the empty library requires the packaged Windows Setup bridge.')
+    }
+    await pipeline([Buffer.from(`${JSON.stringify(app.getPath('userData'))}\n`)], process.stdout)
+    await waitForSetupReleaseOnPipe(pipe)
+    exitCode = 0
+  } catch (error) {
+    console.warn('The empty Electron library guard paused.', error)
+  } finally {
+    app.exit(exitCode)
+  }
+}
+
+async function startLinuxAppImageUpgrade(sha256: string) {
+  let code = 1
+  let workspace: string | undefined
+  try {
+    if (
+      process.platform !== 'linux' ||
+      !app.isPackaged ||
+      isDev ||
+      !isAbsolute(process.env.APPIMAGE ?? '') ||
+      app.commandLine.hasSwitch('user-data-dir')
+    )
+      throw new Error('The automatic upgrade requires the packaged Linux AppImage.')
+    workspace = mkdtempSync(join(app.getPath('temp'), 'tavern-born-upgrade-'))
+    app.setPath('userData', workspace)
+    app.setPath('sessionData', workspace)
+    await app.whenReady()
+    const profile = findPosixLegacySourceProfile(app.getPath('appData'))
+    const { upgradePackagedLinuxAppImage } = await import('./profileHandoffPreview')
+    recheckLegacySourceProfile(profile)
+    await upgradePackagedLinuxAppImage(
+      join(process.resourcesPath, 'tauri-migration', 'Tavern-Born.AppImage'),
+      sha256,
+      app.getPath('home'),
+      profile,
+    )
+    code = 0
+  } catch (error) {
+    console.warn('The Tavern Born update paused.', error)
+    if (workspace) {
+      await app.whenReady()
+      await dialog.showMessageBox({
+        type: 'error',
+        title: 'Tavern Born update paused',
+        message: 'Tavern Born could not finish the update.',
+        detail:
+          'Your old Tavern Born remains available. Close both versions of Tavern Born and run the update again.',
+      })
+    }
+  } finally {
+    if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => undefined)
+    app.exit(code)
+  }
+}
+
+async function startPackagedMacUpgrade(digests: MacInstallerDigests) {
+  if (
+    process.platform !== 'darwin' ||
+    !app.isPackaged ||
+    isDev ||
+    app.commandLine.hasSwitch('user-data-dir')
+  ) {
+    app.exit(1)
+    return
+  }
+  let code = 1
+  let workspace: string | undefined
+  let installer: typeof import('./macosUpgradeInstaller') | undefined
+  try {
+    workspace = mkdtempSync(join(app.getPath('temp'), 'tavern-born-mac-upgrade-'))
+    app.setPath('userData', workspace)
+    app.setPath('sessionData', workspace)
+    await app.whenReady()
+    installer = await import('./macosUpgradeInstaller')
+    await installer.installPackagedMacUpgrade(
+      app.getPath('home'),
+      app.getPath('appData'),
+      workspace,
+      process.resourcesPath,
+      process.execPath,
+      digests,
+      async (candidate, updatingNative) => {
+        shell.showItemInFolder(candidate)
+        const { response } = await dialog.showMessageBox({
+          type: 'info',
+          title: 'Tavern Born',
+          message: 'Approve Tavern Born to finish updating',
+          detail: updatingNative
+            ? 'macOS may ask you to approve the new version. Open System Settings, choose Privacy & Security, and select Open Anyway for Tavern Born. If Open Anyway is missing, open the copy shown in Finder first. Close the current Tavern Born app and any staged copy that macOS opens, then return here and choose Continue. Your characters and settings stay in your existing library.'
+            : 'Tavern Born has moved to a new framework. macOS may ask you to approve the new app once. Open System Settings, choose Privacy & Security, and select Open Anyway for Tavern Born. If the option is missing, open the Tavern Born copy shown in Finder first. If the app stays open after approval, quit it. Then return here and choose Continue. The installer will transfer and check your data, replace the old app, and keep a backup.',
+          buttons: ['Continue', 'Finish Later'],
+          defaultId: 0,
+          cancelId: 1,
+        })
+        return response === 0
+      },
+    )
+    code = 0
+  } catch (error) {
+    if (installer && error instanceof installer.MacInstallerCanceled) return
+    console.warn('The Tavern Born update paused.', error)
+    await app.whenReady()
+    await dialog.showMessageBox({
+      type: 'error',
+      title: 'Tavern Born update paused',
+      message: 'Tavern Born could not finish the update.',
+      detail:
+        installer && error instanceof installer.MacInstallerAttention
+          ? error.message
+          : 'Close Tavern Born and reopen the installer from the disk image. If macOS blocked the installer from replacing the old app, check System Settings › Privacy & Security › App Management for Tavern Born Installer or Tavern Born, then retry. Keep the old app and any backups until your characters open in the new version.',
+    })
+  } finally {
+    if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => undefined)
+    app.exit(code)
+  }
+}
+
 function configureWebContents(contents: Electron.WebContents): void {
   if (!isDev) {
     contents.on('before-input-event', (event, input) => {
@@ -685,24 +1027,63 @@ function configureWebContents(contents: Electron.WebContents): void {
         RENDERER_ROOT_URL,
         isDev ? process.env.VITE_DEV_SERVER_URL : undefined,
       )
-    if (!isTrustedMainRenderer) event.preventDefault()
+    if (!isTrustedMainRenderer || migration?.contents === contents) event.preventDefault()
   })
 
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
 }
 
-if (app.requestSingleInstanceLock()) {
+const stagingTauri = app.commandLine.hasSwitch('stage-tauri-migration')
+const holdingEmptySetupSource = app.commandLine.hasSwitch('hold-empty-setup-source')
+const capturingSource =
+  __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ && app.commandLine.hasSwitch('capture-electron-profile')
+const automaticUpgrade = __TAVERN_BORN_LINUX_APPIMAGE_SHA256__
+const captureProfile = capturingSource ? preparePackagedSourceCapture(isDev) : undefined
+const transferInstalledDebian =
+  __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ &&
+  !automaticUpgrade &&
+  !__TAVERN_BORN_MAC_INSTALLER__ &&
+  app.commandLine.hasSwitch('migrate-installed-debian')
+if (__TAVERN_BORN_MAC_INSTALLER__ && !capturingSource) {
+  void startPackagedMacUpgrade(__TAVERN_BORN_MAC_INSTALLER__)
+} else if (automaticUpgrade && !capturingSource) {
+  void startLinuxAppImageUpgrade(automaticUpgrade)
+} else if (transferInstalledDebian && !capturingSource) {
+  void startInstalledDebianTransfer(isDev)
+} else if (__TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ && !captureProfile) {
+  app.exit(1)
+} else if (app.requestSingleInstanceLock()) {
   // Vite's immutable optimized chunks can outlive their renderer imports in Electron's disk cache.
   if (isDev) app.commandLine.appendSwitch('disable-http-cache')
 
-  app.on('ready', initializeDesktop)
-  app.on('second-instance', () => {
-    void activateMainWindow()
-  })
-  app.on('activate', () => {
-    void activateMainWindow()
-  })
+  if (captureProfile) {
+    app.on('ready', () => {
+      const timeout =
+        process.platform === 'linux' || __TAVERN_BORN_MAC_INSTALLER__ ? 900_000 : undefined
+      void startPackagedSourceCapture(captureProfile, RENDERER_ENTRY, timeout)
+    })
+  } else if (holdingEmptySetupSource) {
+    void holdEmptySetupSource()
+  } else if (stagingTauri) {
+    app.on('ready', startPackagedHandoff)
+  } else if (
+    process.platform === 'win32' &&
+    !app.isPackaged &&
+    !isDev &&
+    app.commandLine.hasSwitch('tauri-handoff-preview')
+  ) {
+    app.on('ready', startHandoffPreview)
+  } else {
+    app.on('ready', initializeDesktop)
+    app.on('second-instance', () => {
+      void activateMainWindow()
+    })
+    app.on('activate', () => {
+      void activateMainWindow()
+    })
+  }
   app.on('before-quit', (event) => {
+    if (migration) event.preventDefault()
     if (process.platform === 'darwin') macQuitEvent = event
   })
   nativeAutoUpdater.on('before-quit-for-update', () => {
@@ -711,6 +1092,8 @@ if (app.requestSingleInstanceLock()) {
     app.once('before-quit', (event) => event.preventDefault())
   })
   app.on('window-all-closed', async () => {
+    // The standalone bridge owns its exit code and flushes its result after closing its window.
+    if (stagingTauri || capturingSource || automaticUpgrade) return
     if (process.platform === 'darwin' || updateRestart) return
 
     desktopState = 'closing'
@@ -726,5 +1109,6 @@ if (app.requestSingleInstanceLock()) {
   })
   app.on('web-contents-created', (_event, contents) => configureWebContents(contents))
 } else {
-  app.exit(0)
+  if (captureProfile?.workspace) rmSync(captureProfile.workspace, { recursive: true, force: true })
+  app.exit(stagingTauri || capturingSource || holdingEmptySetupSource ? 1 : 0)
 }

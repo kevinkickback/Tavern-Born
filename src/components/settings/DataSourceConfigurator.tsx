@@ -10,6 +10,7 @@ import {
   Warning,
   XCircle,
 } from '@phosphor-icons/react'
+import { del, get } from 'idb-keyval'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
@@ -29,12 +30,19 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Section } from '@/components/workspace'
-import { resolveDefaultBundledSource } from '@/lib/5etools/bundledSource'
+import type { BundledSrdManifestSummary } from '@/lib/5etools/bundledManifest'
+import { getBundledManifestReader, resolveDefaultBundledSource } from '@/lib/5etools/bundledSource'
 import { CatalogCheckError, catalogWarningsForDisplay } from '@/lib/5etools/catalogCheckError'
 import { prepareCatalogCandidate, releaseCatalogCandidate } from '@/lib/5etools/catalogClient'
 import type { CatalogCandidate } from '@/lib/5etools/catalogProtocol'
+import {
+  discardLocalCatalogGrant,
+  type LocalFolderSelection,
+  pickLocalCatalogFolder,
+} from '@/lib/5etools/localCatalogAccess'
 import { parseRemoteDataSourceUrl } from '@/lib/5etools/urlUtils'
 import { settleOnAbort } from '@/lib/abortable'
+import { LEGACY_LOCAL_CATALOG_PATH_KEY } from '@/lib/storage/catalogStorageKeys'
 import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
@@ -43,17 +51,12 @@ import { toast } from '@/store/notificationToast'
 import { CatalogCharacterImpact } from './CatalogCharacterImpact'
 
 type ValidationStatus = 'idle' | 'validating' | 'valid' | 'invalid'
-type BundledManifest = Awaited<ReturnType<Window['electronAPI']['getBundledManifest']>>
 
 type DataSourceConfiguratorProps = {
   selectorOnly?: boolean
   showAdditionalContentGuidance?: boolean
   onSourceLoaded?: () => void
   onCancel?: () => void
-}
-
-function discardFolder(root: string | null) {
-  if (root) window.electronAPI?.discardLocalDataRoot?.(root)
 }
 
 function CheckDetails({
@@ -98,16 +101,16 @@ export function DataSourceConfigurator({
   const hasActiveDataSource = dataSourceConfig?.isValid && gameData !== null
   const autoRefreshGameData = useAppPreferencesStore((state) => state.autoRefreshGameData)
   const setAutoRefreshGameData = useAppPreferencesStore((state) => state.setAutoRefreshGameData)
-
   const [sourceType, setSourceType] = useState<'local' | 'remote'>(
     dataSourceConfig?.type === 'local' ? 'local' : 'remote',
   )
   const [sourcePath, setSourcePath] = useState('')
+  const [previousFolder, setPreviousFolder] = useState<string | null>(null)
   const [isSelectingDataSource, setIsSelectingDataSource] = useState(!hasActiveDataSource)
   const [isValidating, setIsValidating] = useState(false)
   const [confirmRevertOpen, setConfirmRevertOpen] = useState(false)
   const [validationStatus, setValidationStatus] = useState<ValidationStatus>('idle')
-  const [bundledManifest, setBundledManifest] = useState<BundledManifest | null>(null)
+  const [bundledManifest, setBundledManifest] = useState<BundledSrdManifestSummary | null>(null)
   const remotePathId = useId()
   const localPathId = useId()
   const updateTitleId = useId()
@@ -123,12 +126,25 @@ export function DataSourceConfigurator({
 
   const validationTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const validationRequestRef = useRef(0)
-  const previewFolder = useRef<string | null>(null)
+  const previewFolder = useRef<LocalFolderSelection | null>(null)
+
+  useEffect(() => {
+    if (!import.meta.env.TAURI_DESKTOP || sourceType !== 'local') return
+    let active = true
+    get<unknown>(LEGACY_LOCAL_CATALOG_PATH_KEY)
+      .then((saved) => {
+        if (active) setPreviousFolder(typeof saved === 'string' ? saved : null)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [sourceType])
 
   const handleSourceTypeChange = (newType: 'local' | 'remote') => {
     releaseCatalogCandidate(validationCandidate.current)
     validationCandidate.current = undefined
-    discardFolder(previewFolder.current)
+    discardLocalCatalogGrant(previewFolder.current?.grant)
     previewFolder.current = null
     setSourceType(newType)
     setSourcePath(
@@ -149,7 +165,7 @@ export function DataSourceConfigurator({
       validationRequestRef.current += 1
       validationController.current?.abort()
       releaseCatalogCandidate(validationCandidate.current)
-      discardFolder(previewFolder.current)
+      discardLocalCatalogGrant(previewFolder.current?.grant)
       if (validationTimeoutRef.current) {
         clearTimeout(validationTimeoutRef.current)
       }
@@ -157,7 +173,7 @@ export function DataSourceConfigurator({
   }, [])
 
   useEffect(() => {
-    const getBundledManifest = window.electronAPI?.getBundledManifest
+    const getBundledManifest = getBundledManifestReader()
     if (dataSourceConfig?.type !== 'bundled' || !getBundledManifest) {
       setBundledManifest(null)
       return
@@ -195,7 +211,11 @@ export function DataSourceConfigurator({
     }
   }, [hasActiveDataSource, selectorOnly])
 
-  const performValidation = async (path: string, type: 'local' | 'remote') => {
+  const performValidation = async (
+    path: string,
+    type: 'local' | 'remote',
+    selection?: LocalFolderSelection,
+  ) => {
     const requestId = ++validationRequestRef.current
     releaseCatalogCandidate(validationCandidate.current)
     validationCandidate.current = undefined
@@ -224,7 +244,12 @@ export function DataSourceConfigurator({
         : await settleOnAbort(resolveDefaultBundledSource(), signal)
       const candidate = await prepareCatalogCandidate(
         {
-          ...(basis?.type === type && basis.path === path ? basis : null),
+          ...(basis?.type === type &&
+          basis.path === path &&
+          (!selection?.rootId || basis.localRootId === selection.rootId)
+            ? basis
+            : null),
+          ...(selection?.rootId ? { localRootId: selection.rootId } : {}),
           type,
           path,
           isValid: false,
@@ -234,6 +259,7 @@ export function DataSourceConfigurator({
         undefined,
         undefined,
         !basis || basis.type === 'bundled',
+        selection?.grant,
       )
       if (requestId !== validationRequestRef.current || controller.signal.aborted) {
         releaseCatalogCandidate(candidate)
@@ -289,22 +315,18 @@ export function DataSourceConfigurator({
   const handleSelectFolder = async () => {
     const requestId = validationRequestRef.current
     try {
-      const selectFolder = window.electronAPI?.selectFolder
-      if (!selectFolder) {
-        toast.error('Folder picker is only available in the desktop app')
-        return
-      }
-
-      const folderPath = await selectFolder()
-      if (!folderPath) return
-      useGameDataStore.getState().invalidatePendingFolderSelection()
+      const selection = await pickLocalCatalogFolder()
+      if (!selection) return
       if (requestId !== validationRequestRef.current) {
-        discardFolder(folderPath)
+        discardLocalCatalogGrant(selection.grant)
         return
       }
-      previewFolder.current = folderPath
-      setSourcePath(folderPath)
-      performValidation(folderPath, 'local')
+      useGameDataStore.getState().invalidatePendingFolderSelection()
+      if (previewFolder.current?.grant !== selection.grant)
+        discardLocalCatalogGrant(previewFolder.current?.grant)
+      previewFolder.current = selection
+      setSourcePath(selection.path)
+      void performValidation(selection.path, 'local', selection)
     } catch (error) {
       if (requestId !== validationRequestRef.current) return
       toast.error('Failed to select folder', {
@@ -319,8 +341,8 @@ export function DataSourceConfigurator({
       return
     }
     const folderGrant =
-      candidate.config.type === 'local' && previewFolder.current === candidate.config.path
-        ? candidate.config.path
+      candidate.config.type === 'local' && previewFolder.current?.path === candidate.config.path
+        ? previewFolder.current.grant
         : undefined
     if (validationCandidate.current === candidate) {
       validationCandidate.current = undefined
@@ -347,6 +369,10 @@ export function DataSourceConfigurator({
     if (result.kind === 'rejected') {
       toast.error('Could not apply game data', { description: result.message })
     } else if (result.kind === 'applied') {
+      if (import.meta.env.TAURI_DESKTOP && candidate.config.type === 'local') {
+        setPreviousFolder(null)
+        void del(LEGACY_LOCAL_CATALOG_PATH_KEY).catch(() => undefined)
+      }
       toast.success('Additional content loaded')
       onSourceLoaded?.()
     }
@@ -356,7 +382,7 @@ export function DataSourceConfigurator({
     const candidate = validationResult?.candidate
     if (!candidate) return
     if (validationResult.basis !== useGameDataStore.getState().dataSourceConfig) {
-      await performValidation(sourcePath, sourceType)
+      await performValidation(sourcePath, sourceType, previewFolder.current ?? undefined)
       return
     }
     await applyCandidate(candidate)
@@ -454,6 +480,39 @@ export function DataSourceConfigurator({
     bundledManifest?.documents.map((document) => `SRD ${document.version}`).join(' and ') ??
     '2014 and 2024 SRD rules'
 
+  const remoteField = (
+    <div className="space-y-2">
+      <Label htmlFor={remotePathId}>Web Address</Label>
+      <div className="relative">
+        <Input
+          id={remotePathId}
+          value={sourcePath}
+          onChange={(e) => handleUrlChange(e.target.value)}
+          placeholder="https://example.com/game-data"
+          onBlur={() => {
+            const result = parseRemoteDataSourceUrl(sourcePath)
+            if (sourcePath.trim() && result.kind === 'invalid') {
+              setValidationStatus('invalid')
+              setValidationResult({ error: result.error })
+            }
+          }}
+          disabled={isLoading}
+          className={`pr-10 ${getValidationBorderClass()}`}
+        />
+        {spinner}
+        {(isValidSource || validationStatus === 'invalid') && (
+          <span className={checkIndicatorPosition} aria-hidden>
+            {isValidSource ? (
+              <CheckCircle className="size-[1.125rem] text-success" />
+            ) : (
+              <XCircle className="size-[1.125rem] text-destructive" />
+            )}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+
   return (
     <div className="min-w-0">
       <Section
@@ -539,40 +598,20 @@ export function DataSourceConfigurator({
                   </TabsList>
                 </div>
                 <TabsContent value="remote" className="space-y-4 mt-4">
-                  <div className="space-y-2">
-                    <Label htmlFor={remotePathId}>Web Address</Label>
-                    <div className="relative">
-                      <Input
-                        id={remotePathId}
-                        value={sourcePath}
-                        onChange={(e) => handleUrlChange(e.target.value)}
-                        placeholder="https://example.com/game-data"
-                        onBlur={() => {
-                          const result = parseRemoteDataSourceUrl(sourcePath)
-                          if (sourcePath.trim() && result.kind === 'invalid') {
-                            setValidationStatus('invalid')
-                            setValidationResult({ error: result.error })
-                          }
-                        }}
-                        disabled={isLoading}
-                        className={`pr-10 ${getValidationBorderClass()}`}
-                      />
-                      {spinner}
-                      {(isValidSource || validationStatus === 'invalid') && (
-                        <span className={checkIndicatorPosition} aria-hidden>
-                          {isValidSource ? (
-                            <CheckCircle className="size-[1.125rem] text-success" />
-                          ) : (
-                            <XCircle className="size-[1.125rem] text-destructive" />
-                          )}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                  {remoteField}
                 </TabsContent>
                 <TabsContent value="local" className="space-y-4 mt-4">
                   <div className="space-y-2">
                     <Label htmlFor={localPathId}>Folder</Label>
+                    {import.meta.env.TAURI_DESKTOP &&
+                      previousFolder &&
+                      !sourcePath &&
+                      dataSourceConfig?.type !== 'local' && (
+                        <div className="space-y-1 text-sm text-muted-foreground">
+                          <p>Select your previous folder again to restore access.</p>
+                          <p className="break-all">{previousFolder}</p>
+                        </div>
+                      )}
                     <div className="flex gap-2">
                       <div className="relative min-w-0 flex-1">
                         <Input

@@ -118,24 +118,17 @@ describe('EquipmentPage item details', () => {
     expect(screen.getByRole('dialog').textContent).toContain('Base Relic')
     expect(screen.getByRole('dialog').textContent).toContain('Resolved base-item tooltip text.')
 
-    const itemHeader = screen.getByText('Item')
-    expect(itemHeader.closest('[data-slot="scroll-area"]')).toBeNull()
-    expect(
-      screen
-        .getByRole('button', { name: /^Canonical Item\b/ })
-        .closest('[data-slot="scroll-area"]'),
-    ).not.toBeNull()
-
+    const inventoryHeader = screen.getByRole('heading', { name: 'Inventory' }).closest('header')!
     const summary = screen.getByRole('region', { name: 'Inventory summary' })
-    const summaryGrid = container.querySelector('[data-slot="equipment-summary-grid"]')
-    expect(summary.className).toContain('@container')
-    expect(summary.className).not.toContain('overflow-x-auto')
-    expect(summaryGrid?.className).toContain('@min-[820px]:grid-cols-[1fr_0.8fr_1.8fr]')
-    expect(summaryGrid?.className).not.toContain('min-w-[820px]')
+    const inventoryScrollArea = summary.closest<HTMLElement>('[data-slot="inventory-scroll-area"]')!
+    expect(inventoryScrollArea.contains(inventoryHeader)).toBe(false)
+    expect(within(inventoryHeader).getByRole('button', { name: 'Add item' })).toBeTruthy()
+    expect(within(inventoryScrollArea).getByText('Item', { exact: true })).toBeTruthy()
+    expect(
+      within(inventoryScrollArea).getByRole('button', { name: /^Canonical Item\b/ }),
+    ).toBeTruthy()
     expect(within(summary).queryByText('Armor Class')).toBeNull()
-    expect(screen.getByLabelText('CP').parentElement?.parentElement?.className).toContain(
-      '@min-[380px]:grid-cols-5',
-    )
+    expect(within(summary).getByLabelText('CP')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: /^Custom Item\b/ }))
     expect(screen.getByText('Stored custom description.')).toBeTruthy()

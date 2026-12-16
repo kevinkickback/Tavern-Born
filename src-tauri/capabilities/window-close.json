@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "window-close",
+  "description": "Handle a native close request from the main Tavern Born webview.",
+  "webviews": ["main"],
+  "permissions": ["allow-watch-window-close", "allow-resolve-window-close"]
+}
