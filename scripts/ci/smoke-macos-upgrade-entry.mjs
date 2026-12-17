@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { gunzipSync } from 'node:zlib'
 import { stageChromiumSnapshot } from '../package-appimage-reader.mjs'
 import { seedReleasedElectronSave } from './seed-released-electron-save.mjs'
 
@@ -49,8 +50,17 @@ async function archiveNativeData(label) {
   }
 }
 
-async function install() {
-  const child = spawn(await realpath(installer), [], { stdio: ['ignore', 'inherit', 'inherit'] })
+async function install(expectSource = false) {
+  const child = spawn(await realpath(installer), [], { stdio: ['ignore', 'pipe', 'inherit'] })
+  const marker = 'Browser-free macOS source retained for native transfer.'
+  let observedSource = false
+  let tail = ''
+  child.stdout.setEncoding('utf8').on('data', (text) => {
+    process.stdout.write(text)
+    const output = tail + text
+    observedSource ||= output.includes(marker)
+    tail = output.slice(-(marker.length - 1))
+  })
   await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => child.kill('SIGKILL'), 180_000)
     child.once('error', (error) => {
@@ -63,6 +73,11 @@ async function install() {
       else reject(new Error(`The macOS migration installer exited with ${signal ?? code}.`))
     })
   })
+  assert.equal(
+    observedSource,
+    expectSource,
+    'The installer must use the browser-free source only for pending transfers.',
+  )
 }
 
 async function installedProcesses(installed) {
@@ -199,7 +214,7 @@ console.log('A fresh Mac installed and opened without creating Electron state.')
 
 // A returning user can still have saves after removing their old application.
 const { fixture: orphanedSave } = await seed(released, 18)
-await install()
+await install(true)
 await verifyAndClose(personal)
 const orphanedBackup = await verifyBackup(orphanedSave)
 await verifyColdSave(personal, orphanedBackup)
@@ -241,6 +256,8 @@ async function upgradeShared(release, version, schemaVersion) {
   const rendererHash = await digest(join(release, renderer))
   const preexisting = new Set(await readdir('/Applications'))
   let liveSnapshotSource
+  let releasedCatalog
+  let originalSource
   const { fixture: sharedSave, revision } = await seed(
     shared,
     schemaVersion,
@@ -248,6 +265,29 @@ async function upgradeShared(release, version, schemaVersion) {
       ? async (page) => {
           const introSeen = await page.evaluate((key) => localStorage.getItem(key), introPreference)
           assert.equal(introSeen, '1')
+          releasedCatalog = await page.evaluate(
+            () =>
+              new Promise((resolve, reject) => {
+                const opening = indexedDB.open('keyval-store')
+                opening.onerror = () => reject(opening.error)
+                opening.onsuccess = () => {
+                  const db = opening.result
+                  const request = db
+                    .transaction('keyval', 'readonly')
+                    .objectStore('keyval')
+                    .get('game-data-storage')
+                  request.onerror = () => {
+                    db.close()
+                    reject(request.error)
+                  }
+                  request.onsuccess = () => {
+                    db.close()
+                    resolve(request.result)
+                  }
+                }
+              }),
+          )
+          assert(releasedCatalog?.state?.dataSourceConfig)
           const live = await probeSnapshot('held')
           assert.deepEqual(live.occupied, ['IndexedDB', 'Local Storage'])
           liveSnapshotSource = live.source
@@ -256,6 +296,7 @@ async function upgradeShared(release, version, schemaVersion) {
   )
   if (checkBrowserFree) {
     const snapshot = await probeSnapshot('closed')
+    originalSource = snapshot
     assert.deepEqual(snapshot.source, liveSnapshotSource)
     assert.equal(snapshot.revision, revision)
     assert.deepEqual(snapshot.characters, [sharedSave])
@@ -264,7 +305,7 @@ async function upgradeShared(release, version, schemaVersion) {
       `Browser-free snapshot passed for v${version}: both live locks, exact save and revision, Local Storage, unchanged source.`,
     )
   }
-  await install()
+  await install(true)
   await verifyAndClose(shared)
   assert.notEqual(await getInode(shared), electronInode)
   await assert.rejects(lstat(personal), { code: 'ENOENT' })
@@ -277,6 +318,15 @@ async function upgradeShared(release, version, schemaVersion) {
   assert.equal(await getInode(archived), electronInode)
   assert.equal(await digest(join(archived, renderer)), rendererHash)
   const sharedBackup = await verifyBackup(sharedSave)
+  const { revision: backupRevision, payload } = JSON.parse(sharedBackup)
+  assert.equal(backupRevision, revision)
+  assert.equal(payload.playerState['desktop-migration-local-preferences-v1'][introPreference], '1')
+  if (checkBrowserFree) {
+    assert.deepEqual(await probeSnapshot('closed'), originalSource)
+    assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(payload.catalog, 'base64'))), {
+      'game-data-storage': releasedCatalog,
+    })
+  }
   await verifyColdSave(shared, sharedBackup)
   console.log(
     `The installer backed up the released v${version} save and replaced the app in shared Applications.`,

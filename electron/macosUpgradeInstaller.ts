@@ -18,7 +18,7 @@ import {
   withMacInstallStage,
 } from './macosBundleStaging'
 import {
-  holdPosixElectronSource,
+  holdMacSnapshotSource,
   runPosixHandoffReceiver,
   transferHash,
 } from './posixHandoffReceiver'
@@ -41,7 +41,7 @@ export class MacInstallerCanceled extends Error {}
 const run = promisify(execFile)
 const APP = 'Tavern-Born.app'
 const SHARED = `/Applications/${APP}`
-type HeldSource = Awaited<ReturnType<typeof holdPosixElectronSource>>
+type HeldSource = Awaited<ReturnType<typeof holdMacSnapshotSource>>
 
 async function exists(path: string) {
   try {
@@ -113,11 +113,13 @@ async function waitForMacAppApproval(
 }
 
 async function withHeldSource(
-  self: string,
+  resources: string,
+  temporary: string,
   profile: string,
   work: (held: HeldSource) => Promise<void>,
 ) {
-  const held = await holdPosixElectronSource(self, basename(profile))
+  const workspace = await mkdtemp(join(await realpath(temporary), 'tavern-born-source-'))
+  const held = await holdMacSnapshotSource(resources, profile, workspace)
   try {
     await work(held)
   } catch (error) {
@@ -155,7 +157,6 @@ export async function installPackagedMacUpgrade(
   appData: string,
   temporary: string,
   resources: string,
-  self: string,
   digests: MacInstallerDigests,
   askForApproval: (app: string, updatingNative?: boolean) => Promise<boolean>,
 ) {
@@ -178,7 +179,7 @@ export async function installPackagedMacUpgrade(
             await placeMacBundle(receiver)
             return
           }
-          await withHeldSource(self, source.path, async (held) => {
+          await withHeldSource(resources, temporary, source.path, async (held) => {
             await transferHeldPosixLibrary(receiver, source, held, async () => {
               await placeMacBundle(receiver, held)
               const placed = await inspectInstalledMacNativeBundle(original)
@@ -263,7 +264,7 @@ export async function installPackagedMacUpgrade(
     if (result === `${prefix}pending\n`) {
       const source = findOptionalPosixLegacySourceProfile(appData)
       if (source) {
-        await withHeldSource(self, source.path, (held) =>
+        await withHeldSource(resources, temporary, source.path, (held) =>
           transferHeldPosixLibrary(receiver, source, held),
         )
       }
@@ -287,7 +288,7 @@ export async function installPackagedMacUpgrade(
     )
     if (recorded && !recorded.state.published) {
       await waitForMacAppApproval(recorded.receiver, digests.nativeExecutable, askForApproval)
-      await withHeldSource(self, source.path, async (held) => {
+      await withHeldSource(resources, temporary, source.path, async (held) => {
         await resumeHeldMacPublication(
           recorded.receiver,
           source,
@@ -305,7 +306,7 @@ export async function installPackagedMacUpgrade(
       let publishing = false
       try {
         await waitForMacAppApproval(receiver, digests.nativeExecutable, askForApproval)
-        await withHeldSource(self, source.path, async (held) => {
+        await withHeldSource(resources, temporary, source.path, async (held) => {
           if (
             await findMacBundlePublication(
               original,

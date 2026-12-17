@@ -133,10 +133,8 @@ def require_current_source(config, expected, locks, appimage):
             raise ValueError('The Electron lock file changed during migration.')
 
 
-def capture(stack, source, config, appimage):
+def capture_snapshot(source, *, preserve_catalog_settings=False):
     idb, blobs, local = source
-    locks = [(db, hold_database(stack, db)) for db in (idb, local) if db is not None]
-    require_current_source(config, source, locks, appimage)
     with TemporaryDirectory(prefix='tavern-born-migration-') as temporary:
         folder = Path(temporary)
         snapshot = Snapshot()
@@ -150,7 +148,14 @@ def capture(stack, source, config, appimage):
         if local is not None:
             snapshot.leveldb(local, folder / 'local')
             preferences = selected_preferences(folder / 'local')
-        return project(rows, preferences), locks
+        return project(rows, preferences, preserve_catalog_settings=preserve_catalog_settings)
+
+
+def capture(stack, source, config, appimage):
+    idb, _, local = source
+    locks = [(db, hold_database(stack, db)) for db in (idb, local) if db is not None]
+    require_current_source(config, source, locks, appimage)
+    return capture_snapshot(source), locks
 
 
 def receiver(executable, mode, data):

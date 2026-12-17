@@ -12,6 +12,10 @@ const runtime = [
   'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz',
   'af8720bd1e0d71d84f3da6cbf0d8ac93fc1bc381e868f173c880a3f134bd0b19',
 ]
+const macRuntime = [
+  'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz',
+  '31560ea435133f1f81691492e56a84471e618ce242a835eb87e24c79c57c993c',
+]
 const decoder = [
   'https://codeload.github.com/cclgroupltd/ccl_chromium_reader/tar.gz/9e02ddf7492c5b98d833a40ece8b46d345be0ba6',
   '8e3bf2ba33ea884de473170757e6ce57749763228960f07fe45a74a9e5222026',
@@ -64,6 +68,26 @@ export async function stageChromiumSnapshot(work, reader) {
   const snapshot = join(reader, 'chromium_snapshot.py')
   await copyFile(join(source, 'chromium_snapshot.py'), snapshot)
   await chmod(snapshot, 0o644)
+}
+
+export async function stageMacSnapshotReader(work, reader) {
+  await mkdir(reader)
+  await Promise.all([
+    extract(work, 'python-macos', macRuntime, join(reader, 'python')),
+    stageChromiumSnapshot(work, reader),
+  ])
+  await copyFile(join(source, 'migrate.py'), join(reader, 'migrate.py'))
+  await copyFile(
+    fileURLToPath(new URL('../build/macos/migration/macos_source.py', import.meta.url)),
+    join(reader, 'macos_source.py'),
+  )
+  await exec(join(reader, 'python/bin/python3'), [
+    '-I',
+    '-B',
+    '-c',
+    'import sys; sys.path.insert(0, sys.argv[1]); import macos_source',
+    reader,
+  ])
 }
 
 export async function buildAppImageReader(scratch) {

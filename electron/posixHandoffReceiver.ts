@@ -2,7 +2,7 @@ import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from 'n
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, realpath } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const APPIMAGE_ENV = ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD']
 const RECEIPT_TIMEOUT_MS = 120_000
@@ -56,15 +56,30 @@ export async function verifyLinuxAppImage(path: string, sha256: string) {
   return resolved
 }
 
-export async function holdPosixElectronSource(executable: string, profile: string) {
-  const child = spawn(
-    executable,
-    ['--capture-electron-profile', `--legacy-profile-name=${profile}`],
-    {
-      detached: true,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    },
-  )
+export function holdPosixElectronSource(executable: string, profile: string) {
+  return holdPosixSource(executable, [
+    '--capture-electron-profile',
+    `--legacy-profile-name=${profile}`,
+  ])
+}
+
+export async function holdMacSnapshotSource(resources: string, profile: string, workspace: string) {
+  const reader = join(resources, 'tauri-migration', 'macos-source-reader')
+  const held = await holdPosixSource(join(reader, 'python/bin/python3'), [
+    '-I',
+    '-B',
+    join(reader, 'macos_source.py'),
+    profile,
+    workspace,
+  ])
+  return { ...held, snapshotFile: join(workspace, 'macos-source.json') }
+}
+
+async function holdPosixSource(executable: string, args: string[]) {
+  const child = spawn(executable, args, {
+    detached: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
   child.stderr.pipe(process.stderr, { end: false })
   const closed = new Promise<number | null>((resolve) => {
     child.once('error', () => resolve(null))

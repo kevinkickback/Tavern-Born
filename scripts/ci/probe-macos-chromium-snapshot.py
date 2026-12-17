@@ -122,6 +122,7 @@ def capture():
                 raise ValueError('The original Chromium profile or lock files changed.')
         return {
             'source': fingerprint,
+            'sourceSha256': sha256(json.dumps(original, sort_keys=True).encode('ascii')).hexdigest(),
             'revision': result['revision'],
             'characters': result['payload']['characters'],
             'preferences': result['payload']['playerState'][LOCAL_PREFERENCES],

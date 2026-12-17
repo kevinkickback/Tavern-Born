@@ -19,6 +19,7 @@ on:
       - .github/workflows/tauri-candidates.yml
       - build/debian/**
       - build/linux/**
+      - build/macos/**
       - config/vite.config.ts
       - config/vite.tauri.ts
       - electron/main.ts
@@ -287,12 +288,22 @@ jobs:
           test ! -L "$installer_mount/Applications"
           codesign --verify --deep --strict "$installer"
           test "$(plutil -extract CFBundleIdentifier raw -o - "$installer/Contents/Info.plist")" = com.tavernborn.macos-installer
+          source_reader="$installer/Contents/Resources/tauri-migration/macos-source-reader"
+          test "$(lipo -archs "$source_reader/python/bin/python3")" = arm64
+          cmp build/macos/migration/macos_source.py "$source_reader/macos_source.py"
+          cmp build/linux/appimage-migration/chromium_snapshot.py "$source_reader/chromium_snapshot.py"
           unpacked="$(mktemp -d "$RUNNER_TEMP/tavern-born-mac-payload.XXXXXX")"
           ditto -x -k "$installer/Contents/Resources/tauri-migration/Tavern-Born.app.zip" "$unpacked"
           codesign --verify --deep --strict "$unpacked/Tavern-Born.app"
           cmp "$unpacked/Tavern-Born.app/Contents/MacOS/Tavern-Born" "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
           helper="$(plutil -extract CFBundleExecutable raw -o - "$installer/Contents/Info.plist")"
-          node scripts/ci/smoke-electron-source-bridge.mjs "$installer/Contents/MacOS/$helper" \
+          source_status=0
+          "$installer/Contents/MacOS/$helper" --capture-electron-profile || source_status=$?
+          test "$source_status" -eq 1
+          npm run package:electron-migration-source
+          source_bridges=(.tmp/electron-source-bridge-*/package/mac-arm64/Tavern-Born.app/Contents/MacOS/Tavern-Born)
+          test "${#source_bridges[@]}" -eq 1
+          node scripts/ci/smoke-electron-source-bridge.mjs "${source_bridges[0]}" \
             "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born" \
             "$legacy_mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
           node scripts/ci/smoke-macos-upgrade-entry.mjs "$installer/Contents/MacOS/$helper" \
