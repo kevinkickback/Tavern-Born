@@ -5,15 +5,17 @@ use crate::{
     profile_handoff::PROFILE_PROBE_FLAG,
     setup_launcher::{
         canonical_pid, prepare_child_command, publish_without_replacing, receipt_pid, run_child,
-        wait_for_browser_exit, wait_for_success,
+        wait_for_browser_exit, wait_for_success, SETUP_RETRY_STAGE_FLAG,
     },
-    setup_preparation::hex_digest,
+    setup_preparation::{hex_digest, read_backup_file, sha256_file},
     windows_acl::{create_user_workspace, require_private, require_user_workspace},
     windows_paths::{
         child_dir, current_token, default_roaming_app_data, local_app_data, metadata,
         open_local_dir,
     },
-    windows_source_snapshot::{open_input, require_same_directory, SourceLease, WEBVIEW2_PROFILE},
+    windows_source_snapshot::{
+        open_input, require_same_directory, SetupSourceLease, SourceLease, WEBVIEW2_PROFILE,
+    },
     APP_IDENTIFIER,
 };
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
@@ -24,6 +26,7 @@ use sha2::{Digest, Sha256};
 use std::{
     io::{self, Read, Write},
     os::windows::{
+        fs::OpenOptionsExt as StdOpenOptionsExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
         process::{ChildExt, CommandExt},
     },
@@ -344,7 +347,10 @@ fn run_receiver(
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
     let (_job, child) = spawn_contained(command)?;
-    let max_input = if args.last() == Some(&"--stage-electron-profile") {
+    let max_input = if matches!(
+        args.last(),
+        Some(&"--stage-electron-profile" | &SETUP_RETRY_STAGE_FLAG)
+    ) {
         MAX_RESTAGE
     } else {
         MAX_BACKUP
@@ -371,6 +377,10 @@ fn canonical_uuid(value: &str) -> io::Result<Uuid> {
 
 fn probe(executable: &Path) -> io::Result<Option<(Uuid, String, Uuid)>> {
     let candidate = probe_destination(executable, br#"{"resume":true}"#)?;
+    parse_probe(&candidate)
+}
+
+fn parse_probe(candidate: &str) -> io::Result<Option<(Uuid, String, Uuid)>> {
     if candidate == "empty" {
         return Ok(None);
     }
@@ -391,6 +401,156 @@ fn probe(executable: &Path) -> io::Result<Option<(Uuid, String, Uuid)>> {
         digest.to_owned(),
         canonical_uuid(revision)?,
     )))
+}
+
+// An interruption before staging leaves the backup durable but no receipt to find it.
+// Derive the Setup ID from the exact source envelope so that retry reuses those bytes.
+fn stable_setup_backup(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    let backup = Backup::parse(bytes)?;
+    let original = format!(r#""id":"{}""#, backup.fields.id);
+    let template = std::str::from_utf8(bytes).map_err(|_| invalid())?;
+    if template.matches(&original).count() != 1 {
+        return Err(invalid());
+    }
+    let placeholder = r#""id":"00000000-0000-0000-0000-000000000000""#;
+    let normalized = template.replacen(&original, placeholder, 1);
+    let digest: [u8; 16] = Sha256::digest(normalized.as_bytes())[..16]
+        .try_into()
+        .map_err(|_| invalid())?;
+    let id = uuid::Builder::from_custom_bytes(digest).into_uuid();
+    Ok(template
+        .replacen(&original, &format!(r#""id":"{id}""#), 1)
+        .into_bytes())
+}
+
+pub(crate) fn stage_setup(
+    executable: &Path,
+    expected_receiver: &str,
+    source: &mut SetupSourceLease<'_>,
+) -> io::Result<serde_json::Value> {
+    let receiver = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(executable)?;
+    if sha256_file(&receiver)? != expected_receiver {
+        return Err(invalid());
+    }
+    let source_profile = source.path().to_owned();
+    let profile = open_local_dir(&source_profile)?;
+    let backup_path = source_profile.join("tauri-migration");
+    if child_dir(&profile, "tauri-migration")?.is_none() {
+        match create_user_workspace(&backup_path) {
+            Ok(()) => (),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+            Err(error) => return Err(error),
+        }
+    }
+    let backups = child_dir(&profile, "tauri-migration")?.ok_or_else(invalid)?;
+    require_private(&backups)?;
+    let probe_input = br#"{"resume":true}"#;
+    let probe_receipt = run_receiver(
+        executable,
+        &[PROFILE_PROBE_FLAG],
+        probe_input,
+        || source.recheck(),
+        None,
+    )?;
+    let probe_digest = hex_digest(&Sha256::digest(probe_input));
+    let prefix = format!("TAVERN_BORN_HANDOFF_PROBE_V1 {probe_digest} ");
+    let candidate = line(&probe_receipt)?
+        .strip_prefix(&prefix)
+        .and_then(|body| body.rsplit_once(' '))
+        .map(|(value, _)| value)
+        .ok_or_else(invalid)?;
+    let pending = parse_probe(candidate)?;
+    let capture = capture(executable, source.storage())?;
+    let source_empty = capture.is_none();
+    let captured = match capture {
+        Some(bytes) => stable_setup_backup(&bytes)?,
+        // A recognized on-disk profile can legitimately have no supported saved state.
+        // Verify its empty library through the normal receipt path. A never-launched
+        // profile takes the separate installer route without a migration receipt.
+        None => stable_setup_backup(
+            br#"{"revision":null,"payload":{"kind":"tavern-born-library-handoff","version":1,"id":"00000000-0000-0000-0000-000000000000","characters":[],"unsupportedCharacters":[]}}"#,
+        )?,
+    };
+    let latest = Backup::parse(&captured)?;
+    let prior = pending
+        .map(|(id, digest, revision)| -> io::Result<_> {
+            let generation = backup_name(&digest);
+            let (name, file, bytes) = match read_backup_file(&backups, &generation) {
+                Ok((file, bytes)) => (generation, file, bytes),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    let first = "library-backup.json".to_owned();
+                    let (file, bytes) = read_backup_file(&backups, &first)?;
+                    (first, file, bytes)
+                }
+                Err(error) => return Err(error),
+            };
+            let backup = Backup::parse(&bytes)?;
+            if backup.fields.id != id || backup.digest() != digest {
+                return Err(invalid());
+            }
+            let same = backup.same_source(&latest);
+            Ok((name, file, bytes, revision, same))
+        })
+        .transpose()?;
+    if source_empty && prior.as_ref().is_some_and(|(_, _, _, _, same)| !same) {
+        return Err(invalid());
+    }
+    let (name, _pin, bytes, revision) = match &prior {
+        Some((name, file, bytes, revision, true)) => {
+            (name.clone(), file.try_clone()?, bytes.as_slice(), *revision)
+        }
+        previous => {
+            let name = backup_name(&latest.digest());
+            let file = retain_backup(&backups, &backup_path, &name, &captured)?;
+            let restage;
+            let payload = if let Some((_, _, bytes, revision, _)) = previous {
+                let older = Backup::parse(bytes)?;
+                restage = format!(
+                    r#"{{"payload":{},"previous":{{"revision":"{revision}","payload":{}}}}}"#,
+                    latest.payload.get(),
+                    older.payload.get()
+                );
+                restage.as_str()
+            } else {
+                latest.payload.get()
+            };
+            let receipt = run_receiver(
+                executable,
+                &[SETUP_RETRY_STAGE_FLAG],
+                payload.as_bytes(),
+                || source.recheck(),
+                None,
+            )?;
+            let digest = hex_digest(&Sha256::digest(payload.as_bytes()));
+            let prefix = format!("TAVERN_BORN_HANDOFF_V2 {} {digest} ", latest.fields.id);
+            let revision = line(&receipt)?
+                .strip_prefix(&prefix)
+                .and_then(|body| body.split_once(' '))
+                .map(|(value, _)| value)
+                .ok_or_else(invalid)
+                .and_then(canonical_uuid)?;
+            (name, file.into_std(), captured.as_slice(), revision)
+        }
+    };
+    let backup = Backup::parse(bytes)?;
+    let raw: std::collections::BTreeMap<&str, &RawValue> =
+        serde_json::from_slice(bytes).map_err(|_| invalid())?;
+    let source_revision = raw.get("revision").ok_or_else(invalid)?;
+    source.recheck()?;
+    if sha256_file(std::fs::File::open(executable)?)? != expected_receiver {
+        return Err(invalid());
+    }
+    Ok(serde_json::json!({
+        "kind": "tavern-born-windows-preparation",
+        "version": 1,
+        "source": {"profile": dunce::canonicalize(source_profile)?, "revision": source_revision},
+        "backup": {"file": name, "sha256": hex_digest(&Sha256::digest(bytes))},
+        "receiverSha256": expected_receiver,
+        "destination": {"id": backup.fields.id, "digest": backup.digest(), "revision": revision},
+    }))
 }
 
 pub(crate) fn require_transferred_setup_profile(executable: &Path) -> io::Result<()> {
@@ -612,5 +772,31 @@ impl<'a> Backup<'a> {
             && fields.unsupported_characters.get() == current.unsupported_characters.get()
             && fields.player_state.map(RawValue::get) == current.player_state.map(RawValue::get)
             && fields.catalog.map(RawValue::get) == current.catalog.map(RawValue::get)
+    }
+}
+
+#[cfg(test)]
+mod setup_backup_tests {
+    use super::*;
+
+    #[test]
+    fn setup_retries_reuse_the_same_generation_and_separate_changed_source() {
+        let captured = |id, revision| {
+            format!(
+                r#"{{"revision":"{revision}","payload":{{"kind":"tavern-born-library-handoff","version":1,"id":"{id}","characters":[],"unsupportedCharacters":[]}}}}"#
+            )
+        };
+        let first = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        let generation = stable_setup_backup(captured(first, "unchanged").as_bytes()).unwrap();
+        assert_eq!(
+            generation,
+            stable_setup_backup(captured(second, "unchanged").as_bytes()).unwrap()
+        );
+        assert_ne!(
+            generation,
+            stable_setup_backup(captured(second, "changed").as_bytes()).unwrap()
+        );
+        assert_ne!(Backup::parse(&generation).unwrap().fields.id, first);
     }
 }

@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs'
 import { lstat, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readWindowsNsisEntry } from './windows-nsis-receiver.mjs'
+import { listWindowsNsisEntries, readWindowsNsisEntry } from './windows-nsis-receiver.mjs'
 
 const [staged, compiler, mode, ...extra] = process.argv.slice(2)
 if (
@@ -32,46 +32,27 @@ if (!manifestInfo.isFile() || !manifestInfo.size || manifestInfo.size > 256 * 10
 const manifestBytes = await readFile(manifestPath)
 const manifest = JSON.parse(manifestBytes)
 if (
-  ![2, 3].includes(manifest.version) ||
-  (mode === '--require-shared' && manifest.version !== 3) ||
-  (manifest.version === 3) !== Boolean(manifest.machine_publisher) ||
-  (manifest.version === 3) !== Boolean(manifest.publisher_signature) ||
+  ![4, 5].includes(manifest.version) ||
+  (mode === '--require-shared' && manifest.version !== 5) ||
+  (manifest.version === 5) !== Boolean(manifest.machine_publisher) ||
+  (manifest.version === 5) !== Boolean(manifest.publisher_signature) ||
   !manifest.installer ||
-  !Object.hasOwn(manifest.files ?? {}, 'Tavern-Born.exe')
+  !manifest.receiver ||
+  Object.hasOwn(manifest, 'files')
 ) {
-  throw new Error('The staged payload must include the paired per-user installer and bridge.')
+  throw new Error('The staged payload must contain the native receiver and paired installer.')
 }
 const digest = createHash('sha256').update(manifestBytes).digest('hex')
 const files = ['Tavern-Born.exe', 'tauri-setup.exe', 'bridge-manifest.json']
-const folders = new Set()
 const expected = new Map([
-  ['Tavern-Born.exe', manifest.files['resources/tauri-migration/tavern-born-tauri-preview.exe']],
+  ['Tavern-Born.exe', manifest.receiver],
   ['tauri-setup.exe', manifest.installer],
   ['bridge-manifest.json', { bytes: manifestBytes.length, sha256: digest }],
 ])
-if (manifest.version === 3) {
+if (manifest.version === 5) {
   const publisher = 'Tavern-Born-Machine-Update.exe'
   files.push(publisher)
   expected.set(publisher, manifest.machine_publisher)
-}
-const bridgePaths = new Set()
-for (const name of Object.keys(manifest.files)) {
-  const components = name.split('/')
-  if (
-    components.some(
-      (component) =>
-        !/^[a-z0-9_@ .-]+$/i.test(component) || component === '.' || component === '..',
-    ) ||
-    bridgePaths.has(name.toLowerCase())
-  ) {
-    throw new Error('The staged bridge contains an unexpected file name.')
-  }
-  bridgePaths.add(name.toLowerCase())
-  files.push(`electron-bridge/${name}`)
-  expected.set(`electron-bridge/${name}`, manifest.files[name])
-  for (let depth = 0; depth < components.length; depth++) {
-    folders.add(['electron-bridge', ...components.slice(0, depth)].join('/'))
-  }
 }
 const commandPath = (path) => `"$Workspace\\${path.replaceAll('/', '\\')}"`
 const payload = []
@@ -90,14 +71,9 @@ for (const file of files) {
   for await (const chunk of createReadStream(absolute)) hash.update(chunk)
   if (hash.digest('hex') !== artifact.sha256)
     throw new Error('A staged input digest does not match the paired payload.')
-  const folder = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : ''
-  payload.push(`SetOutPath ${folder ? commandPath(folder) : '"$Workspace"'}`)
   payload.push(`File "${absolute.replaceAll('$', '$$')}"`)
 }
-const cleanup = [
-  ...files.map((path) => `Delete ${commandPath(path)}`),
-  ...[...folders].sort((a, b) => b.length - a.length).map((path) => `RMDir ${commandPath(path)}`),
-].join('\n')
+const cleanup = files.map((path) => `Delete ${commandPath(path)}`).join('\n')
 
 const scratch = join(root, '.tmp')
 await mkdir(scratch, { recursive: true })
@@ -130,27 +106,32 @@ await new Promise((resolve, reject) => {
     code === 0 ? resolve() : reject(new Error(`NSIS exited with code ${code}.`)),
   )
 })
-if (manifest.version === 3) {
-  for (const entry of [
-    'bridge-manifest.json',
-    'Tavern-Born.exe',
-    'tauri-setup.exe',
-    'Tavern-Born-Machine-Update.exe',
-  ]) {
-    const { bytes, sha256 } = expected.get(entry)
-    const digest = await readWindowsNsisEntry(filename, `$_0_\\${entry}`, async (stream) => {
-      const hash = createHash('sha256')
-      let size = 0
-      for await (const chunk of stream) {
-        size += chunk.length
-        if (size > bytes) throw new Error(`Setup embedded unexpected bytes for ${entry}.`)
-        hash.update(chunk)
-      }
-      if (size !== bytes) throw new Error(`Setup did not embed ${entry} in full.`)
-      return hash.digest('hex')
-    })
-    if (digest !== sha256) throw new Error(`Setup embedded the wrong ${entry}.`)
-  }
+const embeddedEntries = new Set([
+  '$PLUGINSDIR\\System.dll',
+  '$PLUGINSDIR\\nsExec.dll',
+  ...files.map((name) => `$_0_\\${name}`),
+])
+const inventory = await listWindowsNsisEntries(filename)
+if (
+  inventory.length !== embeddedEntries.size ||
+  inventory.some((name) => !embeddedEntries.delete(name))
+) {
+  throw new Error('The assembled Setup contains unexpected files.')
+}
+for (const entry of files) {
+  const { bytes, sha256 } = expected.get(entry)
+  const digest = await readWindowsNsisEntry(filename, `$_0_\\${entry}`, async (stream) => {
+    const hash = createHash('sha256')
+    let size = 0
+    for await (const chunk of stream) {
+      size += chunk.length
+      if (size > bytes) throw new Error(`Setup embedded unexpected bytes for ${entry}.`)
+      hash.update(chunk)
+    }
+    if (size !== bytes) throw new Error(`Setup did not embed ${entry} in full.`)
+    return hash.digest('hex')
+  })
+  if (digest !== sha256) throw new Error(`Setup embedded the wrong ${entry}.`)
 }
 const sha512 = createHash('sha512')
 for await (const chunk of createReadStream(filename)) sha512.update(chunk)

@@ -12,6 +12,7 @@ use crate::{
     windows_acl as payload_acl,
     windows_destination::IDENTIFIER,
     windows_paths::{child_dir, local_app_data, metadata, open_local_dir},
+    windows_source_snapshot::SetupSourceGuard,
 };
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, File, MetadataExt, OpenOptions, OpenOptionsExt};
@@ -104,7 +105,9 @@ struct Request {
 #[serde(deny_unknown_fields)]
 struct Manifest {
     version: u32,
+    #[serde(default)]
     files: BTreeMap<String, Artifact>,
+    receiver: Option<Artifact>,
     installer: Option<Artifact>,
     machine_publisher: Option<Artifact>,
     publisher_signature: Option<String>,
@@ -125,6 +128,7 @@ struct InspectionBudget {
 struct PinnedBridge {
     _files: Vec<File>,
     includes_installer: bool,
+    native_receiver: Option<String>,
     publisher_signature: Option<String>,
 }
 
@@ -215,6 +219,14 @@ pub(crate) fn require_installation_ready() -> Result<(), &'static str> {
 }
 
 pub(crate) fn is_packaged_setup_receiver() -> bool {
+    if !std::env::vars_os().any(|(name, _)| {
+        name.to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("WEBVIEW2_")
+    }) && is_native_setup_child()
+    {
+        return true;
+    }
     (|| -> io::Result<()> {
         let executable = std::env::current_exe()?;
         let workspace = executable.ancestors().nth(4).ok_or_else(invalid)?;
@@ -248,6 +260,35 @@ pub(crate) fn is_packaged_setup_receiver() -> bool {
         require_process_image(bridge, &workspace.join(BRIDGE_DIR).join(EXECUTABLE))?;
         require_process_image(setup, &workspace.join(EXECUTABLE))?;
         Ok(())
+    })()
+    .is_ok()
+}
+
+pub(crate) fn is_native_setup_child() -> bool {
+    (|| -> io::Result<()> {
+        let executable = std::env::current_exe()?;
+        let workspace = executable.parent().ok_or_else(invalid)?;
+        validate_payload_path(workspace)?;
+        if executable.file_name() != Some(OsStr::new(EXECUTABLE)) || registered_source().is_none() {
+            return Err(invalid());
+        }
+        let directory = open_local_dir(workspace)?;
+        payload_acl::require_private(&directory)?;
+        let manifest = open_shared_file(&directory, MANIFEST_FILE)?;
+        let mut bytes = Vec::new();
+        manifest.take(MAX_MANIFEST + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_MANIFEST {
+            return Err(invalid());
+        }
+        let digest = hex_digest(&Sha256::digest(&bytes));
+        let pinned = attest_bridge(&directory, &digest, &executable)?;
+        if pinned.native_receiver.is_none() {
+            return Err(invalid());
+        }
+        let parent = *windows_process_parents()?
+            .get(&std::process::id())
+            .ok_or_else(invalid)?;
+        require_process_image(parent, &executable)
     })()
     .is_ok()
 }
@@ -392,27 +433,45 @@ fn prepare_unlaunched_user(
         let publication =
             publication::Publication::prepare(source.scope, &source.install_directory, version)?;
         own_child_processes(true)?;
-        let mut sender = start_held_source(
-            &workspace.join(BRIDGE_DIR).join(EXECUTABLE),
-            &["--hold-empty-setup-source"],
-        )?;
-        let profile: PathBuf = serde_json::from_slice(&read_child_output(
-            &sender.report,
-            Instant::now() + Duration::from_secs(30),
-        )?)?;
-        sender.connect()?;
-        if dunce::canonicalize(profile)? != dunce::canonicalize(&source.source_profile)? {
-            return Err(invalid());
-        }
+        let guard = pinned
+            .native_receiver
+            .as_ref()
+            .map(|_| SetupSourceGuard::acquire(&source.source_profile))
+            .transpose()?;
+        let mut sender = if let Some(guard) = &guard {
+            if guard.snapshot()?.is_some() {
+                return Err(invalid());
+            }
+            None
+        } else {
+            let sender = start_held_source(
+                &workspace.join(BRIDGE_DIR).join(EXECUTABLE),
+                &["--hold-empty-setup-source"],
+            )?;
+            let profile: PathBuf = serde_json::from_slice(&read_child_output(
+                &sender.report,
+                Instant::now() + Duration::from_secs(30),
+            )?)?;
+            sender.connect()?;
+            if dunce::canonicalize(profile)? != dunce::canonicalize(&source.source_profile)? {
+                return Err(invalid());
+            }
+            Some(sender)
+        };
         let mut require_source = || {
-            sender.require_running().map_err(|_| invalid())?;
+            if let Some(guard) = &guard {
+                guard.recheck()?;
+            }
+            if let Some(sender) = &mut sender {
+                sender.require_running().map_err(|_| invalid())?;
+            }
             if unlaunched_user_setup().as_ref() != Some(&source)
                 || electron_install_version(source.scope, &source.install_directory)?
                     != legacy_version
             {
                 return Err(invalid());
             }
-            sender.require_running().map_err(|_| invalid())
+            Ok(())
         };
         require_source()?;
         let ownership = replacement_ownership(&source, version, digest)?;
@@ -420,8 +479,12 @@ fn prepare_unlaunched_user(
             stage_replacement(workspace, &source, version, &ownership, &mut require_source)
                 .map_err(io::Error::other)?;
         let installed = publication.publish(version, &ownership, installed, require_source)?;
-        if let Err(error) = sender.release() {
-            eprintln!("The empty-source installation finished. Electron release failed: {error}");
+        if let Some(sender) = sender {
+            if let Err(error) = sender.release() {
+                eprintln!(
+                    "The empty-source installation finished. Electron release failed: {error}"
+                );
+            }
         }
         Ok(installed)
     })();
@@ -488,13 +551,22 @@ fn prepare_shared_without_reader(
         version,
     )?;
     let installed = if let Some(original) = shared_source_without_library() {
-        require_desktop_library_absent()?;
-        machine::elevate(
-            workspace,
-            &original,
-            version,
-            require_desktop_library_absent,
-        )?
+        let guard = if pinned.native_receiver.is_some() {
+            let token = crate::windows_paths::current_token()?;
+            let profile = crate::windows_paths::default_roaming_app_data(&token)?
+                .join(crate::electron_profile::ELECTRON_PROFILE);
+            Some(SetupSourceGuard::acquire(&profile)?)
+        } else {
+            None
+        };
+        let require_source = || {
+            if let Some(guard) = &guard {
+                guard.recheck()?;
+            }
+            require_desktop_library_absent()
+        };
+        require_source()?;
+        machine::elevate(workspace, &original, version, require_source)?
     } else {
         let original = machine_recovery_directory()?.ok_or_else(invalid)?;
         if !machine::pending_machine(&original, &directory)? {
@@ -561,22 +633,57 @@ fn prepare(
     };
     own_child_processes(packaged_version.is_some())
         .map_err(|_| "Setup could not reserve its migration processes.")?;
-    let bridge = parent.join(BRIDGE_DIR).join(EXECUTABLE);
-    let mut source_args = vec!["--stage-tauri-migration", "--use-pinned-tauri-receiver"];
-    if packaged_version.is_some() {
-        source_args.push("--setup-publish-replacement");
-    }
-    let mut sender = start_held_source(&bridge, &source_args)
-        .map_err(|_| "Setup could not prepare the Electron library.")?;
-    let report_deadline = Instant::now() + Duration::from_secs(360);
-    let stdout = read_child_output(&sender.report, report_deadline)
-        .map_err(|_| "Setup could not read the Electron preparation result.")?;
-    sender
-        .connect()
-        .map_err(|_| "Setup could not confirm the Electron source control pipe.")?;
-    sender.require_running()?;
-    let report = serde_json::from_slice::<&RawValue>(&stdout)
-        .map_err(|_| "Setup received an invalid migration preparation result.")?;
+    let guard = pinned
+        .native_receiver
+        .as_ref()
+        .map(|_| SetupSourceGuard::acquire(&source.source_profile))
+        .transpose()
+        .map_err(|_| "Setup could not lock the registered Electron profile.")?;
+    let mut snapshot = guard
+        .as_ref()
+        .map(SetupSourceGuard::snapshot)
+        .transpose()
+        .map_err(|_| "Setup could not inspect the registered Electron profile.")?
+        .flatten();
+    let mut sender = None;
+    let report = if let Some(receiver) = pinned.native_receiver.as_deref() {
+        let snapshot = snapshot
+            .as_mut()
+            .ok_or("Setup could not find the registered Electron library.")?;
+        let report = crate::windows_portable_migration::stage_setup(&current, receiver, snapshot)
+            .map_err(|error| {
+            eprintln!("Setup could not stage the Windows profile: {error}");
+            "Setup could not prepare the registered Electron library."
+        })?;
+        serde_json::value::to_raw_value(&report)
+            .map_err(|_| "Setup could not bind the migration preparation result.")?
+    } else {
+        let bridge = parent.join(BRIDGE_DIR).join(EXECUTABLE);
+        let mut source_args = vec!["--stage-tauri-migration", "--use-pinned-tauri-receiver"];
+        if packaged_version.is_some() {
+            source_args.push("--setup-publish-replacement");
+        }
+        let mut source = start_held_source(&bridge, &source_args)
+            .map_err(|_| "Setup could not prepare the Electron library.")?;
+        let report_deadline = Instant::now() + Duration::from_secs(360);
+        let stdout = read_child_output(&source.report, report_deadline)
+            .map_err(|_| "Setup could not read the Electron preparation result.")?;
+        source
+            .connect()
+            .map_err(|_| "Setup could not confirm the Electron source control pipe.")?;
+        source.require_running()?;
+        sender = Some(source);
+        serde_json::from_slice::<Box<RawValue>>(&stdout)
+            .map_err(|_| "Setup received an invalid migration preparation result.")?
+    };
+    let mut require_source = || match &mut sender {
+        Some(sender) => sender.require_running(),
+        None => snapshot
+            .as_ref()
+            .ok_or("Setup lost the Electron source.")?
+            .recheck()
+            .map_err(|_| "The Electron source changed while Setup was verifying it."),
+    };
     let verification = serde_json::to_vec(&serde_json::json!({
         "scope": source.scope,
         "installDirectory": source.install_directory,
@@ -590,7 +697,7 @@ fn prepare(
         &verification,
         Duration::from_secs(120),
         MAX_REQUEST,
-        || sender.require_running().map_err(|_| invalid()),
+        || require_source().map_err(|_| invalid()),
         None,
     )
     .map_err(|_| "Setup could not reopen and verify the staged library.")?;
@@ -600,17 +707,17 @@ fn prepare(
     if match_installed_source(&request)?.source_profile != source.source_profile {
         return Err("Setup could not verify the staged library against the installation.");
     }
-    sender.require_running()?;
+    require_source()?;
     let installed = if let Some(version) = packaged_version.filter(|_| shared) {
         commit_setup_library(
             &current,
             SETUP_SHARED_PROMOTION_FLAG,
             &verification,
             &expected,
-            &mut sender,
+            &mut require_source,
         )?;
-        sender.require_running()?;
-        Some(machine::elevate(parent, &source.install_directory, version, || sender.require_running().map_err(|_| invalid())).map_err(|error| {
+        require_source()?;
+        Some(machine::elevate(parent, &source.install_directory, version, || require_source().map_err(|_| invalid())).map_err(|error| {
             eprintln!("Setup could not update the shared Windows installation: {error}");
             "Setup could not finish the shared installation update. The original profile and backup are available."
         })?)
@@ -618,20 +725,20 @@ fn prepare(
         let ownership = replacement_ownership(&source, version, &request.bridge_manifest_sha256)
             .map_err(|_| "Setup could not identify its private replacement directory.")?;
         let installed = stage_replacement(parent, &source, version, &ownership, || {
-            sender.require_running().map_err(|_| invalid())
+            require_source().map_err(|_| invalid())
         })?;
         commit_setup_library(
             &installed.executable,
             SETUP_PROMOTION_FLAG,
             &verification,
             &expected,
-            &mut sender,
+            &mut require_source,
         )?;
-        sender.require_running()?;
+        require_source()?;
         Some(
             publication
                 .publish(version, &ownership, installed, || {
-                    sender.require_running().map_err(|_| invalid())
+                    require_source().map_err(|_| invalid())
                 })
                 .map_err(|error| {
                     eprintln!("Setup could not publish the verified Windows replacement: {error}");
@@ -643,17 +750,23 @@ fn prepare(
     };
     if let Some(installed) = installed {
         // The installed receiver has already confirmed the durable commit.
-        if let Err(error) = sender.release() {
-            eprintln!(
-                "The verified library was installed. Electron source release failed: {error}"
-            );
+        if let Some(sender) = sender {
+            if let Err(error) = sender.release() {
+                eprintln!(
+                    "The verified library was installed. Electron source release failed: {error}"
+                );
+            }
         }
+        drop(snapshot);
+        drop(guard);
         return installed.open();
     }
-    sender.require_running()?;
-    sender
-        .release()
-        .map_err(|_| "Setup could not confirm the Electron source release.")?;
+    require_source()?;
+    if let Some(sender) = sender {
+        sender
+            .release()
+            .map_err(|_| "Setup could not confirm the Electron source release.")?;
+    }
     let mut output = io::stdout().lock();
     output
         .write_all(&verification)
@@ -761,9 +874,9 @@ fn commit_setup_library(
     promotion_flag: &str,
     verification: &[u8],
     expected: &str,
-    sender: &mut HeldSource,
+    mut require_source: impl FnMut() -> Result<(), &'static str>,
 ) -> Result<(), &'static str> {
-    sender.require_running()?;
+    require_source()?;
     let suffix = expected
         .strip_prefix("TAVERN_BORN_HANDOFF_V2 ")
         .ok_or("Setup could not bind the verified library receipt.")?;
@@ -773,7 +886,7 @@ fn commit_setup_library(
         verification,
         Duration::from_secs(120),
         MAX_REQUEST,
-        || sender.require_running().map_err(|_| invalid()),
+        || require_source().map_err(|_| invalid()),
         Some(suffix),
     )
     .map_err(|_| "The installed application could not open the verified library.")?;
@@ -869,10 +982,52 @@ fn attest_bridge(directory: &Dir, digest: &str, receiver: &Path) -> io::Result<P
     let Manifest {
         version,
         mut files,
+        receiver,
         installer,
         machine_publisher,
         publisher_signature,
     } = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    if let (4 | 5, Some(receiver)) = (version, &receiver) {
+        if !files.is_empty()
+            || (version == 5) != machine_publisher.is_some()
+            || (version == 5) != publisher_signature.is_some()
+        {
+            return Err(invalid());
+        }
+        for entry in directory.entries()? {
+            let name = entry?.file_name();
+            if ![EXECUTABLE, MANIFEST_FILE, INSTALLER]
+                .iter()
+                .any(|allowed| name == OsStr::new(allowed))
+                && !(version == 5 && name == OsStr::new(machine::PUBLISHER))
+            {
+                return Err(invalid());
+            }
+        }
+        let pin = |name, artifact: &Artifact| {
+            if !(1..=MAX_INSTALLER_BYTES).contains(&artifact.bytes) {
+                return Err(invalid());
+            }
+            attest_artifact(directory, name, artifact)
+        };
+        let mut pinned = vec![
+            manifest_file,
+            pin(EXECUTABLE, receiver)?,
+            pin(INSTALLER, &installer.ok_or_else(invalid)?)?,
+        ];
+        if let Some(publisher) = machine_publisher {
+            pinned.push(pin(machine::PUBLISHER, &publisher)?);
+        }
+        return Ok(PinnedBridge {
+            _files: pinned,
+            includes_installer: true,
+            native_receiver: Some(receiver.sha256.clone()),
+            publisher_signature,
+        });
+    }
+    if receiver.is_some() {
+        return Err(invalid());
+    }
     if !matches!(
         (
             version,
@@ -935,6 +1090,7 @@ fn attest_bridge(directory: &Dir, digest: &str, receiver: &Path) -> io::Result<P
     Ok(PinnedBridge {
         _files: pinned,
         includes_installer: version >= 2,
+        native_receiver: None,
         publisher_signature,
     })
 }

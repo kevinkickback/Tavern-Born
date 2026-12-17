@@ -31,7 +31,6 @@ async function inspectPayload(directory, version, source) {
   const entries = await readdir(directory)
   const expected = [
     manifestName,
-    'electron-bridge',
     'release-source.json',
     'Tavern-Born.exe',
     'tauri-setup.exe',
@@ -54,8 +53,9 @@ async function inspectPayload(directory, version, source) {
   const manifest = JSON.parse(manifestBytes)
   const expectedPublisher = manifest.machine_publisher
   if (
-    manifest.version !== 3 ||
-    !manifest.files ||
+    manifest.version !== 5 ||
+    !manifest.receiver ||
+    Object.hasOwn(manifest, 'files') ||
     !manifest.installer ||
     Object.hasOwn(manifest, 'publisher_signature') ||
     !isDigest(expectedPublisher?.sha256) ||
@@ -63,7 +63,7 @@ async function inspectPayload(directory, version, source) {
     expectedPublisher.bytes <= 0 ||
     expectedPublisher.bytes > 256 * 1024 * 1024
   ) {
-    throw new Error('The release must begin with an unsigned paired v3 Windows package.')
+    throw new Error('The release must begin with an unsigned paired native Windows package.')
   }
   const publisher = join(directory, publisherName)
   const info = await lstat(publisher)
@@ -168,7 +168,7 @@ async function attach(payload, signed, signatureSha256) {
   }
   const manifest = JSON.stringify({ ...payload.manifest, publisher_signature: signature })
   if (Buffer.byteLength(manifest) > maxManifestBytes) {
-    throw new Error('The signed Windows bridge manifest exceeds its size limit.')
+    throw new Error('The signed Windows payload manifest exceeds its size limit.')
   }
   const signedManifest = `${payload.manifestPath}.signed`
   await writeFile(signedManifest, manifest, { flag: 'wx' })

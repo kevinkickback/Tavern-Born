@@ -1,17 +1,34 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { access } from 'node:fs/promises'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 
 export function readWindowsSetupReceiver(installer, consume) {
   return readWindowsNsisEntry(installer, 'Tavern-Born.exe', consume)
 }
 
-export async function readWindowsNsisEntry(installer, entry, consume) {
-  const defaultExtractor = join(process.env.ProgramFiles ?? 'C:\\Program Files', '7-Zip', '7z.exe')
-  const extractor = await access(defaultExtractor).then(
-    () => defaultExtractor,
+function windowsExtractor() {
+  const path = join(process.env.ProgramFiles ?? 'C:\\Program Files', '7-Zip', '7z.exe')
+  return access(path).then(
+    () => path,
     () => '7z.exe',
   )
+}
+
+export async function listWindowsNsisEntries(installer) {
+  const extractor = await windowsExtractor()
+  const { stdout } = await promisify(execFile)(extractor, ['l', '-slt', '-tNsis', installer], {
+    timeout: 60_000,
+    maxBuffer: 256 * 1024,
+    windowsHide: true,
+  })
+  const entries = stdout.split(/^----------\r?$/m)
+  if (entries.length !== 2) throw new Error('Could not read the native Setup inventory.')
+  return [...entries[1].matchAll(/^Path = ([^\r\n]+)\r?$/gm)].map((match) => match[1])
+}
+
+export async function readWindowsNsisEntry(installer, entry, consume) {
+  const extractor = await windowsExtractor()
   const child = spawn(extractor, ['x', '-tNsis', '-so', '-bse0', '-spd', installer, entry], {
     stdio: ['ignore', 'pipe', 'ignore'],
     timeout: 60_000,

@@ -15,6 +15,33 @@ fn fixture() -> Workspace {
 }
 
 #[test]
+fn setup_excludes_the_released_singleton_even_without_a_saved_database() {
+    let temp = fixture();
+    let profile = temp.path.join(ELECTRON_PROFILE);
+    let lockfile = profile.join("lockfile");
+    let guard = SetupSourceGuard::acquire(&profile).unwrap();
+    assert!(guard.snapshot().unwrap().is_none());
+    let open_browser_lock = || {
+        fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+            .access_mode(GENERIC_WRITE | DELETE)
+            .open(&lockfile)
+    };
+    assert!(open_browser_lock().is_err());
+    assert!(SetupSourceGuard::acquire(&profile).is_err());
+    drop(guard);
+    assert!(!lockfile.exists());
+    let browser = open_browser_lock().unwrap();
+    assert!(SetupSourceGuard::acquire(&profile).is_err());
+    drop(browser);
+    assert!(SetupSourceGuard::acquire(&profile).is_ok());
+}
+
+#[test]
 fn copies_both_stores_and_blobs_while_holding_the_existing_database_locks() {
     let temp = fixture();
     let root = &temp.path;

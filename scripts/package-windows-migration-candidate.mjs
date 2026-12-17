@@ -24,11 +24,9 @@ const args = process.argv.slice(2)
 const unsigned = args.at(-1) === '--shared-unsigned'
 const includeShared = unsigned || args.at(-1) === '--shared-preview'
 const [compilerOverride, ...extra] = includeShared ? args.slice(0, -1) : args
-const npm = process.env.npm_execpath
 if (
   process.platform !== 'win32' ||
   process.arch !== 'x64' ||
-  !npm ||
   extra.length ||
   compilerOverride?.startsWith('--')
 ) {
@@ -246,20 +244,9 @@ async function buildSharedPublisher() {
   return publisher
 }
 
-const electron = join(root, 'node_modules/electron/dist/electron.exe')
-if (!(await lstat(electron).catch(() => undefined))?.isFile()) {
-  await run([npm, 'exec', '--no', '--', 'install-electron'])
-}
-const bridgePrefix = 'Windows bridge package: '
-const bridgeReport = await run(
-  [npm, 'run', 'package:windows-bridge', '--', bridgeReceiver],
-  process.env,
-  bridgePrefix,
-)
 const stageReport = await run(
   [
     'scripts/stage-windows-setup-preflight.mjs',
-    bridgeReport.slice(bridgePrefix.length),
     bridgeReceiver,
     setup,
     ...(publisher ? [publisher] : []),

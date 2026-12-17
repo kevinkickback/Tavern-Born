@@ -151,3 +151,26 @@ fn binds_backup_to_authoritative_source_and_blocks_changes_while_open() {
     drop(handle);
     assert_eq!(fs::read(&path).unwrap(), bytes);
 }
+
+#[test]
+fn opens_the_legacy_bridges_two_link_backup_without_reencoding_it() {
+    let path = std::env::temp_dir().join(format!("tb-linked-backup-{}", Uuid::new_v4()));
+    std::fs::create_dir(&path).unwrap();
+    let bytes = br#"{"revision":"seed","payload":{"kind":"tavern-born-library-handoff"}}"#;
+    let original = path.join("library-candidate-source.json");
+    let alias = "library-backup-digest.json";
+    std::fs::write(&original, bytes).unwrap();
+    std::fs::hard_link(&original, path.join(alias)).unwrap();
+    let directory = open_local_dir(&path).unwrap();
+    let (pinned, retained) = read_backup_file(&directory, alias).unwrap();
+    assert_eq!(retained, bytes);
+    assert!(std::fs::OpenOptions::new()
+        .write(true)
+        .open(&original)
+        .is_err());
+    drop(pinned);
+    drop(directory);
+    std::fs::remove_file(path.join(alias)).unwrap();
+    std::fs::remove_file(original).unwrap();
+    std::fs::remove_dir(path).unwrap();
+}

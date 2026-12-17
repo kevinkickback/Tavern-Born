@@ -61,7 +61,7 @@ pub(super) fn from_launch(allowed: bool) -> Option<i32> {
     let (Some(path), Some(mode), None) = (args.next(), args.next(), args.next()) else {
         return Some(2);
     };
-    if !allowed {
+    if !allowed && !crate::setup_launcher::is_native_setup_child() {
         return Some(2);
     }
     let preferences_only = match mode.to_str() {
