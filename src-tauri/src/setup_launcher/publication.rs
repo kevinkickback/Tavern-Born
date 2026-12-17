@@ -40,6 +40,8 @@ const MAX_JOURNAL_BYTES: u64 = 16 * 1024;
 const RELEASE_FILES: &str = include_str!("electron-release-files.json");
 type Inventory = BTreeMap<String, FileIdentity>;
 
+mod successor;
+
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
 struct FileIdentity(u64, String);
 

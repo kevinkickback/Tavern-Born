@@ -535,7 +535,7 @@ fn prepare_shared_without_reader(
 ) -> io::Result<()> {
     use crate::electron_setup::{
         machine_recovery_directory, require_desktop_library_absent, require_interactive_desktop,
-        shared_source_without_library,
+        shared_source_without_library, shared_successor_directory,
     };
 
     require_interactive_desktop()?;
@@ -550,7 +550,9 @@ fn prepare_shared_without_reader(
         updater_public_key,
         version,
     )?;
-    let installed = if let Some(original) = shared_source_without_library() {
+    let installed = if let Some(original) = shared_successor_directory()? {
+        machine::elevate(workspace, &original, version, require_interactive_desktop)?
+    } else if let Some(original) = shared_source_without_library() {
         let guard = if pinned.native_receiver.is_some() {
             let token = crate::windows_paths::current_token()?;
             let profile = crate::windows_paths::default_roaming_app_data(&token)?

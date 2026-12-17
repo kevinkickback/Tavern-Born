@@ -18,7 +18,7 @@ import { createInterface } from 'node:readline'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { readWindowsSetupReceiver } from './windows-nsis-receiver.mjs'
+import { readWindowsNsisEntry, readWindowsSetupReceiver } from './windows-nsis-receiver.mjs'
 
 const args = process.argv.slice(2)
 const unsigned = args.at(-1) === '--shared-unsigned'
@@ -210,6 +210,12 @@ async function buildSharedPublisher() {
   if ((await readWindowsSetupReceiver(installer, sha256)) !== expectedDigest) {
     throw new Error('The shared and per-user installers must contain the exact same receiver.')
   }
+  // Shared successors replace the two installed files without running the
+  // stock installer, which would overwrite the protected cutover registration.
+  const uninstaller = join(shared, 'uninstall.exe')
+  await readWindowsNsisEntry(installer, 'uninstall.exe', (input) =>
+    pipeline(input, createWriteStream(uninstaller, { flags: 'wx' })),
+  )
 
   // The publisher is another build of the same crate. Keep its build directory
   // separate so a cancelled job cannot replace the ordinary Setup receiver.
@@ -231,6 +237,7 @@ async function buildSharedPublisher() {
       CARGO_TARGET_DIR: publisherTarget,
       TAVERN_BORN_MACHINE_PUBLISHER_SETUP: installer,
       TAVERN_BORN_MACHINE_PUBLISHER_RECEIVER_SHA256: expectedDigest,
+      TAVERN_BORN_MACHINE_PUBLISHER_UNINSTALLER: uninstaller,
     },
   )
   await copyFile(

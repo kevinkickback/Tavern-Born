@@ -8,8 +8,8 @@ use super::{
 };
 use crate::{
     electron_setup::{
-        machine_recovery_directory, plan_machine_replacement, verified_legacy_machine_directory,
-        Scope,
+        machine_recovery_directory, plan_machine_replacement, shared_successor_directory,
+        verified_legacy_machine_directory, Scope,
     },
     windows_acl::MachineProtection,
     windows_paths::{local_components, open_checked_local_dir, open_local_dir, wide},
@@ -66,6 +66,10 @@ pub(super) const PUBLISH_FLAG: &str = "--publish-shared-electron-update";
 const SETUP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/machine-publisher-setup.exe"));
 const RECEIVER_SHA256: &str =
     include_str!(concat!(env!("OUT_DIR"), "/machine-publisher-receiver.txt"));
+const UNINSTALLER: &[u8] = include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/machine-publisher-uninstaller.exe"
+));
 
 pub(super) fn elevate(
     workspace: &Path,
@@ -392,6 +396,18 @@ fn publish(version: &str, supervisor: u32, id: uuid::Uuid) -> io::Result<()> {
     let require_supervisor = || require_process_image(supervisor, &supervisor_path);
     require_supervisor()?;
     let events = PublicationEvents::open(id)?;
+
+    if let Some(original) = shared_successor_directory()? {
+        if Publication::publish_successor(
+            &original,
+            version,
+            &supervisor_image,
+            UNINSTALLER,
+            || events.request_grant(require_supervisor),
+        )? {
+            return Ok(());
+        }
+    }
 
     // The publishing path comes from protected HKLM registration and the
     // released Electron inventory, independently of this account or its pipes.
