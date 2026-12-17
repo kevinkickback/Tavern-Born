@@ -29,7 +29,7 @@ export async function buildWindowsSnapshotReader() {
       target: 'node24',
       minify: false,
       lib: {
-        entry: join(root, 'electron', 'windowsSnapshotReader.ts'),
+        entry: join(root, 'migration', 'windowsSnapshotReader.ts'),
         formats: ['cjs'],
         fileName: () => 'main.cjs',
       },

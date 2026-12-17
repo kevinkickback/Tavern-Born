@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, vi } from 'vitest'
-import type { LegacySourceProfile } from '../../electron/legacySourceProfile'
-import { runPosixHandoffReceiver } from '../../electron/posixHandoffReceiver'
-import { transferHeldPosixLibrary } from '../../electron/profileHandoffPreview'
+import type { LegacySourceProfile } from '../../migration/legacySourceProfile'
+import { runPosixHandoffReceiver } from '../../migration/posixHandoffReceiver'
+import { transferHeldPosixLibrary } from '../../migration/profileHandoffPreview'
 
 const directories = new Set<string>()
 vi.mock(import('node:fs/promises'), async (original) => {
@@ -22,11 +22,11 @@ vi.mock(import('node:fs/promises'), async (original) => {
     }),
   }
 })
-vi.mock(import('../../electron/legacySourceProfile'), async (original) => ({
+vi.mock(import('../../migration/legacySourceProfile'), async (original) => ({
   ...(await original()),
   recheckLegacySourceProfile: vi.fn(),
 }))
-vi.mock(import('../../electron/posixHandoffReceiver'), async (original) => ({
+vi.mock(import('../../migration/posixHandoffReceiver'), async (original) => ({
   ...(await original()),
   runPosixHandoffReceiver: vi.fn(),
 }))

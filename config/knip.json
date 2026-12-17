@@ -2,8 +2,8 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreBinaries": ["flock", "WebKitWebDriver"],
   "entry": [
-    "electron/macosInstallerCoordinator.ts!",
-    "electron/windowsSnapshotReader.ts!",
+    "migration/macosInstallerCoordinator.ts!",
+    "migration/windowsSnapshotReader.ts!",
     "src/tauri-main.ts!",
     "src/devtools/react-backend.ts",
     "src/devtools/react-inspector.ts",
@@ -16,7 +16,7 @@
   "project": [
     "src/**/*.{ts,tsx}!",
     "src/**/*.css!",
-    "electron/**/*.ts!",
+    "migration/**/*.ts!",
     "public/**/*.js!",
     "scripts/**/*.{js,mjs,ts}",
     "tests/**/*.{ts,tsx}",

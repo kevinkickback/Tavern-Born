@@ -26,7 +26,7 @@
     "build:renderer": "tsc -b && vite build --config config/vite.tauri.ts",
     "generate:test-fixtures": "node scripts/generate-full-coverage-character-fixtures.mjs",
     "check:bundle": "node scripts/check-bundle-budget.mjs --tauri",
-    "check:boundaries": "depcruise --config config/dependency-cruiser.cjs src electron",
+    "check:boundaries": "depcruise --config config/dependency-cruiser.cjs src migration",
     "check:dead-code": "knip --config config/knip.json --no-progress --exclude duplicates",
     "report:dead-code:production": "knip --config config/knip.json --production --no-progress --no-exit-code",
     "check:health": "npm run check:dead-code && npm run check:boundaries",

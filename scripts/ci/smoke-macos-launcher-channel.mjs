@@ -9,7 +9,7 @@ const [node, ...extra] = process.argv.slice(2)
 assert(node && !extra.length)
 const { outputFiles } = await build({
   stdin: {
-    resolveDir: fileURLToPath(new URL('../../electron/', import.meta.url)),
+    resolveDir: fileURLToPath(new URL('../../migration/', import.meta.url)),
     contents: `
       import { setTimeout } from 'node:timers/promises'
       import { connectMacInstallerLauncher, MacInstallerCanceled } from './macosInstallerChannel'

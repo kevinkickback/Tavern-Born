@@ -21,17 +21,7 @@ on:
       - build/linux/**
       - build/macos/**
       - config/vite.tauri.ts
-      - electron/legacySourceProfile.ts
-      - electron/macosBundleStaging.ts
-      - electron/macosInstallerChannel.ts
-      - electron/macosUpgradeInstaller.ts
-      - electron/macosInstallerCoordinator.ts
-      - electron/posixHandoffReceiver.ts
-      - electron/profileHandoffCapture.ts
-      - electron/profileHandoffSnapshot.js
-      - electron/profileHandoffPreview.ts
-      - electron/profileHandoffRenderer.ts
-      - electron/windowsSnapshotReader.ts
+      - 'migration/**'
       - package.json
       - package-lock.json
       - scripts/check-bundle-budget.mjs

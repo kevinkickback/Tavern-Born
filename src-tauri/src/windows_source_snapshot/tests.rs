@@ -265,7 +265,7 @@ fn waits_for_real_chromium_storage_and_reopens_the_copy() {
         "PENDING_LOCAL_PREFERENCES_KEY": "desktop-migration-local-preferences-v1",
         "GAME_DATA_SETTINGS_KEY": "game-data-storage",
     });
-    let script = include_str!("../../../electron/profileHandoffSnapshot.js")
+    let script = include_str!("../../../migration/profileHandoffSnapshot.js")
         .replace("{} /* snapshot limits */", &limits.to_string());
     fs::write(root.join("production-reader.js"), script).unwrap();
     fs::write(root.join("main.cjs"), r#"

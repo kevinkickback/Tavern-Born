@@ -40,7 +40,7 @@ async function bundleCoordinator(resources, digests) {
   const result = await build({
     absWorkingDir: root,
     alias: { '@': './src' },
-    entryPoints: ['electron/macosInstallerCoordinator.ts'],
+    entryPoints: ['migration/macosInstallerCoordinator.ts'],
     outfile: join(resources, 'macos-installer.mjs'),
     platform: 'node',
     target: 'node22',
