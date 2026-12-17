@@ -1,7 +1,7 @@
 """Hold a macOS Chromium profile through native bundle publication and activation."""
 
 from base64 import b64decode
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import gzip
 from io import BytesIO
 from hashlib import sha256
@@ -25,6 +25,20 @@ UUID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
 DIGEST = re.compile(r'[a-f0-9]{64}')
 SEAL_REQUEST = 'TAVERN_BORN_SEAL_SOURCE_V1'
 RELEASE = b'TAVERN_BORN_RELEASE_SOURCE_V1\n'
+
+
+class ActivationError(Exception):
+    """A static diagnostic safe to print without revealing library contents."""
+
+
+@contextmanager
+def activation_step(label):
+    try:
+        yield
+    except ActivationError:
+        raise
+    except Exception as error:
+        raise ActivationError(f'{label}: {type(error).__name__}') from None
 
 
 def identity(info):
@@ -88,7 +102,10 @@ def hold_source(profile, workspace):
         check_owner(scratch, private=True)
         publish(scratch, 'macos-source.json', contents)
         print(json.dumps({'profile': str(profile), 'sha256': sha256(contents).hexdigest()}), flush=True)
-        serve_activation(config, backup['payload'], recheck)
+        # V8 can encode integer property names, which JSON exposes as strings.
+        payload = json.loads(contents)['payload']
+        del backup, contents
+        serve_activation(config, payload, recheck)
 
 
 def catalog_value(encoded):
@@ -118,31 +135,40 @@ def matches_capture(actual, expected):
 
 
 def seal(config, payload, request, recheck):
-    command, challenge, frame_hash, device, inode, ident, digest, revision = request.split(' ')
-    if (command != SEAL_REQUEST or not all(UUID.fullmatch(item) for item in (challenge, ident, revision))
-            or not all(DIGEST.fullmatch(item) for item in (frame_hash, digest))):
-        raise ValueError('Invalid source activation request.')
-    with absolute_directory(config / 'com.tavernborn.app') as destination:
-        info = check_owner(destination)
-        if (str(info.st_dev), str(info.st_ino)) != (device, inode):
-            raise ValueError('The native library changed before activation.')
-        frame = read_file(destination, 'electron-library-verification.json', MAX_PAYLOAD_BYTES + 1024,
-                          private=True)
-        if sha256(frame).hexdigest() != frame_hash:
-            raise ValueError('The native verification frame changed.')
-        proof = json.loads(frame)
-        if (proof['revision'] != revision or proof['expectedDigest'] != digest
-                or not matches_capture(proof['payload'], {**payload, 'id': ident})):
-            raise ValueError('The native verification frame does not match the held capture.')
-        recheck()
-        with absolute_directory(config / 'com.tavernborn.app') as current:
+    with activation_step('Control request'):
+        command, challenge, frame_hash, device, inode, ident, digest, revision = request.split(' ')
+        if (command != SEAL_REQUEST or not all(UUID.fullmatch(item) for item in (challenge, ident, revision))
+                or not all(DIGEST.fullmatch(item) for item in (frame_hash, digest))):
+            raise ActivationError('Invalid source activation request.')
+    target = config / 'com.tavernborn.app'
+    with ExitStack() as stack:
+        with activation_step('Native directory'):
+            destination = stack.enter_context(absolute_directory(target))
+            info = check_owner(destination)
+            if (str(info.st_dev), str(info.st_ino)) != (device, inode):
+                raise ActivationError('The native library changed before activation.')
+        with activation_step('Private verification frame'):
+            frame = read_file(destination, 'electron-library-verification.json', MAX_PAYLOAD_BYTES + 1024,
+                              private=True)
+            if sha256(frame).hexdigest() != frame_hash:
+                raise ActivationError('The native verification frame changed.')
+            proof = json.loads(frame)
+            if proof['revision'] != revision or proof['expectedDigest'] != digest:
+                raise ActivationError('The native verification identity does not match the request.')
+        with activation_step('Held capture comparison'):
+            if not matches_capture(proof['payload'], {**payload, 'id': ident}):
+                raise ActivationError('The native verification payload does not match the held capture.')
+        with activation_step('Source directory and locks'):
+            recheck()
+        with activation_step('Activation seal'):
+            current = stack.enter_context(absolute_directory(target))
             if identity(os.fstat(current)) != identity(info):
-                raise ValueError('The native library changed before sealing.')
+                raise ActivationError('The native library changed before sealing.')
             publish(destination, 'electron-library-activation.json', json_bytes({
                 'id': ident, 'digest': digest, 'revision': revision, 'frameSha256': frame_hash,
             }))
-            if identity(os.stat(config / 'com.tavernborn.app', follow_symlinks=False)) != identity(info):
-                raise ValueError('The native library changed during sealing.')
+            if identity(os.stat(target, follow_symlinks=False)) != identity(info):
+                raise ActivationError('The native library changed during sealing.')
     return f'TAVERN_BORN_SOURCE_SEALED_V1 {challenge} {frame_hash}\n'.encode('ascii')
 
 
@@ -167,6 +193,8 @@ if __name__ == '__main__':
         if sys.platform != 'darwin':
             raise ValueError('The installer source reader requires macOS.')
         hold_source(*map(Path, sys.argv[1:]))
+    except ActivationError as error:
+        sys.exit(f'macOS source activation stopped. {error}')
     except Exception as error:
         # A decoder exception may contain private library data.
         sys.exit(f'macOS source transfer stopped ({type(error).__name__}).')
