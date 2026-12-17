@@ -292,6 +292,22 @@ jobs:
           test "$(lipo -archs "$source_reader/python/bin/python3")" = arm64
           cmp build/macos/migration/macos_source.py "$source_reader/macos_source.py"
           cmp build/linux/appimage-migration/chromium_snapshot.py "$source_reader/chromium_snapshot.py"
+          numbers="$(node -p 'JSON.stringify([1.0000000000000001e18, 1.0000000000000003e18])')"
+          "$source_reader/python/bin/python3" -I -B - "$source_reader" "$numbers" <<'PY'
+          import json
+          import sys
+          sys.path.insert(0, sys.argv[1])
+          from macos_source import matches_capture
+
+          unchanged, changed = json.loads(sys.argv[2])
+          capture = {"characters": [{"number": 1.0000000000000001e18}]}
+          assert type(unchanged) is int
+          assert matches_capture({"characters": [{"number": unchanged}]}, capture)
+          assert not matches_capture({"characters": [{"number": changed}]}, capture)
+          assert not matches_capture({"characters": [{"number": True}]},
+                                     {"characters": [{"number": 1.0}]})
+          print("Activation accepted the unchanged JavaScript number and rejected changed values.")
+          PY
           unpacked="$(mktemp -d "$RUNNER_TEMP/tavern-born-mac-payload.XXXXXX")"
           ditto -x -k "$installer/Contents/Resources/tauri-migration/Tavern-Born.app.zip" "$unpacked"
           codesign --verify --deep --strict "$unpacked/Tavern-Born.app"

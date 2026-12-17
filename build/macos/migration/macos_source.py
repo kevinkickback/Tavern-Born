@@ -124,7 +124,13 @@ def same_payload(actual, expected):
                                                        for key, value in actual.items())
     if type(actual) is list and type(expected) is list:
         return len(actual) == len(expected) and all(same_payload(a, b) for a, b in zip(actual, expected))
-    return (type(actual) is type(expected) or {type(actual), type(expected)} == {int, float}) and actual == expected
+    if {type(actual), type(expected)} == {int, float}:
+        # JavaScript may serialize the same double using an integer JSON token.
+        try:
+            return float(actual) == float(expected)
+        except OverflowError:
+            return False
+    return type(actual) is type(expected) and actual == expected
 
 
 def matches_capture(actual, expected):
