@@ -21,6 +21,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { build } from 'esbuild'
+import { profileSnapshotSource } from '../esbuild-snapshot-source.mjs'
 
 const run = promisify(execFile)
 
@@ -242,21 +243,7 @@ async function capturedMacLibrary(stage) {
     entryPoints: [join(root, 'scripts', 'ci', 'prepare-posix-migration.ts')],
     alias: { '@': join(root, 'src') },
     define: { 'import.meta.env': '{}' },
-    plugins: [
-      {
-        name: 'migration-snapshot',
-        setup(builder) {
-          builder.onResolve({ filter: /profileHandoffSnapshot\.js\?raw$/ }, (args) => ({
-            path: resolve(args.resolveDir, args.path.slice(0, -4)),
-            namespace: 'snapshot-source',
-          }))
-          builder.onLoad({ filter: /.*/, namespace: 'snapshot-source' }, async (args) => ({
-            contents: await readFile(args.path, 'utf8'),
-            loader: 'text',
-          }))
-        },
-      },
-    ],
+    plugins: [profileSnapshotSource],
     bundle: true,
     write: false,
     format: 'esm',

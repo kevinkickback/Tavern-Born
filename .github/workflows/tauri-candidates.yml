@@ -25,8 +25,10 @@ on:
       - electron/main.ts
       - electron/legacySourceProfile.ts
       - electron/macosBundleStaging.ts
+      - electron/macosInstallerChannel.ts
       - electron/posixProfileActivation.ts
       - electron/macosUpgradeInstaller.ts
+      - electron/macosInstallerCoordinator.ts
       - electron/posixHandoffReceiver.ts
       - electron/packagedProfileCapture.ts
       - electron/profileHandoffCapture.ts
@@ -55,11 +57,15 @@ on:
       - scripts/ci/smoke-debian-updater.mjs
       - scripts/ci/seed-released-electron-save.mjs
       - scripts/package-appimage-reader.mjs
+      - scripts/package-macos-upgrade.mjs
+      - scripts/esbuild-snapshot-source.mjs
+      - scripts/ci/stageInterruptedMacUpgrade.ts
       - scripts/ci/smoke-appimage-upgrade.mjs
       - scripts/ci/smoke-tauri-appimage-update.mjs
       - scripts/ci/rehearse-signed-linux-*.sh
       - scripts/ci/smoke-signed-tauri-deb.mjs
       - scripts/ci/smoke-macos-upgrade-entry.mjs
+      - scripts/ci/smoke-macos-launcher-channel.mjs
       - scripts/ci/probe-macos-chromium-snapshot.py
       - scripts/ci/smoke-windows-portable-migration.mjs
       - scripts/package-windows-bridge.mjs
@@ -276,7 +282,7 @@ jobs:
           codesign --verify --deep --strict "$mount/Tavern-Born.app"
           legacy_renderer="$(shasum -a 256 "$legacy_mount/Tavern-Born.app/Contents/Resources/app.asar")"
           first_renderer="$(shasum -a 256 "$first_mount/Tavern-Born.app/Contents/Resources/app.asar")"
-          npm run package:electron-macos-upgrade -- "$mount/Tavern-Born.app" "${legacy_renderer%% *},${first_renderer%% *}"
+          npm run package:macos-upgrade -- "$mount/Tavern-Born.app" "${legacy_renderer%% *},${first_renderer%% *}"
           installers=(.tmp/macos-upgrade-*/package/*.dmg)
           test "${#installers[@]}" -eq 1
           hdiutil attach "${installers[0]}" -mountpoint "$installer_mount" -readonly -nobrowse
@@ -286,6 +292,13 @@ jobs:
           test "${apps[0]}" = "$installer"
           test ! -e "$installer_mount/Applications"
           test ! -L "$installer_mount/Applications"
+          test -z "$(find "$installer" \( -name '*.asar' -o -iname '*electron*.framework' \) -print -quit)"
+          test ! -e "$installer/Contents/Resources/app.asar"
+          test "$(lipo -archs "$installer/Contents/MacOS/TavernBornInstaller")" = arm64
+          test "$(lipo -archs "$installer/Contents/MacOS/installer-node")" = arm64
+          test "$(plutil -extract LSMinimumSystemVersion raw -o - "$installer/Contents/Info.plist")" = 13.0
+          test "$("$installer/Contents/MacOS/installer-node" --version)" = v22.24.0
+          node scripts/ci/smoke-macos-launcher-channel.mjs "$installer/Contents/MacOS/installer-node"
           codesign --verify --deep --strict "$installer"
           test "$(plutil -extract CFBundleIdentifier raw -o - "$installer/Contents/Info.plist")" = com.tavernborn.macos-installer
           source_reader="$installer/Contents/Resources/tauri-migration/macos-source-reader"
