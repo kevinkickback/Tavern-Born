@@ -95,7 +95,11 @@ env:
 jobs:
   macos-desktop-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.macos_desktop_probe
-    runs-on: macos-15
+    runs-on: ${{ matrix.host }}
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [macos-15, macos-26]
     timeout-minutes: 10
     permissions:
       actions: read

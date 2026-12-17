@@ -45,6 +45,27 @@ def finder_open(path):
        'set frontmost to true\nkeystroke "o" using command down\nend tell')
 
 
+def allow_loopback_download():
+    return ui('''
+tell application "System Events" to tell process "Safari"
+  repeat with pageWindow in windows
+    repeat with consent in sheets of pageWindow
+      repeat with label in static texts of consent
+        set wording to value of label as text
+        if wording contains "download" and wording contains "127.0.0.1" then
+          if exists button "Allow" of consent then
+            click button "Allow" of consent
+            return "Allowed the loopback download with Safari’s normal dialog."
+          end if
+        end if
+      end repeat
+    end repeat
+  end repeat
+  return ""
+end tell
+''')
+
+
 def sha256(path):
     with path.open('rb') as stream:
         return file_digest(stream, 'sha256').hexdigest()
@@ -74,11 +95,29 @@ download = Path.home() / 'Downloads' / name
 if download.exists():
     raise SystemExit('The disposable Safari download path was already occupied.')
 expected = sha256(candidate)
+
+
+def downloaded():
+    if download.is_file() and download.stat().st_size == candidate.stat().st_size:
+        return True
+    if message := allow_loopback_download():
+        print(message, flush=True)
+    return False
+
+
 with ThreadingHTTPServer(('127.0.0.1', 0), partial(Download, directory=candidate.parent)) as server:
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         run('/usr/bin/open', '-a', 'Safari', f'http://127.0.0.1:{server.server_port}/{name}')
-        wait_for(lambda: download.is_file() and download.stat().st_size == candidate.stat().st_size)
+        sleep(5)
+        try:
+            wait_for(downloaded)
+        except TimeoutError:
+            print('Safari windows:', ui('tell application "System Events" to tell process "Safari" '
+                                       'to get name of every window'), flush=True)
+            print('Files in the disposable Downloads folder:',
+                  ', '.join(path.name for path in download.parent.glob('*')), flush=True)
+            raise
     finally:
         server.shutdown()
 if sha256(download) != expected:
