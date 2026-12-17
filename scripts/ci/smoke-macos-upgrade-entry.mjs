@@ -9,10 +9,13 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { gunzipSync } from 'node:zlib'
+import { build } from 'esbuild'
+import { profileSnapshotSource } from '../esbuild-snapshot-source.mjs'
 import { stageChromiumSnapshot } from '../package-appimage-reader.mjs'
 import { seedReleasedElectronSave } from './seed-released-electron-save.mjs'
 
 const [installer, receiver, released, firstRelease, ...extra] = process.argv.slice(2)
+const sourceRoot = fileURLToPath(new URL('../../', import.meta.url))
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert.equal(process.platform, 'darwin')
 assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted')
@@ -25,6 +28,7 @@ const profile = join(config, 'tavern-born')
 const applications = join(home, 'Applications')
 const personal = join(applications, 'Tavern-Born.app')
 const shared = '/Applications/Tavern-Born.app'
+const installerBundle = dirname(dirname(dirname(installer)))
 const binary = 'Contents/MacOS/Tavern-Born'
 const renderer = 'Contents/Resources/app.asar'
 const getInode = async (path) => (await lstat(path, { bigint: true })).ino.toString()
@@ -248,7 +252,31 @@ async function probeSnapshot(mode) {
   return JSON.parse(stdout)
 }
 
-async function upgradeShared(release, version, schemaVersion) {
+async function prepareInterruptedUpgrade(rendererHash) {
+  const { outputFiles } = await build({
+    entryPoints: [join(sourceRoot, 'scripts/ci/stageInterruptedMacUpgrade.ts')],
+    alias: { '@': join(sourceRoot, 'src') },
+    define: { 'import.meta.env': '{}' },
+    plugins: [profileSnapshotSource],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'node',
+  })
+  const module = Buffer.from(outputFiles[0].contents).toString('base64')
+  const { stageInterruptedMacUpgrade } = await import(`data:text/javascript;base64,${module}`)
+  return stageInterruptedMacUpgrade(
+    shared,
+    dirname(dirname(dirname(receiver))),
+    rendererHash,
+    await digest(receiver),
+    join(installerBundle, 'Contents/Resources'),
+    config,
+    await mkdtemp(join(scratch, 'held-interruption-')),
+  )
+}
+
+async function upgradeShared(release, version, schemaVersion, interrupted = false) {
   await assert.rejects(lstat(shared), { code: 'ENOENT' })
   await assert.rejects(lstat(profile), { code: 'ENOENT' })
   await run('/usr/bin/ditto', [release, shared], { timeout: 120_000 })
@@ -305,6 +333,15 @@ async function upgradeShared(release, version, schemaVersion) {
       `Browser-free snapshot passed for v${version}: both live locks, exact save and revision, Local Storage, unchanged source.`,
     )
   }
+  const interruptedUpgrade = interrupted ? await prepareInterruptedUpgrade(rendererHash) : null
+  if (interruptedUpgrade) {
+    assert.equal(await getInode(shared), electronInode)
+    assert.equal(await digest(join(shared, renderer)), rendererHash)
+    await assert.rejects(
+      lstat(join(config, 'com.tavernborn.app', 'electron-library-activation.json')),
+      { code: 'ENOENT' },
+    )
+  }
   await install(true)
   await verifyAndClose(shared)
   assert.notEqual(await getInode(shared), electronInode)
@@ -328,6 +365,14 @@ async function upgradeShared(release, version, schemaVersion) {
     })
   }
   await verifyColdSave(shared, sharedBackup)
+  if (interruptedUpgrade) {
+    assert.equal(archived, interruptedUpgrade.archived)
+    assert.equal(sharedBackup, interruptedUpgrade.backup)
+    assert.equal(await readFile(interruptedUpgrade.path, 'utf8'), interruptedUpgrade.intent)
+    console.log(
+      'The mounted installer recovered an interrupted version-1 intent with its exact backup and rollback.',
+    )
+  }
   console.log(
     `The installer backed up the released v${version} save and replaced the app in shared Applications.`,
   )
@@ -370,8 +415,13 @@ assert.equal(await readFile(previousIntent, 'utf8'), intent)
 assert.equal(await backupBytes(), sharedBackup)
 await verifyColdSave(shared, sharedBackup)
 const refreshed = await getInode(shared)
-await install()
+await run('/usr/bin/open', ['-n', '-W', '-a', installerBundle], { timeout: 180_000 })
 await verifyAndClose(shared)
 assert.equal(await getInode(shared), refreshed)
 assert.equal(await backupBytes(), sharedBackup)
 console.log('The same DMG updated an earlier native app without repeating the Electron transfer.')
+
+await rename(shared, join(scratch, 'v1.0.0-migrated-Tavern-Born.app'))
+await rename(profile, join(scratch, 'v1.0.0-electron'))
+await archiveNativeData('v1.0.0-shared')
+await upgradeShared(released, '1.1.0', 18, true)

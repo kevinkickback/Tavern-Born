@@ -25,7 +25,7 @@ const snappy = [
   '0d7558f81dff6b62d6177569fdeaaa8ed9fdeac2c3c473696f34f4dd5c3d6ca7',
 ]
 
-async function extract(work, name, [url, expected], destination) {
+export async function extractPinnedTar(work, name, [url, expected], destination) {
   const archive = join(work, `${name}.tar.gz`)
   await exec('curl', [
     '--proto',
@@ -55,8 +55,8 @@ export async function stageChromiumSnapshot(work, reader) {
     ccl_simplesnappy: join(work, 'snappy'),
   }
   await Promise.all([
-    extract(work, 'chromium', decoder, modules.ccl_chromium_reader),
-    extract(work, 'snappy', snappy, modules.ccl_simplesnappy),
+    extractPinnedTar(work, 'chromium', decoder, modules.ccl_chromium_reader),
+    extractPinnedTar(work, 'snappy', snappy, modules.ccl_simplesnappy),
   ])
   for (const [module, origin] of Object.entries(modules)) {
     await cp(join(origin, module), join(reader, module), { recursive: true })
@@ -73,7 +73,7 @@ export async function stageChromiumSnapshot(work, reader) {
 export async function stageMacSnapshotReader(work, reader) {
   await mkdir(reader)
   await Promise.all([
-    extract(work, 'python-macos', macRuntime, join(reader, 'python')),
+    extractPinnedTar(work, 'python-macos', macRuntime, join(reader, 'python')),
     stageChromiumSnapshot(work, reader),
   ])
   await copyFile(join(source, 'migrate.py'), join(reader, 'migrate.py'))
@@ -97,7 +97,7 @@ export async function buildAppImageReader(scratch) {
   try {
     await mkdir(reader)
     await Promise.all([
-      extract(work, 'python', runtime, join(reader, 'python')),
+      extractPinnedTar(work, 'python', runtime, join(reader, 'python')),
       stageChromiumSnapshot(work, reader),
     ])
     const migration = join(reader, 'migrate.py')

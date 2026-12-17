@@ -29,7 +29,6 @@ import {
 import { createCatalogService } from './catalogService'
 import { findPosixLegacySourceProfile, recheckLegacySourceProfile } from './legacySourceProfile'
 import { readLocalCatalogResource } from './localCatalogResource'
-import type { MacInstallerDigests } from './macosUpgradeInstaller'
 import {
   preparePackagedSourceCapture,
   startInstalledDebianTransfer,
@@ -63,7 +62,6 @@ import {
 declare const __TAVERN_BORN_BRIDGE_SHA256__: string | null
 declare const __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__: boolean
 declare const __TAVERN_BORN_LINUX_APPIMAGE_SHA256__: string | null
-declare const __TAVERN_BORN_MAC_INSTALLER__: MacInstallerDigests | null
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -947,68 +945,6 @@ async function startLinuxAppImageUpgrade(sha256: string) {
   }
 }
 
-async function startPackagedMacUpgrade(digests: MacInstallerDigests) {
-  if (
-    process.platform !== 'darwin' ||
-    !app.isPackaged ||
-    isDev ||
-    app.commandLine.hasSwitch('capture-electron-profile') ||
-    app.commandLine.hasSwitch('user-data-dir')
-  ) {
-    app.exit(1)
-    return
-  }
-  let code = 1
-  let workspace: string | undefined
-  let installer: typeof import('./macosUpgradeInstaller') | undefined
-  try {
-    workspace = mkdtempSync(join(app.getPath('temp'), 'tavern-born-mac-upgrade-'))
-    app.setPath('userData', workspace)
-    app.setPath('sessionData', workspace)
-    await app.whenReady()
-    installer = await import('./macosUpgradeInstaller')
-    await installer.installPackagedMacUpgrade(
-      app.getPath('home'),
-      app.getPath('appData'),
-      workspace,
-      process.resourcesPath,
-      digests,
-      async (candidate, updatingNative) => {
-        shell.showItemInFolder(candidate)
-        const { response } = await dialog.showMessageBox({
-          type: 'info',
-          title: 'Tavern Born',
-          message: 'Approve Tavern Born to finish updating',
-          detail: updatingNative
-            ? 'macOS may ask you to approve the new version. Open System Settings, choose Privacy & Security, and select Open Anyway for Tavern Born. If Open Anyway is missing, open the copy shown in Finder first. Close the current Tavern Born app and any staged copy that macOS opens, then return here and choose Continue. Your characters and settings stay in your existing library.'
-            : 'Tavern Born has moved to a new framework. macOS may ask you to approve the new app once. Open System Settings, choose Privacy & Security, and select Open Anyway for Tavern Born. If the option is missing, open the Tavern Born copy shown in Finder first. If the app stays open after approval, quit it. Then return here and choose Continue. The installer will transfer and check your data, replace the old app, and keep a backup.',
-          buttons: ['Continue', 'Finish Later'],
-          defaultId: 0,
-          cancelId: 1,
-        })
-        return response === 0
-      },
-    )
-    code = 0
-  } catch (error) {
-    if (installer && error instanceof installer.MacInstallerCanceled) return
-    console.warn('The Tavern Born update paused.', error)
-    await app.whenReady()
-    await dialog.showMessageBox({
-      type: 'error',
-      title: 'Tavern Born update paused',
-      message: 'Tavern Born could not finish the update.',
-      detail:
-        installer && error instanceof installer.MacInstallerAttention
-          ? error.message
-          : 'Close Tavern Born and reopen the installer from the disk image. If macOS blocked the installer from replacing the old app, check System Settings › Privacy & Security › App Management for Tavern Born Installer or Tavern Born, then retry. Keep the old app and any backups until your characters open in the new version.',
-    })
-  } finally {
-    if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => undefined)
-    app.exit(code)
-  }
-}
-
 function configureWebContents(contents: Electron.WebContents): void {
   if (!isDev) {
     contents.on('before-input-event', (event, input) => {
@@ -1042,11 +978,8 @@ const captureProfile = capturingSource ? preparePackagedSourceCapture(isDev) : u
 const transferInstalledDebian =
   __TAVERN_BORN_CAPTURE_LEGACY_PROFILE__ &&
   !automaticUpgrade &&
-  !__TAVERN_BORN_MAC_INSTALLER__ &&
   app.commandLine.hasSwitch('migrate-installed-debian')
-if (__TAVERN_BORN_MAC_INSTALLER__) {
-  void startPackagedMacUpgrade(__TAVERN_BORN_MAC_INSTALLER__)
-} else if (automaticUpgrade && !capturingSource) {
+if (automaticUpgrade && !capturingSource) {
   void startLinuxAppImageUpgrade(automaticUpgrade)
 } else if (transferInstalledDebian && !capturingSource) {
   void startInstalledDebianTransfer(isDev)

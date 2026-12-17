@@ -51,7 +51,7 @@
     "package:windows-snapshot-reader": "node scripts/package-windows-snapshot-reader.mjs",
     "package:electron-migration-source": "node scripts/package-windows-bridge.mjs --source-only",
     "package:electron-appimage-upgrade": "node scripts/package-windows-bridge.mjs --linux-appimage-upgrade",
-    "package:electron-macos-upgrade": "node scripts/package-windows-bridge.mjs --macos-upgrade",
+    "package:macos-upgrade": "node scripts/package-macos-upgrade.mjs",
     "package:windows-electron-upgrade": "node scripts/package-windows-cutover.mjs",
     "package:windows-migration-candidate": "node scripts/package-windows-migration-candidate.mjs",
     "stage:windows-setup-preflight": "node scripts/stage-windows-setup-preflight.mjs",
