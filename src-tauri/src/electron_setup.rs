@@ -381,6 +381,87 @@ pub(crate) fn verified_machine_install_at(running: &Path, version: &str) -> io::
     verify_machine_profile_at(&marker, running, version)
 }
 
+/// The completed shared install is owned by the protected product and cutover
+/// keys. The Apps & Features entry can corroborate that location.
+pub(crate) fn shared_successor_directory() -> io::Result<Option<PathBuf>> {
+    let scope = Scope::AllUsers;
+    let Some(marker) = scope.open_key(MACHINE_CUTOVER_KEY, KEY_READ)? else {
+        return Ok(None);
+    };
+    if scope.open_key(INSTALL_KEY, KEY_READ)?.is_some() {
+        return Ok(None);
+    }
+    let directory = PathBuf::from(marker.string("InstallLocation")?);
+    let install = scope
+        .open_key(TAURI_INSTALL_KEY, KEY_READ)?
+        .ok_or_else(invalid)?;
+    if marker.string("ProtocolVersion")? != "1"
+        || Path::new(&install.string("")?).as_os_str() != directory.as_os_str()
+    {
+        return Err(invalid());
+    }
+    machine_source::protected_directory(&directory, &MachineProtection::new()?)?;
+    Ok(Some(directory))
+}
+
+pub(crate) struct SharedSuccessorRegistration {
+    marker: RegistryKey,
+    uninstall: RegistryKey,
+    directory: PathBuf,
+}
+
+impl SharedSuccessorRegistration {
+    pub(crate) fn open(directory: &Path) -> io::Result<Self> {
+        let scope = Scope::AllUsers;
+        scope.require_writer()?;
+        if shared_successor_directory()?.as_deref() != Some(directory) {
+            return Err(invalid());
+        }
+        let rights = KEY_READ | KEY_SET_VALUE;
+        Ok(Self {
+            marker: scope
+                .open_key(MACHINE_CUTOVER_KEY, rights)?
+                .ok_or_else(invalid)?,
+            uninstall: scope
+                .open_key(TAURI_UNINSTALL_KEY, rights)?
+                .ok_or_else(invalid)?,
+            directory: directory.to_owned(),
+        })
+    }
+
+    pub(crate) fn state(&self) -> io::Result<(String, String)> {
+        let version = self.uninstall.string("DisplayVersion")?;
+        if !check_receiver_registration(&self.uninstall, &self.directory, &version)?
+            || self.uninstall.string("DisplayIcon")?
+                != format!("\"{}\"", self.directory.join(TAURI_EXECUTABLE).display())
+        {
+            return Err(invalid());
+        }
+        Ok((version, self.marker.string("ImageSha256")?))
+    }
+
+    pub(crate) fn protected_version(&self, original_version: &str) -> io::Result<String> {
+        Ok(self
+            .marker
+            .optional_string("ImageVersion")?
+            .unwrap_or_else(|| original_version.to_owned()))
+    }
+
+    pub(crate) fn publish(&self, old: (&str, &str), new: (&str, &str)) -> io::Result<()> {
+        let (version, digest) = self.state()?;
+        if (version.as_str() != old.0 && version.as_str() != new.0)
+            || (digest.as_str() != old.1 && digest.as_str() != new.1)
+        {
+            return Err(invalid());
+        }
+        self.uninstall.set_string("DisplayVersion", new.0)?;
+        registry_status(unsafe { RegFlushKey(self.uninstall.0) })?;
+        self.marker.set_string("ImageVersion", new.0)?;
+        self.marker.set_string("ImageSha256", new.1)?;
+        registry_status(unsafe { RegFlushKey(self.marker.0) })
+    }
+}
+
 fn verify_machine_profile_at(
     marker: &RegistryKey,
     running: &Path,

@@ -81,16 +81,24 @@ fn main() {
 fn prepare_machine_publisher(output: &Path) {
     const SETUP: &str = "TAVERN_BORN_MACHINE_PUBLISHER_SETUP";
     const RECEIVER: &str = "TAVERN_BORN_MACHINE_PUBLISHER_RECEIVER_SHA256";
+    const UNINSTALLER: &str = "TAVERN_BORN_MACHINE_PUBLISHER_UNINSTALLER";
     println!("cargo:rerun-if-env-changed={SETUP}");
     println!("cargo:rerun-if-env-changed={RECEIVER}");
+    println!("cargo:rerun-if-env-changed={UNINSTALLER}");
     let executable = output.join("machine-publisher-setup.exe");
     let identity = output.join("machine-publisher-receiver.txt");
-    match (env::var_os(SETUP), env::var_os(RECEIVER)) {
-        (None, None) => {
+    let uninstaller = output.join("machine-publisher-uninstaller.exe");
+    match (
+        env::var_os(SETUP),
+        env::var_os(RECEIVER),
+        env::var_os(UNINSTALLER),
+    ) {
+        (None, None, None) => {
             fs::write(executable, []).expect("write the empty machine publisher payload");
             fs::write(identity, []).expect("write the empty machine publisher identity");
+            fs::write(uninstaller, []).expect("write the empty machine uninstaller");
         }
-        (Some(setup), Some(digest)) => {
+        (Some(setup), Some(digest), Some(uninstall)) => {
             // The publisher is launched through UAC from the verified update
             // workspace. Resolve load-time system DLLs only from System32.
             println!("cargo:rustc-link-arg-bin=tavern-born-tauri-preview=/DEPENDENTLOADFLAG:0x800");
@@ -107,9 +115,16 @@ fn prepare_machine_publisher(output: &Path) {
                         .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
             );
             println!("cargo:rerun-if-changed={}", setup.display());
+            let uninstall = Path::new(&uninstall);
+            println!("cargo:rerun-if-changed={}", uninstall.display());
+            let bytes = fs::read(uninstall).expect("read the machine uninstaller");
+            assert!(bytes.starts_with(b"MZ") && bytes.len() <= 1024 * 1024);
             fs::copy(setup, executable).expect("embed the paired machine installer");
             fs::write(identity, digest).expect("embed the paired machine receiver identity");
+            fs::write(uninstaller, bytes).expect("embed the paired machine uninstaller");
         }
-        _ => panic!("the machine publisher requires its installer and installed receiver identity"),
+        _ => panic!(
+            "the machine publisher requires its installer, receiver identity, and uninstaller"
+        ),
     }
 }
