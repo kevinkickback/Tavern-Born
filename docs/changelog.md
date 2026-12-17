@@ -3,18 +3,9 @@
 <details>
 <summary><strong>v1.2.0</strong></summary>
 
-## Upgrading to Tavern Born 1.2.0
-
-* If you currently run the Linux Electron AppImage, download `Tavern-Born_1.2.0_amd64.AppImage` from this release and keep your old AppImage in place until your saves reopen. The new AppImage transfers your saves automatically on first launch.
-* Tavern Born now uses Tauri 2 on Windows, Apple Silicon Macs, and Linux. The upgrade transfers your characters and settings automatically and retains a backup.
-* Windows Setup and Debian users can use the in-app update. Windows Portable users can extract the new ZIP and start Tavern Born under the same Windows account. Mac users can quit Tavern Born and open the installer in the new DMG.
-* Later updates are available in the app for per-user Windows Setup, Linux AppImage, and Debian. Windows ZIP and macOS use the official release download.
-* For Windows installations shared by all users, use a later Setup only when its release notes confirm that it can update an existing shared Tauri installation.
-
-[See the upgrade instructions for your installation](https://github.com/kevinkickback/Tavern-Born/blob/main/docs/upgrading.md).
-
 ## Changes
 
+* Tavern Born now uses Tauri 2 and transfers existing characters and settings automatically. For this update, Linux Electron AppImage users should download Tavern-Born_1.2.0_amd64.AppImage from [Releases](https://github.com/kevinkickback/Tavern-Born/releases) and keep the old AppImage until their saves reopen.
 * Reworked the companion Actions & Traits editor. Actions, traits, bonus actions, and reactions now share a grouped, filterable list and a single editor with a live preview. The template menu warns before replacing a rule’s name and description, and Tag help opens by default when there’s room.
 * Improved compact desktop layouts. Equipment gives the inventory more room with compact currency controls and a category dropdown. Portrait keeps the full character card in view, and image libraries keep thumbnails in separate rows. Characteristics places icons next to field labels, and page headers keep the character summary centered at a consistent height.
 * Set the Tauri window’s minimum size to 1080 × 768 logical pixels. At that size, Home fits two cards per row, the full-width companion roster fits three, and compact headers show **Level** and **Save**.
