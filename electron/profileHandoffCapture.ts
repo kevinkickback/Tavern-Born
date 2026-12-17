@@ -25,8 +25,8 @@ function makeSnapshotSource(readIndexedDb: boolean) {
     JSON.stringify(snapshotLimits(readIndexedDb)),
   )
 }
-const SNAPSHOT_SOURCE = makeSnapshotSource(true)
-const LOCAL_STORAGE_SNAPSHOT_SOURCE = makeSnapshotSource(false)
+const SNAPSHOT_SOURCE = /* @__PURE__ */ makeSnapshotSource(true)
+const LOCAL_STORAGE_SNAPSHOT_SOURCE = /* @__PURE__ */ makeSnapshotSource(false)
 
 export function createBackup(snapshot: SourceSnapshot) {
   return makeBackup(snapshot, randomUUID(), Buffer.byteLength)

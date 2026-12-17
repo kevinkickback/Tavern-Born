@@ -63,7 +63,10 @@ pub(crate) fn before_open(app: &AppHandle) -> Result<(), Box<dyn std::error::Err
 }
 
 pub(crate) fn source_descriptor() -> Option<libc::c_int> {
-    if !is_appimage() {
+    let installed_debian = std::env::current_exe().is_ok_and(|exe| {
+        exe == std::path::Path::new(crate::linux_debian_migration::INSTALLED_BINARY)
+    });
+    if !installed_debian && !is_appimage() {
         return None;
     }
     std::env::var(SOURCE_FD)

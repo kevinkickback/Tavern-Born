@@ -355,6 +355,7 @@ fn main() {
                         app.handle().exit(0);
                         return Ok(());
                     }
+                    app.manage(linux_appimage_migration::Paused);
                     eprintln!("Tavern Born paused the Debian save transfer: {error}");
                 }
             }

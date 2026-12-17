@@ -145,6 +145,42 @@ fn pins_the_manifest_bound_inner_installer_until_preflight_finishes() {
 }
 
 #[test]
+fn native_setup_pins_the_exact_flat_payload_and_refuses_an_electron_tree() {
+    let layout = BridgeLayout::new();
+    let receiver = b"native supervisor fixture";
+    let installer = b"paired installer fixture";
+    fs::write(layout.0.join(EXECUTABLE), receiver).unwrap();
+    fs::write(layout.0.join(INSTALLER), installer).unwrap();
+    let artifact = |bytes: &[u8]| serde_json::json!({"bytes": bytes.len(), "sha256": hex_digest(&Sha256::digest(bytes))});
+    let bytes = serde_json::to_vec(&serde_json::json!({
+        "version": 4,
+        "receiver": artifact(receiver),
+        "installer": artifact(installer)
+    }))
+    .unwrap();
+    fs::write(layout.0.join(MANIFEST_FILE), &bytes).unwrap();
+    let digest = hex_digest(&Sha256::digest(&bytes));
+    let directory = open_local_dir(&layout.0).unwrap();
+    let executable = layout.0.join(EXECUTABLE);
+    let attested = attest_bridge(&directory, &digest, &executable).unwrap();
+    assert_eq!(
+        attested.native_receiver,
+        Some(hex_digest(&Sha256::digest(receiver)))
+    );
+    assert!(fs::OpenOptions::new()
+        .write(true)
+        .open(&executable)
+        .is_err());
+    assert!(fs::remove_file(layout.0.join(INSTALLER)).is_err());
+    drop(attested);
+    fs::create_dir(layout.0.join(BRIDGE_DIR)).unwrap();
+    assert!(attest_bridge(&directory, &digest, &executable).is_err());
+    fs::remove_dir(layout.0.join(BRIDGE_DIR)).unwrap();
+    fs::write(layout.0.join(INSTALLER), b"changed installer bytes").unwrap();
+    assert!(attest_bridge(&directory, &digest, &executable).is_err());
+}
+
+#[test]
 fn reopens_only_its_own_reservation_and_preserves_unrelated_files() {
     let layout = BridgeLayout::new();
     let target = layout.0.join("replacement");

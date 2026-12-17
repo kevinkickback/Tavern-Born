@@ -51,7 +51,7 @@
     "package:windows-snapshot-reader": "node scripts/package-windows-snapshot-reader.mjs",
     "package:electron-migration-source": "node scripts/package-windows-bridge.mjs --source-only",
     "package:electron-appimage-upgrade": "node scripts/package-windows-bridge.mjs --linux-appimage-upgrade",
-    "package:electron-macos-upgrade": "node scripts/package-windows-bridge.mjs --macos-upgrade",
+    "package:macos-upgrade": "node scripts/package-macos-upgrade.mjs",
     "package:windows-electron-upgrade": "node scripts/package-windows-cutover.mjs",
     "package:windows-migration-candidate": "node scripts/package-windows-migration-candidate.mjs",
     "stage:windows-setup-preflight": "node scripts/stage-windows-setup-preflight.mjs",
@@ -107,7 +107,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.11",
-    "@electron/asar": "3.4.1",
     "@playwright/test": "^1.61.1",
     "@tauri-apps/cli": "2.13.0",
     "@testing-library/react": "^16.3.2",

@@ -17,9 +17,10 @@ import {
 } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { promisify } from 'node:util'
+import { isDeepStrictEqual, promisify } from 'node:util'
 import type { WebContents } from 'electron'
 import { z } from 'zod'
+import { inflateCatalogHandoff } from '@/lib/character/catalogHandoffEncoding'
 import {
   MAX_PACKAGED_BACKUP_BYTES,
   MAX_RESTAGE_REQUEST_BYTES,
@@ -569,12 +570,88 @@ export async function upgradePackagedLinuxAppImage(
 
 interface HeldPosixSource {
   bytes: string
+  snapshotFile?: string
   control: Parameters<typeof runPosixHandoffReceiver>[3]
   requireRunning(): void
 }
 
-/** Read the exact retained backup while the Electron profile lock is held. */
-async function readHeldPosixBackup(source: LegacySourceProfile, held: HeldPosixSource) {
+const macSnapshotReport = z.strictObject({
+  profile: z.string(),
+  sha256: stagedLibraryReceipt.shape.digest,
+})
+
+export async function matchesMacRetainedBackup(retained: SavedBackup, captured: SavedBackup) {
+  const decode = async (backup: SavedBackup) => {
+    const { id: _id, ...payload } = backup.payload
+    return {
+      revision: backup.revision,
+      payload:
+        'catalog' in payload
+          ? { ...payload, catalog: JSON.parse(await inflateCatalogHandoff(payload.catalog)) }
+          : payload,
+    }
+  }
+  return isDeepStrictEqual(await decode(retained), await decode(captured))
+}
+
+async function retainMacSnapshot(
+  source: LegacySourceProfile,
+  held: HeldPosixSource,
+  snapshotFile: string,
+  requiredPrior?: StagedReceipt,
+) {
+  const report = macSnapshotReport.parse(JSON.parse(held.bytes))
+  const bytes = await readBackup(snapshotFile)
+  if (report.profile !== source.path || !bytes || transferHash(bytes) !== report.sha256) {
+    throw new Error('The browser-free capture does not match the active profile.')
+  }
+  const parsed = JSON.parse(bytes.toString('utf8'))
+  const { revision, payload } = backupSchema.parse({
+    revision: parsed.revision,
+    payload: { ...parsed.payload, id: randomUUID() },
+  })
+  const snapshot = {
+    revision,
+    libraryPresent: payload.characters.length > 0 || payload.unsupportedCharacters.length > 0,
+    records: JSON.stringify({
+      characters: payload.characters,
+      unsupportedCharacters: payload.unsupportedCharacters,
+    }),
+    catalog: 'catalog' in payload ? payload.catalog : null,
+    playerState:
+      'playerState' in payload && payload.playerState ? JSON.stringify(payload.playerState) : null,
+  }
+  recheckLegacySourceProfile(source)
+  held.requireRunning()
+  const directory = await privateDirectory(join(source.path, 'tauri-migration'))
+  const firstPath = join(directory, 'library-backup.json')
+  requireOwnedLegacyDirectory(directory, source.uid)
+  const first = await readSavedBackup(firstPath)
+  if (requiredPrior) {
+    // Version 1 swap intents pin the old exact frame. The gzip encoder can
+    // change without changing the catalog, so compare the decoded payload.
+    const prior = await findStagedBackup(directory, firstPath, first, requiredPrior)
+    if (!(await matchesMacRetainedBackup(prior.backup, createBackup(snapshot)))) {
+      throw new Error('The Electron library changed after the interrupted update.')
+    }
+    console.log('Browser-free macOS source retained for native transfer.')
+    return describeHeldBackup(source, held, directory, prior.path, prior.backup)
+  }
+  const { backup, path } =
+    first && backupMatchesSource(first, snapshot)
+      ? { backup: first, path: firstPath }
+      : await retainPackagedBackup(directory, firstPath, first !== null, snapshot)
+  console.log('Browser-free macOS source retained for native transfer.')
+  return describeHeldBackup(source, held, directory, path, backup)
+}
+
+/** Read the exact retained backup while the source database is held. */
+async function readHeldPosixBackup(
+  source: LegacySourceProfile,
+  held: HeldPosixSource,
+  requiredPrior?: StagedReceipt,
+) {
+  if (held.snapshotFile) return retainMacSnapshot(source, held, held.snapshotFile, requiredPrior)
   const captured = posixSourceReport.parse(JSON.parse(held.bytes))
   const { id, digest } = captured.transfer
   if (
@@ -598,6 +675,19 @@ async function readHeldPosixBackup(source: LegacySourceProfile, held: HeldPosixS
   if (transferHash(backupBytes) !== captured.backup.sha256) {
     throw new Error('The Electron backup digest changed.')
   }
+  return describeHeldBackup(source, held, directory, path, backup)
+}
+
+function describeHeldBackup(
+  source: LegacySourceProfile,
+  held: HeldPosixSource,
+  directory: string,
+  path: string,
+  backup: SavedBackup,
+) {
+  const digest = backupDigest(backup)
+  const { id } = backup.payload
+  const backupBytes = Buffer.from(JSON.stringify(backup))
   return {
     backup,
     directory,
@@ -1026,7 +1116,6 @@ export async function resumeHeldMacPublication(
     }
     return state.installedExecutable
   }
-  const backup = await readHeldPosixBackup(source, held)
   const previous = await probeHeldPosixLibrary(
     receiver,
     held,
@@ -1034,6 +1123,11 @@ export async function resumeHeldMacPublication(
   )
   if (!previous)
     throw new Error('The staged macOS library is missing after the interrupted update.')
+  const backup = await readHeldPosixBackup(
+    source,
+    held,
+    state.verificationSha256 === undefined ? undefined : previous,
+  )
   const matching = previous.id === backup.id && previous.digest === backup.digest
   if (
     state.verificationSha256 !== undefined &&

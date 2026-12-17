@@ -19,14 +19,16 @@ on:
       - .github/workflows/tauri-candidates.yml
       - build/debian/**
       - build/linux/**
+      - build/macos/**
       - config/vite.config.ts
       - config/vite.tauri.ts
       - electron/main.ts
-      - electron/debianMigrationReader.ts
       - electron/legacySourceProfile.ts
       - electron/macosBundleStaging.ts
+      - electron/macosInstallerChannel.ts
       - electron/posixProfileActivation.ts
       - electron/macosUpgradeInstaller.ts
+      - electron/macosInstallerCoordinator.ts
       - electron/posixHandoffReceiver.ts
       - electron/packagedProfileCapture.ts
       - electron/profileHandoffCapture.ts
@@ -39,7 +41,6 @@ on:
       - scripts/check-bundle-budget.mjs
       - scripts/embed-tauri-srd.mjs
       - scripts/embed-windows-snapshot-reader.mjs
-      - scripts/package-debian-reader.mjs
       - scripts/package-tauri-candidate.mjs
       - scripts/package-windows-migration-candidate.mjs
       - scripts/package-windows-cutover.mjs
@@ -56,11 +57,16 @@ on:
       - scripts/ci/smoke-debian-updater.mjs
       - scripts/ci/seed-released-electron-save.mjs
       - scripts/package-appimage-reader.mjs
+      - scripts/package-macos-upgrade.mjs
+      - scripts/esbuild-snapshot-source.mjs
+      - scripts/ci/stageInterruptedMacUpgrade.ts
       - scripts/ci/smoke-appimage-upgrade.mjs
       - scripts/ci/smoke-tauri-appimage-update.mjs
       - scripts/ci/rehearse-signed-linux-*.sh
       - scripts/ci/smoke-signed-tauri-deb.mjs
       - scripts/ci/smoke-macos-upgrade-entry.mjs
+      - scripts/ci/smoke-macos-launcher-channel.mjs
+      - scripts/ci/probe-macos-chromium-snapshot.py
       - scripts/ci/smoke-windows-portable-migration.mjs
       - scripts/package-windows-bridge.mjs
       - scripts/package-windows-snapshot-reader.mjs
@@ -246,6 +252,8 @@ jobs:
       - if: runner.os == 'macOS'
         name: Rehearse Apple Silicon installs and transfers from both Electron releases
         shell: bash
+        env:
+          CHECK_BROWSER_FREE_MACOS_SOURCE: ${{ !inputs.source_sha }}
         run: |
           shopt -s nullglob
           images=(src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg)
@@ -274,7 +282,7 @@ jobs:
           codesign --verify --deep --strict "$mount/Tavern-Born.app"
           legacy_renderer="$(shasum -a 256 "$legacy_mount/Tavern-Born.app/Contents/Resources/app.asar")"
           first_renderer="$(shasum -a 256 "$first_mount/Tavern-Born.app/Contents/Resources/app.asar")"
-          npm run package:electron-macos-upgrade -- "$mount/Tavern-Born.app" "${legacy_renderer%% *},${first_renderer%% *}"
+          npm run package:macos-upgrade -- "$mount/Tavern-Born.app" "${legacy_renderer%% *},${first_renderer%% *}"
           installers=(.tmp/macos-upgrade-*/package/*.dmg)
           test "${#installers[@]}" -eq 1
           hdiutil attach "${installers[0]}" -mountpoint "$installer_mount" -readonly -nobrowse
@@ -284,14 +292,47 @@ jobs:
           test "${apps[0]}" = "$installer"
           test ! -e "$installer_mount/Applications"
           test ! -L "$installer_mount/Applications"
+          test -z "$(find "$installer" \( -name '*.asar' -o -iname '*electron*.framework' \) -print -quit)"
+          test ! -e "$installer/Contents/Resources/app.asar"
+          test "$(lipo -archs "$installer/Contents/MacOS/TavernBornInstaller")" = arm64
+          test "$(lipo -archs "$installer/Contents/MacOS/installer-node")" = arm64
+          test "$(plutil -extract LSMinimumSystemVersion raw -o - "$installer/Contents/Info.plist")" = 13.0
+          test "$("$installer/Contents/MacOS/installer-node" --version)" = v22.24.0
+          node scripts/ci/smoke-macos-launcher-channel.mjs "$installer/Contents/MacOS/installer-node"
           codesign --verify --deep --strict "$installer"
           test "$(plutil -extract CFBundleIdentifier raw -o - "$installer/Contents/Info.plist")" = com.tavernborn.macos-installer
+          source_reader="$installer/Contents/Resources/tauri-migration/macos-source-reader"
+          test "$(lipo -archs "$source_reader/python/bin/python3")" = arm64
+          cmp build/macos/migration/macos_source.py "$source_reader/macos_source.py"
+          cmp build/linux/appimage-migration/chromium_snapshot.py "$source_reader/chromium_snapshot.py"
+          numbers="$(node -p 'JSON.stringify([1.0000000000000001e18, 1.0000000000000003e18])')"
+          "$source_reader/python/bin/python3" -I -B - "$source_reader" "$numbers" <<'PY'
+          import json
+          import sys
+          sys.path.insert(0, sys.argv[1])
+          from macos_source import matches_capture
+
+          unchanged, changed = json.loads(sys.argv[2])
+          capture = {"characters": [{"number": 1.0000000000000001e18}]}
+          assert type(unchanged) is int
+          assert matches_capture({"characters": [{"number": unchanged}]}, capture)
+          assert not matches_capture({"characters": [{"number": changed}]}, capture)
+          assert not matches_capture({"characters": [{"number": True}]},
+                                     {"characters": [{"number": 1.0}]})
+          print("Activation accepted the unchanged JavaScript number and rejected changed values.")
+          PY
           unpacked="$(mktemp -d "$RUNNER_TEMP/tavern-born-mac-payload.XXXXXX")"
           ditto -x -k "$installer/Contents/Resources/tauri-migration/Tavern-Born.app.zip" "$unpacked"
           codesign --verify --deep --strict "$unpacked/Tavern-Born.app"
           cmp "$unpacked/Tavern-Born.app/Contents/MacOS/Tavern-Born" "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
           helper="$(plutil -extract CFBundleExecutable raw -o - "$installer/Contents/Info.plist")"
-          node scripts/ci/smoke-electron-source-bridge.mjs "$installer/Contents/MacOS/$helper" \
+          source_status=0
+          "$installer/Contents/MacOS/$helper" --capture-electron-profile || source_status=$?
+          test "$source_status" -eq 1
+          npm run package:electron-migration-source
+          source_bridges=(.tmp/electron-source-bridge-*/package/mac-arm64/Tavern-Born.app/Contents/MacOS/Tavern-Born)
+          test "${#source_bridges[@]}" -eq 1
+          node scripts/ci/smoke-electron-source-bridge.mjs "${source_bridges[0]}" \
             "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born" \
             "$legacy_mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
           node scripts/ci/smoke-macos-upgrade-entry.mjs "$installer/Contents/MacOS/$helper" \
@@ -322,7 +363,14 @@ jobs:
           grep -Fx 'Exec=/usr/bin/tavern-born' "${desktop_entries[0]}"
           test -x "$deb_root/opt/Tavern-Born/tavern-born"
           cmp build/debian/electron-relaunch "$deb_root/opt/Tavern-Born/tavern-born"
-          test -s "$deb_root/usr/lib/tavern-born/legacy-reader.asar"
+          test ! -e "$deb_root/usr/lib/tavern-born/legacy-reader.asar"
+          test ! -L "$deb_root/usr/lib/tavern-born/legacy-reader.asar"
+          cmp build/debian/apparmor-legacy-reader "$deb_root/etc/apparmor.d/tavern-born-legacy-reader"
+          reader="$deb_root/usr/lib/tavern-born/debian-migration"
+          test "$(stat -c %a "$reader")" = 755
+          test -s "$reader/migrate.py"
+          test "$(stat -c %a "$reader/migrate.py")" = 644
+          test -x "$reader/python/bin/python3.14"
           test ! -e "$deb_root/opt/Tavern-Born/resources/app.asar"
           image_path="$(realpath "${images[0]}")"
           image_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-appimage.XXXXXX")"
@@ -376,21 +424,27 @@ jobs:
               timeout 15s tail --pid="$pid" -f /dev/null
             '
           sudo -n env DEBIAN_FRONTEND=noninteractive apt-get remove -y tavern-born
-          legacy="$(mktemp -d "$RUNNER_TEMP/tavern-born-installed.XXXXXX")/tavern-born_1.0.0_amd64.deb"
-          curl --proto '=https' --fail --location --retry 3 --max-time 120 \
-            'https://github.com/kevinkickback/Tavern-Born/releases/download/v1.0.0/tavern-born_1.0.0_amd64.deb' \
-            --output "$legacy"
-          printf '%s  %s\n' 8d3d302376aa0405bf6c5d1a7bb51b9dc4393ed6fe63992448c9759127bc6310 "$legacy" | sha256sum --check
-          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "$legacy"
-          test "$(dpkg-query -W -f='${Version}' tavern-born)" = 1.0.0
-          grep -Fx 'Exec=/opt/Tavern-Born/tavern-born %U' /usr/share/applications/tavern-born.desktop
-          fixture="$(mktemp -d "$RUNNER_TEMP/tavern-born-debian-save.XXXXXX")"
-          legacy_save="$fixture/equipment-v17.tbc"
-          curl --proto '=https' --fail --location --retry 3 --max-time 45 \
-            'https://raw.githubusercontent.com/kevinkickback/Tavern-Born/f59e5e57d3153be04ecfc0f132353491122a8e61/tests/fixtures/equipment-e2e.tbc' \
-            --output "$legacy_save"
-          printf '%s  %s\n' 6ee951c883891537cb6eec6fbb7b096d864476c119eb2e906fcc5a7693c3d81c "$legacy_save" | sha256sum --check
-          xvfb-run -a dbus-run-session -- node --input-type=module - "$fixture" "$legacy_save" <<'NODE'
+          sudo apt-get install -y webkit2gtk-driver
+          for released in 1.0.0 1.1.0; do
+            case "$released" in
+              1.0.0) digest=8d3d302376aa0405bf6c5d1a7bb51b9dc4393ed6fe63992448c9759127bc6310 ;;
+              1.1.0) digest=16a145598f8abffe26a970bbe3a4adc2b183bf4f8a97e3cd6698e1597e1e8ee4 ;;
+            esac
+            legacy="$(mktemp -d "$RUNNER_TEMP/tavern-born-installed.XXXXXX")/tavern-born_"${released}"_amd64.deb"
+            curl --proto '=https' --fail --location --retry 3 --max-time 120 \
+              "https://github.com/kevinkickback/Tavern-Born/releases/download/v$released/$(basename "$legacy")" \
+              --output "$legacy"
+            printf '%s  %s\n' "$digest" "$legacy" | sha256sum --check
+            sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "$legacy"
+            test "$(dpkg-query -W -f='${Version}' tavern-born)" = "$released"
+            grep -Fx 'Exec=/opt/Tavern-Born/tavern-born %U' /usr/share/applications/tavern-born.desktop
+            fixture="$(mktemp -d "$RUNNER_TEMP/tavern-born-debian-save.XXXXXX")"
+            legacy_save="$fixture/equipment-v17.tbc"
+            curl --proto '=https' --fail --location --retry 3 --max-time 45 \
+              'https://raw.githubusercontent.com/kevinkickback/Tavern-Born/f59e5e57d3153be04ecfc0f132353491122a8e61/tests/fixtures/equipment-e2e.tbc' \
+              --output "$legacy_save"
+            printf '%s  %s\n' 6ee951c883891537cb6eec6fbb7b096d864476c119eb2e906fcc5a7693c3d81c "$legacy_save" | sha256sum --check
+            xvfb-run -a dbus-run-session -- node --input-type=module - "$fixture" "$legacy_save" <<'NODE'
           import assert from 'node:assert/strict'
           import { mkdir, readFile, writeFile } from 'node:fs/promises'
           import { join } from 'node:path'
@@ -405,36 +459,29 @@ jobs:
             { offline: true, fixtureName: 'Released Debian Migration Hero' })
           await writeFile(join(root, 'released-save.json'), JSON.stringify(saved), { flag: 'wx' })
           NODE
-          printf 'TAVERN_BORN_DEBIAN_FIXTURE=%s\n' "$fixture" >> "$GITHUB_ENV"
-          legacy_binary="$(sha256sum /opt/Tavern-Born/tavern-born | cut -d' ' -f1)"
-          legacy_renderer="$(sha256sum /opt/Tavern-Born/resources/app.asar | cut -d' ' -f1)"
-          (
-            umask 0002
-            xvfb-run -a dbus-run-session -- node scripts/ci/smoke-debian-updater.mjs "$candidate" "$fixture"
-          )
-          test "$(dpkg-query -W -f='${Version}' tavern-born)" = "$(dpkg-deb -f "$candidate" Version)"
-          grep -Fx 'Exec=/usr/bin/tavern-born' /usr/share/applications/tavern-born.desktop
-          cmp build/debian/electron-relaunch /opt/Tavern-Born/tavern-born
-          rollback=/var/lib/tavern-born/electron-rollback/1.0.0
-          test -x "$rollback/opt/Tavern-Born/tavern-born"
-          test "$rollback/opt/Tavern-Born/tavern-born" -ef "$rollback-reader/tavern-born"
-          test ! -L "$rollback-reader/resources/app.asar"
-          cmp /usr/lib/tavern-born/legacy-reader.asar "$rollback-reader/resources/app.asar"
-          test ! -u "$rollback/opt/Tavern-Born/chrome-sandbox"
-          printf '%s  %s\n' "$legacy_binary" "$rollback/opt/Tavern-Born/tavern-born" \
-            "$legacy_renderer" "$rollback/opt/Tavern-Born/resources/app.asar" | sha256sum --check
-          (cd "$rollback" && md5sum --quiet --check files.md5)
-      - if: runner.os == 'Linux'
-        name: Transfer a library from the retained Electron program into the installed Debian app
-        shell: bash
-        run: |
-          npm run package:electron-migration-source
-          shopt -s nullglob
-          helpers=(.tmp/electron-source-bridge-*/package/linux-unpacked/tavern-born)
-          test "${#helpers[@]}" -eq 1
-          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-electron-source-bridge.mjs "${helpers[0]}" \
-            /usr/bin/tavern-born /var/lib/tavern-born/electron-rollback/1.0.0/opt/Tavern-Born/tavern-born \
-            "$TAVERN_BORN_DEBIAN_FIXTURE"
+            legacy_binary="$(sha256sum /opt/Tavern-Born/tavern-born | cut -d' ' -f1)"
+            legacy_renderer="$(sha256sum /opt/Tavern-Born/resources/app.asar | cut -d' ' -f1)"
+            (
+              umask 0002
+              xvfb-run -a dbus-run-session -- node scripts/ci/smoke-debian-updater.mjs "$candidate" "$fixture" --offline
+              sudo -n env DEBIAN_FRONTEND=noninteractive apt-get remove -y tavern-born
+              sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "$legacy"
+              xvfb-run -a dbus-run-session -- node scripts/ci/smoke-debian-updater.mjs "$candidate" "$fixture"
+            )
+            test "$(dpkg-query -W -f='${Version}' tavern-born)" = "$(dpkg-deb -f "$candidate" Version)"
+            grep -Fx 'Exec=/usr/bin/tavern-born' /usr/share/applications/tavern-born.desktop
+            cmp build/debian/electron-relaunch /opt/Tavern-Born/tavern-born
+            rollback=/var/lib/tavern-born/electron-rollback/$released
+            test -x "$rollback/opt/Tavern-Born/tavern-born"
+            test ! -e "$rollback-reader"
+            test ! -L "$rollback-reader"
+            cmp build/debian/apparmor-legacy-reader /etc/apparmor.d/tavern-born-legacy-reader
+            test ! -u "$rollback/opt/Tavern-Born/chrome-sandbox"
+            printf '%s  %s\n' "$legacy_binary" "$rollback/opt/Tavern-Born/tavern-born" \
+              "$legacy_renderer" "$rollback/opt/Tavern-Born/resources/app.asar" | sha256sum --check
+            (cd "$rollback" && md5sum --quiet --check files.md5)
+            sudo -n env DEBIAN_FRONTEND=noninteractive apt-get remove -y tavern-born
+          done
       - if: runner.os == 'Linux'
         name: Upgrade a save from the publicly released Electron AppImage
         shell: bash

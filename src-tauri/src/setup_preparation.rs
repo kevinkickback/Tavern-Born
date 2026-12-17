@@ -241,8 +241,16 @@ fn open_retained_backup(source: &Path, report: &Report<'_>) -> io::Result<(File,
         return Err(invalid());
     }
     let directory = child_dir(&source_dir, "tauri-migration")?.ok_or_else(invalid)?;
+    read_backup_file(&directory, report.backup.file)
+}
+
+pub(crate) fn read_backup_file(
+    directory: &cap_std::fs::Dir,
+    name: &str,
+) -> io::Result<(File, Vec<u8>)> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
     let mut backup = directory.open_with(
-        report.backup.file,
+        name,
         OpenOptions::new()
             .read(true)
             .share_mode(FILE_SHARE_READ)

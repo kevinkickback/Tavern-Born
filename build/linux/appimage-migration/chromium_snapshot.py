@@ -359,7 +359,7 @@ def live_value(value):
     return value
 
 
-def project(rows, local):
+def project(rows, local, *, preserve_catalog_settings=False):
     players = {key: rows[key] for key in (PREFERENCES, PORTRAITS) if key in rows}
     if PREFERENCES in players:
         state = players[PREFERENCES]['state']
@@ -397,9 +397,12 @@ def project(rows, local):
     if CATALOG in rows:
         settings = rows[CATALOG]
         config = settings['state']['dataSourceConfig']
-        projected = {'tb:legacy-local-catalog-path': config['path']} if config is not None and config['type'] == 'local' else {
-            CATALOG: {'version': settings.get('version', 1), 'state': {'dataSourceConfig': config}},
-        }
+        if config is not None and config['type'] == 'local':
+            projected = {'tb:legacy-local-catalog-path': config['path']}
+        elif preserve_catalog_settings:
+            projected = {CATALOG: live_value(settings)}
+        else:
+            projected = {CATALOG: {'version': settings.get('version', 1), 'state': {'dataSourceConfig': config}}}
         data = json_bytes(projected)
         if len(data) > 48 * MIB:
             raise ValueError('The saved data-source settings exceed the transfer size limit.')

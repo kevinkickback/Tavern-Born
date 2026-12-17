@@ -1,4 +1,5 @@
 import { runInThisContext } from 'node:vm'
+import { gzipSync } from 'node:zlib'
 import type { WebContents } from 'electron'
 import { IDBFactory } from 'fake-indexeddb'
 import { expect, test } from 'vitest'
@@ -6,6 +7,7 @@ import { readCatalogHandoff } from '@/lib/character/catalogHandoff'
 import { GAME_DATA_CACHE_KEY, GAME_DATA_SETTINGS_KEY } from '@/lib/storage/catalogStorageKeys'
 import { GAME_DATA_STORE_VERSION } from '@/lib/storage/dataCache'
 import { captureSource, createBackup } from '../../electron/profileHandoffCapture'
+import { matchesMacRetainedBackup } from '../../electron/profileHandoffPreview'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 test('captures characters and the remote data source without needing to serialize its cache', async () => {
@@ -55,4 +57,41 @@ test('captures characters and the remote data source without needing to serializ
   await expect(readCatalogHandoff(payload.catalog)).resolves.toEqual({
     [GAME_DATA_SETTINGS_KEY]: source,
   })
+})
+
+test('resumes an exact macOS placement backup across gzip encoding changes only', async () => {
+  const character = makeCharacterFixture()
+  const state = {
+    dataSourceConfig: { type: 'remote', path: 'https://example.test/catalog', isValid: true },
+    lastDataChangedAt: 123,
+    lastContentFingerprint: 'fixture-fingerprint',
+    lastUpdateCheckAt: 456,
+  }
+  const pack = (settings: typeof state, level: number) =>
+    gzipSync(
+      JSON.stringify({
+        [GAME_DATA_SETTINGS_KEY]: { version: GAME_DATA_STORE_VERSION, state: settings },
+      }),
+      {
+        level,
+      },
+    ).toString('base64')
+  const snapshot = {
+    revision: 'original-release-revision',
+    records: JSON.stringify({ characters: [character], unsupportedCharacters: [] }),
+    libraryPresent: true,
+    catalog: pack(state, 1),
+    playerState: null,
+  }
+  const retained = createBackup(snapshot)
+  const decoded = createBackup({ ...snapshot, catalog: pack(state, 9) })
+  expect(decoded.payload).not.toStrictEqual(retained.payload)
+  expect(pack(state, 1)).not.toBe(pack(state, 9))
+  await expect(matchesMacRetainedBackup(retained, decoded)).resolves.toBe(true)
+  await expect(
+    matchesMacRetainedBackup(
+      retained,
+      createBackup({ ...snapshot, catalog: pack({ ...state, lastUpdateCheckAt: 789 }, 9) }),
+    ),
+  ).resolves.toBe(false)
 })

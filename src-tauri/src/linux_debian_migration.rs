@@ -12,14 +12,11 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
-use crate::electron_profile::{self, ElectronProfile};
+use crate::linux_appimage_migration::EmptyLegacyProfile;
 
 pub(crate) const INSTALLED_BINARY: &str = "/usr/bin/tavern-born";
-const READER_ARCHIVE: &str = "/usr/lib/tavern-born/legacy-reader.asar";
-const RUNTIMES: [&str; 2] = [
-    "/var/lib/tavern-born/electron-rollback/1.1.0-reader/tavern-born",
-    "/var/lib/tavern-born/electron-rollback/1.0.0-reader/tavern-born",
-];
+const READER: &str = "/usr/lib/tavern-born/debian-migration/migrate.py";
+const PYTHON: &str = "/usr/lib/tavern-born/debian-migration/python/bin/python3.14";
 const MARKER: &str = "electron-debian-transfer-v1";
 const LEASE: &str = "electron-debian-transfer.lock";
 type DatabaseIdentity = (u64, u64);
@@ -43,22 +40,10 @@ pub(crate) fn before_open(app: &AppHandle) -> Result<(), Box<dyn std::error::Err
             return Ok(());
         }
     }
-    let Some(runtime) = RUNTIMES
-        .iter()
-        .map(Path::new)
-        .find(|path| trusted_package_file(path, true))
-    else {
-        return Ok(());
-    };
-    if !trusted_package_file(Path::new(READER_ARCHIVE), false) {
-        return Err("the Debian save reader is missing or cannot be verified".into());
-    }
-
-    if std::env::var_os("XDG_CONFIG_HOME")
-        .is_some_and(|root| !root.is_empty() && !Path::new(&root).is_absolute())
-        || electron_profile::inspect(&app.path().config_dir()?) != ElectronProfile::Found
+    if !trusted_package_file(Path::new(PYTHON), true)
+        || !trusted_package_file(Path::new(READER), false)
     {
-        return Ok(());
+        return Err("the Debian save reader is missing or cannot be verified".into());
     }
 
     crate::posix_destination::create_private_profile_directory(destination)?;
@@ -67,12 +52,24 @@ pub(crate) fn before_open(app: &AppHandle) -> Result<(), Box<dyn std::error::Err
     if crate::posix_activation::has_seal(&root)? || completed(&root)? {
         return Ok(());
     }
-    let status = Command::new(runtime)
-        .arg("--migrate-installed-debian")
+    let status = Command::new(PYTHON)
+        .args(["-I", "-B", READER, INSTALLED_BINARY])
+        .arg(app.path().config_dir()?)
+        .arg(destination)
+        .arg("debian")
+        .env_remove(crate::linux_appimage_migration::SOURCE_FD)
+        .env_remove("TAURI_WEBVIEW_AUTOMATION")
         .stdin(Stdio::null())
         .status()?;
-    if !status.success() {
-        return Err(format!("the Debian save reader exited with {status}").into());
+    match status.code() {
+        Some(0) if crate::posix_activation::has_seal(&root)? => (),
+        Some(0) => return Ok(()),
+        Some(10) => {
+            app.manage(EmptyLegacyProfile);
+            return Ok(());
+        }
+        Some(75) => return Err(io::Error::from(io::ErrorKind::WouldBlock).into()),
+        _ => return Err(format!("the Debian save reader exited with {status}").into()),
     }
     let database =
         find_local_database(&root, None)?.ok_or("the verified browser database is missing")?;

@@ -14,7 +14,12 @@ use std::{
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
-use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_SHARE_READ};
+use windows_sys::Win32::{
+    Foundation::{GENERIC_READ, GENERIC_WRITE},
+    Storage::FileSystem::{
+        DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_DELETE_ON_CLOSE, FILE_SHARE_READ,
+    },
+};
 
 const FLAG: &str = "--snapshot-windows-electron-profile";
 const RELEASE: &[u8] = b"TAVERN_BORN_RELEASE_SOURCE_V1\n";
@@ -82,6 +87,97 @@ fn snapshot_for_reader() -> io::Result<()> {
     }
     source.recheck()?;
     workspace.remove()
+}
+
+// Both supported releases use Electron 45.3.2, whose Windows ProcessSingleton
+// keeps the Chromium 156 profile lockfile open through the browser lifetime.
+pub(crate) struct SetupSourceGuard {
+    path: PathBuf,
+    directory: Dir,
+    _singleton: File,
+}
+
+impl SetupSourceGuard {
+    pub(crate) fn acquire(path: &Path) -> io::Result<Self> {
+        let parent = open_local_dir(path.parent().ok_or_else(invalid)?)?;
+        require_private(&parent)?;
+        if path.file_name() != Some(OsStr::new(ELECTRON_PROFILE)) {
+            return Err(invalid());
+        }
+        if child_dir(&parent, ELECTRON_PROFILE)?.is_none() {
+            match create_user_workspace(path) {
+                Ok(()) => (),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+                Err(error) => return Err(error),
+            }
+        }
+        let directory = child_dir(&parent, ELECTRON_PROFILE)?.ok_or_else(invalid)?;
+        require_private(&directory)?;
+        let singleton = match directory.open_with(
+            "lockfile",
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .access_mode(GENERIC_READ | GENERIC_WRITE | DELETE)
+                .share_mode(0)
+                .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+                .follow(FollowSymlinks::No),
+        ) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                // Pin a stale lock without altering it. An active browser forbids this open.
+                open_input(&directory, "lockfile", 0)?
+            }
+            Err(error) => return Err(error),
+        };
+        if singleton.metadata()?.len() != 0 {
+            return Err(invalid());
+        }
+        let guard = Self {
+            path: path.to_owned(),
+            directory,
+            _singleton: singleton,
+        };
+        guard.recheck()?;
+        Ok(guard)
+    }
+
+    pub(crate) fn recheck(&self) -> io::Result<()> {
+        require_same_directory(&self.directory, &open_local_dir(&self.path)?)
+    }
+
+    pub(crate) fn snapshot(&self) -> io::Result<Option<SetupSourceLease<'_>>> {
+        self.recheck()?;
+        Ok(
+            Snapshot::open(&self.directory)?.map(|snapshot| SetupSourceLease {
+                guard: self,
+                storage: SourceLease {
+                    path: self.path.clone(),
+                    snapshot,
+                },
+            }),
+        )
+    }
+}
+
+pub(crate) struct SetupSourceLease<'a> {
+    guard: &'a SetupSourceGuard,
+    storage: SourceLease,
+}
+
+impl SetupSourceLease<'_> {
+    pub(crate) fn storage(&mut self) -> &mut SourceLease {
+        &mut self.storage
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.guard.path
+    }
+
+    pub(crate) fn recheck(&self) -> io::Result<()> {
+        self.guard.recheck()?;
+        self.storage.recheck()
+    }
 }
 
 pub(crate) struct SourceLease {

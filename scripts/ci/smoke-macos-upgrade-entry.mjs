@@ -6,10 +6,16 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename } from 'node
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { gunzipSync } from 'node:zlib'
+import { build } from 'esbuild'
+import { profileSnapshotSource } from '../esbuild-snapshot-source.mjs'
+import { stageChromiumSnapshot } from '../package-appimage-reader.mjs'
 import { seedReleasedElectronSave } from './seed-released-electron-save.mjs'
 
 const [installer, receiver, released, firstRelease, ...extra] = process.argv.slice(2)
+const sourceRoot = fileURLToPath(new URL('../../', import.meta.url))
 const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert.equal(process.platform, 'darwin')
 assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted')
@@ -22,6 +28,7 @@ const profile = join(config, 'tavern-born')
 const applications = join(home, 'Applications')
 const personal = join(applications, 'Tavern-Born.app')
 const shared = '/Applications/Tavern-Born.app'
+const installerBundle = dirname(dirname(dirname(installer)))
 const binary = 'Contents/MacOS/Tavern-Born'
 const renderer = 'Contents/Resources/app.asar'
 const getInode = async (path) => (await lstat(path, { bigint: true })).ino.toString()
@@ -47,8 +54,17 @@ async function archiveNativeData(label) {
   }
 }
 
-async function install() {
-  const child = spawn(await realpath(installer), [], { stdio: ['ignore', 'inherit', 'inherit'] })
+async function install(expectSource = false) {
+  const child = spawn(await realpath(installer), [], { stdio: ['ignore', 'pipe', 'inherit'] })
+  const marker = 'Browser-free macOS source retained for native transfer.'
+  let observedSource = false
+  let tail = ''
+  child.stdout.setEncoding('utf8').on('data', (text) => {
+    process.stdout.write(text)
+    const output = tail + text
+    observedSource ||= output.includes(marker)
+    tail = output.slice(-(marker.length - 1))
+  })
   await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => child.kill('SIGKILL'), 180_000)
     child.once('error', (error) => {
@@ -61,6 +77,11 @@ async function install() {
       else reject(new Error(`The macOS migration installer exited with ${signal ?? code}.`))
     })
   })
+  assert.equal(
+    observedSource,
+    expectSource,
+    'The installer must use the browser-free source only for pending transfers.',
+  )
 }
 
 async function installedProcesses(installed) {
@@ -95,21 +116,19 @@ async function verifyAndClose(installed) {
   assert.fail('The installed app did not quit.')
 }
 
-async function seed(bundle, schemaVersion) {
+async function seed(bundle, schemaVersion, beforeQuit) {
   await mkdir(profile, { mode: 0o700 })
   const original = JSON.parse(
     await readFile(new URL('../../tests/fixtures/equipment-e2e.tbc', import.meta.url), 'utf8'),
   )
-  return (
-    await seedReleasedElectronSave(
-      join(bundle, binary),
-      profile,
-      { ...original, schemaVersion },
-      process.env,
-      undefined,
-      { offline: true, macQuit: bundle === shared },
-    )
-  ).fixture
+  return seedReleasedElectronSave(
+    join(bundle, binary),
+    profile,
+    { ...original, schemaVersion },
+    process.env,
+    undefined,
+    { offline: true, macQuit: bundle === shared, beforeQuit },
+  )
 }
 
 function backupBytes() {
@@ -198,8 +217,8 @@ await archiveNativeData('fresh')
 console.log('A fresh Mac installed and opened without creating Electron state.')
 
 // A returning user can still have saves after removing their old application.
-const orphanedSave = await seed(released, 18)
-await install()
+const { fixture: orphanedSave } = await seed(released, 18)
+await install(true)
 await verifyAndClose(personal)
 const orphanedBackup = await verifyBackup(orphanedSave)
 await verifyColdSave(personal, orphanedBackup)
@@ -215,35 +234,169 @@ console.log(
   'The installer recovered the orphaned Electron saves and reopened without replacing their backup.',
 )
 
-// Install the released v1.0 app in the shared Applications location while
-// keeping the capture, app placement, and data migration in the desktop account.
-await run('/usr/bin/ditto', [firstRelease, shared], { timeout: 120_000 })
-const electronInode = await getInode(shared)
-const rendererHash = await digest(join(firstRelease, renderer))
-const preexisting = new Set(await readdir('/Applications'))
-const sharedSave = await seed(shared, 17)
-await install()
-await verifyAndClose(shared)
-assert.notEqual(await getInode(shared), electronInode)
-await assert.rejects(lstat(personal), { code: 'ENOENT' })
-const archives = (await readdir('/Applications')).filter(
-  (name) => name.startsWith('.tavern-born-upgrade-') && !preexisting.has(name),
-)
-assert.equal(archives.length, 1)
-const archived = join('/Applications', archives[0], 'Tavern-Born.app')
-assert.equal(await getInode(archived), electronInode)
-assert.equal(await digest(join(archived, renderer)), rendererHash)
-const sharedBackup = await verifyBackup(sharedSave)
-await verifyColdSave(shared, sharedBackup)
-console.log(
-  'The installer backed up the released v1.0.0 save and replaced the app in shared Applications.',
+const checkBrowserFree = process.env.CHECK_BROWSER_FREE_MACOS_SOURCE === 'true'
+const snapshotReader = join(scratch, 'snapshot-reader')
+if (checkBrowserFree) {
+  await mkdir(snapshotReader, { mode: 0o700 })
+  await stageChromiumSnapshot(scratch, snapshotReader)
+}
+const snapshotProbe = fileURLToPath(new URL('./probe-macos-chromium-snapshot.py', import.meta.url))
+const introPreference = 'tb:bundled-srd-intro:v1'
+
+async function probeSnapshot(mode) {
+  const { stdout } = await run(
+    'python3',
+    ['-I', '-B', snapshotProbe, snapshotReader, config, mode],
+    { timeout: 30_000 },
+  )
+  return JSON.parse(stdout)
+}
+
+async function prepareInterruptedUpgrade(rendererHash) {
+  const { outputFiles } = await build({
+    entryPoints: [join(sourceRoot, 'scripts/ci/stageInterruptedMacUpgrade.ts')],
+    alias: { '@': join(sourceRoot, 'src') },
+    define: { 'import.meta.env': '{}' },
+    plugins: [profileSnapshotSource],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'node',
+  })
+  const module = Buffer.from(outputFiles[0].contents).toString('base64')
+  const { stageInterruptedMacUpgrade } = await import(`data:text/javascript;base64,${module}`)
+  return stageInterruptedMacUpgrade(
+    shared,
+    dirname(dirname(dirname(receiver))),
+    rendererHash,
+    await digest(receiver),
+    join(installerBundle, 'Contents/Resources'),
+    config,
+    await mkdtemp(join(scratch, 'held-interruption-')),
+  )
+}
+
+async function upgradeShared(release, version, schemaVersion, interrupted = false) {
+  await assert.rejects(lstat(shared), { code: 'ENOENT' })
+  await assert.rejects(lstat(profile), { code: 'ENOENT' })
+  await run('/usr/bin/ditto', [release, shared], { timeout: 120_000 })
+  const electronInode = await getInode(shared)
+  const rendererHash = await digest(join(release, renderer))
+  const preexisting = new Set(await readdir('/Applications'))
+  let liveSnapshotSource
+  let releasedCatalog
+  let originalSource
+  const { fixture: sharedSave, revision } = await seed(
+    shared,
+    schemaVersion,
+    checkBrowserFree
+      ? async (page) => {
+          const introSeen = await page.evaluate((key) => localStorage.getItem(key), introPreference)
+          assert.equal(introSeen, '1')
+          releasedCatalog = await page.evaluate(
+            () =>
+              new Promise((resolve, reject) => {
+                const opening = indexedDB.open('keyval-store')
+                opening.onerror = () => reject(opening.error)
+                opening.onsuccess = () => {
+                  const db = opening.result
+                  const request = db
+                    .transaction('keyval', 'readonly')
+                    .objectStore('keyval')
+                    .get('game-data-storage')
+                  request.onerror = () => {
+                    db.close()
+                    reject(request.error)
+                  }
+                  request.onsuccess = () => {
+                    db.close()
+                    resolve(request.result)
+                  }
+                }
+              }),
+          )
+          assert(releasedCatalog?.state?.dataSourceConfig)
+          const live = await probeSnapshot('held')
+          assert.deepEqual(live.occupied, ['IndexedDB', 'Local Storage'])
+          liveSnapshotSource = live.source
+        }
+      : undefined,
+  )
+  if (checkBrowserFree) {
+    const snapshot = await probeSnapshot('closed')
+    originalSource = snapshot
+    assert.deepEqual(snapshot.source, liveSnapshotSource)
+    assert.equal(snapshot.revision, revision)
+    assert.deepEqual(snapshot.characters, [sharedSave])
+    assert.equal(snapshot.preferences[introPreference], '1')
+    console.log(
+      `Browser-free snapshot passed for v${version}: both live locks, exact save and revision, Local Storage, unchanged source.`,
+    )
+  }
+  const interruptedUpgrade = interrupted ? await prepareInterruptedUpgrade(rendererHash) : null
+  if (interruptedUpgrade) {
+    assert.equal(await getInode(shared), electronInode)
+    assert.equal(await digest(join(shared, renderer)), rendererHash)
+    await assert.rejects(
+      lstat(join(config, 'com.tavernborn.app', 'electron-library-activation.json')),
+      { code: 'ENOENT' },
+    )
+  }
+  await install(true)
+  await verifyAndClose(shared)
+  assert.notEqual(await getInode(shared), electronInode)
+  await assert.rejects(lstat(personal), { code: 'ENOENT' })
+  const archives = (await readdir('/Applications')).filter(
+    (name) => name.startsWith('.tavern-born-upgrade-') && !preexisting.has(name),
+  )
+  assert.equal(archives.length, 1)
+  const publication = join('/Applications', archives[0])
+  const archived = join(publication, 'Tavern-Born.app')
+  assert.equal(await getInode(archived), electronInode)
+  assert.equal(await digest(join(archived, renderer)), rendererHash)
+  const sharedBackup = await verifyBackup(sharedSave)
+  const { revision: backupRevision, payload } = JSON.parse(sharedBackup)
+  assert.equal(backupRevision, revision)
+  assert.equal(payload.playerState['desktop-migration-local-preferences-v1'][introPreference], '1')
+  if (checkBrowserFree) {
+    assert.deepEqual(await probeSnapshot('closed'), originalSource)
+    assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(payload.catalog, 'base64'))), {
+      'game-data-storage': releasedCatalog,
+    })
+  }
+  await verifyColdSave(shared, sharedBackup)
+  if (interruptedUpgrade) {
+    assert.equal(archived, interruptedUpgrade.archived)
+    assert.equal(sharedBackup, interruptedUpgrade.backup)
+    assert.equal(await readFile(interruptedUpgrade.path, 'utf8'), interruptedUpgrade.intent)
+    console.log(
+      'The mounted installer recovered an interrupted version-1 intent with its exact backup and rollback.',
+    )
+  }
+  console.log(
+    `The installer backed up the released v${version} save and replaced the app in shared Applications.`,
+  )
+  return { archived, electronInode, publication, sharedBackup }
+}
+
+// Give each release its own active source and receiver data. Keep the old
+// Electron bundle and the completed placement record as evidence on the runner.
+await upgradeShared(released, '1.1.0', 18)
+await rename(shared, join(scratch, 'v1.1.0-migrated-Tavern-Born.app'))
+await rename(profile, join(scratch, 'v1.1.0-electron'))
+await archiveNativeData('v1.1.0-shared')
+
+const { archived, electronInode, publication, sharedBackup } = await upgradeShared(
+  firstRelease,
+  '1.0.0',
+  17,
 )
 
 // A previous Tauri install must accept the next DMG even with an Electron
 // publication record referring to its inode. Re-sign the fixture with an older
 // sealed bundle version to exercise a distinct, earlier native executable.
 const previousNative = await getInode(shared)
-const previousIntent = join('/Applications', archives[0], 'bundle-swap.json')
+const previousIntent = join(publication, 'bundle-swap.json')
 const intent = await readFile(previousIntent, 'utf8')
 await run('/usr/bin/plutil', [
   '-replace',
@@ -262,8 +415,13 @@ assert.equal(await readFile(previousIntent, 'utf8'), intent)
 assert.equal(await backupBytes(), sharedBackup)
 await verifyColdSave(shared, sharedBackup)
 const refreshed = await getInode(shared)
-await install()
+await run('/usr/bin/open', ['-n', '-W', '-a', installerBundle], { timeout: 180_000 })
 await verifyAndClose(shared)
 assert.equal(await getInode(shared), refreshed)
 assert.equal(await backupBytes(), sharedBackup)
 console.log('The same DMG updated an earlier native app without repeating the Electron transfer.')
+
+await rename(shared, join(scratch, 'v1.0.0-migrated-Tavern-Born.app'))
+await rename(profile, join(scratch, 'v1.0.0-electron'))
+await archiveNativeData('v1.0.0-shared')
+await upgradeShared(released, '1.1.0', 18, true)

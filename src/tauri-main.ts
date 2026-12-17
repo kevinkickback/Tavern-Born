@@ -242,7 +242,7 @@ async function startTauri() {
       if (activation === 'paused') {
         pauseStartup(
           'Tavern Born could not transfer your saves',
-          'Close the old Tavern Born if it is running, then close and reopen this AppImage. Keep the old AppImage and your profiles so you can retry.',
+          'Close the old Tavern Born if it is running, then close and reopen Tavern Born. Keep the old app and your profiles so you can retry.',
         )
         return
       }

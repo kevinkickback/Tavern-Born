@@ -5,7 +5,6 @@ import {
   lstat,
   mkdir,
   mkdtemp,
-  readdir,
   readFile,
   realpath,
   rm,
@@ -15,14 +14,9 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readWindowsSetupReceiver } from './windows-nsis-receiver.mjs'
 
-const bridgeName = 'electron-bridge'
 const exeName = 'Tavern-Born.exe'
 const installerName = 'tauri-setup.exe'
 const publisherName = 'Tavern-Born-Machine-Update.exe'
-const receiverPath = 'resources/tauri-migration/tavern-born-tauri-preview.exe'
-const rendererPath = 'resources/app.asar'
-const maxEntries = 2048
-const maxBytes = 768 * 1024 * 1024
 const maxInstallerBytes = 256 * 1024 * 1024
 
 async function readDigest(stream, limit) {
@@ -57,75 +51,34 @@ async function stageInstaller(source, target, receiver) {
   return installer
 }
 
-async function stageTree(source, target, prefix, depth, files, budget) {
-  if (depth > 16) throw new Error('The Electron bridge directory has too many nested levels.')
-  const names = await readdir(source)
-  for (const name of names.sort()) {
-    budget.entries -= 1
-    if (budget.entries < 0) throw new Error('The Electron bridge directory has too many files.')
-    const from = join(source, name)
-    const to = join(target, name)
-    const info = await lstat(from)
-    const relative = `${prefix}${name}`
-    if (info.isDirectory()) {
-      await mkdir(to)
-      await stageTree(from, to, `${relative}/`, depth + 1, files, budget)
-    } else {
-      if (!info.isFile()) throw new Error(`Unsupported Electron bridge entry ${relative}.`)
-      budget.bytes -= info.size
-      if (budget.bytes < 0) throw new Error('The Electron bridge exceeds its packaging size limit.')
-      const copied = await stagedFile(from, to, info.size)
-      if (copied.bytes !== info.size) throw new Error(`Electron bridge entry changed ${relative}.`)
-      files[relative] = copied
-    }
-  }
-}
-
 const args = process.argv.slice(2)
 const unsigned = args.at(-1) === '--unsigned'
 if (unsigned) args.pop()
-const [bridgeArg, receiverArg, installerArg, publisherArg, ...extra] = args
+const [receiverArg, installerArg, publisherArg, ...extra] = args
 if (
   process.platform !== 'win32' ||
   process.arch !== 'x64' ||
-  !bridgeArg ||
   !receiverArg ||
-  installerArg?.trim() === '' ||
+  !installerArg ||
   publisherArg?.trim() === '' ||
   (unsigned && (!installerArg || !publisherArg)) ||
   extra.length
 ) {
   throw new Error(
-    'Pass the Windows bridge, matching receiver, optional NSIS installer and optional shared publisher.',
+    'Pass the native Windows receiver, paired NSIS installer and optional signed shared publisher.',
   )
 }
-const bridge = await realpath(resolve(bridgeArg))
 const receiver = await realpath(resolve(receiverArg))
-if (
-  bridge.startsWith('\\\\') ||
-  receiver.startsWith('\\\\') ||
-  !(await lstat(bridge)).isDirectory() ||
-  !(await lstat(receiver)).isFile()
-) {
-  throw new Error('Select a local packaged bridge directory and native receiver.')
+if (receiver.startsWith('\\\\') || !(await lstat(receiver)).isFile()) {
+  throw new Error('Select a local native Setup receiver.')
 }
 const scratch = fileURLToPath(new URL('../.tmp/', import.meta.url))
 await mkdir(scratch, { recursive: true })
 const privateRoot = await realpath(scratch)
 const stage = await mkdtemp(join(privateRoot, 'windows-setup-preflight-'))
 try {
-  const tree = join(stage, bridgeName)
-  await mkdir(tree)
   const launcher = await stagedFile(receiver, join(stage, exeName), maxInstallerBytes)
-  const files = Object.create(null)
-  await stageTree(bridge, tree, '', 0, files, { entries: maxEntries, bytes: maxBytes })
-  if (!files[exeName] || !files[rendererPath] || files[receiverPath]?.sha256 !== launcher.sha256) {
-    throw new Error('The packaged bridge and its embedded receiver must match the Setup receiver.')
-  }
-  const installer =
-    installerArg === undefined
-      ? undefined
-      : await stageInstaller(installerArg, join(stage, installerName), launcher)
+  const installer = await stageInstaller(installerArg, join(stage, installerName), launcher)
   const machine_publisher = publisherArg
     ? await stagedFile(
         await realpath(resolve(publisherArg)),
@@ -146,19 +99,15 @@ try {
     publisher_signature = (await readFile(signature, 'utf8')).trim()
     if (!publisher_signature) throw new Error('The shared publisher signature is empty.')
   }
-  const manifest = JSON.stringify(
-    installer
-      ? {
-          version: machine_publisher ? 3 : 2,
-          files,
-          installer,
-          machine_publisher,
-          publisher_signature,
-        }
-      : { version: 1, files },
-  )
+  const manifest = JSON.stringify({
+    version: machine_publisher ? 5 : 4,
+    receiver: launcher,
+    installer,
+    machine_publisher,
+    publisher_signature,
+  })
   if (Buffer.byteLength(manifest) > 256 * 1024) {
-    throw new Error('The bridge manifest exceeds its size limit.')
+    throw new Error('The native payload manifest exceeds its size limit.')
   }
   await writeFile(join(stage, 'bridge-manifest.json'), manifest, { flag: 'wx' })
   console.log(

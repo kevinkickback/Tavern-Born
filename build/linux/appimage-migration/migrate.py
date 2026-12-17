@@ -81,14 +81,14 @@ def database_paths(stack, config):
     return with_sources
 
 
-def sources(stack, config):
+def sources(stack, config, appimage):
     raw = os.environ.get('XDG_CONFIG_HOME')
     if raw and not os.path.isabs(raw):
         raise ValueError('The Electron config path is relative.')
     # The desktop permits a configured XDG root or home directory to be a
     # symlink. Resolve that root and keep app-specific children descriptor-relative.
     candidates = [Path(config).resolve()] if os.path.lexists(config) else []
-    image = os.environ.get('APPIMAGE')
+    image = os.environ.get('APPIMAGE') if appimage else None
     if image and Path(image).is_absolute():
         # AppImage portable sidecars belong to the original file. Discover the
         # official release names beside the new download without opening any image.
@@ -117,9 +117,9 @@ def identity(info):
     return info.st_dev, info.st_ino
 
 
-def require_current_source(config, expected, locks):
+def require_current_source(config, expected, locks, appimage):
     with ExitStack() as observed:
-        current = sources(observed, config)
+        current = sources(observed, config, appimage)
         if current is None or [
             identity(os.fstat(fd)) if fd is not None else None for fd in current
         ] != [
@@ -133,10 +133,8 @@ def require_current_source(config, expected, locks):
             raise ValueError('The Electron lock file changed during migration.')
 
 
-def capture(stack, source, config):
+def capture_snapshot(source, *, preserve_catalog_settings=False):
     idb, blobs, local = source
-    locks = [(db, hold_database(stack, db)) for db in (idb, local) if db is not None]
-    require_current_source(config, source, locks)
     with TemporaryDirectory(prefix='tavern-born-migration-') as temporary:
         folder = Path(temporary)
         snapshot = Snapshot()
@@ -150,7 +148,14 @@ def capture(stack, source, config):
         if local is not None:
             snapshot.leveldb(local, folder / 'local')
             preferences = selected_preferences(folder / 'local')
-        return project(rows, preferences), locks
+        return project(rows, preferences, preserve_catalog_settings=preserve_catalog_settings)
+
+
+def capture(stack, source, config, appimage):
+    idb, _, local = source
+    locks = [(db, hold_database(stack, db)) for db in (idb, local) if db is not None]
+    require_current_source(config, source, locks, appimage)
+    return capture_snapshot(source), locks
 
 
 def receiver(executable, mode, data):
@@ -253,18 +258,22 @@ def transfer(executable, destination, shelf, backup, check_source):
     promote(executable, destination, prior.groups(), proof, check_source)
 
 
-def migrate(executable, config, path):
+def migrate(executable, config, path, package='appimage'):
+    if package not in ('appimage', 'debian'):
+        raise ValueError('Unsupported Linux package.')
+    appimage = package == 'appimage'
+    shelf_name = f'electron-{package}-backups'
     with ExitStack() as stack:
         destination = stack.enter_context(absolute_directory(Path(path).resolve()))
         if destination is not None and read_file(destination, SEAL, 1024, private=True, optional=True):
             return 0
-        source = sources(stack, config)
+        source = sources(stack, config, appimage)
         if source is None:
             return 0
         destination = stack.enter_context(absolute_directory(Path(path).resolve(), create=True))
         check_owner(destination)
         lease = stack.enter_context(descriptor(
-            'appimage-transfer.lock', os.O_RDWR | os.O_CREAT | FILE_FLAGS, parent=destination,
+            f'{package}-reader.lock' if not appimage else 'appimage-transfer.lock', os.O_RDWR | os.O_CREAT | FILE_FLAGS, parent=destination,
         ))
         regular_file(lease, 0, private=True)
         try:
@@ -284,25 +293,25 @@ def migrate(executable, config, path):
             limit = min(limit, previous_limit[0])
         resource.setrlimit(resource.RLIMIT_AS, (limit, previous_limit[1]))
         try:
-            backup, locks = capture(stack, source, config)
+            backup, locks = capture(stack, source, config, appimage)
         finally:
             resource.setrlimit(resource.RLIMIT_AS, previous_limit)
         if backup is None:
             return 10
         try:
-            os.mkdir('electron-appimage-backups', 0o700, dir_fd=destination)
+            os.mkdir(shelf_name, 0o700, dir_fd=destination)
             os.fsync(destination)
         except FileExistsError:
             pass
-        shelf = directory(stack, destination, 'electron-appimage-backups', optional=False)
+        shelf = directory(stack, destination, shelf_name, optional=False)
         check_owner(shelf, private=True)
         transfer(executable, destination, shelf, backup,
-                 lambda: require_current_source(config, source, locks))
+                 lambda: require_current_source(config, source, locks, appimage))
         return 0
 
 
 def expired(_signal, _frame):
-    raise TimeoutError('The AppImage save transfer did not finish in time.')
+    raise TimeoutError('The Linux save transfer did not finish in time.')
 
 
 if __name__ == '__main__':
@@ -319,5 +328,5 @@ if __name__ == '__main__':
         sys.exit(1)
     except Exception as error:
         # Decoder exceptions can include saved record contents.
-        print(f'AppImage transfer stopped ({type(error).__name__}).', file=sys.stderr)
+        print(f'Linux save transfer stopped ({type(error).__name__}).', file=sys.stderr)
         sys.exit(1)

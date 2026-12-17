@@ -18,7 +18,7 @@ import {
   withMacInstallStage,
 } from './macosBundleStaging'
 import {
-  holdPosixElectronSource,
+  holdMacSnapshotSource,
   runPosixHandoffReceiver,
   transferHash,
 } from './posixHandoffReceiver'
@@ -35,13 +35,17 @@ export interface MacInstallerDigests {
   nativeExecutable: string
 }
 
+interface MacInstallerLauncher {
+  askForApproval(app: string, updatingNative?: boolean): Promise<void>
+  requireRunning(): void
+}
+
 export class MacInstallerAttention extends Error {}
-export class MacInstallerCanceled extends Error {}
 
 const run = promisify(execFile)
 const APP = 'Tavern-Born.app'
 const SHARED = `/Applications/${APP}`
-type HeldSource = Awaited<ReturnType<typeof holdPosixElectronSource>>
+type HeldSource = Awaited<ReturnType<typeof holdMacSnapshotSource>>
 
 async function exists(path: string) {
   try {
@@ -86,7 +90,7 @@ async function withMacPayload<T>(
 async function waitForMacAppApproval(
   receiver: string,
   digest: string,
-  askForApproval: (app: string, updatingNative?: boolean) => Promise<boolean>,
+  askForApproval: MacInstallerLauncher['askForApproval'],
   updatingNative = false,
 ) {
   const candidate = dirname(dirname(dirname(receiver)))
@@ -107,19 +111,29 @@ async function waitForMacAppApproval(
       }
       // Gatekeeper can deny exec, kill the probe, or hold it until the timeout while its notice is open.
       if (code !== 'EACCES' && code !== 'EPERM' && signal !== 'SIGKILL') throw error
-      if (!(await askForApproval(candidate, updatingNative))) throw new MacInstallerCanceled()
+      await askForApproval(candidate, updatingNative)
     }
   }
 }
 
 async function withHeldSource(
-  self: string,
+  resources: string,
+  temporary: string,
   profile: string,
+  requireLauncher: () => void,
   work: (held: HeldSource) => Promise<void>,
 ) {
-  const held = await holdPosixElectronSource(self, basename(profile))
+  requireLauncher()
+  const workspace = await mkdtemp(join(await realpath(temporary), 'tavern-born-source-'))
+  const held = await holdMacSnapshotSource(resources, profile, workspace)
   try {
-    await work(held)
+    await work({
+      ...held,
+      requireRunning() {
+        requireLauncher()
+        held.requireRunning()
+      },
+    })
   } catch (error) {
     await held.abort()
     throw error
@@ -155,10 +169,11 @@ export async function installPackagedMacUpgrade(
   appData: string,
   temporary: string,
   resources: string,
-  self: string,
   digests: MacInstallerDigests,
-  askForApproval: (app: string, updatingNative?: boolean) => Promise<boolean>,
+  launcher: MacInstallerLauncher,
 ) {
+  const { askForApproval, requireRunning: requireLauncher } = launcher
+  requireLauncher()
   const { path: original, installed } = await installLocation(home)
   if (!installed) {
     const source = findOptionalPosixLegacySourceProfile(appData)
@@ -175,10 +190,11 @@ export async function installPackagedMacUpgrade(
                 'An Electron profile appeared during installation. Reopen the installer to transfer it.',
               )
             }
+            requireLauncher()
             await placeMacBundle(receiver)
             return
           }
-          await withHeldSource(self, source.path, async (held) => {
+          await withHeldSource(resources, temporary, source.path, requireLauncher, async (held) => {
             await transferHeldPosixLibrary(receiver, source, held, async () => {
               await placeMacBundle(receiver, held)
               const placed = await inspectInstalledMacNativeBundle(original)
@@ -233,6 +249,7 @@ export async function installPackagedMacUpgrade(
             if (staged.dev !== identity.dev || staged.ino !== identity.ino) {
               throw new Error('The staged macOS app changed during approval.')
             }
+            requireLauncher()
             await run(
               receiver,
               ['--refresh-macos-bundle', previous.identity.ino.toString(), identity.ino.toString()],
@@ -263,7 +280,7 @@ export async function installPackagedMacUpgrade(
     if (result === `${prefix}pending\n`) {
       const source = findOptionalPosixLegacySourceProfile(appData)
       if (source) {
-        await withHeldSource(self, source.path, (held) =>
+        await withHeldSource(resources, temporary, source.path, requireLauncher, (held) =>
           transferHeldPosixLibrary(receiver, source, held),
         )
       }
@@ -287,7 +304,7 @@ export async function installPackagedMacUpgrade(
     )
     if (recorded && !recorded.state.published) {
       await waitForMacAppApproval(recorded.receiver, digests.nativeExecutable, askForApproval)
-      await withHeldSource(self, source.path, async (held) => {
+      await withHeldSource(resources, temporary, source.path, requireLauncher, async (held) => {
         await resumeHeldMacPublication(
           recorded.receiver,
           source,
@@ -305,7 +322,7 @@ export async function installPackagedMacUpgrade(
       let publishing = false
       try {
         await waitForMacAppApproval(receiver, digests.nativeExecutable, askForApproval)
-        await withHeldSource(self, source.path, async (held) => {
+        await withHeldSource(resources, temporary, source.path, requireLauncher, async (held) => {
           if (
             await findMacBundlePublication(
               original,
@@ -343,5 +360,6 @@ export async function installPackagedMacUpgrade(
     }
   }
   await verifyInstalledMacNativeBundle(original, digests.nativeExecutable)
+  requireLauncher()
   await run('/usr/bin/open', ['-a', original], { timeout: 30_000 })
 }
