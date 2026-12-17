@@ -25,6 +25,7 @@ on:
       - electron/main.ts
       - electron/legacySourceProfile.ts
       - electron/macosBundleStaging.ts
+      - electron/macosInstallerChannel.ts
       - electron/posixProfileActivation.ts
       - electron/macosUpgradeInstaller.ts
       - electron/macosInstallerCoordinator.ts
@@ -64,6 +65,7 @@ on:
       - scripts/ci/rehearse-signed-linux-*.sh
       - scripts/ci/smoke-signed-tauri-deb.mjs
       - scripts/ci/smoke-macos-upgrade-entry.mjs
+      - scripts/ci/smoke-macos-launcher-channel.mjs
       - scripts/ci/probe-macos-chromium-snapshot.py
       - scripts/ci/smoke-windows-portable-migration.mjs
       - scripts/package-windows-bridge.mjs
@@ -296,6 +298,7 @@ jobs:
           test "$(lipo -archs "$installer/Contents/MacOS/installer-node")" = arm64
           test "$(plutil -extract LSMinimumSystemVersion raw -o - "$installer/Contents/Info.plist")" = 13.0
           test "$("$installer/Contents/MacOS/installer-node" --version)" = v22.24.0
+          node scripts/ci/smoke-macos-launcher-channel.mjs "$installer/Contents/MacOS/installer-node"
           codesign --verify --deep --strict "$installer"
           test "$(plutil -extract CFBundleIdentifier raw -o - "$installer/Contents/Info.plist")" = com.tavernborn.macos-installer
           source_reader="$installer/Contents/Resources/tauri-migration/macos-source-reader"

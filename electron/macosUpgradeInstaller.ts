@@ -36,12 +36,11 @@ export interface MacInstallerDigests {
 }
 
 interface MacInstallerLauncher {
-  askForApproval(app: string, updatingNative?: boolean): Promise<boolean>
+  askForApproval(app: string, updatingNative?: boolean): Promise<void>
   requireRunning(): void
 }
 
 export class MacInstallerAttention extends Error {}
-export class MacInstallerCanceled extends Error {}
 
 const run = promisify(execFile)
 const APP = 'Tavern-Born.app'
@@ -91,7 +90,7 @@ async function withMacPayload<T>(
 async function waitForMacAppApproval(
   receiver: string,
   digest: string,
-  askForApproval: (app: string, updatingNative?: boolean) => Promise<boolean>,
+  askForApproval: MacInstallerLauncher['askForApproval'],
   updatingNative = false,
 ) {
   const candidate = dirname(dirname(dirname(receiver)))
@@ -112,7 +111,7 @@ async function waitForMacAppApproval(
       }
       // Gatekeeper can deny exec, kill the probe, or hold it until the timeout while its notice is open.
       if (code !== 'EACCES' && code !== 'EPERM' && signal !== 'SIGKILL') throw error
-      if (!(await askForApproval(candidate, updatingNative))) throw new MacInstallerCanceled()
+      await askForApproval(candidate, updatingNative)
     }
   }
 }
