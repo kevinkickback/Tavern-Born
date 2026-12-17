@@ -31,7 +31,8 @@ export function AppLayout({ children, onOpenAppUpdate }: AppLayoutProps) {
   const workspaceMain = useRef<HTMLElement>(null)
   const hasCharacter = useCharacterStore((state) => state.activeCharacter !== null)
 
-  useDesktopShortcut('p', hasCharacter && !matchPath('/character-sheet/*', pathname), () => {
+  useDesktopShortcut('p', hasCharacter, () => {
+    if (matchPath('/character-sheet/*', pathname)) return
     navigate('/character-sheet', { state: { focusPdfPreview: true } })
   })
 
