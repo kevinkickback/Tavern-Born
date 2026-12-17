@@ -202,6 +202,13 @@ test('commits the verified receipt in place and restores pending local settings 
   try {
     await restorePendingDesktopLocalPreferences()
     expect(localStorage.getItem(preferenceKey)).toBe(localPreferences)
+    await expect(verifyDesktopLibraryHandoff(request, { allowCommitted: true })).resolves.toEqual(
+      expectPromoted,
+    )
+    localStorage.removeItem(preferenceKey)
+    await expect(verifyDesktopLibraryHandoff(request, { allowCommitted: true })).rejects.toThrow(
+      /preferences/i,
+    )
   } finally {
     localStorage.removeItem(preferenceKey)
   }
