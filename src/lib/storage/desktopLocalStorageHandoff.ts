@@ -63,12 +63,13 @@ export function checkLocalPreferences(
   storage: Pick<Storage, 'getItem'>,
   expected: LocalStorageHandoff,
   replay?: LocalStorageHandoff,
+  requireSaved = false,
 ) {
   for (const key of LOCAL_STORAGE_HANDOFF_KEYS) {
     const value = expected[key]
     if (value === undefined) continue
     const saved = storage.getItem(key)
-    if (saved !== null && (saved !== value || replay?.[key] !== value)) {
+    if ((requireSaved || saved !== null) && (saved !== value || replay?.[key] !== value)) {
       throw new Error('Tauri already has local preferences for this transfer.')
     }
   }

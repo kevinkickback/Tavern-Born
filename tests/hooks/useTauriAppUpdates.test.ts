@@ -36,9 +36,11 @@ beforeEach(() => {
 })
 
 test('exposes the existing release download path when the native package has no update feed', async () => {
-  invoke.mockResolvedValueOnce({ status: 'manual' }).mockResolvedValueOnce(undefined)
+  invoke
+    .mockResolvedValueOnce({ status: 'manual', version: '1.3.0' })
+    .mockResolvedValueOnce(undefined)
   await checkTauriAppUpdate()
-  expect(useTauriAppUpdates.getState().result).toEqual({ status: 'manual' })
+  expect(useTauriAppUpdates.getState().result).toEqual({ status: 'manual', version: '1.3.0' })
   await downloadTauriAppUpdate()
   await openTauriReleaseDownloads()
   expect(invoke.mock.calls).toEqual([['check_app_update'], ['open_app_releases']])

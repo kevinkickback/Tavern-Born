@@ -230,25 +230,37 @@ export function matchesStagedLibrary(saved: TransferState, expected: ExpectedSta
   return matchesTransferredLibrary(saved, expected, true)
 }
 
-export function matchesCommittedTransfer(saved: TransferState, expected: ExpectedStage): boolean {
-  return matchesTransferredLibrary(saved, expected, false)
+export function matchesCommittedTransfer(
+  saved: TransferState,
+  expected: ExpectedStage,
+  appliedPreferences = false,
+): boolean {
+  return matchesTransferredLibrary(saved, expected, false, appliedPreferences)
 }
 
 function matchesTransferredLibrary(
   saved: TransferState,
   expected: ExpectedStage,
   staged: boolean,
+  appliedPreferences = false,
 ): boolean {
+  const preferences = localPreferenceReceipt(expected.playerState)
+  if (appliedPreferences && preferences.localPreferences !== 'pending') return false
   return (
     saved.revision === expected.revision &&
     sameState(saved.receipt, {
       ...expected.identity,
       revision: expected.revision,
       ...(staged ? { staged: true } : {}),
-      ...localPreferenceReceipt(expected.playerState),
+      ...(appliedPreferences ? { localPreferences: 'applied' } : preferences),
     }) &&
     sameState(saved.snapshot, { state: expected.library, version: 0 }) &&
-    matchesPlayerState(saved.playerState, expected.identity, expected.playerState)
+    matchesPlayerState(
+      saved.playerState,
+      expected.identity,
+      expected.playerState,
+      appliedPreferences,
+    )
   )
 }
 
@@ -316,8 +328,10 @@ function matchesPlayerState(
   saved: Map<PlayerStateKey, unknown> | undefined,
   identity: LibraryHandoffIdentity,
   expected?: AdmittedPlayerState,
+  appliedPreferences = false,
 ): boolean {
   return transferredKeys(expected).every((key) => {
+    if (appliedPreferences && key === PENDING_LOCAL_PREFERENCES_KEY) return !saved?.has(key)
     const value = playerValue(key, expected)
     return value === undefined
       ? !saved?.has(key)

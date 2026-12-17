@@ -491,14 +491,17 @@ export async function rehearseSignedUpdate({
     await driver.script(() => {
       window.location.hash = '/settings'
     })
-    await press(driver, 'Check Now')
-    await press(driver, `Download v${version}`)
+    await until(
+      async () => (await button(driver, 'Download update')) || button(driver, 'Check Now', true),
+      'The updater did not offer a manual check or a download.',
+    )
+    await press(driver, 'Download update')
     await until(
       () => textVisible(driver, '[role="alert"]', 'The downloaded update could not be verified.'),
       'The updater did not reject the modified download with a verification error.',
     )
     await until(() => server.records.modified === 1, 'The modified download did not finish.')
-    assert.equal(await button(driver, `Install v${version}`), false)
+    assert.equal(await button(driver, 'Install update'), false)
     assert.equal(await digest(installed), beforeHash)
     assert.deepEqual(await readLibrary(driver), before)
     await verifyInstall(false)
@@ -507,8 +510,9 @@ export async function rehearseSignedUpdate({
     )
 
     server.serveGenuine()
-    await press(driver, `Download v${version}`)
-    await press(driver, `Install v${version}`)
+    await press(driver, 'Check Now')
+    await press(driver, 'Download update')
+    await press(driver, 'Install update')
     await until(() => server.records.genuine === 1, 'The genuine download did not finish.')
     assert(server.records.manifest >= 1)
     // Installing deliberately disconnects WebDriver. Verify the replacement from the desktop.
@@ -540,9 +544,12 @@ export async function rehearseSignedUpdate({
     await driver.script(() => {
       window.location.hash = '/settings'
     })
-    await press(driver, 'Check Now')
     await until(
-      () => textVisible(driver, '[role="status"]', 'You are on the latest version.'),
+      async () => (await button(driver, 'Up to Date')) || button(driver, 'Check Now', true),
+      'The replacement did not offer a manual check or report that it was current.',
+    )
+    await until(
+      () => textVisible(driver, '[role="status"]', 'No newer release is available.'),
       'The replacement did not report the successor as current.',
     )
     console.log(

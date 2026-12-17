@@ -4,7 +4,8 @@ import { toast } from '@/store/notificationToast'
 import { commitTauriExit, isSavedDraftForExit, saveDraftForExit } from './saveDraftForExit'
 
 type UpdateStatus =
-  | { status: 'manual' | 'current' }
+  | { status: 'current' }
+  | { status: 'manual'; version: string }
   | { status: 'available' | 'ready'; version: string }
 
 type Progress = { transferred: number; total: number | null }
@@ -34,11 +35,11 @@ export async function checkTauriAppUpdate(automatic = false) {
   const { getState, setState } = useTauriAppUpdates
   if (getState().busy || (automatic && checkedAutomatically)) return
   if (automatic) checkedAutomatically = true
-  setState({ busy: 'checking', error: null })
+  setState({ result: null, busy: 'checking', error: null })
   try {
     const result = await invoke<UpdateStatus>('check_app_update')
     setState({ result })
-    if (automatic && result.status === 'available') {
+    if (automatic && (result.status === 'available' || result.status === 'manual')) {
       toast.info(`Update v${result.version} available`, {
         history: { key: `app-update:${result.version}` },
         action: {
@@ -71,7 +72,10 @@ export async function downloadTauriAppUpdate() {
     })
   } catch (error) {
     if (getState().busy !== 'cancelling') {
-      setState({ error: message(error, 'Tavern Born could not download the update.') })
+      setState({
+        result: null,
+        error: message(error, 'Tavern Born could not download the update.'),
+      })
     }
   } finally {
     setState({ busy: null, progress: null })

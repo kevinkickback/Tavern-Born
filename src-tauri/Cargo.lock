@@ -4096,6 +4096,8 @@ dependencies = [
  "objc2-app-kit",
  "plist",
  "reqwest",
+ "rustls",
+ "semver",
  "serde",
  "serde_json",
  "sha2",
