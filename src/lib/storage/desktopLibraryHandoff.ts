@@ -273,15 +273,27 @@ export async function verifyDesktopLibraryHandoff(
 ) {
   const expected = await readColdVerification(bytes, requireDigest)
   const saved = await readExistingDesktopLibraryTransferState(expected.playerState)
+  const receipt = saved?.receipt
+  const appliedPreferences = isRecord(receipt) && receipt.localPreferences === 'applied'
   if (
     !saved ||
     (!matchesStagedLibrary(saved, expected) &&
-      !(allowCommitted && matchesCommittedTransfer(saved, expected)))
+      !(allowCommitted && matchesCommittedTransfer(saved, expected, appliedPreferences)))
   ) {
     throw new Error('The reopened library does not match the verified transfer.')
   }
   const local = expected.playerState?.[PENDING_LOCAL_PREFERENCES_KEY]
-  if (local) checkLocalPreferences(localStorage, local, local)
+  if (local) {
+    if (appliedPreferences) {
+      for (const [key, value] of Object.entries(local)) {
+        if (value !== undefined && localStorage.getItem(key) !== value) {
+          throw new Error('The reopened local preferences do not match the verified transfer.')
+        }
+      }
+    } else {
+      checkLocalPreferences(localStorage, local, local)
+    }
+  }
   return { id: expected.identity.id, revision: expected.revision }
 }
 
