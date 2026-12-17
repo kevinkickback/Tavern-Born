@@ -28,6 +28,38 @@ struct Successor {
     new_uninstaller: FileIdentity,
 }
 
+impl Successor {
+    fn require_retry(
+        &self,
+        (version, image, uninstaller): (&str, &FileIdentity, &FileIdentity),
+        (registered_version, protected_version, digest): (&str, &str, &str),
+        (installed_image, installed_uninstaller): (&FileIdentity, &FileIdentity),
+    ) -> io::Result<()> {
+        if version != self.new_version
+            || image != &self.new_image
+            || uninstaller != &self.new_uninstaller
+            || (registered_version != self.old_version && registered_version != version)
+            || (protected_version != self.old_version && protected_version != version)
+            || (digest != self.old_image.1 && digest != self.new_image.1)
+            || (installed_image != &self.old_image && installed_image != image)
+            || (installed_uninstaller != &self.old_uninstaller
+                && installed_uninstaller != uninstaller)
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+}
+
+fn require_newer_version(installed: &str, requested: &str) -> io::Result<()> {
+    let installed = semver::Version::parse(installed).map_err(|_| invalid())?;
+    let requested = semver::Version::parse(requested).map_err(|_| invalid())?;
+    if requested <= installed {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 impl Publication {
     pub(in crate::setup_launcher) fn publish_successor(
         original: &Path,
@@ -69,18 +101,14 @@ impl Publication {
                 return Err(invalid());
             }
             let pending: Successor = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-            if pending.new_version != version
-                || pending.new_image != new_image
-                || pending.new_uninstaller != new_uninstaller
-                || (registered_version != pending.old_version && registered_version != version)
-                || (protected_version != pending.old_version && protected_version != version)
-                || (registered_digest != pending.old_image.1 && registered_digest != new_image.1)
-                || (!pending.old_image.matches(&old_image)? && !new_image.matches(&old_image)?)
-                || (!pending.old_uninstaller.matches(&old_uninstaller)?
-                    && !new_uninstaller.matches(&old_uninstaller)?)
-            {
-                return Err(invalid());
-            }
+            pending.require_retry(
+                (version, &new_image, &new_uninstaller),
+                (&registered_version, &protected_version, &registered_digest),
+                (
+                    &FileIdentity::read(&old_image)?,
+                    &FileIdentity::read(&old_uninstaller)?,
+                ),
+            )?;
             pending
         } else {
             if protected_version != registered_version {
@@ -97,12 +125,7 @@ impl Publication {
                     Err(invalid())
                 };
             }
-            let installed_version =
-                semver::Version::parse(&registered_version).map_err(|_| invalid())?;
-            let requested_version = semver::Version::parse(version).map_err(|_| invalid())?;
-            if requested_version <= installed_version {
-                return Err(invalid());
-            }
+            require_newer_version(&registered_version, version)?;
             let pending = Successor {
                 rollback: uuid::Uuid::new_v4(),
                 old_version: registered_version,
@@ -189,5 +212,78 @@ impl Publication {
         verified_machine_install_at(&original.join(EXECUTABLE), version)?;
         publication.backup.remove_file(PENDING)?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn interrupted_update() -> Successor {
+        Successor {
+            rollback: uuid::Uuid::nil(),
+            old_version: "1.2.0".to_owned(),
+            new_version: "1.2.1".to_owned(),
+            old_image: FileIdentity(10, "old image".to_owned()),
+            new_image: FileIdentity(10, "new image".to_owned()),
+            old_uninstaller: FileIdentity(5, "old uninstaller".to_owned()),
+            new_uninstaller: FileIdentity(5, "new uninstaller".to_owned()),
+        }
+    }
+
+    #[test]
+    fn retry_accepts_each_durable_publication_step() {
+        let journal = interrupted_update();
+        let target = ("1.2.1", &journal.new_image, &journal.new_uninstaller);
+        let old = (&journal.old_image, &journal.old_uninstaller);
+        let image_replaced = (&journal.new_image, &journal.old_uninstaller);
+        let both_replaced = (&journal.new_image, &journal.new_uninstaller);
+        for (registration, installed) in [
+            (("1.2.0", "1.2.0", "old image"), old),
+            (("1.2.0", "1.2.0", "old image"), image_replaced),
+            (("1.2.0", "1.2.0", "old image"), both_replaced),
+            (("1.2.1", "1.2.0", "old image"), both_replaced),
+            (("1.2.1", "1.2.1", "old image"), both_replaced),
+            (("1.2.1", "1.2.1", "new image"), both_replaced),
+        ] {
+            assert!(
+                journal
+                    .require_retry(target, registration, installed)
+                    .is_ok(),
+                "{registration:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn retry_rejects_payload_drift_and_unrelated_installed_state() {
+        let journal = interrupted_update();
+        let altered_uninstaller = FileIdentity(5, "altered uninstaller".to_owned());
+        let target = ("1.2.1", &journal.new_image, &journal.new_uninstaller);
+        let registered = ("1.2.0", "1.2.0", "old image");
+        let installed = (&journal.new_image, &journal.old_uninstaller);
+        assert!(journal
+            .require_retry(
+                ("1.2.1", &journal.new_image, &altered_uninstaller),
+                registered,
+                installed,
+            )
+            .is_err());
+        assert!(journal
+            .require_retry(
+                target,
+                registered,
+                (&journal.new_image, &altered_uninstaller),
+            )
+            .is_err());
+        assert!(journal
+            .require_retry(target, ("1.2.0", "1.2.0", "unrelated image"), installed,)
+            .is_err());
+    }
+
+    #[test]
+    fn new_transactions_require_an_upgrade() {
+        assert!(require_newer_version("1.2.0", "1.2.1").is_ok());
+        assert!(require_newer_version("1.2.1", "1.2.0").is_err());
     }
 }
