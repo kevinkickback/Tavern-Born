@@ -215,35 +215,52 @@ console.log(
   'The installer recovered the orphaned Electron saves and reopened without replacing their backup.',
 )
 
-// Install the released v1.0 app in the shared Applications location while
-// keeping the capture, app placement, and data migration in the desktop account.
-await run('/usr/bin/ditto', [firstRelease, shared], { timeout: 120_000 })
-const electronInode = await getInode(shared)
-const rendererHash = await digest(join(firstRelease, renderer))
-const preexisting = new Set(await readdir('/Applications'))
-const sharedSave = await seed(shared, 17)
-await install()
-await verifyAndClose(shared)
-assert.notEqual(await getInode(shared), electronInode)
-await assert.rejects(lstat(personal), { code: 'ENOENT' })
-const archives = (await readdir('/Applications')).filter(
-  (name) => name.startsWith('.tavern-born-upgrade-') && !preexisting.has(name),
-)
-assert.equal(archives.length, 1)
-const archived = join('/Applications', archives[0], 'Tavern-Born.app')
-assert.equal(await getInode(archived), electronInode)
-assert.equal(await digest(join(archived, renderer)), rendererHash)
-const sharedBackup = await verifyBackup(sharedSave)
-await verifyColdSave(shared, sharedBackup)
-console.log(
-  'The installer backed up the released v1.0.0 save and replaced the app in shared Applications.',
+async function upgradeShared(release, version, schemaVersion) {
+  await assert.rejects(lstat(shared), { code: 'ENOENT' })
+  await assert.rejects(lstat(profile), { code: 'ENOENT' })
+  await run('/usr/bin/ditto', [release, shared], { timeout: 120_000 })
+  const electronInode = await getInode(shared)
+  const rendererHash = await digest(join(release, renderer))
+  const preexisting = new Set(await readdir('/Applications'))
+  const sharedSave = await seed(shared, schemaVersion)
+  await install()
+  await verifyAndClose(shared)
+  assert.notEqual(await getInode(shared), electronInode)
+  await assert.rejects(lstat(personal), { code: 'ENOENT' })
+  const archives = (await readdir('/Applications')).filter(
+    (name) => name.startsWith('.tavern-born-upgrade-') && !preexisting.has(name),
+  )
+  assert.equal(archives.length, 1)
+  const publication = join('/Applications', archives[0])
+  const archived = join(publication, 'Tavern-Born.app')
+  assert.equal(await getInode(archived), electronInode)
+  assert.equal(await digest(join(archived, renderer)), rendererHash)
+  const sharedBackup = await verifyBackup(sharedSave)
+  await verifyColdSave(shared, sharedBackup)
+  console.log(
+    `The installer backed up the released v${version} save and replaced the app in shared Applications.`,
+  )
+  return { archived, electronInode, publication, sharedBackup }
+}
+
+// Give each release its own active source and receiver data. Keep the old
+// Electron bundle and the completed placement record as evidence on the runner.
+await upgradeShared(released, '1.1.0', 18)
+await rename(shared, join(scratch, 'v1.1.0-migrated-Tavern-Born.app'))
+await rename(profile, join(scratch, 'v1.1.0-electron'))
+await archiveNativeData('v1.1.0-shared')
+
+const { archived, electronInode, publication, sharedBackup } = await upgradeShared(
+  firstRelease,
+  '1.0.0',
+  17,
 )
 
 // A previous Tauri install must accept the next DMG even with an Electron
 // publication record referring to its inode. Re-sign the fixture with an older
 // sealed bundle version to exercise a distinct, earlier native executable.
 const previousNative = await getInode(shared)
-const previousIntent = join('/Applications', archives[0], 'bundle-swap.json')
+const previousIntent = join(publication, 'bundle-swap.json')
 const intent = await readFile(previousIntent, 'utf8')
 await run('/usr/bin/plutil', [
   '-replace',
