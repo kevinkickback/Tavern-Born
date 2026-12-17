@@ -6,7 +6,9 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename } from 'node
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { stageChromiumSnapshot } from '../package-appimage-reader.mjs'
 import { seedReleasedElectronSave } from './seed-released-electron-save.mjs'
 
 const [installer, receiver, released, firstRelease, ...extra] = process.argv.slice(2)
@@ -95,21 +97,19 @@ async function verifyAndClose(installed) {
   assert.fail('The installed app did not quit.')
 }
 
-async function seed(bundle, schemaVersion) {
+async function seed(bundle, schemaVersion, beforeQuit) {
   await mkdir(profile, { mode: 0o700 })
   const original = JSON.parse(
     await readFile(new URL('../../tests/fixtures/equipment-e2e.tbc', import.meta.url), 'utf8'),
   )
-  return (
-    await seedReleasedElectronSave(
-      join(bundle, binary),
-      profile,
-      { ...original, schemaVersion },
-      process.env,
-      undefined,
-      { offline: true, macQuit: bundle === shared },
-    )
-  ).fixture
+  return seedReleasedElectronSave(
+    join(bundle, binary),
+    profile,
+    { ...original, schemaVersion },
+    process.env,
+    undefined,
+    { offline: true, macQuit: bundle === shared, beforeQuit },
+  )
 }
 
 function backupBytes() {
@@ -198,7 +198,7 @@ await archiveNativeData('fresh')
 console.log('A fresh Mac installed and opened without creating Electron state.')
 
 // A returning user can still have saves after removing their old application.
-const orphanedSave = await seed(released, 18)
+const { fixture: orphanedSave } = await seed(released, 18)
 await install()
 await verifyAndClose(personal)
 const orphanedBackup = await verifyBackup(orphanedSave)
@@ -215,6 +215,24 @@ console.log(
   'The installer recovered the orphaned Electron saves and reopened without replacing their backup.',
 )
 
+const checkBrowserFree = process.env.CHECK_BROWSER_FREE_MACOS_SOURCE === 'true'
+const snapshotReader = join(scratch, 'snapshot-reader')
+if (checkBrowserFree) {
+  await mkdir(snapshotReader, { mode: 0o700 })
+  await stageChromiumSnapshot(scratch, snapshotReader)
+}
+const snapshotProbe = fileURLToPath(new URL('./probe-macos-chromium-snapshot.py', import.meta.url))
+const introPreference = 'tb:bundled-srd-intro:v1'
+
+async function probeSnapshot(mode) {
+  const { stdout } = await run(
+    'python3',
+    ['-I', '-B', snapshotProbe, snapshotReader, config, mode],
+    { timeout: 30_000 },
+  )
+  return JSON.parse(stdout)
+}
+
 async function upgradeShared(release, version, schemaVersion) {
   await assert.rejects(lstat(shared), { code: 'ENOENT' })
   await assert.rejects(lstat(profile), { code: 'ENOENT' })
@@ -222,7 +240,30 @@ async function upgradeShared(release, version, schemaVersion) {
   const electronInode = await getInode(shared)
   const rendererHash = await digest(join(release, renderer))
   const preexisting = new Set(await readdir('/Applications'))
-  const sharedSave = await seed(shared, schemaVersion)
+  let liveSnapshotSource
+  const { fixture: sharedSave, revision } = await seed(
+    shared,
+    schemaVersion,
+    checkBrowserFree
+      ? async (page) => {
+          const introSeen = await page.evaluate((key) => localStorage.getItem(key), introPreference)
+          assert.equal(introSeen, '1')
+          const live = await probeSnapshot('held')
+          assert.deepEqual(live.occupied, ['IndexedDB', 'Local Storage'])
+          liveSnapshotSource = live.source
+        }
+      : undefined,
+  )
+  if (checkBrowserFree) {
+    const snapshot = await probeSnapshot('closed')
+    assert.deepEqual(snapshot.source, liveSnapshotSource)
+    assert.equal(snapshot.revision, revision)
+    assert.deepEqual(snapshot.characters, [sharedSave])
+    assert.equal(snapshot.preferences[introPreference], '1')
+    console.log(
+      `Browser-free snapshot passed for v${version}: both live locks, exact save and revision, Local Storage, unchanged source.`,
+    )
+  }
   await install()
   await verifyAndClose(shared)
   assert.notEqual(await getInode(shared), electronInode)

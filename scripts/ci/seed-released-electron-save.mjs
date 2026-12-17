@@ -19,6 +19,7 @@ export async function seedReleasedElectronSave(
     fixtureName,
     macQuit = false,
     importFile,
+    beforeQuit,
   } = {},
 ) {
   const readDevToolsReport = () =>
@@ -198,6 +199,7 @@ export async function seedReleasedElectronSave(
       await page.evaluate(() => localStorage.setItem('tb.theme.accent', 'rose'))
     }
     if (macQuit) await page.evaluate(() => window.electronAPI.setUnsavedChanges(false))
+    await beforeQuit?.(page)
     const devtools = await browser.newBrowserCDPSession()
     void devtools.send('Browser.close').catch(() => undefined)
     let terminatedFixture = false

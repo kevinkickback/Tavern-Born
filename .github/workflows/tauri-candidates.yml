@@ -59,6 +59,7 @@ on:
       - scripts/ci/rehearse-signed-linux-*.sh
       - scripts/ci/smoke-signed-tauri-deb.mjs
       - scripts/ci/smoke-macos-upgrade-entry.mjs
+      - scripts/ci/probe-macos-chromium-snapshot.py
       - scripts/ci/smoke-windows-portable-migration.mjs
       - scripts/package-windows-bridge.mjs
       - scripts/package-windows-snapshot-reader.mjs
@@ -244,6 +245,8 @@ jobs:
       - if: runner.os == 'macOS'
         name: Rehearse Apple Silicon installs and transfers from both Electron releases
         shell: bash
+        env:
+          CHECK_BROWSER_FREE_MACOS_SOURCE: ${{ !inputs.source_sha }}
         run: |
           shopt -s nullglob
           images=(src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg)

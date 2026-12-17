@@ -45,33 +45,40 @@ async function extract(work, name, [url, expected], destination) {
   await exec('tar', ['-xf', archive, '-C', destination, '--strip-components=1', '--no-same-owner'])
 }
 
+export async function stageChromiumSnapshot(work, reader) {
+  const modules = {
+    ccl_chromium_reader: join(work, 'chromium'),
+    ccl_simplesnappy: join(work, 'snappy'),
+  }
+  await Promise.all([
+    extract(work, 'chromium', decoder, modules.ccl_chromium_reader),
+    extract(work, 'snappy', snappy, modules.ccl_simplesnappy),
+  ])
+  for (const [module, origin] of Object.entries(modules)) {
+    await cp(join(origin, module), join(reader, module), { recursive: true })
+    await copyFile(join(origin, 'LICENSE'), join(reader, `${module}-LICENSE`))
+  }
+  // The upstream package eagerly imports unrelated forensic parsers. Load
+  // only the bundled storage modules without changing their decoder code.
+  await writeFile(join(reader, 'ccl_chromium_reader', '__init__.py'), '')
+  const snapshot = join(reader, 'chromium_snapshot.py')
+  await copyFile(join(source, 'chromium_snapshot.py'), snapshot)
+  await chmod(snapshot, 0o644)
+}
+
 export async function buildAppImageReader(scratch) {
   await mkdir(scratch, { recursive: true })
   const work = await mkdtemp(join(scratch, 'appimage-migration-'))
   const reader = join(work, 'reader')
   try {
     await mkdir(reader)
-    const modules = {
-      ccl_chromium_reader: join(work, 'chromium'),
-      ccl_simplesnappy: join(work, 'snappy'),
-    }
     await Promise.all([
       extract(work, 'python', runtime, join(reader, 'python')),
-      extract(work, 'chromium', decoder, modules.ccl_chromium_reader),
-      extract(work, 'snappy', snappy, modules.ccl_simplesnappy),
+      stageChromiumSnapshot(work, reader),
     ])
-    for (const [module, origin] of Object.entries(modules)) {
-      await cp(join(origin, module), join(reader, module), { recursive: true })
-      await copyFile(join(origin, 'LICENSE'), join(reader, `${module}-LICENSE`))
-    }
-    // The upstream package eagerly imports unrelated forensic parsers. Load
-    // only the bundled storage modules without changing their decoder code.
-    await writeFile(join(reader, 'ccl_chromium_reader', '__init__.py'), '')
-    for (const name of ['chromium_snapshot.py', 'migrate.py']) {
-      const target = join(reader, name)
-      await copyFile(join(source, name), target)
-      await chmod(target, 0o644)
-    }
+    const migration = join(reader, 'migrate.py')
+    await copyFile(join(source, 'migrate.py'), migration)
+    await chmod(migration, 0o644)
     const python = join(reader, 'python/bin/python3')
     await exec(python, [
       '-I',
