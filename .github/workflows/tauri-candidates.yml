@@ -137,7 +137,7 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
           TAVERN_BORN_UPDATER_PUBLIC_KEY: ${{ inputs.updater_public_key }}
-        run: npm run package:tauri:candidate
+        run: npm run package:candidate
       - name: Validate the packaged renderer and bundled rules
         run: node scripts/check-bundle-budget.mjs --tauri --require-srd
       - if: runner.os == 'Windows' && inputs.source_sha
@@ -186,7 +186,7 @@ jobs:
         name: Build and inspect the Windows no-install ZIP and Setup
         shell: pwsh
         run: |
-          npm run package:tauri:candidate -- --zip
+          npm run package:candidate -- --zip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $zip = @(Get-ChildItem -Path '.tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip')
           $setup = @(Get-ChildItem -Path 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe')

@@ -29,7 +29,7 @@ build_image() {
   (
     umask 022
     TAVERN_BORN_UPDATER_PUBLIC_KEY="$(cat "$scratch/update.key.pub")" \
-      APPIMAGE_EXTRACT_AND_RUN=1 npm run package:tauri:candidate -- --appimage-only "$version"
+      APPIMAGE_EXTRACT_AND_RUN=1 npm run package:candidate -- --appimage-only "$version"
   ) >&2
   local matches=("$bundle/Tavern-Born_${version}_"*.AppImage)
   test "${#matches[@]}" -eq 1
