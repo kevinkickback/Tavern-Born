@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
-import { clear, del, getMany, set } from 'idb-keyval'
+import { clear, del, get, getMany, set } from 'idb-keyval'
 import { beforeEach, expect, test, vi } from 'vitest'
 import {
   CATALOG_HANDOFF_KEYS,
@@ -10,6 +10,7 @@ import {
   GAME_DATA_SETTINGS_KEY,
   LEGACY_CATALOG_STORAGE_KEYS,
   LEGACY_LOCAL_CATALOG_PATH_KEY,
+  MIGRATED_REMOTE_CATALOG_KEY,
 } from '@/lib/storage/catalogStorageKeys'
 import {
   CHARACTER_LIBRARY_KEY,
@@ -17,6 +18,7 @@ import {
 } from '@/lib/storage/characterLibrarySnapshot'
 import {
   computeGameDataFingerprint,
+  readGameDataCachePair,
   writeCatalogRefreshCheck,
   writeGameDataCache,
 } from '@/lib/storage/dataCache'
@@ -317,6 +319,14 @@ test('transfers remote settings and characters when the retained cache uses a re
   await expect(verifyDesktopLibraryHandoff(coldRequest(bytes, revision))).resolves.toMatchObject({
     revision,
   })
+  expect(await get(MIGRATED_REMOTE_CATALOG_KEY)).toBeUndefined()
+  const digest = createHash('sha256').update(new Uint8Array(bytes)).digest('hex')
+  await expect(
+    promoteDesktopLibraryHandoff(coldRequest(bytes, revision, digest)),
+  ).resolves.toMatchObject({
+    revision,
+  })
+  expect((await readGameDataCachePair()).restoreMigratedRemote).toBe(true)
   const [cache, stamp, settings, refresh] = await getMany([
     GAME_DATA_CACHE_KEY,
     GAME_DATA_CACHE_GENERATION_KEY,

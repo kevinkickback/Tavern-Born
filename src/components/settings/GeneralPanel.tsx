@@ -72,7 +72,7 @@ export function GeneralPanel({ pendingUpdate, deferredUpdateNotice }: GeneralPan
   }
 
   const handleCheckNow = useCallback(async () => {
-    if (!window.electronAPI) return
+    if (import.meta.env.TAURI_DESKTOP || !window.electronAPI) return
     setChecking(true)
     setStatusMessage('')
 

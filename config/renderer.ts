@@ -14,7 +14,7 @@ export function createRendererConfig() {
 }
 
 // Zod mentions pure annotations in prose in these two comments. See zod#6619.
-export const onRendererBuildWarning: Rollup.WarningHandlerWithDefault = (warning, warn) => {
+const onRendererBuildWarning: Rollup.WarningHandlerWithDefault = (warning, warn) => {
   if (warning.code === 'INVALID_ANNOTATION' && warning.id) {
     const id = normalizePath(warning.id)
     if (
@@ -61,7 +61,7 @@ export function createDesktopRendererConfig() {
         },
       },
     ],
-    // Both desktop build outputs resolve embedded assets relative to index.html.
+    // The desktop build resolves embedded assets relative to index.html.
     base: './',
     server: {
       watch: {

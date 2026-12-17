@@ -11,8 +11,6 @@ import snapshotScript from './profileHandoffSnapshot.js?raw'
 export {
   backupSchema,
   hasSavedSource,
-  packagedPayloadLimit,
-  requireSavedSource,
   type SavedBackup,
   type SourceSnapshot,
 } from '@/lib/storage/legacyDesktopSnapshot'

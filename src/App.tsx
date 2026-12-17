@@ -353,6 +353,7 @@ function AppWorkspace() {
   }, [canOpenStartupDialogs, deferredUpdateNotice, downloadedVersion])
 
   useEffect(() => {
+    if (import.meta.env.TAURI_DESKTOP) return
     const api = window.electronAPI
     if (!api?.onUpdateAvailable) return
     let subscribed = true

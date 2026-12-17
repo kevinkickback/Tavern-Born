@@ -7,6 +7,8 @@ import {
   GAME_DATA_CACHE_GENERATION_KEY as CACHE_GENERATION_KEY,
   GAME_DATA_CACHE_KEY as CACHE_KEY,
   GAME_DATA_SETTINGS_KEY,
+  MIGRATED_REMOTE_CATALOG_KEY,
+  migratedCatalogFingerprint,
   GAME_DATA_REFRESH_CHECK_KEY as REFRESH_CHECK_KEY,
 } from '@/lib/storage/catalogStorageKeys'
 import {
@@ -240,6 +242,18 @@ export class CatalogRestoreLibraryChanged extends Error {
   }
 }
 
+export async function readLibraryForMigratedCatalog() {
+  const [library, revision] = await getMany([CHARACTER_LIBRARY_KEY, CHARACTER_LIBRARY_REVISION_KEY])
+  if (
+    typeof revision === 'string' &&
+    revision &&
+    Array.isArray(library?.state?.characters) &&
+    !library.state.unsupportedCharacters?.length
+  ) {
+    return { characters: library.state.characters, revision }
+  }
+}
+
 function catalogExpectation(value?: GameDataCacheEntry, stamp?: string | LegacyCacheStamp) {
   if (!value) return null
   const metadata = cacheMetadata(value)
@@ -254,11 +268,12 @@ function catalogExpectation(value?: GameDataCacheEntry, stamp?: string | LegacyC
 }
 
 export async function readGameDataCachePair() {
-  const [value, persisted, stamp, refreshCheck] = await getMany([
+  const [value, persisted, stamp, refreshCheck, migratedRemote] = await getMany([
     CACHE_KEY,
     GAME_DATA_SETTINGS_KEY,
     CACHE_GENERATION_KEY,
     REFRESH_CHECK_KEY,
+    MIGRATED_REMOTE_CATALOG_KEY,
   ])
   const cache = usableCache(value)
   const expectedCache = catalogExpectation(value, stamp)
@@ -275,6 +290,11 @@ export async function readGameDataCachePair() {
     settings,
     refreshCheck: refreshCheck as CatalogRefreshCheck | undefined,
     expectedCache,
+    restoreMigratedRemote:
+      !value &&
+      persisted &&
+      typeof migratedRemote === 'string' &&
+      migratedRemote === migratedCatalogFingerprint(persisted),
   }
 }
 
@@ -539,6 +559,7 @@ export async function writeGameDataCache(
         store.put(entry.generation, CACHE_GENERATION_KEY)
         if (config) {
           store.delete(REFRESH_CHECK_KEY)
+          store.delete(MIGRATED_REMOTE_CATALOG_KEY)
           for (const key of RETIRED_RESTORE_KEYS) store.delete(key)
           putSettings(store, config, entry)
         }
@@ -570,7 +591,9 @@ export async function clearGameDataCache(clearSettings = false): Promise<void> {
     CACHE_KEY,
     CACHE_GENERATION_KEY,
     ...RETIRED_RESTORE_KEYS,
-    ...(clearSettings ? [GAME_DATA_SETTINGS_KEY, REFRESH_CHECK_KEY] : []),
+    ...(clearSettings
+      ? [GAME_DATA_SETTINGS_KEY, REFRESH_CHECK_KEY, MIGRATED_REMOTE_CATALOG_KEY]
+      : []),
   ])
 }
 

@@ -57,10 +57,10 @@ jobs:
         run: npm run check:health
       - name: Lint
         run: npx biome ci .
-      - name: Type-check and build
-        run: npm run build
+      - name: Type-check and build the Tauri renderer
+        run: npm run build:tauri:renderer
       - name: Enforce bundle budgets
-        run: npm run check:bundle
+        run: npm run check:bundle -- --require-srd
 
   coverage:
     name: Coverage tests (part ${{ matrix.part }} of 2)
@@ -157,12 +157,20 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run end-to-end tests
         run: npm run test:e2e -- --shard=${{ matrix.part }}/2
-      - name: Build desktop application
+      - name: Install native desktop build dependencies
         if: matrix.part == 1
-        run: npm run build
-      - name: Run Electron smoke test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-unknown-linux-gnu
+      - name: Build the Tauri desktop application
         if: matrix.part == 1
-        run: xvfb-run --auto-servernum npm run test:electron
+        env:
+          RUSTUP_TOOLCHAIN: '1.100.1'
+        run: node scripts/run-tauri.mjs build --config src-tauri/tauri.linux-candidate.conf.json --target x86_64-unknown-linux-gnu --no-bundle -- --locked
+      - name: Verify the Tauri desktop starts and reopens a migrated library
+        if: matrix.part == 1
+        run: xvfb-run -a dbus-run-session -- node scripts/ci/smoke-tauri-receiver.mjs src-tauri/target/x86_64-unknown-linux-gnu/release/tavern-born
       - name: Upload Playwright diagnostics
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

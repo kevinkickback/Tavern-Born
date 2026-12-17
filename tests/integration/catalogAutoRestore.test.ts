@@ -17,6 +17,10 @@ import { applyCharacterCommandResult } from '@/lib/character/commands/featComman
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import {
+  MIGRATED_REMOTE_CATALOG_KEY,
+  migratedCatalogFingerprint,
+} from '@/lib/storage/catalogStorageKeys'
+import {
   CHARACTER_LIBRARY_KEY,
   CHARACTER_LIBRARY_REVISION_KEY,
 } from '@/lib/storage/characterLibrarySnapshot'
@@ -31,8 +35,8 @@ import {
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { DataSourceConfig, Spell5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
-import { readLocalCatalogResource } from '../../electron/localCatalogResource'
 import { itemTextTypes } from '../fixtures/itemEntryFixtures'
+import { readLocalCatalogResource } from '../fixtures/localCatalogResource'
 import { makePsionicFixture } from '../fixtures/psionicFixtures'
 
 const refreshMetadataWrite = vi.hoisted(() => vi.fn(async () => {}))
@@ -509,6 +513,61 @@ test.each([
     }
   } finally {
     if (folder) await rm(folder, { recursive: true, force: true })
+  }
+})
+
+test.each([
+  ['same', true],
+  ['changed', false],
+  ['reconfigured', false],
+] as const)('rebuilds migrated remote settings on startup only for the %s accepted source', async (sourceState, restores) => {
+  const { changeRevision, fetch } = await setUpObsoleteCache(github)
+  await clearGameDataCache()
+  const settings = await get(GAME_DATA_SETTINGS_KEY)
+  await set(MIGRATED_REMOTE_CATALOG_KEY, migratedCatalogFingerprint(settings))
+  if (sourceState === 'reconfigured') {
+    await set(GAME_DATA_SETTINGS_KEY, {
+      ...settings,
+      state: { ...settings.state, lastUpdateCheckAt: originalDate },
+    })
+  }
+  const saved = characterPersistenceSchema.parse(
+    createEmptyCharacter({
+      name: 'Migrated hero',
+      equipment: [{ ...item, name: 'Armor of Fire Resistance' }],
+    }),
+  )
+  const library = { version: 0, state: { characters: [saved], unsupportedCharacters: [] } }
+  await setMany([
+    [CHARACTER_LIBRARY_KEY, library],
+    [CHARACTER_LIBRARY_REVISION_KEY, 'migrated-library'],
+  ])
+  if (sourceState === 'changed') changeRevision()
+
+  const { backgroundRefresh } = await useGameDataStore.getState().loadFromCache({
+    checkForUpdates: true,
+  })
+  await backgroundRefresh
+  const state = useGameDataStore.getState()
+  expect(state.isStartupRecovering).toBe(false)
+  expect(await get(CHARACTER_LIBRARY_KEY)).toEqual(library)
+  if (restores) {
+    expect(await get(MIGRATED_REMOTE_CATALOG_KEY)).toBeUndefined()
+    expect(state.pendingCatalog).toBeNull()
+    expect(state.sessionBundledSource).toBeNull()
+    expect(state.gameData?.feats.map(({ name }) => name)).toContain('Original feat')
+    expect((await readGameDataCachePair()).cache?.sourceSnapshot.layers?.[1]?.path).toBe(
+      github.path,
+    )
+    useGameDataStore.setState(initial)
+    fetch.mockClear()
+    await useGameDataStore.getState().loadFromCache({ checkForUpdates: false })
+    expect(useGameDataStore.getState().cacheStatus).toBe('cached')
+    expect(fetch).not.toHaveBeenCalled()
+  } else {
+    expect(state.pendingCatalog).not.toBeNull()
+    expect(state.sessionBundledSource).not.toBeNull()
+    expect((await readGameDataCachePair()).expectedCache).toBeNull()
   }
 })
 

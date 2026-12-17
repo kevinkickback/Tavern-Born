@@ -44,6 +44,7 @@ import {
   readCatalogActivationBasis,
   readCatalogExpectation,
   readGameDataCachePair,
+  readLibraryForMigratedCatalog,
   writeCatalogRefreshCheck,
   writeGameDataCache,
 } from '@/lib/storage/dataCache'
@@ -109,6 +110,7 @@ interface CatalogRequest {
   startup?: boolean
   recovery?: boolean
   startupRecoverySource?: Exclude<DataSourceConfig, { type: 'bundled' }>
+  restoreMigratedRemote?: boolean
   folderGrant?: string
   importWorkingContent?: true
 }
@@ -485,11 +487,22 @@ export const useGameDataStore = create<GameDataState>()(
         }
 
         if (external && opts?.checkForUpdates && get().dataSourceConfig === config) {
-          const backgroundRefresh = opts.retry
+          const restoreMigratedRemote =
+            startup &&
+            pair?.restoreMigratedRemote &&
+            external.type === 'remote' &&
+            pair?.expectedCache === null &&
+            !opened &&
+            get().isStartupRecovering
+          const backgroundRefresh = restoreMigratedRemote
             ? get()
-                .loadCatalog(external, true)
+                .loadCatalog(external, true, { startup, restoreMigratedRemote })
                 .then((result) => result.kind === 'applied' && result.changed)
-            : get().checkCatalogIfDue(true, !!cachedComposite)
+            : opts.retry
+              ? get()
+                  .loadCatalog(external, true)
+                  .then((result) => result.kind === 'applied' && result.changed)
+              : get().checkCatalogIfDue(true, !!cachedComposite)
           if (backgroundRefresh) return { backgroundRefresh }
         }
         if (get().isStartupRecovering) set({ isStartupRecovering: false })
@@ -856,6 +869,36 @@ export const useGameDataStore = create<GameDataState>()(
           )
           let prepared: Awaited<ReturnType<typeof materializeCatalogCandidate>> | undefined
           let verifiedLibraryRevision: string | null | undefined
+          if (
+            request?.restoreMigratedRemote &&
+            expectedCache === null &&
+            recovering &&
+            sameSource &&
+            candidate &&
+            priorSource?.type === 'remote' &&
+            priorSource.isValid &&
+            priorSource.lastLoaded &&
+            priorSource.availableResources?.length &&
+            candidate.config.availableResources?.length &&
+            sameInputs === true &&
+            (!candidate.revision || priorSource.verifiedRevision === candidate.revision) &&
+            !candidate.warnings.length &&
+            !candidate.unavailableResources?.length &&
+            !candidate.partialImport &&
+            !additions.length &&
+            !removals.length
+          ) {
+            const library = await settleOnAbort(readLibraryForMigratedCatalog(), signal)
+            if (library) {
+              prepared = await materializeCatalogCandidate(candidate, signal)
+              const { savedCharactersResolveInCatalog } = await settleOnAbort(
+                import('@/lib/character/catalogRebuildCompatibility'),
+                signal,
+              )
+              if (savedCharactersResolveInCatalog(prepared.data, library.characters))
+                verifiedLibraryRevision = library.revision
+            }
+          }
           if (
             !verifiedRestore &&
             !request?.confirmed &&

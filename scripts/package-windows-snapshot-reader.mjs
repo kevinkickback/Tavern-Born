@@ -12,7 +12,7 @@ export async function buildWindowsSnapshotReader() {
   }
   const electron = join(root, 'node_modules', 'electron')
   const { version: electronVersion } = JSON.parse(await readFile(join(electron, 'package.json')))
-  const { author, version, build } = JSON.parse(await readFile(join(root, 'package.json')))
+  const { author, version } = JSON.parse(await readFile(join(root, 'package.json')))
   await mkdir(scratch, { recursive: true })
   const work = await mkdtemp(join(scratch, 'windows-snapshot-reader-'))
   const application = join(work, 'app')
@@ -60,7 +60,14 @@ export async function buildWindowsSnapshotReader() {
       directories: { output },
       electronVersion,
       electronDist: join(electron, 'dist'),
-      electronFuses: build.electronFuses,
+      electronFuses: {
+        runAsNode: false,
+        enableCookieEncryption: true,
+        enableNodeOptionsEnvironmentVariable: false,
+        enableNodeCliInspectArguments: false,
+        enableEmbeddedAsarIntegrityValidation: true,
+        onlyLoadAppFromAsar: true,
+      },
       npmRebuild: false,
       asar: true,
       files: ['main.cjs', 'snapshot.html'],

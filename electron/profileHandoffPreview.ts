@@ -1,24 +1,19 @@
-import { type ChildProcess, execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, createReadStream, lstatSync } from 'node:fs'
 import {
   access,
-  copyFile,
   type FileHandle,
   link,
   lstat,
   mkdir,
-  mkdtemp,
   open,
   opendir,
   realpath,
-  rmdir,
   unlink,
 } from 'node:fs/promises'
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { setTimeout as delay } from 'node:timers/promises'
+import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual, promisify } from 'node:util'
-import type { WebContents } from 'electron'
 import { z } from 'zod'
 import { inflateCatalogHandoff } from '@/lib/character/catalogHandoffEncoding'
 import {
@@ -36,73 +31,17 @@ import {
   requireNoMacDirectoryAcl,
   verifyMacBundleFile,
 } from './macosBundleStaging'
-import {
-  holdPosixElectronSource,
-  launchInstalledAppImage,
-  runPosixHandoffReceiver,
-  transferHash,
-  verifyLinuxAppImage,
-} from './posixHandoffReceiver'
+import { runPosixHandoffReceiver, transferHash } from './posixHandoffReceiver'
 import {
   backupSchema,
-  captureSource,
   createBackup,
-  packagedPayloadLimit,
-  requireSavedSource,
   type SavedBackup,
   type SourceSnapshot,
 } from './profileHandoffCapture'
-import { isPathWithinRoot } from './security'
 
 const RECEIPT_TIMEOUT_MS = 60_000
-const MAX_RECEIPT_BYTES = 256
-export const BUNDLED_RECEIVER_FILENAME = 'tavern-born-tauri-preview.exe'
-
-interface HandoffPreviewTarget {
-  executable: string
-  sha256: string
-  sourceProfile: string
-}
 
 type StagedReceipt = z.infer<typeof stagedLibraryReceipt>
-type TerminalMode =
-  | '--probe-electron-profile'
-  | '--stage-electron-profile'
-  | '--stage-electron-setup-retry'
-  | '--verify-electron-profile'
-
-export async function validateHandoffPreviewTarget(
-  executable: string,
-  sha256: string,
-  sourceProfile: string,
-  activeProfile: string,
-  appData: string,
-): Promise<HandoffPreviewTarget> {
-  if (
-    !isAbsolute(executable) ||
-    executable.startsWith('\\') ||
-    extname(executable).toLowerCase() !== '.exe' ||
-    !/^[a-f0-9]{64}$/i.test(sha256) ||
-    !isAbsolute(sourceProfile) ||
-    sourceProfile.startsWith('\\')
-  ) {
-    throw new Error(
-      'The preview requires a local executable, its SHA-256, and an explicit profile.',
-    )
-  }
-  const profile = await realpath(activeProfile)
-  const home = await realpath(appData)
-  const namespace = join(home, 'Tavern Born Handoff Preview')
-  if (
-    home.startsWith('\\') ||
-    profile.toLowerCase() === namespace.toLowerCase() ||
-    !isPathWithinRoot(namespace.toLowerCase(), profile.toLowerCase()) ||
-    profile.toLowerCase() !== (await realpath(sourceProfile)).toLowerCase()
-  ) {
-    throw new Error('The preview requires a disposable profile under Tavern Born Handoff Preview.')
-  }
-  return { executable, sha256: sha256.toLowerCase(), sourceProfile: profile }
-}
 
 async function privateDirectory(path: string): Promise<string> {
   await mkdir(path, { recursive: true, mode: 0o700 })
@@ -212,30 +151,6 @@ async function publishTransferFile(path: string, expected: Buffer) {
   await verifyBackupFile(path, expected)
 }
 
-async function saveBackup(directory: string, snapshot: SourceSnapshot) {
-  const path = join(directory, 'library-backup.json')
-  const existing = await readSavedBackup(path)
-  if (existing) {
-    if (!backupMatchesSource(existing, snapshot)) {
-      throw new Error('The library changed since this preview backup was made.')
-    }
-    return existing.payload
-  }
-  const backup = createBackup(snapshot)
-  await publishBackup(path, backup)
-  return backup.payload
-}
-
-function sameSource(original: SourceSnapshot, current: SourceSnapshot) {
-  return (
-    current.revision === original.revision &&
-    current.records === original.records &&
-    current.libraryPresent === original.libraryPresent &&
-    current.playerState === original.playerState &&
-    current.catalog === original.catalog
-  )
-}
-
 async function verifyExecutable(executable: string, sha256: string) {
   if ((await realpath(executable)).toLowerCase() !== executable.toLowerCase()) {
     throw new Error('The copied receiver path changed.')
@@ -245,162 +160,6 @@ async function verifyExecutable(executable: string, sha256: string) {
   if (hash.digest('hex') !== sha256) {
     throw new Error('The copied Tauri executable did not match the expected SHA-256.')
   }
-}
-
-function stopPreview(child: ChildProcess): Promise<boolean> {
-  if (!child.pid || child.exitCode !== null || child.signalCode !== null)
-    return Promise.resolve(true)
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      child.removeListener('exit', exited)
-      resolve(false)
-    }, 3_000)
-    function exited() {
-      clearTimeout(timer)
-      resolve(true)
-    }
-    child.once('exit', exited)
-    child.kill()
-  })
-}
-
-function spawnReceiver(
-  executable: string,
-  executableDirectory: string,
-  mode: '--receive-electron-profile' | TerminalMode,
-  destination?: string,
-) {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('WEBVIEW2_')),
-  )
-  return spawn(executable, [mode], {
-    cwd: executableDirectory,
-    env: destination ? { ...env, WEBVIEW2_USER_DATA_FOLDER: destination } : env,
-    stdio: ['pipe', 'pipe', 'ignore'],
-    windowsHide: true,
-    shell: false,
-  })
-}
-
-function sendFrame(child: ReturnType<typeof spawnReceiver>, payload: Buffer) {
-  const header = Buffer.alloc(4)
-  header.writeUInt32BE(payload.length)
-  child.stdin.write(header)
-  child.stdin.end(payload)
-}
-
-function sendPreview(
-  executable: string,
-  executableDirectory: string,
-  destination: string,
-  payload: Buffer,
-  id: string,
-): Promise<ChildProcess> {
-  const expected = Buffer.from(
-    `TAVERN_BORN_HANDOFF_V1 ${id} ${createHash('sha256').update(payload).digest('hex')}\n`,
-  )
-  const child = spawnReceiver(
-    executable,
-    executableDirectory,
-    '--receive-electron-profile',
-    destination,
-  )
-  return new Promise((resolve, reject) => {
-    let received = Buffer.alloc(0)
-    let settled = false
-    const timer = setTimeout(
-      () => finish('The Tauri preview did not confirm the transfer in time.'),
-      RECEIPT_TIMEOUT_MS,
-    )
-    function finish(message?: string) {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      child.stdout.destroy()
-      if (message) {
-        void stopPreview(child).then(() => reject(new Error(message)), reject)
-      } else {
-        child.unref()
-        resolve(child)
-      }
-    }
-
-    child.on('error', () => finish('The verified Tauri preview could not be launched.'))
-    child.on('close', () => finish('Tauri closed before confirming the transfer.'))
-    child.stdin.on('error', () => finish('The character transfer could not be sent.'))
-    child.stdout.on('error', () => finish('The Tauri transfer receipt could not be read.'))
-    child.stdout.on('data', (chunk: Buffer) => {
-      if (received.length + chunk.length > MAX_RECEIPT_BYTES) {
-        finish('The Tauri transfer receipt exceeded its size limit.')
-        return
-      }
-      received = Buffer.concat([received, chunk])
-      if (!received.includes(10)) return
-      finish(received.equals(expected) ? undefined : 'The Tauri transfer receipt did not match.')
-    })
-    sendFrame(child, payload)
-  })
-}
-
-function runTerminalReceiver(
-  executable: string,
-  directory: string,
-  mode: TerminalMode,
-  payload: Buffer,
-  id?: string,
-): Promise<{ fields: string[]; browserPid: number }> {
-  const child = spawnReceiver(executable, directory, mode)
-  const digest = createHash('sha256').update(payload).digest('hex')
-  const prefix =
-    mode === '--probe-electron-profile'
-      ? `TAVERN_BORN_HANDOFF_PROBE_V1 ${digest} `
-      : `TAVERN_BORN_HANDOFF_V2 ${id} ${digest} `
-  return new Promise((resolve, reject) => {
-    let received = Buffer.alloc(0)
-    let settled = false
-    const timer = setTimeout(
-      () => fail('The packaged Tauri receiver did not finish in time.'),
-      RECEIPT_TIMEOUT_MS,
-    )
-    function fail(message: string) {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      void stopPreview(child).then(() => reject(new Error(message)), reject)
-    }
-    child.on('error', () => fail('The packaged Tauri receiver could not be launched.'))
-    child.stdin.on('error', () => fail('The bridge could not send the transfer.'))
-    child.stdout.on('error', () => fail('The bridge could not read the receipt.'))
-    child.stdout.on('data', (chunk: Buffer) => {
-      if (settled) return
-      if (received.length + chunk.length > MAX_RECEIPT_BYTES) {
-        fail('The bridge receipt exceeded its size limit.')
-        return
-      }
-      received = Buffer.concat([received, chunk])
-    })
-    child.once('close', (code, signal) => {
-      if (settled) return
-      const text = received.toString('utf8')
-      const fields = text.slice(prefix.length, -1).split(' ')
-      const browserPid = Number(fields.pop())
-      if (
-        code !== 0 ||
-        signal ||
-        text !== `${prefix}${fields.join(' ')} ${browserPid}\n` ||
-        !Number.isInteger(browserPid) ||
-        browserPid < 1 ||
-        browserPid > 0x7fffffff
-      ) {
-        fail('The packaged Tauri receiver did not verify the library.')
-        return
-      }
-      settled = true
-      clearTimeout(timer)
-      resolve({ fields, browserPid })
-    })
-    sendFrame(child, payload)
-  })
 }
 
 function receiptRevision(fields: string[]): string {
@@ -485,50 +244,6 @@ async function findStagedBackup(
   }
   return { backup, path }
 }
-
-export async function capturePackagedSource(
-  source: LegacySourceProfile,
-  renderer: WebContents,
-  expectedUrl: string,
-  verifyOriginal: () => Promise<void>,
-) {
-  const { path: profile, uid } = source
-  recheckLegacySourceProfile(source)
-  const snapshot = await captureSource(renderer, expectedUrl, source.indexedDb)
-  requireSavedSource(snapshot)
-  await verifyOriginal()
-  const directory = await privateDirectory(join(profile, 'tauri-migration'))
-  requireOwnedLegacyDirectory(directory, uid)
-  const firstPath = join(directory, 'library-backup.json')
-  const first = await readSavedBackup(firstPath)
-  const { backup, path } =
-    first && backupMatchesSource(first, snapshot)
-      ? { backup: first, path: firstPath }
-      : await retainPackagedBackup(directory, firstPath, first !== null, snapshot)
-  if (!sameSource(snapshot, await captureSource(renderer, expectedUrl, source.indexedDb))) {
-    throw new Error('The Electron library changed during source capture.')
-  }
-  await verifyOriginal()
-  const bytes = Buffer.from(JSON.stringify(backup))
-  await verifyBackupFile(path, bytes)
-  return {
-    kind: 'tavern-born-electron-source-capture',
-    version: 1,
-    source: { profile, revision: snapshot.revision },
-    backup: {
-      file: basename(path),
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-    },
-    transfer: { id: backup.payload.id, digest: backupDigest(backup) },
-  } as const
-}
-
-const appImageRecord = z.strictObject({
-  version: z.literal(1),
-  revision: z.uuid(),
-  digest: z.string().regex(/^[a-f0-9]{64}$/),
-  receiver: z.string().regex(/^[a-f0-9]{64}$/),
-})
 const posixSourceReport = z.strictObject({
   kind: z.literal('tavern-born-electron-source-capture'),
   version: z.literal(1),
@@ -544,28 +259,6 @@ async function syncPosixDirectory(path: string) {
   } finally {
     await dir.close()
   }
-}
-
-export async function upgradePackagedLinuxAppImage(
-  bundledImage: string,
-  receiverSha256: string,
-  home: string,
-  source: LegacySourceProfile,
-) {
-  const bundled = await verifyLinuxAppImage(bundledImage, receiverSha256)
-  const held = await holdPosixElectronSource(process.execPath, basename(source.path))
-  let installed: string
-  try {
-    installed = await transferLinuxProfile(bundled, receiverSha256, home, source, held)
-  } catch (error) {
-    await held.abort()
-    throw error
-  }
-  // The installed receiver has already confirmed the durable commit.
-  await held.release().catch((error: unknown) => {
-    console.warn('The verified library was installed. Electron source release failed:', error)
-  })
-  await launchInstalledAppImage(installed)
 }
 
 interface HeldPosixSource {
@@ -825,34 +518,6 @@ async function verifyHeldPosixLibrary(
   ) {
     throw new Error('Tavern Born could not verify the staged library.')
   }
-}
-
-/** Transfer into the installed Debian receiver as the desktop user. */
-export async function transferInstalledDebianProfile(source: LegacySourceProfile) {
-  const receiver = '/usr/bin/tavern-born'
-  const executable = await lstat(receiver)
-  if (
-    !executable.isFile() ||
-    executable.uid !== 0 ||
-    (executable.mode & 0o6022) !== 0 ||
-    (executable.mode & 0o111) === 0 ||
-    (await realpath(receiver)) !== receiver
-  ) {
-    throw new Error('The installed Debian receiver is missing or cannot be verified.')
-  }
-  const held = await holdPosixElectronSource(process.execPath, basename(source.path))
-  try {
-    await transferHeldPosixLibrary(receiver, source, held)
-  } catch (error) {
-    await held.abort()
-    throw error
-  }
-  await held.release().catch((error: unknown) => {
-    console.warn(
-      'The verified Debian library was installed. Electron source release failed:',
-      error,
-    )
-  })
 }
 
 /** Finish a transfer when publishing the application does not replace Electron. */
@@ -1180,274 +845,4 @@ async function exchangeAndPromoteMacBundle(
   }
   await promoteHeldPosixLibrary(installed.installedExecutable, backup, revision, guarded)
   return installed.installedExecutable
-}
-
-/** Run only in the one-time upgrade package, with the Electron profile lock held. */
-async function transferLinuxProfile(
-  bundled: string,
-  receiverSha256: string,
-  home: string,
-  source: LegacySourceProfile,
-  held: HeldPosixSource,
-) {
-  const xdgData = process.env.XDG_DATA_HOME
-  const data = xdgData && isAbsolute(xdgData) ? xdgData : join(home, '.local', 'share')
-  const installed = join(data, 'tavern-born', 'Tavern-Born.AppImage')
-  await syncPosixDirectory(join(source.path, 'tauri-migration'))
-  await syncPosixDirectory(source.path)
-  const backup = await readHeldPosixBackup(source, held)
-  const { id, digest, directory } = backup
-  const marker = join(directory, `appimage-${digest}.json`)
-  const completed = await readBackup(marker, 512)
-  let revision: string
-  if (completed) {
-    const checkpoint = appImageRecord.parse(JSON.parse(completed.toString('utf8')))
-    if (checkpoint.digest !== digest || checkpoint.receiver !== receiverSha256) {
-      throw new Error('The saved AppImage transfer belongs to a different update.')
-    }
-    revision = checkpoint.revision
-  } else {
-    revision = await stageHeldPosixLibrary(bundled, backup, held)
-    await backup.recheck()
-    const proof = backup.verification(revision)
-    const publication = Buffer.from(
-      JSON.stringify({
-        appImageSha256: receiverSha256,
-        verification: JSON.parse(proof.toString()),
-      }),
-    )
-    const published = await runPosixHandoffReceiver(
-      bundled,
-      '--publish-electron-appimage',
-      publication,
-      held.control,
-    )
-    const expected = `TAVERN_BORN_LINUX_HANDOFF_PUBLISH_V1 ${id} ${transferHash(proof)} ${revision} ${receiverSha256}\n`
-    if (published !== expected)
-      throw new Error('Tavern Born could not verify the installed AppImage.')
-    const record = { version: 1, revision, digest, receiver: receiverSha256 } as const
-    await publishTransferFile(marker, Buffer.from(JSON.stringify(record)))
-    await syncPosixDirectory(directory)
-  }
-
-  const next = await verifyLinuxAppImage(installed, receiverSha256)
-  await promoteHeldPosixLibrary(next, backup, revision, held)
-  return next
-}
-
-async function waitForBrowserExit(pid: number) {
-  const deadline = Date.now() + 12_000
-  while (Date.now() < deadline) {
-    try {
-      // Signal zero only checks whether the stage's reported browser process still exists.
-      process.kill(pid, 0)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return
-      throw error
-    }
-    await delay(120)
-  }
-  throw new Error('Close other Tauri windows before retrying the library transfer.')
-}
-
-export async function stagePackagedHandoff(
-  bundledExecutable: string,
-  sha256: string,
-  sourceProfile: string,
-  userHome: string,
-  renderer: WebContents,
-  expectedUrl: string,
-  options?: { checkSource?: () => void; usePinnedReceiver?: boolean; canRetryCommitted?: boolean },
-) {
-  const { checkSource, usePinnedReceiver, canRetryCommitted } = options ?? {}
-  const capture = async () => {
-    checkSource?.()
-    const snapshot = await captureSource(renderer, expectedUrl)
-    checkSource?.()
-    return snapshot
-  }
-  const [home, profile] = await Promise.all([realpath(userHome), realpath(sourceProfile)])
-  const homeKey = home.toLowerCase()
-  const profileKey = profile.toLowerCase()
-  if (
-    home.startsWith('\\') ||
-    homeKey !== resolve(userHome).toLowerCase() ||
-    !isAbsolute(sourceProfile) ||
-    profileKey !== resolve(sourceProfile).toLowerCase() ||
-    profileKey === homeKey ||
-    !isPathWithinRoot(homeKey, profileKey)
-  ) {
-    throw new Error('The Windows bridge requires a local Electron profile inside your user folder.')
-  }
-  // The copy inherits the current user's local application data permissions.
-  const local = join(home, 'AppData', 'Local')
-  if ((await realpath(local)).toLowerCase() !== local.toLowerCase()) {
-    throw new Error('The Windows bridge requires a local, non-redirected application data folder.')
-  }
-  if (usePinnedReceiver) {
-    const [root, ...parts] = relative(local, bundledExecutable).split(sep)
-    const workspace =
-      root === 'Tavern Born Setup' ? parts.shift() : root.slice('Tavern Born Setup '.length)
-    if (
-      (root !== 'Tavern Born Setup' && !root.startsWith('Tavern Born Setup ')) ||
-      !z.uuid().safeParse(workspace).success ||
-      parts.join('/') !== `electron-bridge/resources/tauri-migration/${BUNDLED_RECEIVER_FILENAME}`
-    ) {
-      throw new Error('The verified Setup receiver is outside its payload directory.')
-    }
-  }
-  const snapshot = await capture()
-  const directory = await privateDirectory(join(profile, 'tauri-migration'))
-  const scratch = usePinnedReceiver ? null : await mkdtemp(join(local, 'tavern-born-migration-'))
-  const receiverDirectory = scratch ?? dirname(bundledExecutable)
-  const executable = scratch ? join(scratch, BUNDLED_RECEIVER_FILENAME) : bundledExecutable
-  try {
-    if (scratch) await copyFile(bundledExecutable, executable, constants.COPYFILE_EXCL)
-    await verifyExecutable(executable, sha256)
-    const probe = await runTerminalReceiver(
-      executable,
-      receiverDirectory,
-      '--probe-electron-profile',
-      Buffer.from(usePinnedReceiver ? '{"resume":true}' : '{}'),
-    )
-    const previous = probeReceipt(probe.fields)
-    await waitForBrowserExit(probe.browserPid)
-    checkSource?.()
-
-    const firstPath = join(directory, 'library-backup.json')
-    const first = await readSavedBackup(firstPath)
-    const owned = previous ? await findStagedBackup(directory, firstPath, first, previous) : null
-    const existing = owned ?? (first ? { backup: first, path: firstPath } : null)
-    const matches = existing && backupMatchesSource(existing.backup, snapshot)
-    const { backup, path } = matches
-      ? existing
-      : await retainPackagedBackup(directory, firstPath, !!existing, snapshot)
-    const payload = Buffer.from(JSON.stringify(backup.payload))
-    if (payload.length > packagedPayloadLimit(backup.payload)) {
-      throw new Error('The library exceeds the bridge limit.')
-    }
-    if (!sameSource(snapshot, await capture())) {
-      throw new Error('The Electron library changed before staging.')
-    }
-
-    // A matching prior generation needs only a fresh read-only verification. A
-    // changed source carries the full old backup for the receiver's atomic check.
-    let revision = previous && matches ? previous.revision : null
-    if (!revision) {
-      const request =
-        previous && owned
-          ? Buffer.from(
-              JSON.stringify({
-                payload: backup.payload,
-                previous: { revision: previous.revision, payload: owned.backup.payload },
-              }),
-            )
-          : payload
-      if (request.length > MAX_RESTAGE_REQUEST_BYTES) {
-        throw new Error('The staged replacement exceeds the bridge size limit.')
-      }
-      await verifyExecutable(executable, sha256)
-      checkSource?.()
-      const staged = await runTerminalReceiver(
-        executable,
-        receiverDirectory,
-        canRetryCommitted ? '--stage-electron-setup-retry' : '--stage-electron-profile',
-        request,
-        backup.payload.id,
-      )
-      revision = receiptRevision(staged.fields)
-      await waitForBrowserExit(staged.browserPid)
-    }
-
-    const request = Buffer.from(JSON.stringify({ revision, payload: backup.payload }))
-    await verifyExecutable(executable, sha256)
-    checkSource?.()
-    const reopened = await runTerminalReceiver(
-      executable,
-      receiverDirectory,
-      '--verify-electron-profile',
-      request,
-      backup.payload.id,
-    )
-    await waitForBrowserExit(reopened.browserPid)
-    if (receiptRevision(reopened.fields) !== revision || !sameSource(snapshot, await capture())) {
-      throw new Error('The source or destination library changed during verification.')
-    }
-    const written = await readBackup(path)
-    if (!written?.equals(Buffer.from(JSON.stringify(backup)))) {
-      throw new Error('The retained Electron backup was changed.')
-    }
-    return {
-      kind: 'tavern-born-windows-preparation',
-      version: 1,
-      source: { profile, revision: snapshot.revision },
-      backup: {
-        file: basename(path),
-        sha256: createHash('sha256').update(written).digest('hex'),
-      },
-      receiverSha256: sha256,
-      destination: {
-        id: backup.payload.id,
-        digest: createHash('sha256').update(payload).digest('hex'),
-        revision,
-      },
-    } as const
-  } finally {
-    if (scratch) {
-      await unlink(executable).catch(() => undefined)
-      await rmdir(scratch).catch(() => undefined)
-    }
-  }
-}
-
-export async function runHandoffPreview(
-  target: HandoffPreviewTarget,
-  renderer: WebContents,
-  expectedUrl: string,
-): Promise<{ pid: number | undefined; closed: Promise<void> }> {
-  const capture = () => captureSource(renderer, expectedUrl)
-  const snapshot = await capture()
-  const directory = await privateDirectory(join(target.sourceProfile, 'tauri-handoff-preview'))
-  const destination = await privateDirectory(join(directory, 'webview-profile'))
-  const executableDirectory = await mkdtemp(join(directory, 'receiver-'))
-  const executable = join(executableDirectory, BUNDLED_RECEIVER_FILENAME)
-  const cleanup = async () => {
-    await unlink(executable).catch(() => undefined)
-    await rmdir(executableDirectory).catch(() => undefined)
-  }
-  let child: ChildProcess | undefined
-  try {
-    await copyFile(target.executable, executable, constants.COPYFILE_EXCL)
-    await verifyExecutable(executable, target.sha256)
-    const backup = await saveBackup(directory, snapshot)
-    const payload = Buffer.from(JSON.stringify(backup))
-    if (payload.length > packagedPayloadLimit(backup)) {
-      throw new Error('The saved library exceeds the preview size limit.')
-    }
-    const unchanged = (current: SourceSnapshot) => sameSource(snapshot, current)
-    if (!unchanged(await capture())) {
-      throw new Error('The Electron library changed before launch. The backup was retained.')
-    }
-    child = await sendPreview(executable, executableDirectory, destination, payload, backup.id)
-    const peer = child
-    const closed = new Promise<void>((resolve) => {
-      const removeCopy = () => void cleanup().then(resolve)
-      if (peer.exitCode === null && peer.signalCode === null) {
-        peer.once('exit', removeCopy)
-      } else {
-        removeCopy()
-      }
-    })
-    try {
-      if (unchanged(await capture())) return { pid: child.pid, closed }
-    } catch {
-      // Without a final source read, do not claim this snapshot is current.
-    }
-    if (await stopPreview(child)) await closed
-    throw new Error(
-      'Could not confirm the source still matches. The Electron library and backup were kept.',
-    )
-  } finally {
-    if (!child) await cleanup()
-  }
 }

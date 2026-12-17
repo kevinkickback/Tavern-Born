@@ -20,17 +20,13 @@ on:
       - build/debian/**
       - build/linux/**
       - build/macos/**
-      - config/vite.config.ts
       - config/vite.tauri.ts
-      - electron/main.ts
       - electron/legacySourceProfile.ts
       - electron/macosBundleStaging.ts
       - electron/macosInstallerChannel.ts
-      - electron/posixProfileActivation.ts
       - electron/macosUpgradeInstaller.ts
       - electron/macosInstallerCoordinator.ts
       - electron/posixHandoffReceiver.ts
-      - electron/packagedProfileCapture.ts
       - electron/profileHandoffCapture.ts
       - electron/profileHandoffSnapshot.js
       - electron/profileHandoffPreview.ts
@@ -53,7 +49,6 @@ on:
       - scripts/run-tauri.mjs
       - scripts/ci/prepare-posix-migration.ts
       - scripts/ci/smoke-tauri-receiver.mjs
-      - scripts/ci/smoke-electron-source-bridge.mjs
       - scripts/ci/smoke-debian-updater.mjs
       - scripts/ci/seed-released-electron-save.mjs
       - scripts/package-appimage-reader.mjs
@@ -68,7 +63,6 @@ on:
       - scripts/ci/smoke-macos-launcher-channel.mjs
       - scripts/ci/probe-macos-chromium-snapshot.py
       - scripts/ci/smoke-windows-portable-migration.mjs
-      - scripts/package-windows-bridge.mjs
       - scripts/package-windows-snapshot-reader.mjs
       - src-tauri/**
       - src/tauri-main.ts
@@ -329,12 +323,6 @@ jobs:
           source_status=0
           "$installer/Contents/MacOS/$helper" --capture-electron-profile || source_status=$?
           test "$source_status" -eq 1
-          npm run package:electron-migration-source
-          source_bridges=(.tmp/electron-source-bridge-*/package/mac-arm64/Tavern-Born.app/Contents/MacOS/Tavern-Born)
-          test "${#source_bridges[@]}" -eq 1
-          node scripts/ci/smoke-electron-source-bridge.mjs "${source_bridges[0]}" \
-            "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born" \
-            "$legacy_mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
           node scripts/ci/smoke-macos-upgrade-entry.mjs "$installer/Contents/MacOS/$helper" \
             "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born" \
             "$legacy_mount/Tavern-Born.app" "$first_mount/Tavern-Born.app"
@@ -489,9 +477,6 @@ jobs:
           shopt -s nullglob
           images=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage)
           test "${#images[@]}" -eq 1
-          npm run package:electron-appimage-upgrade -- "${images[0]}"
-          upgrades=(.tmp/appimage-upgrade-*/package/Tavern-Born-Electron-Upgrade-*.AppImage)
-          test "${#upgrades[@]}" -eq 1
           old_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-released.XXXXXX")"
           old_image="$old_root/Tavern-Born-1.1.0.AppImage"
           curl --proto '=https' --fail --location --retry 3 --max-time 120 \
@@ -500,8 +485,6 @@ jobs:
           printf '%s  %s\n' c19dfa3fd0150a6e8131ca1680763ff239adc1b2306e3d75db6f9c75b4c263f2 "$old_image" | sha256sum --check
           chmod +x "$old_image"
           (cd "$old_root" && "$old_image" --appimage-extract >/dev/null)
-          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-appimage-upgrade.mjs \
-            "$old_image" "$old_root/squashfs-root/AppRun" "${upgrades[0]}" "${images[0]}"
           sudo apt-get install -y webkit2gtk-driver
           xvfb-run -a dbus-run-session -- node scripts/ci/smoke-appimage-upgrade.mjs --standard \
             "$old_image" "$old_root/squashfs-root/AppRun" "${images[0]}"
@@ -526,7 +509,6 @@ jobs:
             src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
             src-tauri/target/${{ matrix.target }}/release/bundle/deb/tavern-born_*_amd64.deb
             .tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip
-            .tmp/appimage-upgrade-*/package/Tavern-Born-Electron-Upgrade-*.AppImage
             .tmp/macos-upgrade-*/package/*.dmg
           retention-days: 7
           if-no-files-found: error

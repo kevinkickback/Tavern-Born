@@ -1,11 +1,8 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreBinaries": ["flock", "mkfifo", "WebKitWebDriver"],
+  "ignoreBinaries": ["flock", "WebKitWebDriver"],
   "entry": [
-    "electron/main.ts!",
     "electron/macosInstallerCoordinator.ts!",
-    "electron/catalogWorker.ts!",
-    "electron/preload.ts!",
     "electron/windowsSnapshotReader.ts!",
     "src/tauri-main.ts!",
     "src/devtools/react-backend.ts",

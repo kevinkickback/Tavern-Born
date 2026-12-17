@@ -2,7 +2,13 @@ import { createStore, del, get, promisifyRequest, set } from 'idb-keyval'
 import type { PersistStorage, StorageValue } from 'zustand/middleware'
 import type { CatalogHandoff } from '@/lib/character/catalogHandoff'
 import type { PlayerStateHandoff } from '@/lib/character/playerStateHandoff'
-import { CATALOG_HANDOFF_KEYS } from './catalogStorageKeys'
+import {
+  CATALOG_HANDOFF_KEYS,
+  GAME_DATA_CACHE_KEY,
+  GAME_DATA_SETTINGS_KEY,
+  MIGRATED_REMOTE_CATALOG_KEY,
+  migratedCatalogFingerprint,
+} from './catalogStorageKeys'
 import {
   CHARACTER_LIBRARY_KEY,
   CHARACTER_LIBRARY_REVISION_KEY,
@@ -288,6 +294,7 @@ export async function promoteStagedLibrary(expected: ExpectedStage, beforeCommit
       try {
         beforeCommit?.()
         if (pending) {
+          recordMigratedRemoteCatalog(store, expected.playerState)
           store.put(
             {
               ...expected.identity,
@@ -318,6 +325,14 @@ function localPreferenceReceipt(playerState?: PlayerStateHandoff) {
   return playerState?.[PENDING_LOCAL_PREFERENCES_KEY]
     ? { localPreferences: 'pending' as const }
     : {}
+}
+
+function recordMigratedRemoteCatalog(store: IDBObjectStore, playerState?: AdmittedPlayerState) {
+  const catalog = playerState?.catalog
+  const saved = catalog?.[GAME_DATA_SETTINGS_KEY]
+  if (saved?.state.dataSourceConfig?.type === 'remote' && !catalog?.[GAME_DATA_CACHE_KEY]) {
+    store.put(migratedCatalogFingerprint(saved), MIGRATED_REMOTE_CATALOG_KEY)
+  }
 }
 
 function storedPlayerValue(key: PlayerStateKey, value: unknown, identity: LibraryHandoffIdentity) {
@@ -427,6 +442,7 @@ export function receiveCharacterLibrary(
           if (next === undefined) store.delete(key)
           else store.put(storedPlayerValue(key, next, identity), key)
         }
+        if (!staged) recordMigratedRemoteCatalog(store, playerState)
         store.put(
           {
             ...identity,
