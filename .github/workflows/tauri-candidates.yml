@@ -2,6 +2,11 @@ name: Tauri candidate packages
 
 on:
   workflow_dispatch:
+    inputs:
+      macos_desktop_probe:
+        description: Probe the existing hosted desktop with the verified cutover DMG
+        type: boolean
+        default: false
   workflow_call:
     outputs:
       windows_payload_artifact_id:
@@ -88,7 +93,28 @@ env:
   CUTOVER_SOURCE: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
 
 jobs:
+  macos-desktop-probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.macos_desktop_probe
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49999563219
+          artifact-ids: 17091341870
+          path: ${{ runner.temp }}/tb521-candidate
+          merge-multiple: true
+      - name: Observe Safari download and Finder open with default security
+        run: python3 scripts/ci/probe-macos-desktop.py "$RUNNER_TEMP/tb521-candidate"
   package:
+    if: github.event_name != 'workflow_dispatch' || !inputs.macos_desktop_probe
     name: Package ${{ matrix.platform }}
     outputs:
       windows_payload_artifact_id: ${{ steps.windows_payload.outputs.artifact-id }}
