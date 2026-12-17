@@ -3,6 +3,7 @@
   "ignoreBinaries": ["flock", "mkfifo", "WebKitWebDriver"],
   "entry": [
     "electron/main.ts!",
+    "electron/macosInstallerCoordinator.ts!",
     "electron/catalogWorker.ts!",
     "electron/preload.ts!",
     "electron/windowsSnapshotReader.ts!",
