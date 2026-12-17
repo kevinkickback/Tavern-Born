@@ -17,7 +17,8 @@ const macInstaller = [macInstallerArchive, macInstallerElectron, macInstallerNat
 )
 if (
   macInstaller &&
-  (!captureLegacyProfile ||
+  (captureLegacyProfile ||
+    !bridgeOutput ||
     !macInstallerElectronDigests.length ||
     new Set(macInstallerElectronDigests).size !== macInstallerElectronDigests.length ||
     ![macInstallerArchive, ...macInstallerElectronDigests, macInstallerNative].every((digest) =>
@@ -25,7 +26,7 @@ if (
     ))
 ) {
   throw new Error(
-    'A macOS upgrade build requires an isolated source and the complete package digests.',
+    'A macOS upgrade build requires a separate output directory and the complete package digests.',
   )
 }
 if (bridgeDigest !== undefined && !/^[a-f0-9]{64}$/.test(bridgeDigest)) {

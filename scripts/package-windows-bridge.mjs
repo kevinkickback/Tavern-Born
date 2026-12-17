@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { Arch, build, Platform } from 'electron-builder'
 import { checkBundleBudget } from './check-bundle-budget.mjs'
+import { stageMacSnapshotReader } from './package-appimage-reader.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const npm = process.env.npm_execpath
@@ -54,6 +55,7 @@ const work = await mkdtemp(
 const receiver = join(work, receiverName)
 const nativeImage = join(work, 'Tavern-Born.AppImage')
 const nativeMacArchive = join(work, 'Tavern-Born.app.zip')
+const macSourceReader = join(work, 'macos-source-reader')
 const compiled = join(work, 'build-output')
 
 async function digest(path) {
@@ -98,6 +100,7 @@ if (sourceOnly) {
     })
     macArchiveSha256 = await digest(nativeMacArchive)
     macExecutableSha256 = await digest(join(source, 'Contents/MacOS/Tavern-Born'))
+    await stageMacSnapshotReader(work, macSourceReader)
   }
   // Electron fetches its version-pinned runtime separately from npm ci.
   await runNpm(['exec', '--no', '--', 'install-electron'])
@@ -120,7 +123,7 @@ await runNpm(['run', 'build'], {
   TAVERN_BORN_BUILD_MAC_INSTALLER_ARCHIVE_SHA256: macArchiveSha256,
   TAVERN_BORN_BUILD_MAC_INSTALLER_ELECTRON_SHA256: macUpgrade ? legacyRendererDigests : undefined,
   TAVERN_BORN_BUILD_MAC_INSTALLER_NATIVE_SHA256: macExecutableSha256,
-  TAVERN_BORN_BUILD_PROFILE_CAPTURE: sourceOnly ? '1' : undefined,
+  TAVERN_BORN_BUILD_PROFILE_CAPTURE: sourceOnly && !macUpgrade ? '1' : undefined,
   TAVERN_BORN_ELECTRON_BRIDGE_OUTPUT: compiled,
 })
 await checkBundleBudget(join(compiled, 'dist'), {
@@ -164,7 +167,10 @@ await build({
       ...(appImageUpgrade
         ? [{ from: nativeImage, to: 'tauri-migration/Tavern-Born.AppImage' }]
         : macUpgrade
-          ? [{ from: nativeMacArchive, to: 'tauri-migration/Tavern-Born.app.zip' }]
+          ? [
+              { from: nativeMacArchive, to: 'tauri-migration/Tavern-Born.app.zip' },
+              { from: macSourceReader, to: 'tauri-migration/macos-source-reader' },
+            ]
           : sourceOnly
             ? []
             : [{ from: receiver, to: `tauri-migration/${receiverName}` }]),

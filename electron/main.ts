@@ -952,6 +952,7 @@ async function startPackagedMacUpgrade(digests: MacInstallerDigests) {
     process.platform !== 'darwin' ||
     !app.isPackaged ||
     isDev ||
+    app.commandLine.hasSwitch('capture-electron-profile') ||
     app.commandLine.hasSwitch('user-data-dir')
   ) {
     app.exit(1)
@@ -971,7 +972,6 @@ async function startPackagedMacUpgrade(digests: MacInstallerDigests) {
       app.getPath('appData'),
       workspace,
       process.resourcesPath,
-      process.execPath,
       digests,
       async (candidate, updatingNative) => {
         shell.showItemInFolder(candidate)
@@ -1044,7 +1044,7 @@ const transferInstalledDebian =
   !automaticUpgrade &&
   !__TAVERN_BORN_MAC_INSTALLER__ &&
   app.commandLine.hasSwitch('migrate-installed-debian')
-if (__TAVERN_BORN_MAC_INSTALLER__ && !capturingSource) {
+if (__TAVERN_BORN_MAC_INSTALLER__) {
   void startPackagedMacUpgrade(__TAVERN_BORN_MAC_INSTALLER__)
 } else if (automaticUpgrade && !capturingSource) {
   void startLinuxAppImageUpgrade(automaticUpgrade)
@@ -1058,8 +1058,7 @@ if (__TAVERN_BORN_MAC_INSTALLER__ && !capturingSource) {
 
   if (captureProfile) {
     app.on('ready', () => {
-      const timeout =
-        process.platform === 'linux' || __TAVERN_BORN_MAC_INSTALLER__ ? 900_000 : undefined
+      const timeout = process.platform === 'linux' ? 900_000 : undefined
       void startPackagedSourceCapture(captureProfile, RENDERER_ENTRY, timeout)
     })
   } else if (holdingEmptySetupSource) {
