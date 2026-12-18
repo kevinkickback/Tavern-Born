@@ -174,7 +174,7 @@ jobs:
         with:
           name: windows-electron-upgrade-${{ env.CUTOVER_SOURCE }}
           path: |
-            .tmp/windows-electron-upgrade-*/Tavern-Born-Setup-*.exe
+            .tmp/windows-electron-upgrade-*/Tavern-Born-*-win-x64-setup.exe
             .tmp/windows-electron-upgrade-*/latest.yml
           retention-days: 7
           if-no-files-found: error
@@ -187,7 +187,7 @@ jobs:
         run: |
           npm run package:candidate -- --zip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $zip = @(Get-ChildItem -Path '.tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip')
+          $zip = @(Get-ChildItem -Path '.tmp/tauri-windows-zip-*/Tavern-Born-*-win-x64-portable.zip')
           $setup = @(Get-ChildItem -Path 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe')
           if ($zip.Count -ne 1 -or $setup.Count -ne 1) { throw 'Expected one Setup and one no-install ZIP.' }
           $entries = @(tar.exe -tf $zip[0].FullName)
@@ -215,7 +215,7 @@ jobs:
         name: Back up and reopen released Portable saves through the normal Windows ZIP launch
         shell: pwsh
         run: |
-          $zip = @(Get-ChildItem -Path '.tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip')
+          $zip = @(Get-ChildItem -Path '.tmp/tauri-windows-zip-*/Tavern-Born-*-win-x64-portable.zip')
           if ($zip.Count -ne 1) { throw 'Expected one no-install ZIP.' }
           node scripts/ci/smoke-windows-portable-migration.mjs $zip[0].FullName
       - if: runner.os == 'Windows'
@@ -517,7 +517,7 @@ jobs:
             src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
             src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
             src-tauri/target/${{ matrix.target }}/release/bundle/deb/tavern-born_*_amd64.deb
-            .tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip
+            .tmp/tauri-windows-zip-*/Tavern-Born-*-win-x64-portable.zip
             .tmp/macos-upgrade-*/package/*.dmg
           retention-days: 7
           if-no-files-found: error

@@ -84,7 +84,7 @@ await writeFile(payloadPath, `${payload.join('\n')}\n`, { flag: 'wx' })
 await writeFile(cleanupPath, `${cleanup}\n`, { flag: 'wx' })
 const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Select a stable desktop release version.')
-const asset = `Tavern-Born-Setup-${version}.exe`
+const asset = `Tavern-Born-${version}-win-x64-setup.exe`
 const filename = join(output, asset)
 
 await new Promise((resolve, reject) => {

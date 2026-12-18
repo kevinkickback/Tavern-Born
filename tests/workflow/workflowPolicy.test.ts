@@ -93,9 +93,9 @@ describe('trusted workflow policy', () => {
       .split(',')
       .map((name) => name.trim())
     expect(assetNames).toEqual([
-      String.raw`"Tavern-Born-Setup-\($version).exe"`,
+      String.raw`"Tavern-Born-\($version)-win-x64-setup.exe"`,
       String.raw`"Tavern-Born-\($version)-windows-x64-updater.nsis.zip"`,
-      String.raw`"Tavern-Born-\($version)-windows-x64.zip"`,
+      String.raw`"Tavern-Born-\($version)-win-x64-portable.zip"`,
       String.raw`"Tavern-Born-\($version)-arm64.dmg"`,
       String.raw`"Tavern-Born_\($version)_amd64.AppImage"`,
       String.raw`"tavern-born_\($version)_amd64.deb"`,
@@ -234,7 +234,8 @@ describe('trusted workflow policy', () => {
         readFile(resolve(process.cwd(), 'scripts', file), 'utf8'),
       ),
     )
-    for (const script of scripts) expect(script).toContain(`Tavern-Born-Setup-\${version}.exe`)
+    for (const script of scripts)
+      expect(script).toContain(`Tavern-Born-\${version}-win-x64-setup.exe`)
   })
 
   test('embeds only the validated Included SRD pack in Tauri', async () => {

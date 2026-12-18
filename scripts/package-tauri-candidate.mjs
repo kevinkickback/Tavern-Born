@@ -249,7 +249,7 @@ if (process.platform === 'darwin') {
   await mkdir(scratch, { recursive: true })
   const output = await mkdtemp(join(scratch, 'tauri-windows-zip-'))
   const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-  const archive = join(output, `Tavern-Born-${version}-windows-x64.zip`)
+  const archive = join(output, `Tavern-Born-${version}-win-x64-portable.zip`)
   const instructions = join(output, 'Read me.txt')
   await writeFile(
     instructions,

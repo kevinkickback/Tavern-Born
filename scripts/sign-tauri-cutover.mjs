@@ -39,8 +39,8 @@ const updateFiles = [
 ]
 const expectedNames = [
   ...updateFiles.map(([, name]) => name),
-  `Tavern-Born-Setup-${version}.exe`,
-  `Tavern-Born-${version}-windows-x64.zip`,
+  `Tavern-Born-${version}-win-x64-setup.exe`,
+  `Tavern-Born-${version}-win-x64-portable.zip`,
   `Tavern-Born-${version}-arm64.dmg`,
   'latest.yml',
   'latest-linux.yml',

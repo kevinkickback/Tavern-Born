@@ -33,7 +33,7 @@ const existing = await lstat(output).catch((error) => {
   return undefined
 })
 if (existing) throw new Error('Choose a new output directory for the cutover bundle.')
-const windowsSetup = `Tavern-Born-Setup-${version}.exe`
+const windowsSetup = `Tavern-Born-${version}-win-x64-setup.exe`
 const debian = `tavern-born_${version}_amd64.deb`
 const nativeDmg = `Tavern-Born_${version}_aarch64.dmg`
 const groups = new Map([
@@ -42,7 +42,7 @@ const groups = new Map([
     `tauri-candidates-windows-x64-${source}`,
     [
       `Tavern-Born-${version}-windows-x64-updater.nsis.zip`,
-      `Tavern-Born-${version}-windows-x64.zip`,
+      `Tavern-Born-${version}-win-x64-portable.zip`,
     ],
   ],
   [`tauri-candidates-macos-arm64-${source}`, [nativeDmg, `Tavern-Born-${version}-arm64.dmg`]],

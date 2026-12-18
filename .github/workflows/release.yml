@@ -299,7 +299,7 @@ jobs:
         with:
           name: signed-windows-electron-upgrade-${{ env.SOURCE_SHA }}-${{ github.run_attempt }}
           path: |
-            .tmp/windows-electron-upgrade-*/Tavern-Born-Setup-*.exe
+            .tmp/windows-electron-upgrade-*/Tavern-Born-*-win-x64-setup.exe
             .tmp/windows-electron-upgrade-*/latest.yml
           include-hidden-files: true
           if-no-files-found: error
@@ -387,9 +387,9 @@ jobs:
             .version == $version and .source == $source and
             (.files | type == "array") and
             (.files | map(.name) | sort) == ([
-              "Tavern-Born-Setup-\($version).exe",
+              "Tavern-Born-\($version)-win-x64-setup.exe",
               "Tavern-Born-\($version)-windows-x64-updater.nsis.zip",
-              "Tavern-Born-\($version)-windows-x64.zip",
+              "Tavern-Born-\($version)-win-x64-portable.zip",
               "Tavern-Born-\($version)-arm64.dmg",
               "Tavern-Born_\($version)_amd64.AppImage",
               "tavern-born_\($version)_amd64.deb",
