@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 
@@ -26,6 +27,16 @@ if (rustRoot) {
   process.env.CARGO_HOME = cargoHome
   process.env.RUSTUP_HOME = resolve(rustRoot, 'rustup')
   process.env.PATH = process.env.PATH ? [cargoBin, process.env.PATH].join(delimiter) : cargoBin
+}
+
+if (process.argv[2] === '--print-cargo-target-directory') {
+  const metadata = execFileSync(
+    'cargo',
+    ['metadata', '--no-deps', '--format-version', '1', '--locked'],
+    { cwd: 'src-tauri', encoding: 'utf8' },
+  )
+  console.log(JSON.stringify(JSON.parse(metadata).target_directory))
+  process.exit(0)
 }
 
 await import('@tauri-apps/cli/tauri.js')

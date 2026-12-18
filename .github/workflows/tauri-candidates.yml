@@ -349,6 +349,13 @@ jobs:
           test -s "$reader/migrate.py"
           test "$(stat -c %a "$reader/migrate.py")" = 644
           test -x "$reader/python/bin/python3.14"
+          for alias in bin/python bin/python3 bin/python3.14 lib/libpython3.14.so lib/libpython3.14.so.1.0; do
+            test -f "$reader/python/$alias"
+            test ! -L "$reader/python/$alias"
+          done
+          test "$reader/python/bin/python3.14" -ef "$reader/python/bin/python3"
+          test "$reader/python/bin/python3.14" -ef "$reader/python/bin/python"
+          test "$reader/python/lib/libpython3.14.so.1.0" -ef "$reader/python/lib/libpython3.14.so"
           test ! -e "$deb_root/opt/Tavern-Born/resources/app.asar"
           image_path="$(realpath "${images[0]}")"
           image_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-appimage.XXXXXX")"
