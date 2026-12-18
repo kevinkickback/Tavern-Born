@@ -50,27 +50,22 @@ async function linkDebianPythonAliases(packagePath) {
     await run('dpkg-deb', ['--raw-extract', packagePath, contents])
     // Tauri copies these CPython aliases as separate files. Hard links keep
     // each executable path and its package checksum valid for dpkg and AppArmor.
-    for (const [name, aliases] of [
-      ['bin/python3.14', ['bin/python', 'bin/python3']],
-      ['lib/libpython3.14.so.1.0', ['lib/libpython3.14.so']],
-    ]) {
-      const target = join(python, name)
-      const targetInfo = await lstat(target)
-      if (!targetInfo.isFile()) throw new Error(`Expected a packaged regular file at ${name}.`)
-      const targetBytes = await readFile(target)
-      for (const alias of aliases) {
-        const path = join(python, alias)
-        const info = await lstat(path)
-        if (
-          !info.isFile() ||
-          info.mode !== targetInfo.mode ||
-          !targetBytes.equals(await readFile(path))
-        ) {
-          throw new Error(`The packaged Python alias ${alias} does not match ${name}.`)
-        }
-        await unlink(path)
-        await link(target, path)
+    const target = join(python, 'bin/python3.14')
+    const targetInfo = await lstat(target)
+    if (!targetInfo.isFile()) throw new Error('Expected the packaged Python executable.')
+    const targetBytes = await readFile(target)
+    for (const alias of ['bin/python', 'bin/python3']) {
+      const path = join(python, alias)
+      const info = await lstat(path)
+      if (
+        !info.isFile() ||
+        info.mode !== targetInfo.mode ||
+        !targetBytes.equals(await readFile(path))
+      ) {
+        throw new Error(`The packaged Python alias ${alias} does not match bin/python3.14.`)
       }
+      await unlink(path)
+      await link(target, path)
     }
     await run('dpkg-deb', ['--root-owner-group', '-Zgzip', '--build', contents, output])
     await rename(output, packagePath)
