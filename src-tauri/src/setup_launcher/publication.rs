@@ -157,8 +157,14 @@ impl Publication {
         Ok(true)
     }
 
-    pub(super) fn stage_machine_installer(&self, bytes: &[u8]) -> io::Result<(PathBuf, File)> {
-        const SETUP: &str = "shared-setup.exe";
+    pub(super) fn stage_machine_installer(
+        &self,
+        bytes: &[u8],
+        receiver: &File,
+        receiver_sha256: &str,
+    ) -> io::Result<(PathBuf, File, File)> {
+        const SETUP: &str = "shared-setup-thin.exe";
+        const RECEIVER: &str = "shared-receiver.exe";
         if self.scope != Scope::AllUsers || bytes.is_empty() {
             return Err(invalid());
         }
@@ -173,7 +179,20 @@ impl Publication {
         if !expected.matches(&image)? {
             return Err(invalid());
         }
-        Ok((self.backup_path.join(SETUP), image))
+        let identity = FileIdentity(receiver.metadata()?.len(), receiver_sha256.to_owned());
+        save_copy(
+            self.scope,
+            receiver,
+            &identity,
+            &self.backup,
+            &self.backup_path,
+            RECEIVER,
+        )?;
+        let payload = open_verified_file(self.scope, &self.backup, RECEIVER)?;
+        if !identity.matches(&payload)? {
+            return Err(invalid());
+        }
+        Ok((self.backup_path.join(SETUP), image, payload))
     }
 
     pub(super) fn prepare(

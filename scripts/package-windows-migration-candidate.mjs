@@ -18,7 +18,11 @@ import { createInterface } from 'node:readline'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { readWindowsNsisEntry, readWindowsSetupReceiver } from './windows-nsis-receiver.mjs'
+import {
+  listWindowsNsisEntries,
+  readWindowsNsisEntry,
+  readWindowsSetupReceiver,
+} from './windows-nsis-receiver.mjs'
 
 const args = process.argv.slice(2)
 const unsigned = args.at(-1) === '--shared-unsigned'
@@ -170,6 +174,55 @@ async function sha256(stream) {
   return digest.digest('hex')
 }
 
+async function buildThinMachineInstaller(output, stockInstaller) {
+  const directory = join(output, 'nsis', 'x64')
+  const thinName = 'shared-setup-thin.exe'
+  const scriptName = 'shared-setup-thin.nsi'
+  const generated = await readFile(join(directory, 'installer.nsi'), 'utf8')
+  const mainFile = `  File "\${MAINBINARYSRCPATH}"`
+  const outFile = '!define OUTFILE "nsis-output.exe"'
+  if (generated.split(mainFile).length !== 2 || generated.split(outFile).length !== 2) {
+    throw new Error('The Tauri NSIS template changed. Recheck the shared installer copy step.')
+  }
+  // Use the exact app already pinned by the publisher. This instruction stays
+  // before Tauri writes the uninstaller, install registration, or shortcuts.
+  const copyReceiver = [
+    '  Push $0',
+    '  StrCpy $0 0',
+    `  System::Call 'kernel32::CopyFileW(w "$EXEDIR\\shared-receiver.exe", w "$INSTDIR\\\${MAINBINARYNAME}.exe", i 0) i .r0'`,
+    `  \${If} $0 == 0`,
+    '    Pop $0',
+    '    SetErrorLevel 2',
+    '    Abort',
+    `  \${EndIf}`,
+    '  Pop $0',
+  ].join('\n')
+  await writeFile(
+    join(directory, scriptName),
+    generated
+      .replace(outFile, `!define OUTFILE "${thinName}"`)
+      .replace(mainFile, () => copyReceiver),
+    { flag: 'wx' },
+  )
+  await promisify(execFile)(compiler, ['/V2', '/INPUTCHARSET', 'UTF8', scriptName], {
+    cwd: directory,
+    timeout: 60_000,
+    windowsHide: true,
+  })
+  const thinInstaller = join(directory, thinName)
+  const [stockEntries, thinEntries] = await Promise.all(
+    [stockInstaller, thinInstaller].map(listWindowsNsisEntries),
+  )
+  const expected = stockEntries.filter((name) => name !== 'Tavern-Born.exe').sort()
+  if (
+    expected.length !== stockEntries.length - 1 ||
+    thinEntries.sort().join('\n') !== expected.join('\n')
+  ) {
+    throw new Error('The thin shared installer must omit only the native receiver.')
+  }
+  return thinInstaller
+}
+
 async function buildSharedPublisher() {
   const publicKey = process.env.TAVERN_BORN_UPDATER_PUBLIC_KEY?.trim()
   if (!publicKey || !(await readFile(bridgeReceiver)).includes(Buffer.from(publicKey))) {
@@ -210,10 +263,11 @@ async function buildSharedPublisher() {
   if ((await readWindowsSetupReceiver(installer, sha256)) !== expectedDigest) {
     throw new Error('The shared and per-user installers must contain the exact same receiver.')
   }
+  const thinInstaller = await buildThinMachineInstaller(output, installer)
   // Shared successors replace the two installed files without running the
   // stock installer, which would overwrite the protected cutover registration.
   const uninstaller = join(shared, 'uninstall.exe')
-  await readWindowsNsisEntry(installer, 'uninstall.exe', (input) =>
+  await readWindowsNsisEntry(thinInstaller, 'uninstall.exe', (input) =>
     pipeline(input, createWriteStream(uninstaller, { flags: 'wx' })),
   )
 
@@ -235,7 +289,7 @@ async function buildSharedPublisher() {
     {
       ...env,
       CARGO_TARGET_DIR: publisherTarget,
-      TAVERN_BORN_MACHINE_PUBLISHER_SETUP: installer,
+      TAVERN_BORN_MACHINE_PUBLISHER_SETUP: thinInstaller,
       TAVERN_BORN_MACHINE_PUBLISHER_RECEIVER_SHA256: expectedDigest,
       TAVERN_BORN_MACHINE_PUBLISHER_UNINSTALLER: uninstaller,
     },
