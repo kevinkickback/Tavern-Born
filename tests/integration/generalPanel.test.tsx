@@ -265,7 +265,7 @@ describe('general update settings', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Changelog (v1.2.0)' }))
     expect(await screen.findByRole('heading', { name: 'Changelog — v1.2.0' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Changes', exact: true })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: /^Changes$/ })).toBeTruthy()
     fireEvent.keyDown(await screen.findByRole('combobox', { name: 'Release version' }), {
       key: 'ArrowDown',
     })
