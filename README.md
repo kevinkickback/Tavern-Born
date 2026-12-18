@@ -5,7 +5,7 @@
 **A desktop character creator and PDF exporter for Dungeons & Dragons**
 
 [![Latest](https://img.shields.io/badge/Latest-v1.1.0-brightgreen)](https://github.com/kevinkickback/Tavern-Born/releases/latest)
-[![Electron](https://img.shields.io/badge/Electron-45.3.2-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![Tauri 2](https://img.shields.io/badge/Tauri-2-FFC131?logo=tauri&logoColor=black)](https://v2.tauri.app/)
 ![Platforms: Windows, Linux, macOS](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-8757BC)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![5etools](https://img.shields.io/badge/Data-5etools-orange)](https://wiki.tercept.net/en/home)
