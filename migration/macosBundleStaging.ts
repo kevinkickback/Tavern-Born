@@ -84,7 +84,7 @@ export async function verifyMacBundleFile(path: string, expected: string) {
   }
 }
 
-export async function verifyMacNativeBundle(bundle: string, executableSha256: string) {
+async function verifyMacNativeBundle(bundle: string, executableSha256: string) {
   const executable = join(bundle, EXECUTABLE)
   await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle], { timeout: 60_000 })
   await verifyMacBundleFile(executable, executableSha256)
