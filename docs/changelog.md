@@ -3,29 +3,22 @@
 <details>
 <summary><strong>v1.2.0</strong></summary>
 
-## Upgrading to v1.2.0
-
-* If you use the Linux Electron AppImage, download `Tavern-Born_1.2.0_amd64.AppImage` from [Releases](https://github.com/kevinkickback/Tavern-Born/releases), make it executable, and open it to transfer your saves. Keep the old AppImage in place until your characters reopen in v1.2.0.
-* Tavern Born now uses Tauri 2 on Windows, Apple Silicon Macs, and Linux. If you use v1.0.0 or v1.1.0, upgrade through v1.2.0 and reopen your characters before installing a later version. v1.2.0 is the last release that migrates Electron installations directly. It transfers your characters, portraits, online game-data settings, and preferences such as your theme, and keeps a backup of your original library.
-* Windows Setup and Debian users can update in the app. Windows Setup keeps your existing install folder. Windows Portable users can extract the new ZIP and open Tavern Born using the same Windows account. On Apple Silicon Macs, quit Tavern Born and open Tavern Born Installer in the new DMG.
-* If you use a local game-data folder, go to **Settings → Game Data → Add additional content → This Computer** and select the folder again. Tavern Born shows your previous folder path.
-* After upgrading, per-user Windows Setup, Linux AppImage, and Debian can update in the app. Windows Portable and macOS use the release download. For Windows installations shared by all users, use the later release’s Setup.
-
 ## Changes
 
-* Reworked the companion Actions & Traits editor. Actions, traits, bonus actions, and reactions now share a grouped, filterable list and a single editor with a live preview. The template menu warns before replacing a rule’s name and description, and Tag help opens by default when there’s room.
-* Improved compact desktop layouts. Equipment gives the inventory more room with compact currency controls and a category dropdown. Portrait keeps the full character card in view, and image libraries keep thumbnails in separate rows. Characteristics places icons next to field labels, and page headers keep the character summary centered at a consistent height.
-* Set the Tauri window’s minimum size to 1080 × 768 logical pixels. At that size, Home fits two cards per row, the full-width companion roster fits three, and compact headers show **Level** and **Save**.
-* Restored a visible bounce when one-time hints first appear. Hints stay still when reduced motion is enabled.
-* Removed the accent border from the startup overlay.
-* Fixed the first-launch welcome so it opens without highlighting the **Add additional content** button.
-* Simplified About by removing the Platform field and listing Tauri 2 under **Built With** in the Tauri app.
-* The Windows app remembers its window size and position after closing.
-* The first launch after migration loads available Additional Content so characters can open with their saved options.
-* With a character open, Ctrl+P or Command+P opens the Character Sheet page. Use the page’s controls to generate or save the PDF.
-* On packages with in-app updates, download progress, cancellation, and installation controls are in **Settings → General → App Updates**. Tavern Born saves your active character before restarting to install an update.
-* On macOS, quitting from the Dock with unsaved changes still offers **Save**, **Discard**, or **Cancel**.
-* Added an app description to the Linux Debian installer and software-center details to the Debian and AppImage packages.
+* Significantly reduced file size and slightly reduced RAM usage
+* Reworked the Companion > Actions & Traits page
+* Improved Equipment, Portrait, and Characteristics page layouts at smaller window sizes
+* Made one-time hint animations more subtle
+* Removed the accent-colored border from the startup overlay
+
+## 🐛 Fixes
+
+* Fixed macOS window controls overlapping the Characters sidebar button
+* Fixed a missing description in the Linux software center
+
+## ⚠️ Important
+
+This update migrates Tavern Born from Electron to Tauri and introduces a new in-app updater. As a result, versions prior to v1.2.0 will no longer receive in-app updates. Upgrade now to ensure automatic updates continue to work
 
 </details>
 

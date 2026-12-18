@@ -80,6 +80,10 @@ jobs:
         shell: bash
         run: |
           version="$(node -p "require('./package.json').version")"
+          if [[ "$version" != '1.2.0' ]]; then
+            echo "::error::Only v1.2.0 can use this Electron cutover workflow. Later releases use Tauri-only update metadata."
+            exit 1
+          fi
           node scripts/check-release.mjs \
             --published-tags-file release-metadata/published-tags.txt \
             --notes-file release-metadata/release-notes.md
