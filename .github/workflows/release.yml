@@ -1,6 +1,9 @@
 name: Release
 
 on:
+  push:
+    branches: [main]
+    paths: [package.json]
   repository_dispatch:
     types: [release-requested]
 
@@ -12,11 +15,71 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SOURCE_SHA: ${{ github.event.client_payload.source_sha }}
+  SOURCE_SHA: ${{ github.event_name == 'push' && github.sha || github.event.client_payload.source_sha }}
 
 jobs:
+  release-pr:
+    name: Recognize a merged release PR
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      ready: ${{ steps.intent.outputs.ready }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+      - name: Verify the version bump, README, and changelog came from one merged PR
+        id: intent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          before_version="$(git show HEAD^:package.json | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).version")"
+          version="$(node -p "require('./package.json').version")"
+          if [[ "$version" == "$before_version" ]]; then
+            echo 'No app version bump on this revision.'
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          read -r _ parent extra_parents <<<"$(git rev-list --parents -n 1 HEAD)"
+          if [[ "$parent" != "$PUSH_BEFORE" || -n "$extra_parents" ]]; then
+            echo '::error::A release must come from one squash-merged PR.'
+            exit 1
+          fi
+          changed="$(git diff --name-only HEAD^ HEAD -- README.md docs/changelog.md)"
+          if ! grep -Fxq README.md <<<"$changed" || ! grep -Fxq docs/changelog.md <<<"$changed"; then
+            echo '::error::Update the README and changelog in the same PR as the app version.'
+            exit 1
+          fi
+          mapfile -t latest_badges < <(grep -E '^\[!\[Latest\]\(https://img\.shields\.io/badge/Latest-v[0-9]+\.[0-9]+\.[0-9]+-[^)]*\)\]\(https://github\.com/[^)]*/releases/latest\)$' README.md)
+          if [[ "${#latest_badges[@]}" != '1' || "${latest_badges[0]}" != "[![Latest](https://img.shields.io/badge/Latest-v$version-"* ]]; then
+            echo '::error::The README Latest badge must match the app version.'
+            exit 1
+          fi
+          pull="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/pulls" \
+            --jq ".[] | select(.merged_at != null and .base.ref == \"main\" and .merge_commit_sha == \"$SOURCE_SHA\") | .number")"
+          if [[ ! "$pull" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::Could not identify the single PR that merged this release to main.'
+            exit 1
+          fi
+          node scripts/check-release.mjs --previous-version "$before_version"
+          echo "Release PR #$pull merged as $SOURCE_SHA."
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+
   validate-source:
     name: Validate release source
+    needs: release-pr
+    if: ${{ !cancelled() && (github.event_name == 'repository_dispatch' || (needs.release-pr.result == 'success' && needs.release-pr.outputs.ready == 'true')) }}
     runs-on: ubuntu-26.04
     permissions:
       contents: read

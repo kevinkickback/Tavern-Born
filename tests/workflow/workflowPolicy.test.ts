@@ -57,7 +57,7 @@ describe('trusted workflow policy', () => {
     await expect(readWorkflow('merge.yml')).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
-  test('creates release drafts only through a protected current-main dispatch', async () => {
+  test('starts a protected release from a merged version bump or recovery dispatch', async () => {
     const workflow = await readWorkflow('release.yml')
 
     expect(workflow).toContain('repository_dispatch:')
@@ -67,8 +67,18 @@ describe('trusted workflow policy', () => {
     expect(workflow).not.toContain('REPLACE_UNPUBLISHED')
     expect(workflow).not.toContain('release-merged')
     expect(workflow).not.toContain('rebuild-release')
-    expect(workflow).not.toContain('\n  push:')
-    expect(workflow).not.toContain('detect-version-change:')
+    expect(workflow).toContain('\n  push:\n    branches: [main]\n    paths: [package.json]')
+    expect(workflow).toContain("if: github.event_name == 'push'")
+    expect(workflow).toContain('HEAD^:package.json')
+    expect(workflow).toContain('HEAD^ HEAD -- README.md docs/changelog.md')
+    expect(workflow).toContain('badge/Latest-v$version-')
+    expect(workflow).toContain('commits/$SOURCE_SHA/pulls')
+    expect(workflow).toContain('.merge_commit_sha')
+    expect(workflow).toContain(
+      'node scripts/check-release.mjs --previous-version "$before_version"',
+    )
+    expect(workflow).toContain("!cancelled() && (github.event_name == 'repository_dispatch'")
+    expect(workflow).toContain("needs.release-pr.outputs.ready == 'true'")
     expect(workflow).toContain('A full main source SHA is required.')
     expect(workflow).toContain("github.rest.repos.getBranch({ owner, repo, branch: 'main' })")
     expect(workflow).toContain('branch.commit.sha !== sourceSha')
