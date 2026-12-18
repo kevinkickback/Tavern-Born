@@ -14,57 +14,16 @@ import {
 } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { build } from 'esbuild'
-import { profileSnapshotSource } from './esbuild-snapshot-source.mjs'
-import { extractPinnedTar, stageMacSnapshotReader } from './package-appimage-reader.mjs'
+import { stageMacSnapshotReader } from './package-appimage-reader.mjs'
 
 const root = dirname(import.meta.dirname)
 const run = promisify(execFile)
 const appName = 'Tavern Born Installer'
 const minMacOS = '13.0'
-// Node 22's supported Apple Silicon archive retains the Ventura deployment
-// floor of the previous installer. The project still builds with Node 24.
-const runtimeVersion = '22.24.0'
-const runtime = [
-  `https://nodejs.org/dist/v${runtimeVersion}/node-v${runtimeVersion}-darwin-arm64.tar.gz`,
-  '3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b',
-]
-
 async function digest(path) {
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(path)) hash.update(chunk)
   return hash.digest('hex')
-}
-
-async function bundleCoordinator(resources, digests) {
-  const result = await build({
-    absWorkingDir: root,
-    alias: { '@': './src' },
-    entryPoints: ['migration/macosInstallerCoordinator.ts'],
-    outfile: join(resources, 'macos-installer.mjs'),
-    platform: 'node',
-    target: 'node22',
-    format: 'esm',
-    bundle: true,
-    minifySyntax: true,
-    metafile: true,
-    define: {
-      __TAVERN_BORN_MAC_INSTALLER_DIGESTS__: JSON.stringify(digests),
-      'process.versions.electron': 'undefined',
-    },
-    plugins: [profileSnapshotSource],
-  })
-  for (const { imports, inputs } of Object.values(result.metafile.outputs)) {
-    if (
-      imports.some(({ path }) => !path.startsWith('node:')) ||
-      Object.entries(inputs).some(
-        ([path, { bytesInOutput }]) =>
-          basename(path) === 'profileHandoffSnapshot.js' && bytesInOutput > 0,
-      )
-    ) {
-      throw new Error('The macOS coordinator bundled an unexpected runtime dependency.')
-    }
-  }
 }
 
 async function sign(path) {
@@ -127,11 +86,9 @@ const contents = join(bundle, 'Contents')
 const resources = join(contents, 'Resources')
 const binaries = join(contents, 'MacOS')
 const launcher = join(binaries, 'TavernBornInstaller')
-const node = join(binaries, 'installer-node')
 const migration = join(resources, 'tauri-migration')
 const python = join(migration, 'macos-source-reader')
 const archive = join(migration, 'Tavern-Born.app.zip')
-const unpackedRuntime = join(work, 'node')
 await Promise.all([
   mkdir(binaries, { recursive: true }),
   mkdir(migration, { recursive: true }),
@@ -155,10 +112,11 @@ const digests = {
   electronRenderers,
   nativeExecutable: await digest(join(source, 'Contents/MacOS/Tavern-Born')),
 }
+const digestSource = join(work, 'InstallerDigestConfiguration.swift')
+const encodedDigests = Buffer.from(JSON.stringify(digests)).toString('base64')
+await writeFile(digestSource, `let installerDigestConfiguration = "${encodedDigests}"\n`)
 await Promise.all([
-  extractPinnedTar(work, 'node-macos', runtime, unpackedRuntime),
   stageMacSnapshotReader(work, python),
-  bundleCoordinator(resources, digests),
   copyFile(join(source, 'Contents/Resources', icon), join(resources, 'Installer.icns')),
   run(
     '/usr/bin/xcrun',
@@ -170,7 +128,15 @@ await Promise.all([
       `arm64-apple-macos${minMacOS}`,
       '-parse-as-library',
       '-O',
-      join(root, 'build/macos/Installer.swift'),
+      ...[
+        'Installer.swift',
+        'InstallerBundles.swift',
+        'InstallerFiles.swift',
+        'InstallerHandoff.swift',
+        'InstallerProcess.swift',
+        'MacInstaller.swift',
+      ].map((file) => join(root, 'build/macos', file)),
+      digestSource,
       '-o',
       launcher,
     ],
@@ -178,9 +144,6 @@ await Promise.all([
   ),
 ])
 await Promise.all([
-  copyFile(join(unpackedRuntime, 'bin/node'), node),
-  copyFile(join(unpackedRuntime, 'LICENSE'), join(resources, 'Node-LICENSE')),
-  copyFile(join(root, 'node_modules/zod/LICENSE'), join(resources, 'Zod-LICENSE')),
   copyFile(join(root, 'LICENSE'), join(resources, 'Tavern-Born-LICENSE')),
   writeFile(
     join(contents, 'Info.plist'),
@@ -202,13 +165,6 @@ await Promise.all([
 `,
   ),
 ])
-await run(node, [
-  '--no-global-search-paths',
-  '--no-addons',
-  '--check',
-  join(resources, 'macos-installer.mjs'),
-])
-await sign(node)
 await signPython(join(python, 'python'))
 await sign(bundle)
 await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle], { timeout: 60_000 })

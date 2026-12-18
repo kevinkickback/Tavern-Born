@@ -13,6 +13,7 @@ import re
 import signal
 import socket
 import sys
+import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from chromium_snapshot import (
@@ -95,6 +96,10 @@ def hold_source(profile, workspace):
         recheck()
         if backup is None:
             raise ValueError('No saved library or settings were found.')
+        # A repeated capture of the same snapshot should use the same transfer
+        # identity. The backup shelf can then reuse its existing exact bytes.
+        fingerprint = sha256(json_bytes(backup)).hexdigest()
+        backup['payload']['id'] = str(uuid.UUID(hex=fingerprint[:32], version=5))
         contents = json_bytes(backup)
         if len(contents) > MAX_PAYLOAD_BYTES:
             raise ValueError('The captured profile exceeds the migration limit.')
@@ -138,6 +143,21 @@ def matches_capture(actual, expected):
         return same_payload({**actual, 'catalog': catalog_value(actual['catalog'])},
                             {**expected, 'catalog': catalog_value(expected['catalog'])})
     return same_payload(actual, expected)
+
+
+def compare_backups(workspace):
+    # Swift supplies the exact bytes it read through checked file descriptors.
+    # A comparison never needs access to the source's live Chromium files.
+    with absolute_directory(workspace) as folder:
+        check_owner(folder, private=True)
+        retained, current = (
+            json.loads(read_file(folder, name, MAX_PAYLOAD_BYTES + 1024, private=True))
+            for name in ('retained.json', 'current.json')
+        )
+    for backup in (retained, current):
+        del backup['payload']['id']
+    print('same' if retained['revision'] == current['revision']
+          and matches_capture(retained['payload'], current['payload']) else 'different')
 
 
 def seal(config, payload, request, recheck):
@@ -198,7 +218,10 @@ if __name__ == '__main__':
     try:
         if sys.platform != 'darwin':
             raise ValueError('The installer source reader requires macOS.')
-        hold_source(*map(Path, sys.argv[1:]))
+        if len(sys.argv) == 3 and sys.argv[1] == '--compare-backups':
+            compare_backups(Path(sys.argv[2]))
+        else:
+            hold_source(*map(Path, sys.argv[1:]))
     except ActivationError as error:
         sys.exit(f'macOS source activation stopped. {error}')
     except Exception as error:

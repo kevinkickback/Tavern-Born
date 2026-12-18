@@ -124,7 +124,7 @@ async function seed(bundle, schemaVersion, beforeQuit) {
   return seedReleasedElectronSave(
     join(bundle, binary),
     profile,
-    { ...original, schemaVersion },
+    { ...original, name: 'Éowyn / 雪', schemaVersion },
     process.env,
     undefined,
     { offline: true, macQuit: bundle === shared, beforeQuit },

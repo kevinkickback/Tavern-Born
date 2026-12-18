@@ -50,7 +50,7 @@ on:
       - scripts/ci/rehearse-signed-linux-*.sh
       - scripts/ci/smoke-signed-tauri-deb.mjs
       - scripts/ci/smoke-macos-upgrade-entry.mjs
-      - scripts/ci/smoke-macos-launcher-channel.mjs
+      - scripts/ci/verify-macos-installer-process.swift
       - scripts/ci/probe-macos-chromium-snapshot.py
       - scripts/ci/smoke-windows-portable-migration.mjs
       - scripts/package-windows-snapshot-reader.mjs
@@ -123,6 +123,15 @@ jobs:
           $env:TAVERN_BORN_SNAPSHOT_TEST_ELECTRON = (Resolve-Path 'node_modules/electron/dist/electron.exe').Path
           $env:TAVERN_BORN_SNAPSHOT_TEST_PACKAGED_READER = $reader[0].FullName
           cargo test --manifest-path src-tauri/Cargo.toml --locked --target ${{ matrix.target }} waits_for_real_chromium_storage_and_reopens_the_copy -- --ignored
+      - if: runner.os == 'macOS'
+        name: Check native installer transfer framing
+        shell: bash
+        run: |
+          xcrun --sdk macosx swiftc -target arm64-apple-macos13.0 -parse-as-library \
+            build/macos/InstallerProcess.swift build/macos/InstallerFiles.swift \
+            build/macos/InstallerBundles.swift build/macos/InstallerHandoff.swift \
+            scripts/ci/verify-macos-installer-process.swift -o "$RUNNER_TEMP/verify-macos-installer-process"
+          "$RUNNER_TEMP/verify-macos-installer-process"
       - name: Build Tauri packages for review
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
@@ -279,10 +288,10 @@ jobs:
           test -z "$(find "$installer" \( -name '*.asar' -o -iname '*electron*.framework' \) -print -quit)"
           test ! -e "$installer/Contents/Resources/app.asar"
           test "$(lipo -archs "$installer/Contents/MacOS/TavernBornInstaller")" = arm64
-          test "$(lipo -archs "$installer/Contents/MacOS/installer-node")" = arm64
+          test ! -e "$installer/Contents/MacOS/installer-node"
+          test ! -e "$installer/Contents/Resources/macos-installer.mjs"
           test "$(plutil -extract LSMinimumSystemVersion raw -o - "$installer/Contents/Info.plist")" = 13.0
-          test "$("$installer/Contents/MacOS/installer-node" --version)" = v22.24.0
-          node scripts/ci/smoke-macos-launcher-channel.mjs "$installer/Contents/MacOS/installer-node"
+          stat -f 'Native upgrade DMG is %z bytes' "${installers[0]}"
           codesign --verify --deep --strict "$installer"
           test "$(plutil -extract CFBundleIdentifier raw -o - "$installer/Contents/Info.plist")" = com.tavernborn.macos-installer
           source_reader="$installer/Contents/Resources/tauri-migration/macos-source-reader"

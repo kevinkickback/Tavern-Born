@@ -2,24 +2,13 @@ import AppKit
 import Darwin
 import Foundation
 
-let messagePrefix = Data("TAVERN_BORN_MAC_UI_V1 ".utf8)
-let maxLineBytes = 16 * 1024
 let recovery = "Close Tavern Born and reopen the installer from the disk image. If macOS blocked the installer from replacing the old app, check System Settings › Privacy & Security › App Management for Tavern Born Installer or Tavern Born, then retry. Keep the old app and any backups until your characters open in the new version."
 
-struct Request: Decodable {
-    enum Kind: String, Decodable { case approval, attention, recovery }
-    let type: Kind
-    let app: String?
-    let updatingNative: Bool?
-    let detail: String?
-}
-
-enum InstallerError: Error { case invalidBundle, invalidRequest }
+struct InstallerAttention: Error { let message: String }
 
 @MainActor
 func showAlert(_ alert: NSAlert) -> NSApplication.ModalResponse {
-    let app = NSApplication.shared
-    app.activate(ignoringOtherApps: true)
+    NSApplication.shared.activate(ignoringOtherApps: true)
     return alert.runModal()
 }
 
@@ -47,76 +36,24 @@ func requestApproval(for path: String, updatingNative: Bool) -> Bool {
     return showAlert(alert) == .alertFirstButtonReturn
 }
 
-@MainActor
-func runCoordinator() async throws -> Int32 {
+func runInstaller() async throws {
     let bundle = Bundle.main
     guard bundle.bundleIdentifier == "com.tavernborn.macos-installer",
-          let resources = bundle.resourceURL,
-          let executable = bundle.executableURL else {
-        throw InstallerError.invalidBundle
+          let resources = bundle.resourceURL, let account = getpwuid(getuid()),
+          let directory = account.pointee.pw_dir,
+          let configuration = Data(base64Encoded: installerDigestConfiguration) else {
+        throw InstallerFailure.invalid("Invalid macOS installer bundle.")
     }
-
-    let requests = Pipe()
-    let replies = Pipe()
-    let worker = Process()
-    worker.executableURL = executable.deletingLastPathComponent().appendingPathComponent("installer-node")
-    worker.arguments = [
-        "--no-global-search-paths", "--no-addons",
-        resources.appendingPathComponent("macos-installer.mjs").path,
-    ]
-    worker.environment = [
-        "HOME": NSHomeDirectory(),
-        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-        "TMPDIR": FileManager.default.temporaryDirectory.path,
-    ]
-    worker.currentDirectoryURL = resources
-    worker.standardInput = replies
-    worker.standardOutput = requests
-    worker.standardError = FileHandle.standardError
-    try worker.run()
-    let input = replies.fileHandleForWriting
-    defer { try? input.close() }
-
-    var line = Data()
-    var recoveryShown = false
-    var canceled = false
-    for try await byte in requests.fileHandleForReading.bytes {
-        if byte != 10 {
-            guard line.count < maxLineBytes else { throw InstallerError.invalidRequest }
-            line.append(byte)
-            continue
-        }
-        if line.starts(with: messagePrefix) {
-            guard !recoveryShown, !canceled else { throw InstallerError.invalidRequest }
-            let request = try JSONDecoder().decode(
-                Request.self, from: Data(line.dropFirst(messagePrefix.count))
-            )
-            switch request.type {
-            case .approval:
-                guard let path = request.app, path.hasPrefix("/"),
-                      URL(fileURLWithPath: path).lastPathComponent == "Tavern-Born.app",
-                      let updatingNative = request.updatingNative else {
-                    throw InstallerError.invalidRequest
-                }
-                canceled = !requestApproval(for: path, updatingNative: updatingNative)
-                try input.write(contentsOf: Data(canceled ? [48] : [49]))
-            case .attention, .recovery:
-                showRecovery(request.detail ?? recovery)
-                recoveryShown = true
-            }
-        } else {
-            line.append(byte)
-            try? FileHandle.standardOutput.write(contentsOf: line)
-        }
-        line.removeAll(keepingCapacity: true)
-    }
-    guard line.isEmpty else { throw InstallerError.invalidRequest }
-    worker.waitUntilExit()
-    if worker.terminationReason == .exit && worker.terminationStatus == 0 {
-        return 0
-    }
-    if !recoveryShown && !canceled { showRecovery() }
-    return 1
+    let home = try canonical(String(cString: directory))
+    let digests = try JSONDecoder().decode(InstallerDigests.self, from: configuration)
+    let temporary = try makePrivateDirectory(
+        canonical(FileManager.default.temporaryDirectory.path), prefix: "tavern-born-mac-upgrade-"
+    )
+    let identity = try requireDirectory(temporary, owner: getuid(), forbidden: 0o077)
+    defer { removePrivateDirectory(temporary, identity: identity) }
+    try await MacInstaller(bundles: InstallerBundles(
+        home: home, resources: canonical(resources.path), temporary: temporary, digests: digests
+    )).run()
 }
 
 @MainActor
@@ -124,8 +61,15 @@ final class InstallerDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
             do {
-                exit(try await runCoordinator())
+                try await Task.detached { try await runInstaller() }.value
+                exit(0)
+            } catch InstallerFailure.canceled {
+                exit(1)
+            } catch let error as InstallerAttention {
+                showRecovery(error.message)
+                exit(1)
             } catch {
+                FileHandle.standardError.write(Data("The macOS installer stopped: \(error)\n".utf8))
                 showRecovery()
                 exit(1)
             }
@@ -133,8 +77,8 @@ final class InstallerDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // The approval alert offers Finish Later. During a transaction the
-        // app stays responsible for the coordinator until its work finishes.
+        // The approval alert offers Finish Later. An active transfer must be
+        // allowed to finish handing the verified bundle to the receiver.
         return .terminateCancel
     }
 }
