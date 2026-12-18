@@ -34,8 +34,16 @@ const existing = await lstat(output).catch((error) => {
 })
 if (existing) throw new Error('Choose a new output directory for the cutover bundle.')
 const windowsSetup = `Tavern-Born-${version}-win-x64-setup.exe`
-const debian = `tavern-born_${version}_amd64.deb`
+const debian = `Tavern-Born-${version}-linux-x64.deb`
 const nativeDmg = `Tavern-Born_${version}_aarch64.dmg`
+const migrationDmg = `Tavern-Born-${version}-arm64.dmg`
+const nativeAppImage = `Tavern-Born_${version}_amd64.AppImage`
+const nativeDebian = `tavern-born_${version}_amd64.deb`
+const releaseNames = new Map([
+  [migrationDmg, `Tavern-Born-${version}-mac-arm64.dmg`],
+  [nativeAppImage, `Tavern-Born-${version}-linux-x64.AppImage`],
+  [nativeDebian, debian],
+])
 const groups = new Map([
   [`windows-electron-upgrade-${source}`, [windowsSetup, 'latest.yml']],
   [
@@ -45,8 +53,8 @@ const groups = new Map([
       `Tavern-Born-${version}-win-x64-portable.zip`,
     ],
   ],
-  [`tauri-candidates-macos-arm64-${source}`, [nativeDmg, `Tavern-Born-${version}-arm64.dmg`]],
-  [`tauri-candidates-linux-x64-${source}`, [`Tavern-Born_${version}_amd64.AppImage`, debian]],
+  [`tauri-candidates-macos-arm64-${source}`, [nativeDmg, migrationDmg]],
+  [`tauri-candidates-linux-x64-${source}`, [nativeAppImage, nativeDebian]],
 ])
 
 async function findAssets(directory, names, paths) {
@@ -105,7 +113,8 @@ try {
   const assets = join(temporary, 'release-assets')
   await mkdir(assets)
   const inventory = new Map()
-  for (const [name, path] of paths) {
+  for (const [candidateName, path] of paths) {
+    const name = releaseNames.get(candidateName) ?? candidateName
     const target = join(assets, name)
     await copyFile(path, target, constants.COPYFILE_EXCL)
     inventory.set(name, await summarize(target, name))

@@ -390,9 +390,9 @@ jobs:
               "Tavern-Born-\($version)-win-x64-setup.exe",
               "Tavern-Born-\($version)-windows-x64-updater.nsis.zip",
               "Tavern-Born-\($version)-win-x64-portable.zip",
-              "Tavern-Born-\($version)-arm64.dmg",
-              "Tavern-Born_\($version)_amd64.AppImage",
-              "tavern-born_\($version)_amd64.deb",
+              "Tavern-Born-\($version)-mac-arm64.dmg",
+              "Tavern-Born-\($version)-linux-x64.AppImage",
+              "Tavern-Born-\($version)-linux-x64.deb",
               "latest.yml",
               "latest-linux.yml",
               "tauri-updates.json"

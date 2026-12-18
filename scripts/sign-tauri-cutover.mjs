@@ -34,14 +34,14 @@ const inventory = JSON.parse(await readFile(inventoryPath, 'utf8'))
 const assets = join(root, 'release-assets')
 const updateFiles = [
   ['nsis', `Tavern-Born-${version}-windows-x64-updater.nsis.zip`],
-  ['appimage', `Tavern-Born_${version}_amd64.AppImage`],
-  ['deb', `tavern-born_${version}_amd64.deb`],
+  ['appimage', `Tavern-Born-${version}-linux-x64.AppImage`],
+  ['deb', `Tavern-Born-${version}-linux-x64.deb`],
 ]
 const expectedNames = [
   ...updateFiles.map(([, name]) => name),
   `Tavern-Born-${version}-win-x64-setup.exe`,
   `Tavern-Born-${version}-win-x64-portable.zip`,
-  `Tavern-Born-${version}-arm64.dmg`,
+  `Tavern-Born-${version}-mac-arm64.dmg`,
   'latest.yml',
   'latest-linux.yml',
 ].sort()
