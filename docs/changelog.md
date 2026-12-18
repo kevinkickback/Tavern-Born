@@ -5,7 +5,7 @@
 
 ## Changes
 
-* Tavern Born now uses Tauri 2 and transfers existing characters and settings automatically. For this update, Linux Electron AppImage users should download Tavern-Born_1.2.0_amd64.AppImage from [Releases](https://github.com/kevinkickback/Tavern-Born/releases) and keep the old AppImage until their saves reopen.
+* Tavern Born now uses Tauri 2 and transfers existing characters and settings automatically. If you use Tavern Born v1.0.0 or v1.1.0, install v1.2.0 first and reopen your characters before updating to a later version. v1.2.0 is the last release that migrates Electron installations directly. Linux Electron AppImage users should download Tavern-Born_1.2.0_amd64.AppImage from [Releases](https://github.com/kevinkickback/Tavern-Born/releases) and keep the old AppImage until their saves reopen.
 * Reworked the companion Actions & Traits editor. Actions, traits, bonus actions, and reactions now share a grouped, filterable list and a single editor with a live preview. The template menu warns before replacing a rule’s name and description, and Tag help opens by default when there’s room.
 * Improved compact desktop layouts. Equipment gives the inventory more room with compact currency controls and a category dropdown. Portrait keeps the full character card in view, and image libraries keep thumbnails in separate rows. Characteristics places icons next to field labels, and page headers keep the character summary centered at a consistent height.
 * Set the Tauri window’s minimum size to 1080 × 768 logical pixels. At that size, Home fits two cards per row, the full-width companion roster fits three, and compact headers show **Level** and **Save**.
