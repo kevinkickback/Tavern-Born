@@ -46,13 +46,7 @@ const releaseNames = new Map([
 ])
 const groups = new Map([
   [`windows-electron-upgrade-${source}`, [windowsSetup, 'latest.yml']],
-  [
-    `tauri-candidates-windows-x64-${source}`,
-    [
-      `Tavern-Born-${version}-windows-x64-updater.nsis.zip`,
-      `Tavern-Born-${version}-win-x64-portable.zip`,
-    ],
-  ],
+  [`tauri-candidates-windows-x64-${source}`, [`Tavern-Born-${version}-win-x64-portable.zip`]],
   [`tauri-candidates-macos-arm64-${source}`, [nativeDmg, migrationDmg]],
   [`tauri-candidates-linux-x64-${source}`, [nativeAppImage, nativeDebian]],
 ])

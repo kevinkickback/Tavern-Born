@@ -306,7 +306,7 @@ jobs:
           retention-days: 7
 
   sign-updates:
-    name: Sign the tested native updater packages
+    name: Sign the tested Linux updater packages
     needs: [validate-source, assemble-windows-upgrade]
     runs-on: ubuntu-26.04
     environment: tauri-release-signing
@@ -337,7 +337,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.validate-source.outputs.version }}
         run: node scripts/stage-tauri-cutover.mjs "$RELEASE_VERSION" "$SOURCE_SHA" cutover-input cutover
-      - name: Sign and verify the Windows Setup and Linux updater assets
+      - name: Sign and verify the Linux updater assets
         env:
           RELEASE_VERSION: ${{ needs.validate-source.outputs.version }}
           TAVERN_BORN_UPDATER_PUBLIC_KEY: ${{ needs.validate-source.outputs.updater_public_key }}
@@ -388,7 +388,6 @@ jobs:
             (.files | type == "array") and
             (.files | map(.name) | sort) == ([
               "Tavern-Born-\($version)-win-x64-setup.exe",
-              "Tavern-Born-\($version)-windows-x64-updater.nsis.zip",
               "Tavern-Born-\($version)-win-x64-portable.zip",
               "Tavern-Born-\($version)-mac-arm64.dmg",
               "Tavern-Born-\($version)-linux-x64.AppImage",

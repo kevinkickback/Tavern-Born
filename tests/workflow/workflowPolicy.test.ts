@@ -94,7 +94,6 @@ describe('trusted workflow policy', () => {
       .map((name) => name.trim())
     expect(assetNames).toEqual([
       String.raw`"Tavern-Born-\($version)-win-x64-setup.exe"`,
-      String.raw`"Tavern-Born-\($version)-windows-x64-updater.nsis.zip"`,
       String.raw`"Tavern-Born-\($version)-win-x64-portable.zip"`,
       String.raw`"Tavern-Born-\($version)-mac-arm64.dmg"`,
       String.raw`"Tavern-Born-\($version)-linux-x64.AppImage"`,

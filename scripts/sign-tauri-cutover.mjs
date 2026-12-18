@@ -32,8 +32,9 @@ const root = resolve(directory)
 const inventoryPath = join(root, 'inventory.json')
 const inventory = JSON.parse(await readFile(inventoryPath, 'utf8'))
 const assets = join(root, 'release-assets')
+// Windows reaches the cutover via Electron's Setup feed. Installed Tauri
+// builds use the Windows entry in the first successor's manifest.
 const updateFiles = [
-  ['nsis', `Tavern-Born-${version}-windows-x64-updater.nsis.zip`],
   ['appimage', `Tavern-Born-${version}-linux-x64.AppImage`],
   ['deb', `Tavern-Born-${version}-linux-x64.deb`],
 ]
@@ -113,7 +114,7 @@ try {
   await writeFile(signedInventory, `${JSON.stringify(inventory, null, 2)}\n`, { flag: 'wx' })
   await rename(join(staging, manifest), join(assets, manifest))
   await rename(signedInventory, inventoryPath)
-  console.log('Verified the signed Windows Setup, Linux AppImage and Debian updater artifacts.')
+  console.log('Verified the signed Linux AppImage and Debian updater artifacts.')
 } finally {
   await Promise.all(signed.map((signature) => rm(signature, { force: true })))
   await rm(staging, { recursive: true, force: true })
