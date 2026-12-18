@@ -666,11 +666,9 @@ describe('CharacterSheetPage', () => {
     renderPage()
 
     const generate = screen.getByRole('button', { name: 'Generate preview' })
-    await user.keyboard('{Control>}p{/Control}')
-    expect(document.activeElement).toBe(generate)
-    expect(savePdfFile).not.toHaveBeenCalled()
-    await user.keyboard('{Enter}')
+    await user.click(generate)
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
+    expect(savePdfFile).not.toHaveBeenCalled()
     await user.click(screen.getByText(/Restore the source for Human/))
     expect(screen.getByText(/selected race or species cannot be resolved/)).toBeTruthy()
     expect(screen.getByText('Organization emblem is missing')).toBeTruthy()
@@ -679,12 +677,12 @@ describe('CharacterSheetPage', () => {
     expect(screen.queryByText(/^\d+ to review$/)).toBeNull()
     const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save PDF' })
     save.focus()
-    await user.keyboard('{Control>}p{/Control}')
+    await user.keyboard('{Enter}')
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(save.getAttribute('aria-disabled')).toBe('true')
     expect(save.disabled).toBe(false)
     expect(document.activeElement).toBe(save)
-    await user.keyboard('{Control>}p{/Control}{Enter}')
+    await user.keyboard('{Enter}')
     expect(savePdfFile).toHaveBeenCalledExactlyOnceWith(
       'Unnamed Character.pdf',
       new Uint8Array([1, 2, 3]),

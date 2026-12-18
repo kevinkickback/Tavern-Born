@@ -4,9 +4,9 @@
   "version": "../package.json",
   "identifier": "com.tavernborn.tauri-preview",
   "build": {
-    "beforeDevCommand": "npm run dev:tauri:renderer",
+    "beforeDevCommand": "npm run dev:renderer",
     "devUrl": "http://127.0.0.1:1420",
-    "beforeBuildCommand": "npm run build:tauri:renderer",
+    "beforeBuildCommand": "npm run build:renderer",
     "frontendDist": "../dist-tauri"
   },
   "app": {

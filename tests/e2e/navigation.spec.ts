@@ -720,7 +720,7 @@ test('New Character opens over Settings and returns to the same focused control'
   await expect(page).toHaveURL(settingsUrl)
 })
 
-test('Ctrl+P opens the editor draft preview before it can save a PDF', async ({ page }) => {
+test('Ctrl+P opens the editor draft PDF page without saving', async ({ page }) => {
   const character = makeCharacterFixture({ name: 'Saved character', originSystem: '2014' })
   const draft = 'Character with an unsaved edit'
   const saves: string[] = []
@@ -740,6 +740,7 @@ test('Ctrl+P opens the editor draft preview before it can save a PDF', async ({ 
         getAppVersion: () => Promise.resolve('1.0.0'),
         onConfirmClose: () => () => {},
         savePdfFile: async (filename: string) => {
+          document.documentElement.dataset.requestedPdfFilename = filename
           await recordPdfSave(filename)
           return true
         },
@@ -766,7 +767,14 @@ test('Ctrl+P opens the editor draft preview before it can save a PDF', async ({ 
 
   await page.keyboard.press('Enter')
   await expect(save).toBeEnabled()
+  const sheetUrl = page.url()
   await page.keyboard.press('Control+p')
+  await expect(page).toHaveURL(sheetUrl)
+  expect(
+    await page.evaluate(() => document.documentElement.dataset.requestedPdfFilename),
+  ).toBeUndefined()
+
+  await save.click()
   await expect.poll(() => saves).toEqual([`${draft}.pdf`])
   expect(await readPersistedCharacters(page)).toEqual(
     expect.arrayContaining([expect.objectContaining({ id: character.id, name: character.name })]),
@@ -806,7 +814,7 @@ test('opens and reads the Keyboard Shortcuts reference using the keyboard', asyn
   for (const [command, letter] of [
     ['Open Character Creator', 'N'],
     ['Save current draft', 'S'],
-    ['Export character sheet PDF', 'P'],
+    ['Open Character Sheet', 'P'],
   ]) {
     const row = guide.locator('dt').filter({ hasText: command }).locator('..')
     await expect(row).toContainText(new RegExp(`Ctrl\\s*\\+\\s*${letter}`))
@@ -814,6 +822,7 @@ test('opens and reads the Keyboard Shortcuts reference using the keyboard', asyn
   await expect(
     guide.getByRole('heading', { name: 'Keyboard Navigation', exact: true }),
   ).toBeAttached()
+  await expect(guide.getByText('Opens the PDF page for the active character.')).toBeVisible()
   const lastShortcut = guide.getByText('Restore automatic sizing', { exact: true })
   await expect(guide.getByRole('heading', { name: 'Rules previews' })).toBeAttached()
   await expect(guide.getByRole('heading', { name: 'Options pane' })).toBeAttached()

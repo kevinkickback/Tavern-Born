@@ -23,5 +23,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "electron", "tests", "config", "scripts/ci"]
+  "include": ["src", "migration", "tests", "config", "scripts/ci"]
 }

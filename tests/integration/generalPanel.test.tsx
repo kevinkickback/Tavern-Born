@@ -264,13 +264,7 @@ describe('general update settings', () => {
     render(<NativeGeneralPanel />)
 
     await userEvent.click(await screen.findByRole('button', { name: 'Changelog (v1.2.0)' }))
-    const upgradeInstructions = await screen.findByRole('link', {
-      name: 'See the upgrade instructions for your installation',
-    })
-    expect(upgradeInstructions.getAttribute('href')).toBe(
-      'https://github.com/kevinkickback/Tavern-Born/blob/main/docs/upgrading.md',
-    )
-    expect(upgradeInstructions.getAttribute('target')).toBe('_blank')
+    expect(await screen.findByText(/Tavern Born now uses Tauri 2/)).toBeTruthy()
     fireEvent.keyDown(await screen.findByRole('combobox', { name: 'Release version' }), {
       key: 'ArrowDown',
     })

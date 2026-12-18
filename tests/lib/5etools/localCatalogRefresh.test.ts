@@ -10,7 +10,7 @@ import {
 } from '@/lib/5etools/catalogResourceProof'
 import type { ReadSourceJson } from '@/lib/5etools/resourceReader'
 import type { CatalogResourceProof } from '@/types/5etools'
-import { readLocalCatalogResource } from '../../../electron/localCatalogResource'
+import { readLocalCatalogResource } from '../../fixtures/localCatalogResource'
 
 let root: string
 const feat = (name: string) => JSON.stringify({ feat: [{ name, source: 'PHB' }] })

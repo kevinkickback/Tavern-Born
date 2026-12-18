@@ -1,13 +1,10 @@
 import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { constants } from 'node:fs'
-import { lstat, open, realpath } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 const APPIMAGE_ENV = ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD']
 const RECEIPT_TIMEOUT_MS = 120_000
 const MAX_RECEIPT_BYTES = 512
-const MAX_IMAGE_BYTES = 256 * 1024 * 1024
 const MAX_SOURCE_REPORT_BYTES = 32 * 1024
 const RELEASE_SOURCE = 'TAVERN_BORN_RELEASE_SOURCE_V1\n'
 const PROMOTION_READY = 'TAVERN_BORN_HANDOFF_READY_V1'
@@ -25,42 +22,6 @@ function terminateGroup(child: ChildProcess) {
 
 export function transferHash(bytes: Buffer) {
   return createHash('sha256').update(bytes).digest('hex')
-}
-
-export async function verifyLinuxAppImage(path: string, sha256: string) {
-  const initial = await lstat(path)
-  if (!initial.isFile() || (initial.mode & 0o111) === 0 || initial.size > MAX_IMAGE_BYTES) {
-    throw new Error('The update package is missing or invalid.')
-  }
-  const resolved = await realpath(path)
-  const hash = createHash('sha256')
-  const file = await open(
-    resolved,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  )
-  try {
-    const actual = await file.stat()
-    if (!actual.isFile() || actual.dev !== initial.dev || actual.ino !== initial.ino) {
-      throw new Error('The verified update package changed.')
-    }
-    for await (const chunk of file.createReadStream({ autoClose: false, end: MAX_IMAGE_BYTES })) {
-      hash.update(chunk)
-    }
-  } finally {
-    await file.close()
-  }
-  const current = await lstat(path)
-  if (current.dev !== initial.dev || current.ino !== initial.ino || hash.digest('hex') !== sha256) {
-    throw new Error('The update package no longer matches the verified AppImage.')
-  }
-  return resolved
-}
-
-export function holdPosixElectronSource(executable: string, profile: string) {
-  return holdPosixSource(executable, [
-    '--capture-electron-profile',
-    `--legacy-profile-name=${profile}`,
-  ])
 }
 
 export async function holdMacSnapshotSource(resources: string, profile: string, workspace: string) {
@@ -258,13 +219,4 @@ export function runPosixHandoffReceiver(
     if (approval) stdin.write(bytes)
     else stdin.end(bytes)
   })
-}
-
-export async function launchInstalledAppImage(executable: string) {
-  const child = spawn(executable, [], { ...receiverOptions(executable), stdio: 'ignore' })
-  await new Promise<void>((resolve, reject) => {
-    child.once('error', reject)
-    child.once('spawn', resolve)
-  })
-  child.unref()
 }

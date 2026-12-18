@@ -8,7 +8,7 @@ const [output, ...extra] = process.argv.slice(2)
 if (!output || extra.length) throw new Error('Provide the snapshot reader output directory.')
 
 const root = new URL('../', import.meta.url)
-const source = await readFile(new URL('electron/profileHandoffSnapshot.js', root), 'utf8')
+const source = await readFile(new URL('migration/profileHandoffSnapshot.js', root), 'utf8')
 const start = ';(async ('
 const limits = '{} /* snapshot limits */'
 const offset = source.indexOf(start)

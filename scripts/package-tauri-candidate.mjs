@@ -1,13 +1,27 @@
-import { spawn } from 'node:child_process'
-import { chmod, copyFile, mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { execFile, spawn } from 'node:child_process'
+import {
+  chmod,
+  copyFile,
+  link,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  unlink,
+  writeFile,
+} from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { buildAppImageReader } from './package-appimage-reader.mjs'
 import { updaterConfig } from './tauri-update-public-key.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const scratch = join(root, '.tmp')
 const tauri = 'scripts/run-tauri.mjs'
+const exec = promisify(execFile)
 const windowsConfig = 'src-tauri/tauri.windows-candidate.conf.json'
 const windowsSetupConfig = 'src-tauri/tauri.windows-setup-candidate.conf.json'
 const macConfig = 'src-tauri/tauri.macos-candidate.conf.json'
@@ -26,6 +40,39 @@ function run(file, args, env = process.env) {
 }
 
 const runTauri = (...args) => run(process.execPath, [tauri, ...args])
+
+async function linkDebianPythonAliases(packagePath) {
+  const work = await mkdtemp(join(dirname(packagePath), '.python-links-'))
+  const contents = join(work, 'contents')
+  const python = join(contents, 'usr/lib/tavern-born/debian-migration/python')
+  const output = join(work, 'linked.deb')
+  try {
+    await run('dpkg-deb', ['--raw-extract', packagePath, contents])
+    // Tauri copies these CPython aliases as separate files. Hard links keep
+    // each executable path and its package checksum valid for dpkg and AppArmor.
+    const target = join(python, 'bin/python3.14')
+    const targetInfo = await lstat(target)
+    if (!targetInfo.isFile()) throw new Error('Expected the packaged Python executable.')
+    const targetBytes = await readFile(target)
+    for (const alias of ['bin/python', 'bin/python3']) {
+      const path = join(python, alias)
+      const info = await lstat(path)
+      if (
+        !info.isFile() ||
+        info.mode !== targetInfo.mode ||
+        !targetBytes.equals(await readFile(path))
+      ) {
+        throw new Error(`The packaged Python alias ${alias} does not match bin/python3.14.`)
+      }
+      await unlink(path)
+      await link(target, path)
+    }
+    await run('dpkg-deb', ['--root-owner-group', '-Zgzip', '--build', contents, output])
+    await rename(output, packagePath)
+  } finally {
+    await rm(work, { recursive: true, force: true })
+  }
+}
 
 const [flavor, version, ...extraArgs] = process.argv.slice(2)
 const windowsFlavor = ['--zip', '--current-user-setup'].includes(flavor)
@@ -98,6 +145,7 @@ if (process.platform === 'darwin') {
   await chmod(shim, 0o755)
   const readerConfig = JSON.stringify({
     bundle: {
+      createUpdaterArtifacts: false,
       linux: {
         deb: {
           files: {
@@ -128,6 +176,23 @@ if (process.platform === 'darwin') {
       ...updates,
       ...versionOverride,
     )
+    // Release and rehearsal signing both consume the finished package separately.
+    const packageVersion =
+      version ?? JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version
+    const { stdout: targetDirectory } = await exec(
+      process.execPath,
+      [tauri, '--print-cargo-target-directory'],
+      { cwd: root },
+    )
+    const packagePath = join(
+      JSON.parse(targetDirectory),
+      triple,
+      'release',
+      'bundle',
+      'deb',
+      `tavern-born_${packageVersion}_amd64.deb`,
+    )
+    await linkDebianPythonAliases(packagePath)
   } finally {
     process.umask(previousUmask)
   }

@@ -273,6 +273,18 @@ fn main() {
     let builder = tauri::Builder::default();
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_window_controls::init());
+    #[cfg(windows)]
+    let builder = if handoff.mode.terminal() {
+        builder
+    } else {
+        use tauri_plugin_window_state::StateFlags;
+        builder.plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .with_filter(|label| label == "main")
+                .build(),
+        )
+    };
     #[cfg(target_os = "macos")]
     let builder = builder
         .menu(guarded_macos_menu)

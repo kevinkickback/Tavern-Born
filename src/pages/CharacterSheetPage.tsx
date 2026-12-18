@@ -51,7 +51,6 @@ import {
 } from '@/hooks/data/useGameData'
 import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import { useAsyncAction } from '@/hooks/ui/useAsyncAction'
-import { desktopShortcutAriaKey, useDesktopShortcut } from '@/hooks/ui/useDesktopShortcut'
 import { getBundledFileUrl } from '@/lib/assetUrls'
 import { getOriginEditionLabel } from '@/lib/calculations/originSystem'
 import {
@@ -430,13 +429,6 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
     toast.info('Character sheet PDF download started.')
   }
 
-  const canExportWithShortcut = !!viewModel && !isGenerating && !isSaving
-  const exportShortcut = canExportWithShortcut ? desktopShortcutAriaKey('p') : undefined
-  useDesktopShortcut('p', canExportWithShortcut, () => {
-    if (pdfBytes) handleDownload()
-    else previewAction.current?.focus()
-  })
-
   if (!character) {
     return <NoCharCard icon={<FilePdf weight="duotone" />} noun="generate a character sheet PDF" />
   }
@@ -523,7 +515,6 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             type="button"
             size="sm"
             onClick={handleDownload}
-            aria-keyshortcuts={pdfBytes ? exportShortcut : undefined}
             aria-describedby={unsavedDescription}
             disabled={isGenerating || !pdfBytes}
             aria-disabled={isSaving || undefined}
@@ -620,7 +611,6 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
                   variant="outline"
                   size="sm"
                   onClick={handleGenerate}
-                  aria-keyshortcuts={exportShortcut}
                   aria-describedby={unsavedDescription}
                 >
                   Try again
@@ -643,7 +633,6 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
                   type="button"
                   size="sm"
                   onClick={handleGenerate}
-                  aria-keyshortcuts={exportShortcut}
                   aria-describedby={unsavedDescription}
                   className="mt-4 gap-1.5"
                 >

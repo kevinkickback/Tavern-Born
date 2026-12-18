@@ -23,7 +23,7 @@ fn main() {
             || env::var("TAVERN_BORN_MACHINE_PROFILE_MIGRATION").as_deref() == Ok("1")
         {
             println!("cargo:rerun-if-changed=../scripts/embed-windows-snapshot-reader.mjs");
-            println!("cargo:rerun-if-changed=../electron/profileHandoffSnapshot.js");
+            println!("cargo:rerun-if-changed=../migration/profileHandoffSnapshot.js");
             println!("cargo:rerun-if-changed=../package-lock.json");
             let reader = Command::new("node")
                 .arg("../scripts/embed-windows-snapshot-reader.mjs")

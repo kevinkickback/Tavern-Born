@@ -46,14 +46,7 @@ const groups = new Map([
     ],
   ],
   [`tauri-candidates-macos-arm64-${source}`, [nativeDmg, `Tavern-Born-${version}-arm64.dmg`]],
-  [
-    `tauri-candidates-linux-x64-${source}`,
-    [
-      `Tavern-Born_${version}_amd64.AppImage`,
-      `Tavern-Born-Electron-Upgrade-${version}.AppImage`,
-      debian,
-    ],
-  ],
+  [`tauri-candidates-linux-x64-${source}`, [`Tavern-Born_${version}_amd64.AppImage`, debian]],
 ])
 
 async function findAssets(directory, names, paths) {
@@ -105,8 +98,6 @@ for (const [name, assets] of groups) {
 // The stock DMG is test evidence and the input to the single public installer.
 // Publishing it separately would let an Electron user replace the old bundle early.
 paths.delete(nativeDmg)
-// The AppImage bridge remains available only in the candidate rehearsal artifact.
-paths.delete(`Tavern-Born-Electron-Upgrade-${version}.AppImage`)
 
 await mkdir(dirname(output), { recursive: true })
 const temporary = await mkdtemp(join(dirname(output), '.tauri-cutover-'))

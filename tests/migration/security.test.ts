@@ -5,7 +5,7 @@ import {
   isPathWithinRoot,
   isTrustedRendererUrl,
   rendererRootFileUrl,
-} from '../../electron/security'
+} from '../../migration/security'
 
 describe('Electron security boundaries', () => {
   test('allows the selected root and descendants only', () => {

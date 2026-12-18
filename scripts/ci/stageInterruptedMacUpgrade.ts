@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { findPosixLegacySourceProfile } from '../../electron/legacySourceProfile'
-import { stageMacBundleUpgrade } from '../../electron/macosBundleStaging'
-import { holdMacSnapshotSource, transferHash } from '../../electron/posixHandoffReceiver'
-import { prepareHeldPosixLibrary } from '../../electron/profileHandoffPreview'
+import { findPosixLegacySourceProfile } from '../../migration/legacySourceProfile'
+import { stageMacBundleUpgrade } from '../../migration/macosBundleStaging'
+import { holdMacSnapshotSource, transferHash } from '../../migration/posixHandoffReceiver'
+import { prepareHeldPosixLibrary } from '../../migration/profileHandoffPreview'
 
 export async function stageInterruptedMacUpgrade(
   installed: string,

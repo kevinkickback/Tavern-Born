@@ -241,3 +241,11 @@ export function savedCharactersSurviveRebuild(prior: GameData, rebuilt: GameData
     )
   })
 }
+
+export function savedCharactersResolveInCatalog(data: GameData, rows: unknown[]) {
+  const availability = createGameDataAvailabilityIndex(data)
+  return rows.every((row) => {
+    const parsed = readSavedCharacter(row)
+    return parsed.success && !characterUsesContentOutsideCatalog(parsed.data, availability)
+  })
+}

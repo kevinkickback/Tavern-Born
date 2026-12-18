@@ -16,24 +16,21 @@
   "engines": {
     "node": "^24.15.0 || >=26.0.0"
   },
-  "main": "dist-electron/main.js",
   "scripts": {
     "version": "node scripts/update-readme-version.mjs",
-    "dev": "vite --config config/vite.config.ts",
-    "build": "tsc -b && vite build --config config/vite.config.ts",
-    "dev:tauri": "node scripts/run-tauri.mjs dev",
-    "build:tauri": "node scripts/run-tauri.mjs build --no-bundle -- --locked",
-    "build:tauri:windows-candidate": "node scripts/run-tauri.mjs build --config src-tauri/tauri.windows-candidate.conf.json --no-bundle -- --locked",
-    "package:tauri:candidate": "node scripts/package-tauri-candidate.mjs",
-    "dev:tauri:renderer": "vite --config config/vite.tauri.ts",
-    "build:tauri:renderer": "tsc -b && vite build --config config/vite.tauri.ts",
+    "dev": "node scripts/run-tauri.mjs dev",
+    "build": "node scripts/run-tauri.mjs build --no-bundle -- --locked",
+    "build:windows-candidate": "node scripts/run-tauri.mjs build --config src-tauri/tauri.windows-candidate.conf.json --no-bundle -- --locked",
+    "package:candidate": "node scripts/package-tauri-candidate.mjs",
+    "dev:renderer": "vite --config config/vite.tauri.ts",
+    "build:renderer": "tsc -b && vite build --config config/vite.tauri.ts",
     "generate:test-fixtures": "node scripts/generate-full-coverage-character-fixtures.mjs",
-    "check:bundle": "node scripts/check-bundle-budget.mjs",
-    "check:boundaries": "depcruise --config config/dependency-cruiser.cjs src electron",
+    "check:bundle": "node scripts/check-bundle-budget.mjs --tauri",
+    "check:boundaries": "depcruise --config config/dependency-cruiser.cjs src migration",
     "check:dead-code": "knip --config config/knip.json --no-progress --exclude duplicates",
     "report:dead-code:production": "knip --config config/knip.json --production --no-progress --no-exit-code",
     "check:health": "npm run check:dead-code && npm run check:boundaries",
-    "check:pr": "npm run check:health && npx biome ci . && npm run build && npm run check:bundle && npm run test:coverage && npm run test:e2e",
+    "check:pr": "npm run check:health && npx biome ci . && npm run build:renderer && npm run check:bundle -- --require-srd && npm run test:coverage && npm run test:e2e",
     "check:release": "node scripts/check-release.mjs",
     "lint": "npx biome format --write . && npx biome check --write .",
     "report:capabilities": "npm test -- tests/corpus/dataCapabilities.test.ts --reporter=verbose",
@@ -46,17 +43,12 @@
     "test:e2e:ui": "npm run test:e2e -- --ui",
     "test:progression": "npm test -- tests/unit/characterProgressionMatrix.test.ts",
     "test:journeys:standard": "vitest run --config config/vitest.standard-journeys.ts",
-    "test:electron": "playwright test --config config/playwright.electron.ts",
-    "package:windows-bridge": "node scripts/package-windows-bridge.mjs",
     "package:windows-snapshot-reader": "node scripts/package-windows-snapshot-reader.mjs",
-    "package:electron-migration-source": "node scripts/package-windows-bridge.mjs --source-only",
-    "package:electron-appimage-upgrade": "node scripts/package-windows-bridge.mjs --linux-appimage-upgrade",
     "package:macos-upgrade": "node scripts/package-macos-upgrade.mjs",
     "package:windows-electron-upgrade": "node scripts/package-windows-cutover.mjs",
     "package:windows-migration-candidate": "node scripts/package-windows-migration-candidate.mjs",
     "stage:windows-setup-preflight": "node scripts/stage-windows-setup-preflight.mjs",
-    "write:tauri-update-manifest": "node scripts/write-tauri-update-manifest.mjs",
-    "dist": "npm run build && npm run check:bundle -- --require-srd && electron-builder"
+    "write:update-manifest": "node scripts/write-tauri-update-manifest.mjs"
   },
   "dependencies": {
     "@cantoo/pdf-lib": "^2.6.5",
@@ -88,7 +80,6 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "dompurify": "^3.4.18",
-    "electron-updater": "^6.8.3",
     "idb-keyval": "^6.2.2",
     "lucide-react": "^0.484.0",
     "pdfjs-dist": "^4.10.38",
@@ -126,81 +117,7 @@
     "tailwindcss": "^4.2.2",
     "typescript": "~5.7.2",
     "vite": "^7.3.8",
-    "vite-plugin-electron": "^0.29.1",
     "vitest": "^4.1.12"
-  },
-  "build": {
-    "appId": "com.tavernborn.app",
-    "productName": "Tavern-Born",
-    "asar": true,
-    "electronFuses": {
-      "resetAdHocDarwinSignature": true,
-      "runAsNode": false,
-      "enableCookieEncryption": true,
-      "enableNodeOptionsEnvironmentVariable": false,
-      "enableNodeCliInspectArguments": false,
-      "enableEmbeddedAsarIntegrityValidation": true,
-      "onlyLoadAppFromAsar": true
-    },
-    "directories": {
-      "output": "release",
-      "buildResources": "build"
-    },
-    "files": [
-      "dist/**/*",
-      "dist-electron/**/*",
-      "!data/**/*"
-    ],
-    "extraResources": [
-      {
-        "from": "resources/srd",
-        "to": "srd/core",
-        "filter": [
-          "data/**/*",
-          "manifest.json",
-          "THIRD_PARTY_NOTICES.md"
-        ]
-      }
-    ],
-    "win": {
-      "icon": "build/icon.ico",
-      "target": [
-        "nsis",
-        "portable"
-      ]
-    },
-    "nsis": {
-      "artifactName": "${productName}-Setup-${version}.${ext}",
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "installerIcon": "build/icon.ico",
-      "installerHeader": "build/installerHeader.bmp",
-      "installerSidebar": "build/installerSidebar.bmp"
-    },
-    "portable": {
-      "artifactName": "${productName}-${version}-portable.${ext}",
-      "unpackDirName": true
-    },
-    "mac": {
-      "icon": "build/icon-mac.png",
-      "target": "dmg",
-      "identity": null,
-      "hardenedRuntime": false,
-      "notarize": false
-    },
-    "linux": {
-      "icon": "build/icon.png",
-      "target": [
-        "AppImage",
-        "deb"
-      ]
-    },
-    "publish": {
-      "provider": "github",
-      "owner": "kevinkickback",
-      "repo": "Tavern-Born"
-    }
   },
   "allowScripts": {
     "@swc/core": true,

@@ -428,7 +428,8 @@ fn publish(version: &str, supervisor: u32, id: uuid::Uuid) -> io::Result<()> {
     let (target, installed) = plan_machine_replacement(&original, version)?;
     if !installed {
         let _reserved = reservation::reserve(scope, &target, &ownership)?;
-        let (setup, _image) = publication.stage_machine_installer(SETUP)?;
+        let (setup, _image, _payload) =
+            publication.stage_machine_installer(SETUP, &supervisor_image, RECEIVER_SHA256)?;
         let mut destination = OsString::from("/D=");
         destination.push(&target);
         let mut command = Command::new(&setup);

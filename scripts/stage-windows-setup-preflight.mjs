@@ -12,7 +12,10 @@ import {
 } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readWindowsSetupReceiver } from './windows-nsis-receiver.mjs'
+import {
+  readWindowsSetupReceiver,
+  requireReceiverlessWindowsSetup,
+} from './windows-nsis-receiver.mjs'
 
 const exeName = 'Tavern-Born.exe'
 const installerName = 'tauri-setup.exe'
@@ -35,23 +38,32 @@ async function stagedFile(source, target, limit) {
   return readDigest(createReadStream(target), limit)
 }
 
-async function stageInstaller(source, target, receiver) {
+async function localInstaller(source) {
   const path = await realpath(resolve(source))
   const info = await lstat(path)
   if (path.startsWith('\\\\') || !info.isFile() || !info.size || info.size > maxInstallerBytes) {
     throw new Error('Select a local NSIS installer within the package size limit.')
   }
-  const installer = await stagedFile(path, target, maxInstallerBytes)
-  const embedded = await readWindowsSetupReceiver(target, (stream) =>
+  return path
+}
+
+async function stageInstaller(source, target, receiver, stock) {
+  const installer = await stagedFile(await localInstaller(source), target, maxInstallerBytes)
+  // The stock output proves which receiver Tauri originally embedded.
+  const reference = stock ? await localInstaller(stock) : target
+  const embedded = await readWindowsSetupReceiver(reference, (stream) =>
     readDigest(stream, receiver.bytes),
   )
   if (embedded.bytes !== receiver.bytes || embedded.sha256 !== receiver.sha256) {
     throw new Error('The installer does not contain the exact Setup receiver.')
   }
+  if (stock) await requireReceiverlessWindowsSetup(target, reference)
   return installer
 }
 
 const args = process.argv.slice(2)
+const externalReceiver = args[0] === '--stock-installer'
+const stockInstaller = externalReceiver ? args.splice(0, 2)[1] : undefined
 const unsigned = args.at(-1) === '--unsigned'
 if (unsigned) args.pop()
 const [receiverArg, installerArg, publisherArg, ...extra] = args
@@ -60,6 +72,7 @@ if (
   process.arch !== 'x64' ||
   !receiverArg ||
   !installerArg ||
+  (externalReceiver && !stockInstaller) ||
   publisherArg?.trim() === '' ||
   (unsigned && (!installerArg || !publisherArg)) ||
   extra.length
@@ -78,7 +91,12 @@ const privateRoot = await realpath(scratch)
 const stage = await mkdtemp(join(privateRoot, 'windows-setup-preflight-'))
 try {
   const launcher = await stagedFile(receiver, join(stage, exeName), maxInstallerBytes)
-  const installer = await stageInstaller(installerArg, join(stage, installerName), launcher)
+  const installer = await stageInstaller(
+    installerArg,
+    join(stage, installerName),
+    launcher,
+    stockInstaller,
+  )
   const machine_publisher = publisherArg
     ? await stagedFile(
         await realpath(resolve(publisherArg)),

@@ -228,27 +228,27 @@ describe('trusted workflow policy', () => {
     expect(release).toContain('needs: [validate-source, assemble-windows-upgrade]')
   })
 
-  test('uses upload-safe Windows installer names that match update metadata', async () => {
-    const packageJson = JSON.parse(await readFile(resolve(process.cwd(), 'package.json'), 'utf8'))
-    const expectedArtifactName = [
-      '$' + '{productName}',
-      'Setup',
-      '$' + '{version}.' + '$' + '{ext}',
-    ].join('-')
-
-    expect(packageJson.build.nsis.artifactName).toBe(expectedArtifactName)
+  test('uses the same Windows Setup artifact name in packaging and staging', async () => {
+    const scripts = await Promise.all(
+      ['package-windows-cutover.mjs', 'stage-tauri-cutover.mjs'].map((file) =>
+        readFile(resolve(process.cwd(), 'scripts', file), 'utf8'),
+      ),
+    )
+    for (const script of scripts) expect(script).toContain(`Tavern-Born-Setup-\${version}.exe`)
   })
 
-  test('packages only the managed bundled SRD resource root outside the application archive', async () => {
-    const packageJson = JSON.parse(await readFile(resolve(process.cwd(), 'package.json'), 'utf8'))
-
-    expect(packageJson.build.extraResources).toContainEqual({
-      from: 'resources/srd',
-      to: 'srd/core',
-      filter: ['data/**/*', 'manifest.json', 'THIRD_PARTY_NOTICES.md'],
-    })
-    expect(packageJson.build.files).toContain('!data/**/*')
-    expect(packageJson.scripts.dist).toContain('npm run check:bundle -- --require-srd')
+  test('embeds only the validated Included SRD pack in Tauri', async () => {
+    const [config, build, embed, ci] = await Promise.all([
+      readFile(resolve(process.cwd(), 'src-tauri/tauri.conf.json'), 'utf8'),
+      readFile(resolve(process.cwd(), 'src-tauri/build.rs'), 'utf8'),
+      readFile(resolve(process.cwd(), 'scripts/embed-tauri-srd.mjs'), 'utf8'),
+      readWorkflow('ci.yml'),
+    ])
+    expect(JSON.parse(config).build.frontendDist).toBe('../dist-tauri')
+    expect(build).toContain('scripts/embed-tauri-srd.mjs')
+    expect(embed).toContain("new URL('../resources/srd', import.meta.url)")
+    expect(embed).toContain('validateBundledSrdPack(packRoot')
+    expect(ci).toContain('npm run check:bundle -- --require-srd')
   })
 
   test('pins every official action to an immutable commit', async () => {

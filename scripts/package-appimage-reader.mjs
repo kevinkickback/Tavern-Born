@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { chmod, copyFile, cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -49,6 +49,48 @@ export async function extractPinnedTar(work, name, [url, expected], destination)
   await exec('tar', ['-xf', archive, '-C', destination, '--strip-components=1', '--no-same-owner'])
 }
 
+async function stagePythonRuntime(work, reader, platform) {
+  const mac = platform === 'darwin'
+  const python = join(reader, 'python')
+  const stdlib = 'lib/python3.14'
+  const sitePackages = join(stdlib, 'site-packages')
+  await extractPinnedTar(work, mac ? 'python-macos' : 'python', mac ? macRuntime : runtime, python)
+
+  // The migration helper runs a private interpreter for a fixed set of scripts.
+  // It needs neither the Python SDK nor pip, IDLE, or the associated GUI libraries.
+  const dirs = ['include', 'lib/pkgconfig', 'share/man', 'share/terminfo']
+  const files = ['ensurepip', 'idlelib', 'pydoc_data', 'tkinter', 'turtledemo'].map((name) =>
+    join(stdlib, name),
+  )
+  const [bin, libraries, extensions, packages] = await Promise.all(
+    ['bin', 'lib', join(stdlib, 'lib-dynload'), sitePackages].map((directory) =>
+      readdir(join(python, directory)),
+    ),
+  )
+  const unused = [
+    ...dirs,
+    ...files,
+    ...bin
+      .filter((name) => /^(idle|pip|pydoc)|-config$/.test(name))
+      .map((name) => join('bin', name)),
+    ...libraries
+      .filter((name) => /^(libtcl|libtk|tcl|tk|itcl|thread)/.test(name))
+      .map((name) => join('lib', name)),
+    ...extensions
+      .filter((name) => name.startsWith('_tkinter.'))
+      .map((name) => join(stdlib, 'lib-dynload', name)),
+    ...packages
+      .filter((name) => name === 'pip' || /^pip-.+\.dist-info$/.test(name))
+      .map((name) => join(sitePackages, name)),
+  ]
+  if (!mac) {
+    // The pinned Linux executable has its own interpreter and its extension
+    // modules do not link libpython. Preserve the macOS runtime libraries.
+    unused.push('lib/libpython3.so', 'lib/libpython3.14.so', 'lib/libpython3.14.so.1.0')
+  }
+  await Promise.all(unused.map((path) => rm(join(python, path), { recursive: true, force: true })))
+}
+
 export async function stageChromiumSnapshot(work, reader) {
   const modules = {
     ccl_chromium_reader: join(work, 'chromium'),
@@ -73,7 +115,7 @@ export async function stageChromiumSnapshot(work, reader) {
 export async function stageMacSnapshotReader(work, reader) {
   await mkdir(reader)
   await Promise.all([
-    extractPinnedTar(work, 'python-macos', macRuntime, join(reader, 'python')),
+    stagePythonRuntime(work, reader, 'darwin'),
     stageChromiumSnapshot(work, reader),
   ])
   await copyFile(join(source, 'migrate.py'), join(reader, 'migrate.py'))
@@ -97,7 +139,7 @@ export async function buildAppImageReader(scratch) {
   try {
     await mkdir(reader)
     await Promise.all([
-      extractPinnedTar(work, 'python', runtime, join(reader, 'python')),
+      stagePythonRuntime(work, reader, 'linux'),
       stageChromiumSnapshot(work, reader),
     ])
     const migration = join(reader, 'migrate.py')

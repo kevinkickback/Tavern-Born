@@ -60,7 +60,7 @@ export function validateSnapshot(snapshot: unknown): SourceSnapshot {
   return captured
 }
 
-export function packagedPayloadLimit(payload: SavedBackup['payload']) {
+function packagedPayloadLimit(payload: SavedBackup['payload']) {
   if ('catalog' in payload) return MAX_PACKAGED_CATALOG_PROFILE_BYTES
   return 'playerState' in payload ? MAX_PACKAGED_PROFILE_BYTES : MAX_PACKAGED_LIBRARY_BYTES
 }
@@ -88,12 +88,6 @@ export function createBackup(
     throw new Error('The library exceeds the bridge limit.')
   }
   return { revision: snapshot.revision, payload }
-}
-
-export function requireSavedSource(snapshot: SourceSnapshot) {
-  if (!hasSavedSource(snapshot)) {
-    throw new Error('No saved character or player data was found in the legacy profile.')
-  }
 }
 
 export function hasSavedSource(snapshot: SourceSnapshot) {

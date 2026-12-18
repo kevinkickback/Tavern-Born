@@ -20,22 +20,8 @@ on:
       - build/debian/**
       - build/linux/**
       - build/macos/**
-      - config/vite.config.ts
       - config/vite.tauri.ts
-      - electron/main.ts
-      - electron/legacySourceProfile.ts
-      - electron/macosBundleStaging.ts
-      - electron/macosInstallerChannel.ts
-      - electron/posixProfileActivation.ts
-      - electron/macosUpgradeInstaller.ts
-      - electron/macosInstallerCoordinator.ts
-      - electron/posixHandoffReceiver.ts
-      - electron/packagedProfileCapture.ts
-      - electron/profileHandoffCapture.ts
-      - electron/profileHandoffSnapshot.js
-      - electron/profileHandoffPreview.ts
-      - electron/profileHandoffRenderer.ts
-      - electron/windowsSnapshotReader.ts
+      - 'migration/**'
       - package.json
       - package-lock.json
       - scripts/check-bundle-budget.mjs
@@ -53,7 +39,6 @@ on:
       - scripts/run-tauri.mjs
       - scripts/ci/prepare-posix-migration.ts
       - scripts/ci/smoke-tauri-receiver.mjs
-      - scripts/ci/smoke-electron-source-bridge.mjs
       - scripts/ci/smoke-debian-updater.mjs
       - scripts/ci/seed-released-electron-save.mjs
       - scripts/package-appimage-reader.mjs
@@ -68,7 +53,6 @@ on:
       - scripts/ci/smoke-macos-launcher-channel.mjs
       - scripts/ci/probe-macos-chromium-snapshot.py
       - scripts/ci/smoke-windows-portable-migration.mjs
-      - scripts/package-windows-bridge.mjs
       - scripts/package-windows-snapshot-reader.mjs
       - src-tauri/**
       - src/tauri-main.ts
@@ -143,7 +127,7 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
           TAVERN_BORN_UPDATER_PUBLIC_KEY: ${{ inputs.updater_public_key }}
-        run: npm run package:tauri:candidate
+        run: npm run package:candidate
       - name: Validate the packaged renderer and bundled rules
         run: node scripts/check-bundle-budget.mjs --tauri --require-srd
       - if: runner.os == 'Windows' && inputs.source_sha
@@ -192,7 +176,7 @@ jobs:
         name: Build and inspect the Windows no-install ZIP and Setup
         shell: pwsh
         run: |
-          npm run package:tauri:candidate -- --zip
+          npm run package:candidate -- --zip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $zip = @(Get-ChildItem -Path '.tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip')
           $setup = @(Get-ChildItem -Path 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe')
@@ -329,12 +313,6 @@ jobs:
           source_status=0
           "$installer/Contents/MacOS/$helper" --capture-electron-profile || source_status=$?
           test "$source_status" -eq 1
-          npm run package:electron-migration-source
-          source_bridges=(.tmp/electron-source-bridge-*/package/mac-arm64/Tavern-Born.app/Contents/MacOS/Tavern-Born)
-          test "${#source_bridges[@]}" -eq 1
-          node scripts/ci/smoke-electron-source-bridge.mjs "${source_bridges[0]}" \
-            "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born" \
-            "$legacy_mount/Tavern-Born.app/Contents/MacOS/Tavern-Born"
           node scripts/ci/smoke-macos-upgrade-entry.mjs "$installer/Contents/MacOS/$helper" \
             "$mount/Tavern-Born.app/Contents/MacOS/Tavern-Born" \
             "$legacy_mount/Tavern-Born.app" "$first_mount/Tavern-Born.app"
@@ -371,6 +349,16 @@ jobs:
           test -s "$reader/migrate.py"
           test "$(stat -c %a "$reader/migrate.py")" = 644
           test -x "$reader/python/bin/python3.14"
+          for alias in bin/python bin/python3 bin/python3.14; do
+            test -f "$reader/python/$alias"
+            test ! -L "$reader/python/$alias"
+          done
+          test "$reader/python/bin/python3.14" -ef "$reader/python/bin/python3"
+          test "$reader/python/bin/python3.14" -ef "$reader/python/bin/python"
+          for library in libpython3.so libpython3.14.so libpython3.14.so.1.0; do
+            test ! -e "$reader/python/lib/$library"
+            test ! -L "$reader/python/lib/$library"
+          done
           test ! -e "$deb_root/opt/Tavern-Born/resources/app.asar"
           image_path="$(realpath "${images[0]}")"
           image_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-appimage.XXXXXX")"
@@ -489,9 +477,6 @@ jobs:
           shopt -s nullglob
           images=(src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage)
           test "${#images[@]}" -eq 1
-          npm run package:electron-appimage-upgrade -- "${images[0]}"
-          upgrades=(.tmp/appimage-upgrade-*/package/Tavern-Born-Electron-Upgrade-*.AppImage)
-          test "${#upgrades[@]}" -eq 1
           old_root="$(mktemp -d "$RUNNER_TEMP/tavern-born-released.XXXXXX")"
           old_image="$old_root/Tavern-Born-1.1.0.AppImage"
           curl --proto '=https' --fail --location --retry 3 --max-time 120 \
@@ -500,8 +485,6 @@ jobs:
           printf '%s  %s\n' c19dfa3fd0150a6e8131ca1680763ff239adc1b2306e3d75db6f9c75b4c263f2 "$old_image" | sha256sum --check
           chmod +x "$old_image"
           (cd "$old_root" && "$old_image" --appimage-extract >/dev/null)
-          xvfb-run -a dbus-run-session -- node scripts/ci/smoke-appimage-upgrade.mjs \
-            "$old_image" "$old_root/squashfs-root/AppRun" "${upgrades[0]}" "${images[0]}"
           sudo apt-get install -y webkit2gtk-driver
           xvfb-run -a dbus-run-session -- node scripts/ci/smoke-appimage-upgrade.mjs --standard \
             "$old_image" "$old_root/squashfs-root/AppRun" "${images[0]}"
@@ -526,7 +509,6 @@ jobs:
             src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
             src-tauri/target/${{ matrix.target }}/release/bundle/deb/tavern-born_*_amd64.deb
             .tmp/tauri-windows-zip-*/Tavern-Born-*-windows-x64.zip
-            .tmp/appimage-upgrade-*/package/Tavern-Born-Electron-Upgrade-*.AppImage
             .tmp/macos-upgrade-*/package/*.dmg
           retention-days: 7
           if-no-files-found: error

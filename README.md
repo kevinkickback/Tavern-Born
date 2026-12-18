@@ -96,7 +96,7 @@ Install Node.js 24 or newer, npm, Rust, and the system dependencies for your ope
 git clone https://github.com/kevinkickback/Tavern-Born.git
 cd Tavern-Born
 npm ci
-npm run dev:tauri
+npm run dev
 ```
 
 ## 📊 Game Data

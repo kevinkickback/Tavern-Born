@@ -6,8 +6,8 @@ import { expect, test } from 'vitest'
 import { readCatalogHandoff } from '@/lib/character/catalogHandoff'
 import { GAME_DATA_CACHE_KEY, GAME_DATA_SETTINGS_KEY } from '@/lib/storage/catalogStorageKeys'
 import { GAME_DATA_STORE_VERSION } from '@/lib/storage/dataCache'
-import { captureSource, createBackup } from '../../electron/profileHandoffCapture'
-import { matchesMacRetainedBackup } from '../../electron/profileHandoffPreview'
+import { captureSource, createBackup } from '../../migration/profileHandoffCapture'
+import { matchesMacRetainedBackup } from '../../migration/profileHandoffPreview'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 test('captures characters and the remote data source without needing to serialize its cache', async () => {

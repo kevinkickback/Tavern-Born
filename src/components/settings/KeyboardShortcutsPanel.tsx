@@ -22,9 +22,8 @@ const desktopShortcuts = [
     icon: UserPlus,
   },
   {
-    action: 'Export character sheet PDF',
-    scope:
-      'Opens Character Sheet for the active character. When the preview is ready, opens Save PDF.',
+    action: 'Open Character Sheet',
+    scope: 'Opens the PDF page for the active character.',
     key: 'P',
     icon: FilePdf,
   },

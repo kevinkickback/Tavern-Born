@@ -3,7 +3,7 @@ import type { BigIntStats } from 'node:fs'
 import { open, realpath, stat } from 'node:fs/promises'
 import { extname, isAbsolute, normalize, relative } from 'node:path'
 import { LOCAL_DATA_FOLDER_UNAVAILABLE } from '@/lib/5etools/catalogCheckError'
-import { isPathWithinRoot } from './security'
+import { isPathWithinRoot } from '../../migration/security'
 
 const MAX_LOCAL_JSON_BYTES = 50 * 1024 * 1024
 

@@ -16,7 +16,7 @@ module.exports = {
     {
       name: 'production-does-not-depend-on-tests',
       severity: 'error',
-      from: { path: '^(src|electron)/' },
+      from: { path: '^(src|migration)/' },
       to: { path: '^tests/' },
     },
     {
