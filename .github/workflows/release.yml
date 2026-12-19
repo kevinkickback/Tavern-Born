@@ -299,14 +299,14 @@ jobs:
         with:
           name: signed-windows-electron-upgrade-${{ env.SOURCE_SHA }}-${{ github.run_attempt }}
           path: |
-            .tmp/windows-electron-upgrade-*/Tavern-Born-Setup-*.exe
+            .tmp/windows-electron-upgrade-*/Tavern-Born-*-win-x64-setup.exe
             .tmp/windows-electron-upgrade-*/latest.yml
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
 
   sign-updates:
-    name: Sign the tested native updater packages
+    name: Sign the tested Linux updater packages
     needs: [validate-source, assemble-windows-upgrade]
     runs-on: ubuntu-26.04
     environment: tauri-release-signing
@@ -337,7 +337,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.validate-source.outputs.version }}
         run: node scripts/stage-tauri-cutover.mjs "$RELEASE_VERSION" "$SOURCE_SHA" cutover-input cutover
-      - name: Sign and verify the Windows Setup and Linux updater assets
+      - name: Sign and verify the Linux updater assets
         env:
           RELEASE_VERSION: ${{ needs.validate-source.outputs.version }}
           TAVERN_BORN_UPDATER_PUBLIC_KEY: ${{ needs.validate-source.outputs.updater_public_key }}
@@ -387,12 +387,11 @@ jobs:
             .version == $version and .source == $source and
             (.files | type == "array") and
             (.files | map(.name) | sort) == ([
-              "Tavern-Born-Setup-\($version).exe",
-              "Tavern-Born-\($version)-windows-x64-updater.nsis.zip",
-              "Tavern-Born-\($version)-windows-x64.zip",
-              "Tavern-Born-\($version)-arm64.dmg",
-              "Tavern-Born_\($version)_amd64.AppImage",
-              "tavern-born_\($version)_amd64.deb",
+              "Tavern-Born-\($version)-win-x64-setup.exe",
+              "Tavern-Born-\($version)-win-x64-portable.zip",
+              "Tavern-Born-\($version)-mac-arm64.dmg",
+              "Tavern-Born-\($version)-linux-x64.AppImage",
+              "Tavern-Born-\($version)-linux-x64.deb",
               "latest.yml",
               "latest-linux.yml",
               "tauri-updates.json"
