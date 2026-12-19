@@ -455,7 +455,14 @@ jobs:
               xvfb-run -a dbus-run-session -- node scripts/ci/smoke-debian-updater.mjs "$candidate" "$fixture" --offline
               sudo -n env DEBIAN_FRONTEND=noninteractive apt-get remove -y tavern-born
               sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "$legacy"
-              xvfb-run -a dbus-run-session -- node scripts/ci/smoke-debian-updater.mjs "$candidate" "$fixture"
+              if test "$released" = 1.1.0; then
+                xvfb-run -a dbus-run-session -- node scripts/ci/smoke-debian-updater.mjs "$candidate" --empty --private-home
+                sudo -n env DEBIAN_FRONTEND=noninteractive apt-get remove -y tavern-born
+                sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "$legacy"
+                xvfb-run -a dbus-run-session -- node scripts/ci/smoke-debian-updater.mjs "$candidate" "$fixture" --private-home
+              else
+                xvfb-run -a dbus-run-session -- node scripts/ci/smoke-debian-updater.mjs "$candidate" "$fixture"
+              fi
             )
             test "$(dpkg-query -W -f='${Version}' tavern-born)" = "$(dpkg-deb -f "$candidate" Version)"
             grep -Fx 'Exec=/usr/bin/tavern-born' /usr/share/applications/tavern-born.desktop

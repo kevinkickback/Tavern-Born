@@ -71,14 +71,23 @@ def check_owner(fd, *, private=False):
     return info
 
 
+class ProfilePathPermissionError(ValueError):
+    """Permission check on a profile path, with no decoded record values."""
+
+
 @contextmanager
-def absolute_directory(path, *, create=False):
-    parts = PurePath(path).parts
+def absolute_directory(path, *, create=False, private_home=None):
+    path = PurePath(path)
+    parts = path.parts
     if not parts or parts[0] != '/' or '..' in parts:
         raise ValueError('The profile directory needs an absolute local path.')
     with ExitStack() as stack:
         current = stack.enter_context(descriptor('/', DIRECTORY_FLAGS))
-        for name in parts[1:]:
+        inside_private_home = False
+        home_depth = len(private_home.parts) if (
+            private_home is not None and path.is_relative_to(private_home)
+        ) else 0
+        for depth, name in enumerate(parts[1:], start=2):
             if create:
                 try:
                     os.mkdir(name, mode=0o700, dir_fd=current)
@@ -92,9 +101,20 @@ def absolute_directory(path, *, create=False):
                 yield None
                 return
             info = os.fstat(child)
+            owned = info.st_uid == os.getuid()
             root_sticky = info.st_uid == 0 and bool(info.st_mode & stat.S_ISVTX)
-            if info.st_uid not in (0, os.getuid()) or (info.st_mode & 0o022 and not root_sticky):
-                raise ValueError('The profile path passes through a writable directory.')
+            private_parent = (
+                inside_private_home and depth < len(parts) and owned and not info.st_mode & 0o002
+            )
+            if info.st_uid not in (0, os.getuid()) or (
+                info.st_mode & 0o022 and not (root_sticky or private_parent)
+            ):
+                directory_path = str(PurePath(*parts[:depth]))
+                raise ProfilePathPermissionError(
+                    f'Check the ownership and write permissions for {directory_path!r}.'
+                )
+            if depth == home_depth:
+                inside_private_home = owned and not info.st_mode & 0o077
             current = child
         yield current
 

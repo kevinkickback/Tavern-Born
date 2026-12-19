@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { createReadStream } from 'node:fs'
-import { cp, mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -16,24 +16,42 @@ const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, RUNNER_TEMP } = process.env
 assert(process.platform === 'linux' && process.getuid() !== 0)
 assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted')
 assert(packagePath && seededProfile && RUNNER_TEMP && !extra.length)
-assert(mode === undefined || mode === '--offline')
+assert(mode === undefined || mode === '--offline' || mode === '--private-home')
+const privateHome = mode === '--private-home'
+const empty = seededProfile === '--empty'
+assert(!empty || privateHome)
 const run = promisify(execFile)
-const fixture = await realpath(seededProfile)
 const asset = await realpath(packagePath)
 const work = await mkdtemp(join(await realpath(RUNNER_TEMP), 'tavern-born-debian-updater-'))
 const legacy = '/opt/Tavern-Born/tavern-born'
 const native = '/usr/bin/tavern-born'
 const feedConfig = '/opt/Tavern-Born/resources/app-update.yml'
-const config = join(work, 'config')
-const data = join(work, 'data')
+const local = join(work, '.local')
+const config = join(work, privateHome ? '.config' : 'config')
+const data = privateHome ? join(local, 'share') : join(work, 'data')
 const cache = join(work, 'cache')
 const tools = join(work, 'bin')
 const profile = join(config, 'tavern-born')
+if (privateHome) await mkdir(local, { mode: 0o700 })
 await Promise.all([config, data, cache, tools].map((path) => mkdir(path, { mode: 0o700 })))
-await cp(join(fixture, 'tavern-born'), profile, { recursive: true })
-const { fixture: character, revision } = JSON.parse(
-  await readFile(join(fixture, 'released-save.json'), 'utf8'),
-)
+if (privateHome) {
+  await chmod(config, 0o755)
+  await Promise.all([local, data].map((path) => chmod(path, 0o775)))
+}
+async function checkPrivateHomeModes() {
+  assert.equal((await stat(work)).mode & 0o777, 0o700)
+  for (const path of [local, data]) assert.equal((await stat(path)).mode & 0o777, 0o775)
+}
+if (privateHome) await checkPrivateHomeModes()
+let saved
+if (!empty) {
+  const fixture = await realpath(seededProfile)
+  // Copy into a private profile even when the test runner uses umask 0002.
+  await mkdir(profile, { mode: 0o700 })
+  await cp(join(fixture, 'tavern-born'), profile, { recursive: true })
+  saved = JSON.parse(await readFile(join(fixture, 'released-save.json'), 'utf8'))
+}
+const label = saved?.fixture.name ?? 'No Characters Yet'
 
 async function packageField(file, field) {
   return (await run('/usr/bin/dpkg-deb', ['-f', file, field])).stdout.trim()
@@ -102,6 +120,7 @@ await writeFile(
 
 const env = {
   ...process.env,
+  ...(privateHome && { HOME: work }),
   PATH: `${tools}:${process.env.PATH}`,
   XDG_CONFIG_HOME: config,
   XDG_DATA_HOME: data,
@@ -118,6 +137,7 @@ const env = {
   NO_PROXY: '127.0.0.1,localhost',
   no_proxy: '127.0.0.1,localhost',
 }
+if (privateHome) delete env.XDG_DATA_HOME
 const installFeed = (path) =>
   run('/usr/bin/sudo', ['-n', '/usr/bin/install', '-m', '0644', path, feedConfig])
 let restore = false
@@ -167,7 +187,8 @@ try {
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 30_000 })
     const [context] = browser.contexts()
     const page = context.pages()[0] ?? (await context.waitForEvent('page', { timeout: 30_000 }))
-    await expect(page.getByRole('heading', { name: character.name, exact: true })).toBeVisible({
+    if (empty) await page.getByRole('button', { name: 'Get started', exact: true }).click()
+    await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible({
       timeout: 45_000,
     })
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -224,9 +245,9 @@ try {
   const backup = JSON.parse(
     await readFile(join(migratedProfile, 'electron-debian-backups', `${seal.id}.json`), 'utf8'),
   )
-  assert.equal(backup.revision, revision)
+  if (saved) assert.equal(backup.revision, saved.revision)
   await assert.rejects(stat(join(profile, 'tauri-migration')), { code: 'ENOENT' })
-  assert.deepEqual(backup.payload.characters, [character])
+  assert.deepEqual(backup.payload.characters, saved ? [saved.fixture] : [])
   const settings = JSON.parse(
     gunzipSync(Buffer.from(backup.payload.catalog, 'base64'), {
       maxOutputLength: 48 * 1024 * 1024,
@@ -258,7 +279,8 @@ try {
           if (!(pid > 1) || (await realpath(`/proc/${pid}/exe`).catch(() => '')) !== native)
             continue
           const environment = await readFile(`/proc/${pid}/environ`, 'utf8')
-          if (environment.split('\0').includes(`XDG_DATA_HOME=${data}`)) nativePid = pid
+          const profileEnv = privateHome ? `HOME=${work}` : `XDG_DATA_HOME=${data}`
+          if (environment.split('\0').includes(profileEnv)) nativePid = pid
         }
         return nativePid ?? 0
       },
@@ -271,14 +293,15 @@ try {
   const driver = await startDriver(native, env)
   try {
     await expect
-      .poll(() => textVisible(driver, 'h3', character.name), { timeout: 45_000 })
+      .poll(() => textVisible(driver, empty ? 'h2' : 'h3', label), { timeout: 45_000 })
       .toBe(true)
   } finally {
     await driver.stop()
   }
+  if (privateHome) await checkPrivateHomeModes()
   const route = mode === '--offline' ? 'offline installation' : 'in-app update'
   console.log(
-    `Debian ${producer.stdout.trim()} completed the ${route} into ${basename(asset)} and cold-reopened the saved character.`,
+    `Debian ${producer.stdout.trim()} completed the ${route} into ${basename(asset)} and cold-reopened ${empty ? 'the empty library' : 'the saved character'}.`,
   )
 } finally {
   if (nativePid && (await realpath(`/proc/${nativePid}/exe`).catch(() => '')) === native) {
