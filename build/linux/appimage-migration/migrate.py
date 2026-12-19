@@ -20,7 +20,8 @@ from tempfile import TemporaryDirectory
 # Isolated mode ignores Python paths supplied by the desktop environment.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from chromium_snapshot import (
-    BLOBS, DIRECTORY_FLAGS, FILE_FLAGS, IDB, MAX_PAYLOAD_BYTES, MIB, PROFILE_NAMES, Snapshot,
+    BLOBS, DIRECTORY_FLAGS, FILE_FLAGS, IDB, MAX_PAYLOAD_BYTES, MIB, PROFILE_NAMES,
+    ProfilePathPermissionError, Snapshot,
     absolute_directory, check_owner, descriptor, directory, hold_database, json_bytes,
     project, read_file, regular_file, selected_preferences, selected_rows,
 )
@@ -263,14 +264,31 @@ def migrate(executable, config, path, package='appimage'):
         raise ValueError('Unsupported Linux package.')
     appimage = package == 'appimage'
     shelf_name = f'electron-{package}-backups'
+    destination_path = Path(path).resolve()
+    home = None
+    if not appimage:
+        try:
+            home = Path.home()
+        except RuntimeError:
+            # A valid custom XDG path can be used without a discoverable home.
+            pass
+    # The default Debian data path may have group-writable intermediate
+    # directories beneath a private home. Custom or redirected paths use
+    # the ordinary checks, as does the application directory itself.
+    private_home = home if (
+        home is not None
+        and destination_path == Path(path) == home / '.local/share/com.tavernborn.app'
+    ) else None
     with ExitStack() as stack:
-        destination = stack.enter_context(absolute_directory(Path(path).resolve()))
+        destination = stack.enter_context(absolute_directory(destination_path, private_home=private_home))
         if destination is not None and read_file(destination, SEAL, 1024, private=True, optional=True):
             return 0
         source = sources(stack, config, appimage)
         if source is None:
             return 0
-        destination = stack.enter_context(absolute_directory(Path(path).resolve(), create=True))
+        destination = stack.enter_context(absolute_directory(
+            destination_path, create=True, private_home=private_home,
+        ))
         check_owner(destination)
         lease = stack.enter_context(descriptor(
             f'{package}-reader.lock' if not appimage else 'appimage-transfer.lock', os.O_RDWR | os.O_CREAT | FILE_FLAGS, parent=destination,
@@ -320,6 +338,9 @@ if __name__ == '__main__':
     signal.alarm(600)
     try:
         sys.exit(migrate(*sys.argv[1:]))
+    except ProfilePathPermissionError as error:
+        print(f'Linux save transfer stopped. {error}', file=sys.stderr)
+        sys.exit(1)
     except (BlockingIOError, PermissionError) as error:
         if error.errno in (errno.EAGAIN, errno.EACCES):
             print('The Electron profile is locked or inaccessible.', file=sys.stderr)
