@@ -216,9 +216,16 @@ describe('trusted workflow policy', () => {
       release.indexOf('\n  assemble-windows-upgrade:'),
       release.indexOf('\n  sign-updates:'),
     )
+    const signUpdates = release.slice(
+      release.indexOf('\n  sign-updates:'),
+      release.indexOf('\n  publish-release:'),
+    )
+    const signingEnvironment =
+      '    environment:\n      name: tauri-release-signing\n      deployment: false\n'
     expect(candidates).toContain('--shared-unsigned')
     expect(candidates).not.toContain('TAURI_SIGNING_PRIVATE_KEY')
-    expect(sign).toContain('environment: tauri-release-signing')
+    expect(sign).toContain(signingEnvironment)
+    expect(signUpdates).toContain(signingEnvironment)
     expect(sign).toContain('release-shared-windows-upgrade.mjs sign')
     expect(pack).toContain('needs: [validate-source, build, sign-windows-publisher]')
     expect(pack).toContain('release-shared-windows-upgrade.mjs attach')

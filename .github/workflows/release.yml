@@ -212,7 +212,9 @@ jobs:
     name: Sign the shared Windows publisher from the protected build
     needs: [validate-source, build]
     runs-on: ubuntu-26.04
-    environment: tauri-release-signing
+    environment:
+      name: tauri-release-signing
+      deployment: false
     permissions:
       contents: read
     outputs:
@@ -309,7 +311,9 @@ jobs:
     name: Sign the tested Linux updater packages
     needs: [validate-source, assemble-windows-upgrade]
     runs-on: ubuntu-26.04
-    environment: tauri-release-signing
+    environment:
+      name: tauri-release-signing
+      deployment: false
     permissions:
       contents: read
     steps:
