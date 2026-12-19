@@ -265,14 +265,12 @@ def migrate(executable, config, path, package='appimage'):
     appimage = package == 'appimage'
     shelf_name = f'electron-{package}-backups'
     destination_path = Path(path).resolve()
-    home = None
-    if not appimage:
-        try:
-            home = Path.home()
-        except RuntimeError:
-            # A valid custom XDG path can be used without a discoverable home.
-            pass
-    # The default Debian data path may have group-writable intermediate
+    try:
+        home = Path.home()
+    except RuntimeError:
+        # A valid custom XDG path can be used without a discoverable home.
+        home = None
+    # The default Linux data path may have group-writable intermediate
     # directories beneath a private home. Custom or redirected paths use
     # the ordinary checks, as does the application directory itself.
     private_home = home if (

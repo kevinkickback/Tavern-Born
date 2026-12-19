@@ -51,6 +51,9 @@ const upgrade = standard ? undefined : await realpath(upgradePath)
 const image = await realpath(imagePath)
 const scratch = await realpath(RUNNER_TEMP)
 const home = await mkdtemp(join(scratch, 'tavern-born-appimage-upgrade-'))
+const privateHome = standard && !successor
+const local = join(home, '.local')
+const dataHome = privateHome ? join(local, 'share') : join(home, 'data')
 const env = {
   ...process.env,
   ...(successor && fixtureProxyEnv('http://127.0.0.1:9')),
@@ -58,12 +61,12 @@ const env = {
   GDK_BACKEND: 'x11',
   HOME: home,
   XDG_CONFIG_HOME: join(home, 'config'),
-  XDG_DATA_HOME: join(home, 'data'),
+  XDG_DATA_HOME: dataHome,
   XDG_CACHE_HOME: join(home, 'cache'),
   TMPDIR: home,
 }
-const installed =
-  standard && !successor ? image : join(env.XDG_DATA_HOME, 'tavern-born', 'Tavern-Born.AppImage')
+if (privateHome) delete env.XDG_DATA_HOME
+const installed = privateHome ? image : join(dataHome, 'tavern-born', 'Tavern-Born.AppImage')
 const exec = promisify(execFile)
 const name = 'Released AppImage Upgrade Hero'
 const legacyOnlyName = 'Legacy-only AppImage Hero'
@@ -322,7 +325,7 @@ function findInstalledWindow() {
       const variables = (await readFile(`/proc/${pid}/environ`, 'utf8')).split('\0')
       if (
         variables.includes(`APPIMAGE=${installed}`) &&
-        variables.includes(`XDG_DATA_HOME=${env.XDG_DATA_HOME}`)
+        variables.includes(privateHome ? `HOME=${home}` : `XDG_DATA_HOME=${dataHome}`)
       ) {
         // The detached AppImage runtime and its WebKit workers share this session.
         const { stdout: identity } = await exec('ps', ['-p', String(pid), '-o', 'pgid=,sid='])
@@ -444,7 +447,7 @@ async function rehearseStandardAppImage(sourceProfile, sourceRevision) {
     await copyFile(image, installed, constants.COPYFILE_EXCL)
     await chmod(installed, 0o700)
   }
-  const data = join(env.XDG_DATA_HOME, 'com.tavernborn.app')
+  const data = join(dataHome, 'com.tavernborn.app')
   await verifyLockedSourcePauses(installed, sourceProfile, data)
   const app = start(installed, [], env, 180_000)
   try {
@@ -543,17 +546,25 @@ async function rehearseStandardAppImage(sourceProfile, sourceRevision) {
 let upgradeStarted = false
 let installedGroup
 let installedSessionVerified = false
+async function checkPrivateHomeModes() {
+  assert.equal((await stat(home)).mode & 0o777, 0o700)
+  for (const path of [local, dataHome]) assert.equal((await stat(path)).mode & 0o777, 0o775)
+}
 try {
+  if (privateHome) await mkdir(local, { mode: 0o700 })
   await Promise.all(
-    [env.XDG_CONFIG_HOME, env.XDG_DATA_HOME, env.XDG_CACHE_HOME].map((path) =>
-      mkdir(path, { mode: 0o700 }),
-    ),
+    [env.XDG_CONFIG_HOME, dataHome, env.XDG_CACHE_HOME].map((path) => mkdir(path, { mode: 0o700 })),
   )
+  if (privateHome) {
+    await Promise.all([local, dataHome].map((path) => chmod(path, 0o775)))
+    await checkPrivateHomeModes()
+  }
   const original = hash(await readFile(legacy))
   const { sourceProfile, sourceLocale, sourceRevision } = await createReleasedSave()
   if (standard) {
     await rehearseStandardAppImage(sourceProfile, sourceRevision)
     assert.equal(hash(await readFile(legacy)), original)
+    if (privateHome) await checkPrivateHomeModes()
   } else {
     const launcher = start(upgrade, [], env, 120_000)
     upgradeStarted = true
