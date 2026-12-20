@@ -4,6 +4,7 @@ import { useStore } from 'zustand'
 import { ArcaneWarriorReplacementFields } from '@/components/character/ArcaneWarriorReplacementFields'
 import { ClassToAddSelect } from '@/components/character/ClassToAddSelect'
 import { FeatLevelUpReplacementFields } from '@/components/character/FeatLevelUpReplacementFields'
+import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -166,6 +167,7 @@ function ClassLevelTargets({
 }
 
 export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }) {
+  const { setPortalHost } = useRulesPreview()
   const active = useCharacterStore((state) => state.activeCharacter)
   const raw = useGameDataStore((state) => state.gameData)
   const filtered = useFilteredGameData()
@@ -573,7 +575,10 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
         if (!open) onClose()
       }}
     >
-      <DialogContent className="flex h-[min(42rem,85dvh)] max-h-full flex-col overflow-hidden border-border bg-workspace-detail sm:max-w-xl">
+      <DialogContent
+        viewportPortalHostRef={setPortalHost}
+        className="flex h-[min(42rem,85dvh)] max-h-full flex-col overflow-hidden border-border bg-workspace-detail sm:max-w-xl"
+      >
         <DialogHeader className="-mx-6 -mt-6 shrink-0 border-b border-border bg-surface-raised px-6 py-4 pr-12">
           <div className="flex items-center gap-2 text-left">
             <Scroll className="size-5 shrink-0 text-primary" weight="duotone" aria-hidden />

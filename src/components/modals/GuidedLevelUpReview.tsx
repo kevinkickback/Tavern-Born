@@ -1,12 +1,16 @@
 import { BookOpen, Heart, type Icon, MagicWand, Medal, Star, TrendUp } from '@phosphor-icons/react'
 import { getCreatorFeatSetupStatus } from '@/components/character/wizard/creatorChoiceGroups'
+import { GameContent } from '@/components/editor/GameContent'
 import { getRequiredChoiceSelectionCount } from '@/lib/5etools/classChoiceNormalization'
 import {
   getSelectedSubclassData,
   getSubclassSelectionInfo,
   resolveClassProgressionRules,
 } from '@/lib/5etools/classData'
-import { getClassFeatureIdentity } from '@/lib/5etools/classFeatureIdentity'
+import {
+  getClassFeatureIdentity,
+  getSubclassFeatureIdentity,
+} from '@/lib/5etools/classFeatureIdentity'
 import { findClassReference } from '@/lib/5etools/classReference'
 import { deriveFeatOptionSteps, hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
@@ -111,6 +115,12 @@ function spellsByOwner(context: CharacterCalculationContext) {
 function countChoices(count: number, label: string, feature?: string) {
   if (count <= 0) return undefined
   return count + ' ' + label + (count === 1 ? '' : 's') + (feature ? ' (' + feature + ')' : '')
+}
+
+function ReviewReference({ tag, fields, label }: { tag: string; fields: string[]; label: string }) {
+  if (fields.some((field) => /[|{}<>]/.test(field)) || /[|{}<>]/.test(label)) return label
+  const markup = `{@${tag} ${[...fields, label].join('|')}}`
+  return <GameContent entry={markup.replace(/&/g, '&amp;')} />
 }
 
 export function GuidedLevelUpReview({
@@ -228,8 +238,34 @@ export function GuidedLevelUpReview({
   const subclassFeatures = entry
     ? getGuidedSubclassFeatures(projected, entry, classLevel, currentRules, catalogs, subclass)
     : []
-  const gainedFeatures = [...activeClassFeatures, ...subclassFeatures]
-  const features = gainedFeatures.map((feature) => `${feature.name} (${feature.source})`)
+  const features = [
+    ...activeClassFeatures.map((feature) => ({
+      key: getClassFeatureIdentity(feature),
+      tag: 'classFeature',
+      fields: [
+        feature.name,
+        feature.className ?? '',
+        feature.classSource ?? '',
+        String(feature.level),
+        feature.source,
+      ],
+      label: `${feature.name} (${feature.source})`,
+    })),
+    ...subclassFeatures.map((feature) => ({
+      key: getSubclassFeatureIdentity(feature),
+      tag: 'subclassFeature',
+      fields: [
+        feature.name,
+        feature.className ?? '',
+        feature.classSource ?? '',
+        feature.subclassShortName ?? '',
+        feature.subclassSource ?? '',
+        String(feature.level),
+        feature.source,
+      ],
+      label: `${feature.name} (${feature.source})`,
+    })),
+  ]
   const boon =
     classLevel === EPIC_BOON_LEVEL && entry
       ? after.classChoices.epicBoonSlots.find((slot) => findClassReference(entry, [slot.owner]))
@@ -380,7 +416,7 @@ export function GuidedLevelUpReview({
   )
   const oldSpells = spellsByOwner(before)
   const newSpells = spellsByOwner(after)
-  type SpellChange = { name: string; owners: Set<string> }
+  type SpellChange = { name: string; spellName: string; source?: string; owners: Set<string> }
   const spellChanges = {
     Added: new Map<string, SpellChange>(),
     Removed: new Map<string, SpellChange>(),
@@ -403,10 +439,12 @@ export function GuidedLevelUpReview({
         continue
       }
       const { name, source } = parseSpellReference(reference)
-      const spellName =
-        resolveSpellReference(reference, context.lookups.primary.spellsByKey ?? {})?.name ?? name
+      const resolved = resolveSpellReference(reference, context.lookups.primary.spellsByKey ?? {})
+      const spellName = resolved?.name ?? name
       spellChanges[action].set(printing, {
-        name: source ? spellName + ' (' + source.toUpperCase() + ')' : spellName,
+        name: source ? `${spellName} (${source.toUpperCase()})` : spellName,
+        spellName,
+        source: resolved?.source ?? source,
         owners: new Set(otherPrintings.has(printing) ? [owner] : []),
       })
     }
@@ -659,14 +697,32 @@ export function GuidedLevelUpReview({
           title="Gained features"
           icon={<BookOpen className="size-4" weight="duotone" aria-hidden />}
           summary={
-            <ul className="list-inside list-disc text-muted-foreground">
+            <ul className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
               {subclass && (
                 <li>
-                  {subclass.name} ({subclass.source})
+                  <ReviewReference
+                    tag="subclass"
+                    fields={[
+                      subclass.name,
+                      subclass.className,
+                      subclass.classSource ?? '',
+                      subclass.source,
+                    ]}
+                    label={`${subclass.name} (${subclass.source})`}
+                  />
                 </li>
               )}
-              {[...new Set(features)].map((feature) => (
-                <li key={feature}>{feature}</li>
+              {[
+                ...new Map(
+                  features.map((feature) => [
+                    feature.key ?? JSON.stringify(feature.fields),
+                    feature,
+                  ]),
+                ).entries(),
+              ].map(([key, { key: identity, tag, fields, label }]) => (
+                <li key={key}>
+                  {identity ? <ReviewReference tag={tag} fields={fields} label={label} /> : label}
+                </li>
               ))}
             </ul>
           }
@@ -734,7 +790,24 @@ export function GuidedLevelUpReview({
                   spells.size > 0 && (
                     <div className="flex flex-wrap gap-x-2" key={action}>
                       <dt className="font-medium text-foreground">{action}</dt>
-                      <dd>{[...spells.values()].map(describeSpellChange).join(', ')}</dd>
+                      <dd>
+                        <ul className="flex flex-wrap gap-x-3 gap-y-1">
+                          {[...spells].map(([printing, { name, spellName, source, owners }]) => (
+                            <li key={printing} className="flex flex-wrap gap-x-1">
+                              {source ? (
+                                <ReviewReference
+                                  tag="spell"
+                                  fields={[spellName, source]}
+                                  label={name}
+                                />
+                              ) : (
+                                name
+                              )}
+                              {owners.size > 0 && <span>· {[...owners].join(' / ')}</span>}
+                            </li>
+                          ))}
+                        </ul>
+                      </dd>
                     </div>
                   ),
               )}
