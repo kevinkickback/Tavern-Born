@@ -84,6 +84,7 @@ import { isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
 import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
+import { BuildDetailHeader } from '@/pages/build/BuildDetailHeader'
 import { useCharacterStore } from '@/store/characterStore'
 import type { Feat5e, Race5e, Spell5e } from '@/types/5etools'
 import type { FeatOptionSelections } from '@/types/character'
@@ -644,7 +645,7 @@ export function BuildRacePage() {
               <div className="flex h-full min-h-0 flex-col">
                 <WorkspacePaneHeader title="Race details" className="pr-20" />
                 {(displayRace || character.race) && (
-                  <section className="shrink-0 border-b border-border bg-surface-raised/60 px-5 py-4">
+                  <BuildDetailHeader kind="race">
                     <div className="mx-auto flex w-full max-w-4xl flex-wrap items-start justify-between gap-4">
                       <div className="min-w-0">
                         <h3 className="truncate font-display text-xl font-semibold leading-tight text-foreground">
@@ -665,7 +666,7 @@ export function BuildRacePage() {
                         </div>
                       </div>
                     </div>
-                  </section>
+                  </BuildDetailHeader>
                 )}
                 <ScrollArea className="flex-1 overflow-hidden">
                   <WorkspaceDetailContent>
