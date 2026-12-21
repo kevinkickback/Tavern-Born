@@ -119,6 +119,7 @@ const document = z
       edition: z.enum(['classic', 'one']),
       dateAdded: z.number().int().nonnegative(),
       dateLastModified: z.number().int().nonnegative(),
+      _dateLastModifiedHash: z.string().length(10).optional(),
     }),
     spell: z.array(spell).min(1).max(MAX_ENTITIES).optional(),
     item: z.array(item).min(1).max(MAX_ENTITIES).optional(),

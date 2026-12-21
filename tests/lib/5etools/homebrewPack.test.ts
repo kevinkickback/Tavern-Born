@@ -29,6 +29,17 @@ function makeCatalog() {
 }
 
 describe('standalone homebrew packs', () => {
+  it('accepts repository-generated timestamp metadata alongside a supported spell', () => {
+    const input = {
+      _meta: { ...pack._meta, _dateLastModifiedHash: '0123456789' },
+      spell: pack.spell,
+    }
+    const preview = prepareHomebrewPack(JSON.stringify(input), makeCatalog())
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    expect(preview.data.lookups?.spellsByKey[`Cinder Signal|${source}`]?.name).toBe('Cinder Signal')
+    expect(preview.metadata._dateLastModifiedHash).toBe('0123456789')
+  })
+
   it('adds the pair to the reopened bundled catalog without regenerating base content', async () => {
     const included = await loadDataFromSource(
       {
