@@ -15,6 +15,7 @@ import {
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { stableVersionPattern } from '../src/lib/changelog.ts'
 import { buildAppImageReader } from './package-appimage-reader.mjs'
 import { updaterConfig } from './tauri-update-public-key.mjs'
 
@@ -78,6 +79,8 @@ const [flavor, version, ...extraArgs] = process.argv.slice(2)
 const windowsFlavor = ['--zip', '--current-user-setup'].includes(flavor)
 const debOnly = flavor === '--deb-only' && process.platform === 'linux'
 const appImageOnly = flavor === '--appimage-only' && process.platform === 'linux'
+const macUpdateRehearsal =
+  flavor === '--macos-update-rehearsal' && process.platform === 'darwin' && process.arch === 'arm64'
 const targets = {
   'win32-x64': 'x86_64-pc-windows-msvc',
   'darwin-arm64': 'aarch64-apple-darwin',
@@ -87,10 +90,11 @@ const triple = targets[`${process.platform}-${process.arch}`]
 if (
   extraArgs.length ||
   (version !== undefined &&
-    (!(debOnly || appImageOnly) || !/^(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}$/.test(version))) ||
+    (!(debOnly || appImageOnly || macUpdateRehearsal) || !stableVersionPattern.test(version))) ||
   (flavor !== undefined &&
     !debOnly &&
     !appImageOnly &&
+    !macUpdateRehearsal &&
     (!windowsFlavor || process.platform !== 'win32')) ||
   !triple
 ) {
@@ -98,8 +102,13 @@ if (
 }
 
 const key = process.env.TAVERN_BORN_UPDATER_PUBLIC_KEY
+if (macUpdateRehearsal && (!version || !key)) {
+  throw new Error('Pass a stable rehearsal version and set the disposable updater public key.')
+}
 const updates =
-  key && process.platform !== 'darwin' && flavor !== '--zip' ? ['--config', updaterConfig(key)] : []
+  key && (macUpdateRehearsal || (process.platform !== 'darwin' && flavor !== '--zip'))
+    ? ['--config', updaterConfig(key)]
+    : []
 const versionOverride = version ? ['--config', JSON.stringify({ version })] : []
 
 // Run candidate builds sequentially in a checkout. They share Vite's output.
@@ -108,7 +117,57 @@ if (process.platform === 'darwin') {
   const icons = join(scratch, 'tauri-package-icons')
   await mkdir(icons, { recursive: true })
   await runTauri('icon', 'build/icon-mac.png', '--output', icons)
-  await runTauri('--unsigned-macos-candidate', ...build, '--config', macConfig, '--', '--locked')
+  await runTauri(
+    '--unsigned-macos-candidate',
+    ...build,
+    '--config',
+    macConfig,
+    ...updates,
+    ...versionOverride,
+    '--',
+    '--locked',
+  )
+  if (macUpdateRehearsal) {
+    const { stdout } = await exec(process.execPath, [tauri, '--print-cargo-target-directory'], {
+      cwd: root,
+    })
+    const bundle = join(JSON.parse(stdout), triple, 'release', 'bundle')
+    const appName = 'Tavern-Born.app'
+    const appDirectory = join(bundle, 'macos')
+    const app = join(appDirectory, appName)
+    const { stdout: bundleVersion } = await exec('/usr/bin/plutil', [
+      '-extract',
+      'CFBundleShortVersionString',
+      'raw',
+      '-o',
+      '-',
+      join(app, 'Contents', 'Info.plist'),
+    ])
+    if (bundleVersion.trim() !== version) throw new Error('The bundled app version did not match.')
+    await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app])
+    const image = `Tavern-Born_${version}_aarch64.dmg`
+    const output = await mkdtemp(join(scratch, 'macos-update-rehearsal-'))
+    try {
+      await copyFile(join(bundle, 'dmg', image), join(output, image))
+      // Tauri's updater strips the enclosing .app path during extraction.
+      // Leave AppleDouble metadata out of the archive so that path is its only root.
+      await run(
+        '/usr/bin/tar',
+        [
+          '-czf',
+          join(output, `Tavern-Born-${version}-mac-arm64.app.tar.gz`),
+          '-C',
+          appDirectory,
+          appName,
+        ],
+        { ...process.env, COPYFILE_DISABLE: '1' },
+      )
+    } catch (error) {
+      await rm(output, { recursive: true, force: true })
+      throw error
+    }
+    console.log(`Created the macOS rehearsal DMG and updater archive at ${output}`)
+  }
 } else if (process.platform === 'linux') {
   const browserFreeReader = await buildAppImageReader(scratch)
   const appImageConfig = debOnly

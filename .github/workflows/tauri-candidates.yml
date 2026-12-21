@@ -2,6 +2,11 @@ name: Tauri candidate packages
 
 on:
   workflow_dispatch:
+    inputs:
+      macos_update_rehearsal:
+        description: Check two signed macOS update candidates on Apple Silicon
+        type: boolean
+        default: false
   workflow_call:
     outputs:
       windows_payload_artifact_id:
@@ -48,6 +53,7 @@ on:
       - scripts/ci/smoke-appimage-upgrade.mjs
       - scripts/ci/smoke-tauri-appimage-update.mjs
       - scripts/ci/rehearse-signed-linux-*.sh
+      - scripts/ci/rehearse-signed-macos.sh
       - scripts/ci/smoke-signed-tauri-deb.mjs
       - scripts/ci/smoke-macos-upgrade-entry.mjs
       - scripts/ci/verify-macos-installer-process.swift
@@ -64,7 +70,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tauri-candidates-${{ inputs.source_sha && 'protected-release' || github.event.pull_request.head.sha || github.sha }}
+  group: tauri-candidates-${{ inputs.macos_update_rehearsal && 'macos-rehearsal-' || '' }}${{ inputs.source_sha && 'protected-release' || github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -73,6 +79,7 @@ env:
 
 jobs:
   package:
+    if: ${{ !inputs.macos_update_rehearsal }}
     name: Package ${{ matrix.platform }}
     outputs:
       windows_payload_artifact_id: ${{ steps.windows_payload.outputs.artifact-id }}
@@ -550,6 +557,26 @@ jobs:
       - run: npm ci
       - name: Reject modified bytes and reopen the once-migrated character after installing
         run: bash "scripts/ci/rehearse-signed-linux-${{ matrix.format }}.sh"
+
+  signed-macos:
+    name: Verify signed Apple Silicon update packages
+    if: github.event_name == 'workflow_dispatch' && inputs.macos_update_rehearsal
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --target aarch64-apple-darwin
+      - run: npm ci
+      - run: brew install minisign
+      - name: Verify the mounted and archived apps and reject modified update bytes
+        run: bash scripts/ci/rehearse-signed-macos.sh
 
   stage-cutover:
     name: Stage release assets from the tested packages
