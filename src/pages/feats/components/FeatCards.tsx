@@ -9,9 +9,12 @@ import { memo, useMemo } from 'react'
 import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
-import { WorkspaceDetailContent, WorkspacePaneHeader } from '@/components/workspace'
+import {
+  WorkspaceDetailContent,
+  WorkspaceDetailScrollArea,
+  WorkspacePaneHeader,
+} from '@/components/workspace'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { featCategoryToFull } from '@/lib/5etools/classData'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
@@ -245,7 +248,7 @@ export function FeatDetailsInspector({
   return (
     <>
       <WorkspacePaneHeader title="Feat details" className="pr-20" />
-      <ScrollArea className="flex-1 overflow-hidden">
+      <WorkspaceDetailScrollArea artwork="feats">
         <WorkspaceDetailContent className="space-y-4">
           {!featName ? (
             <div className="flex h-32 items-center justify-center text-center text-sm text-muted-foreground">
@@ -295,7 +298,7 @@ export function FeatDetailsInspector({
             </>
           )}
         </WorkspaceDetailContent>
-      </ScrollArea>
+      </WorkspaceDetailScrollArea>
     </>
   )
 }

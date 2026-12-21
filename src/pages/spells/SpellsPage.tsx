@@ -16,6 +16,7 @@ import {
   AnchoredHint,
   WorkspaceBody,
   WorkspaceDetailContent,
+  WorkspaceDetailScrollArea,
   WorkspacePage,
   WorkspacePaneHeader,
 } from '@/components/workspace'
@@ -1044,7 +1045,7 @@ export function SpellsPage() {
                 title={choiceDetails ? 'Spell details' : 'Spellcasting details'}
                 className="pr-20"
               />
-              <ScrollArea className="flex-1 overflow-hidden">
+              <WorkspaceDetailScrollArea artwork="spells">
                 <WorkspaceDetailContent>
                   {choiceDetails ? (
                     <ChoiceDetailsContent
@@ -1066,7 +1067,7 @@ export function SpellsPage() {
                     />
                   )}
                 </WorkspaceDetailContent>
-              </ScrollArea>
+              </WorkspaceDetailScrollArea>
             </>
           }
         />

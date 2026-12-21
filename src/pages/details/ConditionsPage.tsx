@@ -297,12 +297,7 @@ export function ConditionsPage() {
                   aria-controls={`conditions-panel-${value}`}
                   tabIndex={active ? 0 : -1}
                   onClick={() => setActivePanel(value)}
-                  className={cn(
-                    'relative flex h-full cursor-pointer items-center gap-2 border-b-2 px-1 text-xs font-semibold transition-colors',
-                    active
-                      ? 'border-primary text-foreground'
-                      : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
-                  )}
+                  className="workspace-pane-tab"
                 >
                   <Icon
                     className={cn('size-4 shrink-0', active && 'text-primary')}

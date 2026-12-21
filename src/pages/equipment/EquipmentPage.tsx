@@ -23,7 +23,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { type CompactPane, SplitPane } from '@/components/ui/SplitPane'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Select,
   SelectContent,
@@ -37,6 +36,7 @@ import {
   AnchoredHint,
   WorkspaceBody,
   WorkspaceDetailContent,
+  WorkspaceDetailScrollArea,
   WorkspacePage,
   WorkspacePaneHeader,
 } from '@/components/workspace'
@@ -672,7 +672,7 @@ export function EquipmentPage() {
           right={
             <>
               <WorkspacePaneHeader title="Item details" className="pr-20" />
-              <ScrollArea className="flex-1 overflow-hidden">
+              <WorkspaceDetailScrollArea artwork="equipment">
                 <WorkspaceDetailContent className="space-y-5">
                   {selectedItem ? (
                     <>
@@ -767,7 +767,7 @@ export function EquipmentPage() {
                     </div>
                   )}
                 </WorkspaceDetailContent>
-              </ScrollArea>
+              </WorkspaceDetailScrollArea>
             </>
           }
         />

@@ -386,10 +386,7 @@ body:has([data-notification-center]) [data-sonner-toaster] {
   .app-drag a,
   .app-drag [role="button"],
   .app-drag input,
-  .app-drag select {
-    -webkit-app-region: no-drag;
-  }
-
+  .app-drag select,
   .app-no-drag {
     -webkit-app-region: no-drag;
   }
