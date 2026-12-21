@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { WorkspacePaneHeader } from '@/components/workspace'
-import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
+import { useClasses } from '@/hooks/data/useGameData'
 import { resolveClassProgressionRules } from '@/lib/5etools/classData'
 import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
@@ -86,7 +86,7 @@ function CatalogHistoryTag({
 }
 
 function GroupedCatalogChanges({ members }: { members: CatalogMembers }) {
-  const gameData = useFilteredGameData()
+  const classes = useClasses()
   const variedBefore = new Set(members.map(({ before }) => before)).size > 1
   const afterStates = [...new Set(members.map(({ after }) => after))]
   return (
@@ -103,7 +103,7 @@ function GroupedCatalogChanges({ members }: { members: CatalogMembers }) {
             .join(' · ')
           return (
             <li key={id}>
-              <CatalogHistoryTag reference={reference} classes={gameData?.classes ?? []} />
+              <CatalogHistoryTag reference={reference} classes={classes} />
               {detail && <p className="mt-0.5 text-muted-foreground">{detail}</p>}
             </li>
           )

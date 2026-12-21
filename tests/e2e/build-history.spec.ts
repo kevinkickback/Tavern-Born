@@ -268,7 +268,7 @@ test('Build History shows a race edit immediately and clears only the discarded 
   await expect(dwarf).not.toContainText('Unsaved')
 })
 
-test('grouped subclass tags remain readable and open the recorded printing', async ({
+test('grouped subclass tags stay readable and preview the recorded printing with its source disabled', async ({
   page,
 }, info) => {
   const subclasses = [
@@ -278,7 +278,7 @@ test('grouped subclass tags remain readable and open the recorded printing', asy
   const operationId = randomUUID()
   const character = makeCharacterFixture({
     name: 'Subclass History',
-    allowedSources: ['XGE', 'TCE'],
+    allowedSources: ['TCE'],
     history: appendCharacterHistory(
       undefined,
       subclasses.map(({ name, className }) => ({
