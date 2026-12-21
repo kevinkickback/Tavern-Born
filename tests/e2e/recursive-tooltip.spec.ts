@@ -23,6 +23,20 @@ const greaterRestoration = {
 const TOOLTIP_GAME_DATA: GameData = {
   ...MINIMAL_GAME_DATA,
   spells: [greaterRestoration],
+  creatures: [
+    {
+      name: 'Stone Wolf',
+      source: 'MM',
+      ac: [14],
+      hp: { average: 19, formula: '3d8 + 6' },
+      speed: { walk: 30 },
+      trait: [
+        { name: 'One', entries: ['First trait.'] },
+        { name: 'Two', entries: ['Second trait.'] },
+      ],
+      action: [{ name: 'Stone Gaze', entries: ['The target is {@condition Petrified|PHB}.'] }],
+    },
+  ],
   conditions: [
     {
       name: 'Root Condition',
@@ -43,8 +57,33 @@ const TOOLTIP_GAME_DATA: GameData = {
       entries: ['A restrained creature may also become {@condition Blinded|PHB}.'],
     },
     { name: 'Blinded', source: 'PHB', entries: ['A blinded creature cannot see.'] },
+    {
+      name: 'Creature Reference',
+      source: 'PHB',
+      entries: ['A {@creature Stone Wolf|MM} approaches.'],
+    },
   ],
 }
+
+test('a creature reference shows core stats and actions with nested rule references', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await seedAppState(page, { sourcePath: 'e2e-creature-preview', gameData: TOOLTIP_GAME_DATA })
+  await page.reload()
+  await page.goto('/#/compendium')
+  await page.getByRole('searchbox', { name: 'Search compendium' }).fill('Creature Reference')
+  await page.getByRole('button').filter({ hasText: 'Creature Reference' }).click()
+  await page.getByRole('button', { name: 'Stone Wolf', exact: true }).hover()
+  const preview = page.getByRole('dialog', { name: 'Stone Wolf preview' })
+  const stats = preview.getByRole('region', { name: 'Stone Wolf stat block' })
+  await expect(stats).toContainText('Armor Class')
+  await expect(stats).toContainText('19 (3d8 + 6)')
+  await expect(stats.getByRole('heading', { name: 'Actions' })).toBeAttached()
+  await preview.getByTitle('Pin tooltip').click()
+  await stats.getByRole('button', { name: 'Petrified', exact: true }).hover()
+  await expect(page.getByRole('dialog', { name: 'Petrified preview' })).toBeVisible()
+})
 
 test('rules previews preserve their spawning surface in a bounded rolling chain', async ({
   page,

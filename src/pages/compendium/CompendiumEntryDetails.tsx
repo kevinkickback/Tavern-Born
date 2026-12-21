@@ -1,3 +1,4 @@
+import { CreatureStatBlock } from '@/components/creature/CreatureStatBlock'
 import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
@@ -10,7 +11,6 @@ import {
   getSchoolName,
 } from '@/lib/calculations/spellUtils'
 import type { CompendiumEntry } from '@/lib/compendiumEntries'
-import { CreatureStatBlock } from '@/pages/compendium/CreatureStatBlock'
 import type { Class5e, Item5e } from '@/types/5etools'
 
 interface CompendiumEntryDetailsProps {
@@ -259,7 +259,12 @@ export function CompendiumEntryDetails({ selectedEntry }: CompendiumEntryDetails
         )}
 
         {selectedEntry.type === 'Creature' ? (
-          <CreatureStatBlock creature={selectedEntry.data} recursiveLookup={recursiveLookup} />
+          <CreatureStatBlock
+            creature={selectedEntry.data}
+            renderRule={(entry, className) => (
+              <GameContent entry={entry} className={className} recursiveLookup={recursiveLookup} />
+            )}
+          />
         ) : entryList.length > 0 ? (
           entryList.map((entry, idx) => {
             const entryKey = typeof entry === 'string' ? `${idx}:${entry}` : `${idx}`

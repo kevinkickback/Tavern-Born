@@ -1,37 +1,54 @@
-import { GameContent } from '@/components/editor/GameContent'
+import type { ReactNode } from 'react'
+import { RenderedHtml } from '@/components/editor/RenderedHtml'
 import {
   buildCreatureStatBlock,
   type CreatureStatBlockModel,
 } from '@/lib/5etools/creatureStatBlock'
-import type { RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
+import { getEntryWithHoverTitles } from '@/lib/renderer/recursiveTooltip'
 import { withStableContentKeys } from '@/lib/renderer/stableContentKeys'
+import { cn } from '@/lib/utils'
 import type { Creature5e } from '@/types/5etools'
 
 interface CreatureStatBlockProps {
   creature: Creature5e
-  recursiveLookup: RecursiveLookup
+  renderRule?: (entry: unknown, className: string) => ReactNode
+  compact?: boolean
+}
+
+function CreatureRule({
+  entry,
+  className,
+  renderRule,
+}: {
+  entry: unknown
+  className: string
+  renderRule?: CreatureStatBlockProps['renderRule']
+}) {
+  // Inside the rules preview, its surface already owns nested reference interactions.
+  if (renderRule) return renderRule(entry, className)
+  return <RenderedHtml html={getEntryWithHoverTitles(entry)} className={className} />
 }
 
 function StatLine({
   line,
-  recursiveLookup,
+  renderRule,
 }: {
   line: CreatureStatBlockModel['core'][number]
-  recursiveLookup: RecursiveLookup
+  renderRule?: CreatureStatBlockProps['renderRule']
 }) {
   return (
     <div className="flex items-start gap-1.5 text-sm leading-relaxed">
       <span className="shrink-0 font-semibold text-foreground">{line.label}</span>
-      <GameContent
+      <CreatureRule
         entry={line.value}
-        recursiveLookup={recursiveLookup}
+        renderRule={renderRule}
         className="min-w-0 text-foreground/90 [&_p]:inline"
       />
     </div>
   )
 }
 
-export function CreatureStatBlock({ creature, recursiveLookup }: CreatureStatBlockProps) {
+export function CreatureStatBlock({ creature, renderRule, compact }: CreatureStatBlockProps) {
   const statBlock = buildCreatureStatBlock(creature)
 
   return (
@@ -40,7 +57,7 @@ export function CreatureStatBlock({ creature, recursiveLookup }: CreatureStatBlo
       className="overflow-hidden rounded-lg border border-primary/35 bg-card shadow-sm"
     >
       <div className="h-1 bg-primary" />
-      <div className="space-y-4 p-4 sm:p-5">
+      <div className={cn('space-y-4', compact ? 'p-2.5' : 'p-4 sm:p-5')}>
         {statBlock.subtitle && (
           <p className="border-b border-primary/30 pb-3 text-sm italic text-muted-foreground">
             {statBlock.subtitle}
@@ -49,11 +66,16 @@ export function CreatureStatBlock({ creature, recursiveLookup }: CreatureStatBlo
 
         <div className="space-y-1.5">
           {statBlock.core.map((line) => (
-            <StatLine key={line.label} line={line} recursiveLookup={recursiveLookup} />
+            <StatLine key={line.label} line={line} renderRule={renderRule} />
           ))}
         </div>
 
-        <div className="grid grid-cols-3 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-6">
+        <div
+          className={cn(
+            'grid grid-cols-3 gap-px overflow-hidden rounded-md border border-border bg-border',
+            !compact && 'sm:grid-cols-6',
+          )}
+        >
           {statBlock.abilities.map((ability) => (
             <div
               key={ability.key}
@@ -74,7 +96,7 @@ export function CreatureStatBlock({ creature, recursiveLookup }: CreatureStatBlo
         {statBlock.details.length > 0 && (
           <div className="space-y-1.5 border-y border-primary/30 py-3">
             {statBlock.details.map((line) => (
-              <StatLine key={line.label} line={line} recursiveLookup={recursiveLookup} />
+              <StatLine key={line.label} line={line} renderRule={renderRule} />
             ))}
           </div>
         )}
@@ -100,20 +122,20 @@ export function CreatureStatBlock({ creature, recursiveLookup }: CreatureStatBlo
           <section key={section.id} className="border-t border-primary/35 pt-4">
             <h3 className="mb-2 font-display text-lg font-bold text-primary">{section.title}</h3>
             {withStableContentKeys(section.intro, `${section.id}:intro`).map(({ entry, key }) => (
-              <GameContent
+              <CreatureRule
                 key={key}
                 entry={entry}
-                recursiveLookup={recursiveLookup}
+                renderRule={renderRule}
                 className="mb-2 text-sm leading-relaxed [&_p]:my-1"
               />
             ))}
             <div className="space-y-2.5">
               {withStableContentKeys(section.entries, `${section.id}:entry`).map(
                 ({ entry, key }) => (
-                  <GameContent
+                  <CreatureRule
                     key={key}
                     entry={entry}
-                    recursiveLookup={recursiveLookup}
+                    renderRule={renderRule}
                     className="text-sm leading-relaxed [&_p]:inline [&_strong]:font-semibold [&_strong]:text-foreground"
                   />
                 ),
@@ -125,7 +147,7 @@ export function CreatureStatBlock({ creature, recursiveLookup }: CreatureStatBlo
         {statBlock.footer.length > 0 && (
           <div className="space-y-1.5 border-t border-primary/35 pt-3">
             {statBlock.footer.map((line) => (
-              <StatLine key={line.label} line={line} recursiveLookup={recursiveLookup} />
+              <StatLine key={line.label} line={line} renderRule={renderRule} />
             ))}
           </div>
         )}

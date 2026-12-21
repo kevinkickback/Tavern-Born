@@ -14,6 +14,7 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { CreatureStatBlock } from '@/components/creature/CreatureStatBlock'
 import { PreviewPinButton } from '@/components/editor/PreviewPinButton'
 import { RenderedHtml } from '@/components/editor/RenderedHtml'
 import { RulesPreviewShell } from '@/components/editor/RulesPreviewShell'
@@ -211,13 +212,15 @@ function PreviewContents({
       </div>
       <div
         data-rules-preview-scroll
-        className="max-h-[220px] overflow-y-auto wrap-anywhere px-3 pb-3 pt-2 text-sm leading-relaxed"
+        className={cn(
+          'overflow-y-auto wrap-anywhere px-3 pb-3 pt-2 text-sm leading-relaxed [&_ul]:my-1 [&_ul]:ml-4 [&_ul]:list-disc [&_li]:my-0.5 [&_ol]:my-1 [&_ol]:ml-4 [&_ol]:list-decimal [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_th]:border [&_th]:border-border [&_th]:bg-muted/20 [&_th]:px-1.5 [&_th]:py-1 [&_td]:border [&_td]:border-border [&_td]:px-1.5 [&_td]:py-1',
+          descriptor.creature ? 'max-h-[min(24rem,50vh)]' : 'max-h-[220px]',
+        )}
       >
-        {descriptor.html ? (
-          <RenderedHtml
-            html={descriptor.html}
-            className="[&_p]:my-0.5 [&_p+_p]:mt-1 [&_ul]:my-1 [&_ul]:ml-4 [&_ul]:list-disc [&_li]:my-0.5 [&_ol]:my-1 [&_ol]:ml-4 [&_ol]:list-decimal [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_th]:border [&_th]:border-border [&_th]:bg-muted/20 [&_th]:px-1.5 [&_th]:py-1 [&_td]:border [&_td]:border-border [&_td]:px-1.5 [&_td]:py-1"
-          />
+        {descriptor.creature ? (
+          <CreatureStatBlock creature={descriptor.creature} compact />
+        ) : descriptor.html ? (
+          <RenderedHtml html={descriptor.html} className="[&_p]:my-0.5 [&_p+_p]:mt-1" />
         ) : (
           <p className="text-xs italic text-muted-foreground">No description available.</p>
         )}
