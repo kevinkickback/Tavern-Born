@@ -3,6 +3,7 @@ import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import {
   makeClassFixture,
   makeGameDataFixture,
+  makeRaceFixture,
   makeSpellFixture,
 } from '../fixtures/gameDataFixtures'
 import { homebrewPackFixture } from '../fixtures/homebrewPackFixture'
@@ -13,6 +14,8 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await page.goto('/')
   const character = makeCharacterFixture({
     originSystem: '2024',
+    raceSource: 'XPHB',
+    backgroundSource: 'XPHB',
     classProgression: [{ name: 'Wizard', source: 'XPHB', levels: 1 }],
     allowedSources: [],
   })
@@ -22,6 +25,8 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
     activeCharacterId: character.id,
     gameData: makeGameDataFixture({
       classes: [makeClassFixture({ source: 'XPHB' })],
+      races: [makeRaceFixture({ source: 'XPHB' })],
+      backgrounds: [{ name: character.background, source: 'XPHB', edition: 'one' }],
       spells: [makeSpellFixture({ source: 'XPHB' })],
       itemTypes: [{ abbreviation: 'G', source: 'XPHB', name: 'Adventuring Gear' }],
       sources: [{ abbreviation: 'XPHB', group: 'core', name: 'Player’s Handbook' }],
@@ -76,16 +81,27 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await openCharacter()
   await page.getByRole('button', { name: 'Rules', exact: true }).click()
   await page.getByRole('link', { name: 'Additional Content', exact: true }).click()
-  await page.getByRole('tab', { name: 'Homebrew' }).click()
-  await expect(list).toContainText('Active')
+  const tabs = page.getByRole('tablist', { name: 'Additional Content' })
+  const officialTab = tabs.getByRole('tab', { name: 'Official Sources' })
+  const homebrewTab = tabs.getByRole('tab', { name: 'Homebrew' })
+  await expect(officialTab).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('button', { name: /Oakfield Workshop/ })).toHaveCount(0)
+  await homebrewTab.click()
+  await expect(importButton).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Update|Remove Oakfield/ })).toHaveCount(0)
   const source = page
     .getByRole('region', { name: 'Homebrew sources for this character' })
     .getByRole('button', { name: /Oakfield Workshop/ })
   await expect(source).toHaveAttribute('aria-pressed', 'false')
   await source.click()
   await expect(source).toHaveAttribute('aria-pressed', 'true')
+  await officialTab.click()
+  await page.getByRole('button', { name: 'None', exact: true }).click()
+  await homebrewTab.click()
+  await expect(source).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
 
+  await page.goto('/#/settings?section=data')
   const update = panel.getByRole('button', { name: 'Update Oakfield Workshop' })
   const revised = structuredClone(homebrewPackFixture)
   revised._meta.sources[0].version = '2.0'
@@ -110,7 +126,7 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await search.fill('Cinder Signal')
   await expect(page.getByRole('button').filter({ hasText: 'Cinder Signal' })).toBeVisible()
 
-  await page.goto('/#/sources?view=homebrew')
+  await page.goto('/#/settings?section=data')
   const remove = panel.getByRole('button', { name: 'Remove Oakfield Workshop' })
   const confirmation = page.getByRole('alertdialog', { name: 'Remove Oakfield Workshop?' })
   await remove.click()
@@ -119,11 +135,10 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await remove.click()
   await confirmation.getByRole('button', { name: 'Remove pack' }).click()
   await expect(panel.getByText('No homebrew packs installed.')).toBeVisible()
-  await page.reload()
-  await openCharacter()
   await page.goto('/#/sources?view=homebrew')
-  await expect(panel.getByText('No homebrew packs installed.')).toBeVisible()
+  await expect(page.getByText('No homebrew sources available')).toBeVisible()
   await page.goto('/#/settings?section=data')
+  await page.reload()
   await expect(panel.getByText('No homebrew packs installed.')).toBeVisible()
   await page.goto('/#/compendium')
   await search.fill('Canvas Wrap')

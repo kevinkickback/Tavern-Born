@@ -5,7 +5,10 @@ import {
 } from '@/lib/5etools/artificerSpellReprints'
 import { isCircleOfTheLand } from '@/lib/5etools/circleOfTheLand'
 import { DECLARED_CASTING_LISTS } from '@/lib/5etools/classCastingRules'
-import { decodeSubclassFeatureReference } from '@/lib/5etools/classFeatureIdentity'
+import {
+  decodeSubclassFeatureReference,
+  getDeclaredSubclassSelectionLevel,
+} from '@/lib/5etools/classFeatureIdentity'
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
 import {
   divineSoul,
@@ -257,10 +260,14 @@ export function hasCurrentClassSpellListRoute(
     permitted(allowed, entry.subclassSource ?? '') &&
     exactSubclassPath(spell, entry, currentSubclasses[0], options.requestedTarget)
   ) {
-    if (getLegacySorcererSpec(entry) !== divineSoul) return true
     const parent = currentParent?.[0]
-    const magic = parent && getCurrentDivineMagic(parent, currentSubclasses[0])
-    if (magic && entry.levels >= magic.rules.level) return true
+    const subclassGain = getDeclaredSubclassSelectionLevel(parent?.classFeatureRefs)
+    const levelAtAcquisition = Math.min(entry.levels, options.acquisitionLevel ?? entry.levels)
+    if (subclassGain !== undefined && levelAtAcquisition >= subclassGain) {
+      if (getLegacySorcererSpec(entry) !== divineSoul) return true
+      const magic = parent && getCurrentDivineMagic(parent, currentSubclasses[0])
+      if (magic && levelAtAcquisition >= magic.rules.level) return true
+    }
   }
   const resolution = context.currentRaceResolution
   if (

@@ -23,7 +23,10 @@ import {
 import { getBarbarianRitualGrants } from './barbarianRitualSpells'
 import { getBardCollegeSpellGrants } from './bardCollegeFeatures'
 import { getChosenLandTerrain, isCircleOfTheLand, landTerrainSpellToken } from './circleOfTheLand'
-import { getClassFeatureReferenceLevel, getSubclassFeatureIdentity } from './classFeatureIdentity'
+import {
+  getDeclaredSubclassSelectionLevel,
+  getSubclassFeatureIdentity,
+} from './classFeatureIdentity'
 import {
   hasInheritedGraveCantrip,
   hasRevisedGravePreparedCantrip,
@@ -192,13 +195,8 @@ export function getEarnedSubclassSpellGrants(
     norm(classData.source) !== norm(entry.source)
   )
     return unavailable
-  const boundaries = (classData.classFeatureRefs ?? []).filter(
-    (ref) => ref.gainSubclassFeature === true,
-  )
-  const levels = boundaries.map(getClassFeatureReferenceLevel)
-  if (!levels.length || levels.some((level) => level === undefined)) return unavailable
-  const first = Math.min(...(levels as number[]))
-  if (levels.filter((level) => level === first).length !== 1) return unavailable
+  const first = getDeclaredSubclassSelectionLevel(classData.classFeatureRefs)
+  if (first === undefined) return unavailable
   if (classLevel < first) return []
   const subclasses = (classData.subclasses ?? []).filter(
     (row) =>

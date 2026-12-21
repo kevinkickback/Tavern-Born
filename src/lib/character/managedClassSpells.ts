@@ -367,6 +367,7 @@ function resolveSlot(
   return {
     entry,
     authority,
+    gainLevel,
     fixedAtGain,
     expandedAtGain,
     privileged,
@@ -413,7 +414,7 @@ function hasDefaultManagedSpellRoute(
       requestedTarget: slot[2],
       expandedAtGain: state.expandedAtGain,
       castingFeature: state.authority.declaration.feature.name,
-      acquisitionLevel: slot[3],
+      acquisitionLevel: state.gainLevel,
     }) ||
     (state.secrets === 'xphb' && hasBardMagicalSecretsRoute(character, spell, state.secrets))
   )

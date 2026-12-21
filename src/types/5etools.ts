@@ -572,6 +572,7 @@ export interface SpellComponents {
 
 export interface SpellDuration {
   type: string
+  ends?: string[]
   duration?: {
     type: string
     amount?: number

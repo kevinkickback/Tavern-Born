@@ -187,3 +187,17 @@ export function getSubclassFeatureReferenceLevel(
   const level = ref.level !== undefined ? ref.level : ref.feature?.level
   return typeof level === 'number' && Number.isInteger(level) && level > 0 ? level : undefined
 }
+
+export function getDeclaredSubclassSelectionLevel(
+  refs: readonly ClassFeatureReference[] | undefined,
+): number | undefined {
+  const levels = (refs ?? [])
+    .filter((ref) => ref.gainSubclassFeature === true)
+    .map(getClassFeatureReferenceLevel)
+  const first = Math.min(...levels.map((level) => level ?? 0))
+  return Number.isFinite(first) &&
+    first > 0 &&
+    levels.filter((level) => level === first).length === 1
+    ? first
+    : undefined
+}

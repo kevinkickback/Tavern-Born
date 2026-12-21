@@ -30,8 +30,8 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
 
 const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
-  // Homebrew compatibility and pack management measured 8130.957 KiB on Node 24.
-  rendererCode: 8131 * KIB,
+  // Additional Content header and exact subclass support measured 8132.767 KiB on Node 24.
+  rendererCode: 8133 * KIB,
   largestLazyScript: 900 * KIB,
 })
 

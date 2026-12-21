@@ -62,14 +62,10 @@ let activeApply: Pick<CatalogRequest, 'prepared' | 'folderGrant'> | undefined
 let remoteStartupPreparation: AbortController | null = null
 let cacheMutationQueue: Promise<void> = Promise.resolve()
 const catalogWorkflows = new Set<symbol>()
-const characterWorkspaceLocks = new Set<symbol>()
 const WORKFLOW_MESSAGE = 'Finish the character workflow or save or discard its edits first.'
 
-function catalogIsProtected(allowCharacterWorkspace = false) {
-  return (
-    catalogWorkflows.size > (allowCharacterWorkspace ? characterWorkspaceLocks.size : 0) ||
-    useGameDataStore.getState().catalogDraftDirty
-  )
+function catalogIsProtected() {
+  return catalogWorkflows.size > 0 || useGameDataStore.getState().catalogDraftDirty
 }
 
 function resumeCatalogRestore() {
@@ -214,10 +210,9 @@ interface GameDataState {
   isBackgroundRefreshing: boolean
   isStartupRecovering: boolean
   isCatalogActivating: boolean
-  isHomebrewActivating: boolean
   catalogDraftDirty: boolean
   cacheExpectation: GameDataCacheMetadata | null | undefined
-  protectCatalog: (scope?: 'character-workspace') => () => void
+  protectCatalog: () => () => void
   loadProgress: LoadProgress | null
   error: string | null
   errorDetails?: string[]
@@ -282,7 +277,7 @@ export const useGameDataStore = create<GameDataState>()(
           throw new Error('Open your saved game data before changing homebrew.')
         if (basis !== state.gameData)
           throw new Error('Game data changed. Review the homebrew change again.')
-        if (catalogIsProtected(true)) throw new Error(WORKFLOW_MESSAGE)
+        if (catalogIsProtected()) throw new Error(WORKFLOW_MESSAGE)
         if (
           activeLoadController ||
           remoteStartupPreparation ||
@@ -290,7 +285,7 @@ export const useGameDataStore = create<GameDataState>()(
           state.pendingCatalog
         )
           throw new Error('Finish the current game data check before changing homebrew.')
-        set({ isCatalogActivating: true, isHomebrewActivating: true })
+        set({ isCatalogActivating: true })
         try {
           await enqueueCacheMutation(async () => {
             const base = await readCatalogActivationBasis(cacheExpectation)
@@ -359,7 +354,7 @@ export const useGameDataStore = create<GameDataState>()(
                 contentFingerprint: computeGameDataFingerprint(projection.data),
               },
               commit: async (characters) => {
-                if (catalogIsProtected(true)) throw new Error(WORKFLOW_MESSAGE)
+                if (catalogIsProtected()) throw new Error(WORKFLOW_MESSAGE)
                 if (get().gameData !== basis || get().homebrewLibrary !== homebrewLibrary)
                   throw new Error('Game data changed. Review the homebrew change again.')
                 await writeHomebrewLibrary(
@@ -380,7 +375,7 @@ export const useGameDataStore = create<GameDataState>()(
             })
           })
         } finally {
-          set({ isCatalogActivating: false, isHomebrewActivating: false })
+          set({ isCatalogActivating: false })
         }
       },
       dataSourceConfig: null,
@@ -388,16 +383,13 @@ export const useGameDataStore = create<GameDataState>()(
       isBackgroundRefreshing: false,
       isStartupRecovering: false,
       isCatalogActivating: false,
-      isHomebrewActivating: false,
       catalogDraftDirty: false,
       cacheExpectation: undefined,
-      protectCatalog: (scope) => {
+      protectCatalog: () => {
         const token = Symbol()
         catalogWorkflows.add(token)
-        if (scope === 'character-workspace') characterWorkspaceLocks.add(token)
         return () => {
           catalogWorkflows.delete(token)
-          characterWorkspaceLocks.delete(token)
           if (get().pendingCatalog?.restoreWhenIdle && !catalogIsProtected()) resumeCatalogRestore()
         }
       },

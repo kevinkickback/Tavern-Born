@@ -112,7 +112,10 @@ test('centers the compact character header without resizing on selection', async
   expect(rowPositions[3]).toBeGreaterThan(rowPositions[0])
 
   await page.goto('/#/sources')
-  const sourcesTitle = header.getByRole('heading', { name: 'Additional Content', exact: true })
+  const sourcesTitle = page.locator('main header').getByRole('tab', {
+    name: 'Official Sources',
+    exact: true,
+  })
   await expect(sourcesTitle).toBeVisible()
   expect(await sourcesTitle.evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(true)
   await page.setViewportSize({ width: 800, height: 768 })

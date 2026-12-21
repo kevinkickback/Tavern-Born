@@ -161,6 +161,16 @@ describe('Rules Additional Content panel layout', () => {
     expect(screen.queryByRole('button', { name: /World of Warcraft/ })).toBeNull()
   })
 
+  test('clearing official sources preserves the saved ID of an unavailable pack', async () => {
+    const character = makeCharacterFixture({ allowedSources: ['XGE', 'AbsentPack'] })
+    useCharacterStore.setState({ activeCharacter: character, activeCharacterId: character.id })
+    render(<SourcesPanel />)
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'None' }))
+
+    expect(useCharacterStore.getState().activeCharacter?.allowedSources).toEqual(['ABSENTPACK'])
+  })
+
   test.each([
     'toggle',
     'None',

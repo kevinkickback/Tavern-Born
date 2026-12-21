@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { GameData } from '@/types/5etools'
 import { type InstalledHomebrewPack, MAX_HOMEBREW_PACK_BYTES } from '@/types/homebrew'
+import { isCircleOfTheLand } from './circleOfTheLand'
+import { getDeclaredSubclassSelectionLevel } from './classFeatureIdentity'
 import { SP_SCHOOL_ABV_TO_FULL } from './constants'
 import { getEntityLookupKey } from './entityIdentity'
 import reservedSourceIds from './homebrewReservedSources.json'
@@ -10,6 +12,7 @@ import { parseItems } from './parsers/basic'
 import { asObject } from './parsers/shared'
 import { parseSpells } from './parsers/spells'
 import { associatePrimaryItemTypes } from './primaryItemTypes'
+import { hasWarlockPatronSpellConfiguration } from './warlockPatronConfigurations'
 
 // Supported projection of the 5etools brew schema at a088bfdb955c307a4e57c4280c0a8fb8ec79087a.
 // Strict objects keep unknown mechanics out of the app's trusted parsed records.
@@ -122,12 +125,19 @@ const spell = z.strictObject({
     .array(
       z.discriminatedUnion('type', [
         z.strictObject({ type: z.literal('instant') }),
-        z.strictObject({ type: z.literal('permanent') }),
+        z.strictObject({
+          type: z.literal('permanent'),
+          ends: z
+            .array(z.enum(['dispel', 'trigger', 'discharge']))
+            .min(1)
+            .max(3)
+            .optional(),
+        }),
         z.strictObject({
           type: z.literal('timed'),
           concentration: z.boolean().optional(),
           duration: z.strictObject({
-            type: z.enum(['round', 'minute', 'hour', 'day']),
+            type: z.enum(['turn', 'round', 'minute', 'hour', 'day']),
             amount: z.number().int().positive(),
             upTo: z.boolean().optional(),
           }),
@@ -202,7 +212,31 @@ const spell = z.strictObject({
     .array(z.strictObject({ type: z.literal('entries'), name: identity, entries }))
     .max(4)
     .optional(),
-  classes: z.strictObject({ fromClassList: z.array(exactReference).min(1).max(32) }),
+  abilityCheck: tags([
+    'strength',
+    'dexterity',
+    'constitution',
+    'intelligence',
+    'wisdom',
+    'charisma',
+  ]),
+  classes: z
+    .strictObject({
+      fromClassList: z.array(exactReference).min(1).max(32).optional(),
+      fromSubclass: z
+        .array(
+          z.strictObject({
+            class: exactReference,
+            subclass: exactReference.extend({ shortName: identity.optional() }),
+          }),
+        )
+        .min(1)
+        .max(32)
+        .optional(),
+    })
+    .refine(({ fromClassList, fromSubclass }) => fromClassList || fromSubclass, {
+      message: 'Declare at least one class or subclass spell list.',
+    }),
 })
 
 const item = z
@@ -367,37 +401,110 @@ function projectHomebrewPack(
     }
   }
 
-  const classCounts = new Map<string, number>()
+  const classes = new Map<string, GameData['classes']>()
   for (const owner of base.classes) {
     const key = entityKey(owner.name, owner.source)
-    classCounts.set(key, owner.sourceIdentityConflict ? 2 : (classCounts.get(key) ?? 0) + 1)
+    const owners = classes.get(key) ?? []
+    owners.push(owner)
+    classes.set(key, owners)
   }
   const edition = pack._meta.edition === 'one' ? '2024' : '2014'
+  const compatible = (source: string) =>
+    getSourceCompatibility(sourceBooks.get(sourceKey(source)) ?? source, edition).compatible
   for (const [index, row] of (pack.spell ?? []).entries()) {
     const routes = new Set<string>()
-    for (const [routeIndex, route] of row.classes.fromClassList.entries()) {
+    for (const [routeIndex, route] of (row.classes.fromClassList ?? []).entries()) {
       const key = entityKey(route.name, route.source)
       const path = `spell.${index}.classes.fromClassList.${routeIndex}`
-      if (!classCounts.has(key)) {
+      const owners = classes.get(key)
+      if (!owners?.length) {
         issues.push({
           kind: 'missing',
           path,
           message: `Class ${route.name} (${route.source}) is unavailable.`,
         })
-      } else if (classCounts.get(key) !== 1 || routes.has(key)) {
+      } else if (owners.length !== 1 || owners[0].sourceIdentityConflict || routes.has(key)) {
         issues.push({
           kind: 'conflict',
           path,
           message: `Class ${route.name} (${route.source}) is ambiguous or declared twice.`,
         })
-      } else if (
-        !getSourceCompatibility(sourceBooks.get(sourceKey(route.source)) ?? route.source, edition)
-          .compatible
-      ) {
+      } else if (!compatible(route.source)) {
         issues.push({
           kind: 'unsupported',
           path,
           message: `Class ${route.name} (${route.source}) is incompatible with the pack's rules edition.`,
+        })
+      }
+      routes.add(key)
+    }
+    for (const [routeIndex, route] of (row.classes.fromSubclass ?? []).entries()) {
+      const parentKey = entityKey(route.class.name, route.class.source)
+      const owners = classes.get(parentKey) ?? []
+      const { name, source, shortName } = route.subclass
+      const path = `spell.${index}.classes.fromSubclass.${routeIndex}`
+      const candidates = owners
+        .flatMap(({ subclasses }) => subclasses ?? [])
+        .filter((candidate) => {
+          const candidateShortName =
+            typeof candidate.shortName === 'string' ? candidate.shortName : candidate.name
+          return (
+            typeof candidate.name === 'string' &&
+            typeof candidate.source === 'string' &&
+            typeof candidate.className === 'string' &&
+            typeof candidate.classSource === 'string' &&
+            entityKey(candidate.className, candidate.classSource) === parentKey &&
+            sourceKey(candidate.source) === sourceKey(source) &&
+            [candidate.name, candidateShortName].some(
+              (label) => sourceKey(label) === sourceKey(name),
+            ) &&
+            (shortName === undefined || sourceKey(candidateShortName) === sourceKey(shortName))
+          )
+        })
+      const [candidate] = candidates
+      const label = `Subclass ${name} (${source}) on ${route.class.name} (${route.class.source})`
+      if (
+        owners.length > 1 ||
+        owners[0]?.sourceIdentityConflict ||
+        candidates.length > 1 ||
+        candidate?.sourceIdentityConflict
+      ) {
+        issues.push({ kind: 'conflict', path, message: `${label} is ambiguous.` })
+        continue
+      }
+      if (!candidate) {
+        issues.push({ kind: 'missing', path, message: `${label} is unavailable.` })
+        continue
+      }
+      const candidateShortName =
+        typeof candidate.shortName === 'string' ? candidate.shortName : candidate.name
+      const key = `${parentKey}|${entityKey(candidateShortName, candidate.source)}`
+      if (routes.has(key)) {
+        issues.push({ kind: 'conflict', path, message: `${label} is declared twice.` })
+      } else if (!compatible(route.class.source) || !compatible(candidate.source)) {
+        issues.push({
+          kind: 'unsupported',
+          path,
+          message: `${label} is incompatible with the pack's rules edition.`,
+        })
+      } else if (getDeclaredSubclassSelectionLevel(owners[0].classFeatureRefs) === undefined) {
+        issues.push({
+          kind: 'missing',
+          path,
+          message: `${label} has no verified subclass selection level.`,
+        })
+      } else if (
+        isCircleOfTheLand(route.class.name, route.class.source, candidate.name, candidate.source) ||
+        hasWarlockPatronSpellConfiguration({
+          ...route.class,
+          subclass: candidate.name,
+          subclassSource: candidate.source,
+        })
+      ) {
+        issues.push({
+          kind: 'unsupported',
+          path,
+          message: `${label} uses a configurable spell list.`,
         })
       }
       routes.add(key)

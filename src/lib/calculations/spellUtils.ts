@@ -126,11 +126,25 @@ export function formatRange(
   return range.type ?? 'N/A'
 }
 
+const DURATION_END_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  dispel: 'dispelled',
+  trigger: 'triggered',
+  discharge: 'discharged',
+})
+
 export function formatDuration(duration: SpellDuration[] | undefined): string {
   if (!duration || duration.length === 0) return 'N/A'
   const d = duration[0]
   if (d.type === 'instant') return 'Instantaneous'
-  if (d.type === 'permanent') return 'Permanent'
+  if (d.type === 'permanent') {
+    const endings = Array.isArray(d.ends)
+      ? d.ends.flatMap((end) => {
+          const label = typeof end === 'string' ? DURATION_END_LABELS[end] : undefined
+          return typeof label === 'string' ? [label] : []
+        })
+      : []
+    return endings.length ? `Until ${endings.join(' or ')}` : 'Permanent'
+  }
   if (d.type === 'special') return 'Special'
   if (d.type === 'timed' && d.duration) {
     const prefix = d.concentration ? 'Concentration, up to ' : d.duration.upTo ? 'Up to ' : ''

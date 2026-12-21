@@ -216,6 +216,78 @@ describe('standalone homebrew packs', () => {
     expect(formatComponents(imported?.components)).toBe('M (a pearl, Cost: 100 gp, Consumed)')
   })
 
+  it('keeps a subclass-only spell restricted to the exact selected subclass printing', () => {
+    const base = makeCatalog()
+    const subclass = {
+      name: 'Gallery of Mirrors',
+      shortName: 'Mirrors',
+      source: 'XPHB',
+      className: wizard.name,
+      classSource: wizard.source,
+    }
+    base.classes[0].subclasses = [subclass]
+    base.classes[0].classFeatureRefs = [
+      {
+        ref: 'Wizard Subclass|Wizard|XPHB|3',
+        name: 'Wizard Subclass',
+        className: wizard.name,
+        gainSubclassFeature: true,
+      },
+    ]
+    const input = {
+      _meta: pack._meta,
+      spell: [
+        {
+          ...pack.spell[0],
+          classes: {
+            fromSubclass: [
+              {
+                class: { name: wizard.name, source: wizard.source },
+                subclass: {
+                  name: subclass.name,
+                  shortName: subclass.shortName,
+                  source: subclass.source,
+                },
+              },
+            ],
+          },
+          duration: [{ type: 'permanent', ends: ['dispel', 'trigger'] }],
+        },
+      ],
+    }
+    const preview = prepareHomebrewPack(JSON.stringify(input), base)
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    const imported = preview.data.spells.find((row) => row.source === source)!
+    const character = makeCharacterFixture({ originSystem: '2024', allowedSources: [source] })
+    const context = {
+      catalogs: {
+        classes: base.classes,
+        classFeatures: base.classFeatures,
+        subclassFeatures: [],
+      },
+    }
+    const selected = {
+      ...wizard,
+      levels: 3,
+      subclass: subclass.name,
+      subclassSource: subclass.source,
+    }
+    expect(hasCurrentClassSpellListRoute(character, selected, imported, context)).toBe(true)
+    expect(
+      hasCurrentClassSpellListRoute(character, selected, imported, context, {
+        acquisitionLevel: 1,
+      }),
+    ).toBe(false)
+    expect(hasCurrentClassSpellListRoute(character, wizard, imported, context)).toBe(false)
+    expect(formatDuration(imported.duration)).toBe('Until dispelled or triggered')
+
+    input.spell[0].classes.fromSubclass[0].subclass.source = 'PHB'
+    expect(prepareHomebrewPack(JSON.stringify(input), base)).toMatchObject({
+      ok: false,
+      issues: [{ kind: 'missing', path: 'spell.0.classes.fromSubclass.0' }],
+    })
+  })
+
   it('keeps a magic item with a short source ID and structured rules text', () => {
     const input = {
       _meta: {

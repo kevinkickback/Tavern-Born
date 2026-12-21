@@ -1,8 +1,7 @@
-import { BookOpen, Books, Database, Warning } from '@phosphor-icons/react'
+import { Books, Database, Warning } from '@phosphor-icons/react'
 import { type ReactNode, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { SourcebookBrowser } from '@/components/SourcebookBrowser'
-import { HomebrewPanel } from '@/components/settings/HomebrewPanel'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { TabsContent } from '@/components/ui/tabs'
@@ -60,7 +59,6 @@ export function SourcesPanel({
   const gameData = useGameDataStore((s) => s.gameData)
   const isSessionSrd = useGameDataStore((s) => Boolean(s.sessionBundledSource))
   const isBundledSource = useGameDataStore((s) => s.dataSourceConfig?.type === 'bundled')
-  const homebrewSources = gameData?.sources.filter((source) => source.group === 'homebrew') ?? []
   const isBundledSrd = isSessionSrd || isBundledSource
   const { ref: sourceControlsRef, highlighted: sourceControlsHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(isSourceReadinessFocus(readinessFocus))
@@ -77,6 +75,8 @@ export function SourcesPanel({
     () => allSources.filter((s) => s.hasCharacterOptions !== false),
     [allSources],
   )
+  const homebrewSources = sources.filter((source) => source.group === 'homebrew')
+  const officialSources = sources.filter(({ group }) => group !== 'homebrew')
   const configuredSources = character?.allowedSources ?? []
   const allowedSources = useMemo(
     () =>
@@ -85,7 +85,10 @@ export function SourcesPanel({
         : configuredSources,
     [allSources, character, configuredSources],
   )
-  const availableSourceSet = new Set(sources.map((s) => s.abbreviation))
+  const availableSourceSet = new Set(officialSources.map((s) => s.abbreviation.toUpperCase()))
+  const allowedOfficialSources = allowedSources.filter((id) => availableSourceSet.has(id))
+  // Unknown IDs can belong to a pack the character will use again after reinstall.
+  const retainedSources = allowedSources.filter((id) => !availableSourceSet.has(id))
 
   const effectiveSources = useMemo(() => {
     if (!character) return allowedSources
@@ -114,7 +117,9 @@ export function SourcesPanel({
   )
 
   const presetSourceAbbreviations = new Set(SOURCE_PRESETS.flatMap((p) => p.abbreviations))
-  const hasNonPresetSourcesSelected = allowedSources.some((a) => !presetSourceAbbreviations.has(a))
+  const hasNonPresetSourcesSelected = allowedOfficialSources.some(
+    (a) => !presetSourceAbbreviations.has(a),
+  )
 
   const isPresetActive = (preset: SourcePreset) => {
     const filtered = normalizeSelectableAllowedSources(
@@ -124,12 +129,12 @@ export function SourcesPanel({
     )
     return (
       filtered.length > 0 &&
-      filtered.length === allowedSources.length &&
-      filtered.every((a) => allowedSources.includes(a))
+      filtered.length === allowedOfficialSources.length &&
+      filtered.every((a) => allowedOfficialSources.includes(a))
     )
   }
   const activePreset =
-    allowedSources.length === 0 ? 'none' : SOURCE_PRESETS.find(isPresetActive)?.id
+    allowedOfficialSources.length === 0 ? 'none' : SOURCE_PRESETS.find(isPresetActive)?.id
 
   const preferNewerPrintings =
     character?.originSystem === '2024' || (character?.variantRules?.preferNewerPrintings ?? false)
@@ -141,16 +146,10 @@ export function SourcesPanel({
   if (!character) {
     return (
       <>
-        {navigation}
-        {view === 'homebrew' ? (
-          <TabsContent value="homebrew" className="min-h-0 overflow-y-auto p-4">
-            <HomebrewPanel />
-          </TabsContent>
-        ) : (
-          <TabsContent value="sources">
-            <NoCharCard icon={<Books weight="duotone" />} noun="manage additional content" />
-          </TabsContent>
-        )}
+        <WorkspacePaneHeader ariaLabel="Additional Content">{navigation}</WorkspacePaneHeader>
+        <TabsContent value={view}>
+          <NoCharCard icon={<Books weight="duotone" />} noun="manage additional content" />
+        </TabsContent>
       </>
     )
   }
@@ -212,7 +211,7 @@ export function SourcesPanel({
 
   const applyPreset = (preset: SourcePreset) => {
     const next = normalizeAllowedSources(
-      preset.abbreviations.filter((a) => availableSourceSet.has(a)),
+      [...retainedSources, ...preset.abbreviations.filter((a) => availableSourceSet.has(a))],
       character.originSystem,
       sources,
     )
@@ -220,7 +219,7 @@ export function SourcesPanel({
   }
 
   const clearSources = () => {
-    applySourceSelection([])
+    applySourceSelection(retainedSources)
   }
 
   const setPreferNewerPrintings = (checked: boolean) => {
@@ -252,22 +251,18 @@ export function SourcesPanel({
       </AnchoredHint>
 
       {/* Additional Content */}
-      <WorkspacePaneHeader
-        icon={<BookOpen className="size-4 text-primary" weight="fill" />}
-        title={
-          <span className="inline-flex items-center gap-2">
-            <span data-allowed-sources-header>Additional Content</span>
-            {!isBundledSrd && allowedSources.length > 0 && (
-              <span
-                data-allowed-sources-count
-                className="inline-flex min-w-6 items-center justify-center rounded-full bg-primary/15 px-2 py-0.5 text-xs font-semibold tracking-normal text-primary"
-              >
-                {allowedSources.length}
-              </span>
-            )}
-          </span>
-        }
-      >
+      <WorkspacePaneHeader ariaLabel="Additional Content">
+        <div className="flex h-full min-w-0 flex-1 items-center gap-2" data-allowed-sources-header>
+          {navigation}
+          {view === 'sources' && !isBundledSrd && allowedOfficialSources.length > 0 && (
+            <span
+              data-allowed-sources-count
+              className="inline-flex min-w-6 items-center justify-center rounded-full bg-primary/15 px-2 py-0.5 text-xs font-semibold tracking-normal text-primary"
+            >
+              {allowedOfficialSources.length}
+            </span>
+          )}
+        </div>
         {view === 'sources' && !isBundledSrd && (
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {[
@@ -281,7 +276,7 @@ export function SourcesPanel({
               {
                 key: 'none',
                 label: 'None',
-                title: 'Clear all selected content',
+                title: 'Clear selected official sources',
                 onClick: clearSources,
                 active: activePreset === 'none',
               },
@@ -305,12 +300,10 @@ export function SourcesPanel({
           </div>
         )}
       </WorkspacePaneHeader>
-      {navigation}
       {view === 'homebrew' && (
         <TabsContent value="homebrew" className="min-h-0 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[var(--workspace-collection-max-width)] space-y-4 p-4">
-            <HomebrewPanel />
-            {!!homebrewSources.length && (
+          <div className="mx-auto w-full max-w-[var(--workspace-collection-max-width)] p-4">
+            {homebrewSources.length ? (
               <section aria-label="Homebrew sources for this character" className="space-y-2">
                 <h2 className="text-sm font-semibold">Enable for this character</h2>
                 <SourcebookBrowser
@@ -320,6 +313,20 @@ export function SourcesPanel({
                   onToggleSource={toggleSource}
                 />
               </section>
+            ) : (
+              <div className="rounded-md border border-border bg-workspace-pane p-5 text-center">
+                <p className="text-sm font-semibold">No homebrew sources available</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Manage installed packs in{' '}
+                  <Link
+                    className="font-medium text-primary underline underline-offset-2"
+                    to="/settings?section=data"
+                  >
+                    Settings → Game Data
+                  </Link>
+                  .
+                </p>
+              </div>
             )}
           </div>
         </TabsContent>
@@ -345,7 +352,7 @@ export function SourcesPanel({
                 </p>
               </div>
             </div>
-          ) : sources.length === 0 ? (
+          ) : officialSources.length === 0 ? (
             <div className="flex-1 flex items-center justify-center text-muted-foreground">
               No additional content is available. Load game data in Settings first.
             </div>
@@ -399,7 +406,9 @@ export function SourcesPanel({
                 </aside>
 
                 <SourcebookBrowser
-                  sources={sources.filter((source) => !IMPLICIT_SOURCES.has(source.abbreviation))}
+                  sources={officialSources.filter(
+                    (source) => !IMPLICIT_SOURCES.has(source.abbreviation),
+                  )}
                   allowedSources={allowedSources}
                   originSystem={character.originSystem}
                   onToggleSource={toggleSource}
