@@ -216,6 +216,42 @@ describe('standalone homebrew packs', () => {
     expect(formatComponents(imported?.components)).toBe('M (a pearl, Cost: 100 gp, Consumed)')
   })
 
+  it('preserves a cantrip’s scaling, subschool, flavor text and named list entries', () => {
+    const authored = {
+      ...pack.spell[0],
+      level: 0,
+      damageInflict: ['fire'],
+      savingThrow: ['dexterity'],
+      scalingLevelDice: {
+        label: 'fire damage',
+        scaling: { 1: '1d6', 5: '2d6', 11: '3d6', 17: '4d6' },
+      },
+      subschools: ['primal'],
+      fluff: { entries: ['Travelers are fond of this trick.'] },
+      entries: [
+        {
+          type: 'list',
+          style: 'list-hang-notitle',
+          items: [{ type: 'item', name: 'Flames', entries: ['The target takes fire damage.'] }],
+        },
+      ],
+    }
+    const raw = JSON.stringify({ _meta: pack._meta, spell: [authored] })
+    const preview = prepareHomebrewPack(raw, makeCatalog())
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    expect(preview.data.spells.find((row) => row.source === source)).toMatchObject({
+      scalingLevelDice: authored.scalingLevelDice,
+      subschools: authored.subschools,
+      fluff: authored.fluff,
+      entries: authored.entries,
+    })
+    const leveled = JSON.stringify({ _meta: pack._meta, spell: [{ ...authored, level: 1 }] })
+    expect(prepareHomebrewPack(leveled, makeCatalog())).toMatchObject({
+      ok: false,
+      issues: [{ kind: 'invalid', path: 'spell.0.scalingLevelDice' }],
+    })
+  })
+
   it('keeps a subclass-only spell restricted to the exact selected subclass printing', () => {
     const base = makeCatalog()
     const subclass = {

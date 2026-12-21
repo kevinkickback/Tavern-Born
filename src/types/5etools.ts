@@ -351,6 +351,7 @@ export interface Spell5e {
   page?: number
   level: number
   school: string
+  subschools?: string[]
   time: CastingTime[]
   range: SpellRange
   components?: SpellComponents
@@ -361,6 +362,7 @@ export interface Spell5e {
   }
   entries?: unknown[]
   entriesHigherLevel?: unknown[]
+  fluff?: { entries?: unknown[] }
   classes?: {
     fromClassList?: import('./spellRoutes').SpellClassAssociation[]
     fromClassListVariant?: import('./spellRoutes').SpellClassAssociation[]

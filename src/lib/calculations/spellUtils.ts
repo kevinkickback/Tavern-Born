@@ -36,6 +36,14 @@ export function getSchoolName(abbreviation: string | undefined): string {
   return SPELL_SCHOOL_NAMES[abbreviation.toUpperCase()] ?? capitalizeLabel(abbreviation)
 }
 
+export function formatSpellSchool({ school, subschools }: Pick<Spell5e, 'school' | 'subschools'>) {
+  const label = getSchoolName(school)
+  const descriptors = Array.isArray(subschools)
+    ? subschools.filter((value) => typeof value === 'string' && value.trim()).map(capitalizeLabel)
+    : []
+  return descriptors.length ? `${label} (${descriptors.join(', ')})` : label
+}
+
 const SP_TIME_SINGLETONS = new Set(['action', 'bonus', 'reaction', 'round'])
 
 function formatSpellProse(text: string): string {

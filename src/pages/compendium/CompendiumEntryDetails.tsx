@@ -8,7 +8,7 @@ import {
   formatCastingTime,
   formatDuration,
   formatRange,
-  getSchoolName,
+  formatSpellSchool,
 } from '@/lib/calculations/spellUtils'
 import type { CompendiumEntry } from '@/lib/compendiumEntries'
 import type { Class5e, Item5e } from '@/types/5etools'
@@ -173,6 +173,15 @@ function getRenderableEntries(selectedEntry: CompendiumEntry): unknown[] {
   if (selectedEntry.type === 'Item')
     return getItemRulesEntries(selectedEntry.data as unknown as Item5e)
   const entryList = asArray(selectedEntry.data.entries as unknown)
+  if (selectedEntry.type === 'Spell') {
+    const flavor = asArray(selectedEntry.data.fluff?.entries)
+    const spellEntries = [
+      ...entryList,
+      ...asArray(selectedEntry.data.entriesHigherLevel),
+      ...(flavor.length ? [{ type: 'entries', name: 'Flavor text', entries: flavor }] : []),
+    ]
+    if (spellEntries.length) return spellEntries
+  }
   if (entryList.length) return entryList
 
   const additionalEntries = asArray(selectedEntry.data.additionalEntries as unknown)
@@ -233,7 +242,7 @@ export function CompendiumEntryDetails({ selectedEntry }: CompendiumEntryDetails
             </div>
             <div>
               <span className="text-muted-foreground">School: </span>
-              <span className="font-medium">{getSchoolName(spell.school)}</span>
+              <span className="font-medium">{formatSpellSchool(spell)}</span>
             </div>
             {!!spell.time?.length && (
               <div>

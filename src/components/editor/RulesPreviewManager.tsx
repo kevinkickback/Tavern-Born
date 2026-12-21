@@ -36,7 +36,7 @@ import {
   formatDuration,
   formatRange,
   formatSpellLevel,
-  getSchoolName,
+  formatSpellSchool,
 } from '@/lib/calculations/spellUtils'
 import {
   getAnchoredPreviewFallbackPosition,
@@ -140,7 +140,7 @@ function PreviewContents({
             <div {...dragHandleProps} className={titleClassName}>
               <div className="font-semibold text-xl leading-tight">{spell.name}</div>
               <div className="mt-0.5 text-sm text-muted-foreground">
-                {formatSpellLevel(spell.level)} {getSchoolName(spell.school)}
+                {formatSpellLevel(spell.level)} {formatSpellSchool(spell)}
               </div>
             </div>
             <PreviewPinButton pinned={pinned} onPinToggle={onPinToggle} />

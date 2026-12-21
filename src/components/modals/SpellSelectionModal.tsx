@@ -22,7 +22,7 @@ import {
   formatDuration,
   formatRange,
   formatSpellLevel,
-  getSchoolName,
+  formatSpellSchool,
   isRitualSpell,
   SPELL_SCHOOL_NAMES,
 } from '@/lib/calculations/spellUtils'
@@ -239,7 +239,7 @@ const SpellCard = memo(function SpellCard({
         <div className="min-w-0">
           <span className="font-semibold text-base leading-tight">{spell.name}</span>
           <span className="text-sm text-muted-foreground ml-2 leading-tight">
-            {formatSpellLevel(spell.level)} · {getSchoolName(spell.school)}
+            {formatSpellLevel(spell.level)} · {formatSpellSchool(spell)}
           </span>
         </div>
         <div className="flex gap-1 flex-wrap flex-shrink-0">

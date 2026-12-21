@@ -1,7 +1,11 @@
 import { z } from 'zod'
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { GameData } from '@/types/5etools'
-import { type InstalledHomebrewPack, MAX_HOMEBREW_PACK_BYTES } from '@/types/homebrew'
+import {
+  HOMEBREW_SPELL_ORIGIN_PREFIX,
+  type InstalledHomebrewPack,
+  MAX_HOMEBREW_PACK_BYTES,
+} from '@/types/homebrew'
 import { isCircleOfTheLand } from './circleOfTheLand'
 import { getDeclaredSubclassSelectionLevel } from './classFeatureIdentity'
 import { SP_SCHOOL_ABV_TO_FULL } from './constants'
@@ -54,8 +58,21 @@ for (let depth = 0; depth < 3; depth += 1) {
         name: prose.optional(),
         entries: entryList(entry),
       }),
-      z.strictObject({ type: z.literal('list'), items: entryList(entry) }),
-      z.strictObject({ type: z.literal('item'), name: prose, entry: prose }),
+      z.strictObject({
+        type: z.literal('list'),
+        style: z.literal('list-hang-notitle').optional(),
+        items: entryList(entry),
+      }),
+      z
+        .strictObject({
+          type: z.literal('item'),
+          name: prose,
+          entry: prose.optional(),
+          entries: entryList(entry).optional(),
+        })
+        .refine((item) => Boolean(item.entry) !== Boolean(item.entries), {
+          message: 'Provide one list-item body.',
+        }),
       table,
     ]),
   ])
@@ -93,11 +110,17 @@ const upstreamTags = z
   .array(z.string().regex(/^[A-Z][A-Z0-9]{0,7}$/))
   .max(32)
   .optional()
+const dice = z.string().regex(/^[1-9]\d{0,3}d[1-9]\d{0,3}$/)
 const spell = z.strictObject({
   ...exactReference.shape,
   page,
   level: z.number().int().min(0).max(9),
   school: z.enum(Object.keys(SP_SCHOOL_ABV_TO_FULL)),
+  subschools: z
+    .array(z.enum(['arcane', 'divine', 'primal']))
+    .min(1)
+    .max(3)
+    .optional(),
   time: z
     .array(
       z.strictObject({
@@ -208,6 +231,13 @@ const spell = z.strictObject({
     'undead',
   ]),
   entries,
+  fluff: z.strictObject({ entries }).optional(),
+  scalingLevelDice: z
+    .strictObject({
+      label: identity,
+      scaling: z.strictObject({ 1: dice, 5: dice, 11: dice, 17: dice }),
+    })
+    .optional(),
   entriesHigherLevel: z
     .array(z.strictObject({ type: z.literal('entries'), name: identity, entries }))
     .max(4)
@@ -279,7 +309,16 @@ const document = z
       _dateLastModifiedHash: z.string().length(10).optional(),
       status: z.enum(['ready', 'wip', 'deprecated']).optional(),
     }),
-    spell: z.array(spell).min(1).max(MAX_ENTITIES).optional(),
+    spell: z
+      .array(
+        spell.refine(({ level, scalingLevelDice }) => !scalingLevelDice || level === 0, {
+          path: ['scalingLevelDice'],
+          message: 'Character-level dice scaling is supported for cantrips.',
+        }),
+      )
+      .min(1)
+      .max(MAX_ENTITIES)
+      .optional(),
     item: z.array(item).min(1).max(MAX_ENTITIES).optional(),
   })
   .refine((pack) => pack.spell || pack.item, 'Add at least one supported spell or item.')
@@ -520,7 +559,7 @@ function projectHomebrewPack(
   const spells = parseSpells(
     { spell: pack.spell?.map(withCanonicalSource) },
     {
-      origin: `homebrew:${[...sources.keys()].join('|')}`,
+      origin: `${HOMEBREW_SPELL_ORIGIN_PREFIX}${[...sources.keys()].join('|')}`,
     },
   ) as GameData['spells']
   const items = associatePrimaryItemTypes(
