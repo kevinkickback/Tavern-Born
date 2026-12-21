@@ -24,7 +24,10 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { WorkspaceBody, WorkspacePage } from '@/components/workspace'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
+import { useBackgroundLookup } from '@/hooks/data/useGameData'
+import { getBackgroundCharacteristics } from '@/lib/5etools/backgroundCharacteristics'
 import { ALIGNMENTS, LIFESTYLES } from '@/lib/5etools/constants'
+import { resolveBackgroundReference } from '@/lib/5etools/entityResolvers'
 import {
   CUSTOM_ORGANIZATION_KEY,
   getOrganizationKey,
@@ -62,6 +65,15 @@ export function CharacteristicsPage() {
     (state) => state.updateActiveCharacterDetails,
   )
   const gameData = useFilteredGameData()
+  const backgroundsByKey = useBackgroundLookup()
+  const background = resolveBackgroundReference(
+    { name: activeCharacter?.background, source: activeCharacter?.backgroundSource },
+    { backgroundsByKey },
+  )
+  const personalitySuggestions = useMemo(
+    () => getBackgroundCharacteristics(background),
+    [background],
+  )
 
   const editSession = useCharacterStore((state) => state.editSession)
   const [blankName, setBlankName] = useState<{
@@ -477,40 +489,82 @@ export function CharacteristicsPage() {
                 />
                 <div className="p-4 space-y-4">
                   <div className="grid md:grid-cols-2 gap-4">
-                    <RichTextArea
-                      id={personalityTraitsId}
-                      label="Personality Traits"
-                      value={personalityTraits}
-                      onChange={(value) =>
-                        updateActiveCharacterDetails({ personalityTraits: value })
-                      }
-                      placeholder="Describe your character's personality traits."
-                      rows={5}
-                    />
-                    <RichTextArea
-                      id={idealsId}
-                      label="Ideals"
-                      value={ideals}
-                      onChange={(value) => updateActiveCharacterDetails({ ideals: value })}
-                      placeholder="What does your character believe in?"
-                      rows={5}
-                    />
-                    <RichTextArea
-                      id={bondsId}
-                      label="Bonds"
-                      value={bonds}
-                      onChange={(value) => updateActiveCharacterDetails({ bonds: value })}
-                      placeholder="What ties bind your character to the world?"
-                      rows={5}
-                    />
-                    <RichTextArea
-                      id={flawsId}
-                      label="Flaws"
-                      value={flaws}
-                      onChange={(value) => updateActiveCharacterDetails({ flaws: value })}
-                      placeholder="What weaknesses does your character have?"
-                      rows={5}
-                    />
+                    {(
+                      [
+                        [
+                          'personalityTraits',
+                          personalityTraitsId,
+                          'Personality Traits',
+                          personalityTraits,
+                          "Describe your character's personality traits.",
+                        ],
+                        [
+                          'ideals',
+                          idealsId,
+                          'Ideals',
+                          ideals,
+                          'What does your character believe in?',
+                        ],
+                        [
+                          'bonds',
+                          bondsId,
+                          'Bonds',
+                          bonds,
+                          'What ties bind your character to the world?',
+                        ],
+                        [
+                          'flaws',
+                          flawsId,
+                          'Flaws',
+                          flaws,
+                          'What weaknesses does your character have?',
+                        ],
+                      ] as const
+                    ).map(([field, id, label, value, placeholder]) => {
+                      const suggestions = personalitySuggestions[field]
+                      return (
+                        <div key={field} className="min-w-0 space-y-2">
+                          <RichTextArea
+                            id={id}
+                            label={label}
+                            value={value}
+                            onChange={(text) => updateActiveCharacterDetails({ [field]: text })}
+                            placeholder={placeholder}
+                            rows={5}
+                          />
+                          {suggestions?.length ? (
+                            <Select
+                              value=""
+                              onValueChange={(suggestion) => {
+                                if (!value.split('\n').includes(suggestion)) {
+                                  updateActiveCharacterDetails({
+                                    [field]: value ? `${value}\n${suggestion}` : suggestion,
+                                  })
+                                }
+                              }}
+                            >
+                              <SelectTrigger
+                                size="sm"
+                                aria-label={`Add a background suggestion for ${label}`}
+                              >
+                                <SelectValue placeholder="Add a background suggestion" />
+                              </SelectTrigger>
+                              <SelectContent className="max-w-[min(28rem,var(--radix-select-content-available-width))]">
+                                {suggestions.map((suggestion) => (
+                                  <SelectItem
+                                    key={suggestion}
+                                    value={suggestion}
+                                    className="whitespace-normal"
+                                  >
+                                    {suggestion}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          ) : null}
+                        </div>
+                      )
+                    })}
                   </div>
 
                   <div className="grid md:grid-cols-2 gap-4 pt-2 border-t border-border/40">

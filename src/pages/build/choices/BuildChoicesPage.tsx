@@ -63,6 +63,7 @@ import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
 import { useCharacterStore } from '@/store/characterStore'
 import { BuildHistoryPane } from './BuildHistoryPane'
+import { buildAccordionCaretClass, buildAccordionTriggerClass } from './buildAccordionStyles'
 
 const BuildChoiceEditor = lazy(() =>
   import('./BuildChoiceEditor').then(({ BuildChoiceEditor }) => ({ default: BuildChoiceEditor })),
@@ -472,7 +473,7 @@ function CharacterBuild({ characterId }: { characterId: string }) {
                             setView({ ...view, expanded: next })
                           }}
                           className={cn(
-                            'flex w-full min-w-0 items-center gap-2.5 rounded-md border border-border bg-muted/45 px-3 py-3 text-left hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-primary',
+                            buildAccordionTriggerClass,
                             expanded && 'border-primary/35 bg-primary/10 hover:bg-primary/15',
                           )}
                         >
@@ -492,7 +493,7 @@ function CharacterBuild({ characterId }: { characterId: string }) {
                           <CaretRight
                             aria-hidden
                             className={cn(
-                              'size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none',
+                              buildAccordionCaretClass,
                               expanded && 'rotate-90 text-primary',
                             )}
                           />

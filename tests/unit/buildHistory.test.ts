@@ -3,7 +3,10 @@ import { encodeRaceSpellIdentity } from '@/lib/5etools/raceSpellIdentity'
 import { getNativeRacialProfileId } from '@/lib/calculations/nativeRacialSpells'
 import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import { buildHistoryRows } from '@/pages/build/choices/buildHistory'
-import type { PendingCharacterHistoryEntry } from '@/types/characterHistory'
+import type {
+  PendingCatalogSpellHistoryEntry,
+  PendingCharacterHistoryEntry,
+} from '@/types/characterHistory'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
@@ -66,6 +69,57 @@ test('a catalog preparation change still shows the spell as available on both si
     after: 'Available · Unprepared',
     editor: 'spells',
   })
+})
+
+test('catalog spell groups count distinct printings per operation and retain each owner change', () => {
+  const event = (
+    name: string,
+    source: string,
+    ownerLabel: string,
+    operationId = record.operationId,
+    position = 0,
+  ): PendingCatalogSpellHistoryEntry => {
+    const spell = { name, source, policy: 'default', prepared: false } as const
+    const owner = ownerLabel.toLowerCase()
+    return {
+      ...record,
+      id: crypto.randomUUID(),
+      operationId,
+      actor: 'catalog',
+      kind: 'catalog-spell-status',
+      ownerLabel,
+      catalogBefore: 'a'.repeat(64),
+      catalogAfter: 'b'.repeat(64),
+      slot: [
+        ['class', owner, 'phb'],
+        'class-cantrip',
+        `class-feature|spellcasting|${owner}|phb|1|phb`,
+        1,
+        position,
+      ],
+      before: { ...spell, available: false },
+      after: { ...spell, available: true },
+    }
+  }
+  const entries = [
+    event('Mage Hand', 'PHB', 'Wizard'),
+    event('Mage Hand', 'PHB', 'Sorcerer'),
+    event('Prestidigitation', 'PHB', 'Wizard', record.operationId, 1),
+    event('Mage Hand', 'XPHB', 'Warlock'),
+    event('Message', 'PHB', 'Wizard', crypto.randomUUID()),
+  ]
+  const history = appendCharacterHistory(undefined, entries)
+  const rows = buildHistoryRows(history?.entries ?? [])
+  expect(rows.map(({ title }) => title)).toEqual([
+    'Message (PHB) became available',
+    'Mage Hand (XPHB) became available',
+    '2 spells (PHB) became available',
+  ])
+  expect(rows[2]?.members?.map(({ id }) => id)).toEqual([
+    entries[2].id,
+    entries[1].id,
+    entries[0].id,
+  ])
 })
 
 test('a recorded class cantrip has no preparation status', () => {

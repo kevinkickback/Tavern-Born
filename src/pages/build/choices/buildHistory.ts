@@ -7,6 +7,7 @@ import { toAbilityName } from '@/lib/calculations/abilityNames'
 import { RACE_SIZE_LABELS } from '@/lib/calculations/raceUtils'
 import { parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { capitalizeLabel, formatProficiencyLabel } from '@/lib/displayLabels'
+import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { CharacterClassEntry, RacialSpellContext } from '@/types/character'
 import type {
   CharacterHistory,
@@ -38,12 +39,20 @@ export const historyEditors = {
 } as const
 type Editor = keyof typeof historyEditors
 type Entry = PendingCharacterHistoryEntry
+type CatalogAvailability = NonNullable<ReturnType<typeof catalogAvailability>>
 type Change = {
   title: string
   category: HistoryCategory
   editor?: Editor
   before: string
   after: string
+  members?: {
+    id: string
+    reference: CatalogAvailability
+    before: string
+    after: string
+    ownerLabel: string
+  }[]
 }
 
 const none = 'None'
@@ -562,7 +571,7 @@ function present(entry: Entry): Change {
     case 'catalog-reference-status':
       return change(
         'catalog',
-        `${printed(entry.reference)} became ${visible(entry.after).toLowerCase()}`,
+        `${printed(entry.reference)}${entry.reference.parent ? ` · ${printed(entry.reference.parent)}` : ''} became ${visible(entry.after).toLowerCase()}`,
         visible(entry.before),
         visible(entry.after),
       )
@@ -625,6 +634,70 @@ function historyRow(entry: Entry, unsaved: boolean) {
   return { id: id.toLowerCase(), ownerLabel, at, unsaved, ...present(entry) }
 }
 
+const catalogTypeLabels = {
+  background: 'backgrounds',
+  class: 'classes',
+  feat: 'feats',
+  race: 'races',
+  spell: 'spells',
+  subclass: 'subclasses',
+  subrace: 'subraces',
+}
+
+function catalogAvailability(entry: Entry) {
+  if (entry.kind === 'catalog-reference-status') {
+    if (entry.before === entry.after) return undefined
+    const { kind, name, source, parent } = entry.reference
+    return { kind, name, source, parent, available: entry.after }
+  }
+  if (entry.kind === 'catalog-spell-status' && entry.before.available !== entry.after.available) {
+    const { name, source, available } = entry.after
+    return { kind: 'spell' as const, name, source, parent: undefined, available }
+  }
+}
+
+function savedHistoryRows(saved: readonly CharacterHistory['entries'][number][]) {
+  const groups = new Map<string, { row: ReturnType<typeof historyRow>; identities: Set<string> }>()
+  return [...saved]
+    .sort((left, right) => right.order - left.order)
+    .flatMap((entry) => {
+      const row = historyRow(entry, false)
+      const subject = catalogAvailability(entry)
+      if (!subject || entry.actor !== 'catalog') return [row]
+      const { kind, name, source, parent, available } = subject
+      const key = JSON.stringify([
+        entry.operationId.toLowerCase(),
+        entry.catalogBefore,
+        entry.catalogAfter,
+        kind,
+        normalizeOwnerIdentity(source),
+        available,
+      ])
+      const identity = JSON.stringify(
+        [name, parent?.name, parent?.source].map(normalizeOwnerIdentity),
+      )
+      const group = groups.get(key)
+      const member = {
+        id: row.id,
+        reference: subject,
+        before: row.before,
+        after: row.after,
+        ownerLabel: row.ownerLabel,
+      }
+      if (!group) {
+        row.members = [member]
+        groups.set(key, { row, identities: new Set([identity]) })
+        return [row]
+      }
+      group.identities.add(identity)
+      group.row.members?.push(member)
+      if (group.identities.size > 1) {
+        group.row.title = `${group.identities.size} ${catalogTypeLabels[kind]} (${source.trim()}) became ${visible(available).toLowerCase()}`
+      }
+      return []
+    })
+}
+
 export function buildHistoryRows(
   saved: readonly CharacterHistory['entries'][number][],
   draft: readonly PendingPlayerHistoryEntry[] = [],
@@ -636,10 +709,5 @@ export function buildHistoryRows(
     seen.add(key)
     return true
   })
-  return [
-    ...pending.reverse().map((entry) => historyRow(entry, true)),
-    ...[...saved]
-      .sort((left, right) => right.order - left.order)
-      .map((entry) => historyRow(entry, false)),
-  ]
+  return [...pending.reverse().map((entry) => historyRow(entry, true)), ...savedHistoryRows(saved)]
 }

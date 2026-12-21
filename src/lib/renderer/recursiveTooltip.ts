@@ -61,6 +61,7 @@ export interface RecursiveTooltipData {
   subtitle?: string
   html?: string
   key?: string
+  creature?: Creature5e
 }
 
 export interface RecursiveLookup {
@@ -449,28 +450,17 @@ function getPreviewHtml(
   return entries.slice(0, 2).map(formatter).join('')
 }
 
-type CreaturePreviewSource = Pick<Creature5e, 'name'> &
-  Partial<Pick<Creature5e, 'source' | 'page' | 'entries' | 'trait' | 'action'>>
-
-function getCreaturePreviewEntries(creature: CreaturePreviewSource): unknown[] {
-  const namedEntries = [...(creature.trait ?? []), ...(creature.action ?? [])].map((entry) => ({
-    type: 'item',
-    name: entry.name,
-    entries: entry.entries ?? [],
-  }))
-  return [...(creature.entries ?? []), ...namedEntries]
-}
+type CreaturePreviewSource = Pick<Creature5e, 'name'> & Partial<Pick<Creature5e, 'source' | 'page'>>
 
 export function getCreatureTooltipData(
   creature: CreaturePreviewSource,
-  entries?: readonly unknown[],
+  entries: readonly unknown[] = [],
 ): RecursiveTooltipData {
-  const prose = entries ?? getCreaturePreviewEntries(creature).slice(0, 2)
   return {
     title: creature.name,
     subtitle: `Creature${creature.source ? ` • ${creature.source}` : ''}${creature.page ? ` p. ${creature.page}` : ''}`,
-    html: prose.length
-      ? prose.map((entry) => `<div>${getEntryWithHoverTitles(entry)}</div>`).join('')
+    html: entries.length
+      ? entries.map((entry) => `<div>${getEntryWithHoverTitles(entry)}</div>`).join('')
       : undefined,
   }
 }
@@ -665,7 +655,10 @@ export function getRecursiveTooltipData(
     !!reference.source?.trim(),
   )
   if (!entity) return simpleFallback
-  if (normalizedKind === 'creatures') return getCreatureTooltipData(entity as Creature5e)
+  if (normalizedKind === 'creatures') {
+    const creature = entity as Creature5e
+    return { ...getCreatureTooltipData(creature), creature }
+  }
 
   const previewEntries =
     normalizedKind === 'items' ? getItemPreviewEntries(entity as Item5e, lookup) : entity.entries

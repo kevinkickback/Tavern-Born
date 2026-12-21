@@ -403,7 +403,7 @@ describe('buildRecursiveLookup', () => {
     ).toMatchObject({
       title: 'Wolf',
       subtitle: 'Creature • MM',
-      html: expect.stringContaining('Wolf details.'),
+      creature: wolf,
     })
   })
 

@@ -324,18 +324,12 @@ function renderTags(text: string): string {
     renderEntityTag(
       'background',
       'PHB',
-      'text-secondary font-medium italic cursor-help',
+      'text-accent font-medium italic cursor-help',
       'background',
       'Background',
     ),
-    renderEntityTag('race', 'PHB', 'text-secondary font-medium italic cursor-help', 'race', 'Race'),
-    renderEntityTag(
-      'class',
-      'PHB',
-      'text-secondary font-medium italic cursor-help',
-      'class',
-      'Class',
-    ),
+    renderEntityTag('race', 'PHB', 'text-accent font-medium italic cursor-help', 'race', 'Race'),
+    renderEntityTag('class', 'PHB', 'text-accent font-medium italic cursor-help', 'class', 'Class'),
     renderEntityTag('deity', 'PHB', 'text-accent font-medium italic cursor-help', 'deity', 'Deity'),
     renderEntityTag(
       'language',
@@ -382,14 +376,14 @@ function renderTags(text: string): string {
     renderEntityTag(
       'vehicle',
       'GoS',
-      'text-secondary font-medium italic cursor-help',
+      'text-accent font-medium italic cursor-help',
       'vehicle',
       'Vehicle',
     ),
     renderEntityTag(
       'object',
       'DMG',
-      'text-secondary font-medium italic cursor-help',
+      'text-accent font-medium italic cursor-help',
       'object',
       'Object',
     ),
@@ -440,7 +434,7 @@ function renderTags(text: string): string {
       const resolvedClassSource = classSource || 'PHB'
       const resolvedSubclassSource = subclassSource || resolvedClassSource
       const safeName = toAttr(name)
-      return `<span class="text-secondary font-medium italic cursor-help" title="Subclass: ${safeName}" data-hover-type="subclass" data-hover-name="${safeName}" data-hover-source="${toAttr(resolvedSubclassSource)}" data-hover-class-name="${toAttr(className)}" data-hover-class-source="${toAttr(resolvedClassSource)}">${pickDisplay(name, display)}</span>`
+      return `<span class="text-accent font-medium italic cursor-help" title="Subclass: ${safeName}" data-hover-type="subclass" data-hover-name="${safeName}" data-hover-source="${toAttr(resolvedSubclassSource)}" data-hover-class-name="${toAttr(className)}" data-hover-class-source="${toAttr(resolvedClassSource)}">${pickDisplay(name, display)}</span>`
     })
 
   result = result.replace(/{@dice ([^}]+)}/g, (_match, content: string) => {
