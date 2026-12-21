@@ -117,6 +117,8 @@ if (process.platform === 'darwin') {
   const icons = join(scratch, 'tauri-package-icons')
   await mkdir(icons, { recursive: true })
   await runTauri('icon', 'build/icon-mac.png', '--output', icons)
+  // Tauri removes the intermediate .app when only the DMG is requested.
+  const retainedBundles = macUpdateRehearsal ? ['--bundles', 'app,dmg'] : []
   await runTauri(
     '--unsigned-macos-candidate',
     ...build,
@@ -124,6 +126,7 @@ if (process.platform === 'darwin') {
     macConfig,
     ...updates,
     ...versionOverride,
+    ...retainedBundles,
     '--',
     '--locked',
   )

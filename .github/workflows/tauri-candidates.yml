@@ -575,7 +575,7 @@ jobs:
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --target aarch64-apple-darwin
       - run: npm ci
       - run: brew install minisign
-      - name: Verify the mounted and archived apps and reject modified update bytes
+      - name: Verify signed packages and rehearse native bundle replacement
         run: bash scripts/ci/rehearse-signed-macos.sh
 
   stage-cutover:

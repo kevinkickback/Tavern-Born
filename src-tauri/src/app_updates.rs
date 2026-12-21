@@ -404,6 +404,64 @@ mod tests {
     }
     use serde_json::json;
 
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    #[ignore = "Requires the two native bundles and disposable signature from the hosted rehearsal"]
+    fn rehearse_macos_bundle_replacement() {
+        use std::{env, fs, path::PathBuf};
+
+        let runner_temp = fs::canonicalize(env::var_os("RUNNER_TEMP").unwrap()).unwrap();
+        let scratch =
+            fs::canonicalize(env::var_os("TAVERN_BORN_MACOS_REHEARSAL_DIR").unwrap()).unwrap();
+        assert_eq!(scratch.parent(), Some(runner_temp.as_path()));
+        assert!(scratch
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("tavern-born-signed-macos."));
+        let executable = scratch.join("installed/Tavern-Born.app/Contents/MacOS/Tavern-Born");
+        assert_eq!(fs::canonicalize(&executable).unwrap(), executable);
+
+        let archive = PathBuf::from(env::var_os("TAVERN_BORN_MACOS_REHEARSAL_ARCHIVE").unwrap());
+        let signature = fs::read_to_string(archive.with_extension("gz.sig")).unwrap();
+        let next = env::var("TAVERN_BORN_MACOS_REHEARSAL_NEXT").unwrap();
+        let filename = archive.file_name().unwrap().to_str().unwrap();
+        let target = tauri_plugin_updater::target().unwrap();
+        assert_eq!(target, "darwin-aarch64");
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.package_info_mut().version =
+            Version::parse(&env::var("TAVERN_BORN_MACOS_REHEARSAL_CURRENT").unwrap()).unwrap();
+        context.config_mut().plugins.0.insert(
+            "updater".into(),
+            json!({
+                "pubkey": fs::read_to_string(scratch.join("update.key.pub")).unwrap().trim(),
+                "endpoints": [format!("{RELEASES}/latest/download/tauri-updates.json")],
+                "requireSignedVersion": true,
+            }),
+        );
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(context)
+            .unwrap();
+        let updater = app
+            .updater_builder()
+            .target(&target)
+            .executable_path(executable)
+            .build()
+            .unwrap();
+        let update = updater
+            .restore_update(json!({
+                "version": next,
+                "platforms": { (target): {
+                    "url": format!("{RELEASES}/download/v{next}/{filename}"),
+                    "signature": signature.trim(),
+                } },
+            }))
+            .unwrap()
+            .unwrap();
+        update.install(fs::read(&archive).unwrap()).unwrap();
+    }
+
     const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY0N0E3OEQ3MEUyQzFGNTEKUldSUkh5d08xM2g2OUU3aU41L0l0aHY5K0h1dW56L2crbzBROTFzMytBMmsyVFE2M1QxLzRCbXQK";
 
     #[test]
