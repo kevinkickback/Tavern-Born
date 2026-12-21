@@ -577,7 +577,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
     >
       <DialogContent
         viewportPortalHostRef={setPortalHost}
-        className="flex h-[min(42rem,85dvh)] max-h-full flex-col overflow-hidden border-border bg-workspace-detail sm:max-w-xl"
+        className="flex h-[min(42rem,85dvh)] max-h-full flex-col overflow-hidden border-border bg-workspace-detail transition-none sm:max-w-xl"
       >
         <DialogHeader className="-mx-6 -mt-6 shrink-0 border-b border-border bg-surface-raised px-6 py-4 pr-12">
           <div className="flex items-center gap-2 text-left">

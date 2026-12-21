@@ -803,7 +803,7 @@ export function GuidedLevelUpReview({
                               ) : (
                                 name
                               )}
-                              {owners.size > 0 && <span>· {[...owners].join(' / ')}</span>}
+                              {owners.size > 0 && <span>{` · ${[...owners].join(' / ')}`}</span>}
                             </li>
                           ))}
                         </ul>
