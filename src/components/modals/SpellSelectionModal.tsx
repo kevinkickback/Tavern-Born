@@ -279,7 +279,7 @@ const SpellCard = memo(function SpellCard({
       >
         {(
           [
-            ['Cast', formatCastingTime(spell.time)],
+            ['Cast', formatCastingTime(spell.time, { showCondition: true })],
             ['Range', formatRange(spell.range)],
             ['Duration', formatDuration(spell.duration)],
             ['Components', formatComponents(spell.components)],

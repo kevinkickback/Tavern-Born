@@ -20,11 +20,44 @@ const identity = z
   .min(1)
   .max(128)
   .regex(/^[^|\s](?:[^|\r\n]*[^|\s])?$/)
-const prose = z.string().min(1).max(8192)
-const entries = z
-  .array(prose.refine((value) => !value.includes('{#'), 'Entry references are unsupported.'))
+const prose = z
+  .string()
   .min(1)
-  .max(32)
+  .max(8192)
+  .refine((value) => !value.includes('{#'), 'Entry references are unsupported.')
+const entryList = (entry: z.ZodType) => z.array(entry).min(1).max(32)
+const tableCell = z.union([prose, z.literal(''), z.number()])
+const table = z
+  .strictObject({
+    type: z.literal('table'),
+    caption: prose.optional(),
+    colLabels: z.array(prose).min(1).max(12),
+    colStyles: z.array(z.string().max(128)).max(12).optional(),
+    rows: z.array(z.array(tableCell).min(1).max(12)).min(1).max(32),
+  })
+  .refine(({ colLabels, rows }) => rows.every((row) => row.length === colLabels.length), {
+    path: ['rows'],
+    message: 'Every row must match the table columns.',
+  })
+
+// Bound nesting before validation and accept only shapes used by the shared entry renderer.
+let entry: z.ZodType = prose
+for (let depth = 0; depth < 3; depth += 1) {
+  entry = z.union([
+    prose,
+    z.discriminatedUnion('type', [
+      z.strictObject({
+        type: z.literal('entries'),
+        name: prose.optional(),
+        entries: entryList(entry),
+      }),
+      z.strictObject({ type: z.literal('list'), items: entryList(entry) }),
+      z.strictObject({ type: z.literal('item'), name: prose, entry: prose }),
+      table,
+    ]),
+  ])
+}
+const entries = entryList(entry)
 const page = z.number().int().nonnegative().optional()
 const exactReference = z.strictObject({ name: identity, source: identity })
 const measuredDistance = z.strictObject({
@@ -32,7 +65,7 @@ const measuredDistance = z.strictObject({
   amount: z.number().int().positive(),
 })
 const source = z.strictObject({
-  json: identity.min(6).regex(/^[-a-zA-Z0-9&+!][-a-zA-Z0-9&+! ]+[-a-zA-Z0-9&+!]$/),
+  json: identity.regex(/^[-a-zA-Z0-9&+!](?:[-a-zA-Z0-9&+! ]*[-a-zA-Z0-9&+!])?$/),
   full: identity,
   abbreviation: identity,
   version: identity,
@@ -40,8 +73,23 @@ const source = z.strictObject({
   convertedBy: z.array(identity).max(32).optional(),
   dateReleased: z.iso.date().optional(),
   url: z.string().min(3).max(2048).optional(),
+  color: z
+    .string()
+    .regex(/^(?:[a-f0-9]{3}|[a-f0-9]{6})$/i)
+    .optional(),
+  colorNight: z
+    .string()
+    .regex(/^(?:[a-f0-9]{3}|[a-f0-9]{6})$/i)
+    .optional(),
+  targetSchema: z.string().min(1).max(64).optional(),
 })
 
+const tags = <T extends readonly [string, ...string[]]>(values: T) =>
+  z.array(z.enum(values)).max(32).optional()
+const upstreamTags = z
+  .array(z.string().regex(/^[A-Z][A-Z0-9]{0,7}$/))
+  .max(32)
+  .optional()
 const spell = z.strictObject({
   ...exactReference.shape,
   page,
@@ -51,7 +99,8 @@ const spell = z.strictObject({
     .array(
       z.strictObject({
         number: z.number().int().positive(),
-        unit: z.enum(['action', 'bonus', 'round', 'minute', 'hour']),
+        unit: z.enum(['action', 'bonus', 'reaction', 'round', 'minute', 'hour']),
+        condition: prose.optional(),
       }),
     )
     .min(1)
@@ -73,12 +122,14 @@ const spell = z.strictObject({
     .array(
       z.discriminatedUnion('type', [
         z.strictObject({ type: z.literal('instant') }),
+        z.strictObject({ type: z.literal('permanent') }),
         z.strictObject({
           type: z.literal('timed'),
           concentration: z.boolean().optional(),
           duration: z.strictObject({
             type: z.enum(['round', 'minute', 'hour', 'day']),
             amount: z.number().int().positive(),
+            upTo: z.boolean().optional(),
           }),
         }),
       ]),
@@ -89,10 +140,63 @@ const spell = z.strictObject({
     .strictObject({
       v: z.boolean().optional(),
       s: z.boolean().optional(),
-      m: z.union([z.boolean(), prose, z.strictObject({ text: prose })]).optional(),
+      m: z
+        .union([
+          z.boolean(),
+          prose,
+          z.strictObject({
+            text: prose,
+            cost: z.number().int().positive().optional(),
+            consume: z.boolean().optional(),
+          }),
+        ])
+        .optional(),
     })
     .optional(),
   meta: z.strictObject({ ritual: z.boolean().optional() }).optional(),
+  damageInflict: tags([
+    'acid',
+    'bludgeoning',
+    'cold',
+    'fire',
+    'force',
+    'lightning',
+    'necrotic',
+    'piercing',
+    'poison',
+    'psychic',
+    'radiant',
+    'slashing',
+    'thunder',
+  ]),
+  conditionInflict: z.array(identity).max(32).optional(),
+  savingThrow: tags([
+    'strength',
+    'dexterity',
+    'constitution',
+    'intelligence',
+    'wisdom',
+    'charisma',
+  ]),
+  spellAttack: tags(['M', 'R', 'O']),
+  areaTags: upstreamTags,
+  miscTags: upstreamTags,
+  affectsCreatureType: tags([
+    'aberration',
+    'beast',
+    'celestial',
+    'construct',
+    'dragon',
+    'elemental',
+    'fey',
+    'fiend',
+    'giant',
+    'humanoid',
+    'monstrosity',
+    'ooze',
+    'plant',
+    'undead',
+  ]),
   entries,
   entriesHigherLevel: z
     .array(z.strictObject({ type: z.literal('entries'), name: identity, entries }))
@@ -101,15 +205,34 @@ const spell = z.strictObject({
   classes: z.strictObject({ fromClassList: z.array(exactReference).min(1).max(32) }),
 })
 
-const item = z.strictObject({
-  ...exactReference.shape,
-  page,
-  type: z.enum(['G', 'G|PHB', 'G|XPHB']),
-  rarity: z.literal('none'),
-  weight: z.number().nonnegative().optional(),
-  value: z.number().nonnegative().nullable().optional(),
-  entries: entries.optional(),
-})
+const item = z
+  .strictObject({
+    ...exactReference.shape,
+    page,
+    type: z
+      .enum(['G', 'G|PHB', 'G|XPHB', 'A', 'A|PHB', 'A|XPHB', 'P', 'P|PHB', 'P|XPHB'])
+      .optional(),
+    wondrous: z.boolean().optional(),
+    rarity: z.enum([
+      'none',
+      'common',
+      'uncommon',
+      'rare',
+      'very rare',
+      'legendary',
+      'artifact',
+      'unknown',
+      'unknown (magic)',
+      'varies',
+    ]),
+    weight: z.number().nonnegative().optional(),
+    value: z.number().nonnegative().nullable().optional(),
+    entries: entries.optional(),
+  })
+  .refine(({ type, wondrous }) => type || wondrous === true, {
+    path: ['type'],
+    message: 'Declare a supported item type or mark the item as wondrous.',
+  })
 
 const document = z
   .strictObject({
@@ -120,6 +243,7 @@ const document = z
       dateAdded: z.number().int().nonnegative(),
       dateLastModified: z.number().int().nonnegative(),
       _dateLastModifiedHash: z.string().length(10).optional(),
+      status: z.enum(['ready', 'wip', 'deprecated']).optional(),
     }),
     spell: z.array(spell).min(1).max(MAX_ENTITIES).optional(),
     item: z.array(item).min(1).max(MAX_ENTITIES).optional(),
@@ -303,6 +427,7 @@ function projectHomebrewPack(
     base.itemEntries ?? [],
   )
   for (const [index, row] of items.entries()) {
+    if (!row.type && row.wondrous) continue
     if (!row.primaryItemTypeText || row.primaryItemTypeText.diagnostics?.length) {
       issues.push({
         kind: row.primaryItemTypeText ? 'conflict' : 'missing',
@@ -340,12 +465,36 @@ export function prepareHomebrewPack(
   raw: string,
   base: GameData,
   installed: readonly InstalledHomebrewPack[] = [],
+  replacing?: InstalledHomebrewPack,
 ): PackPreview {
+  if (replacing) {
+    installed = installed.filter(({ id }) => id !== replacing.id)
+    base = projectInstalledHomebrew(base, installed).data
+  }
   const occupied = collectCatalogSourceIds(base)
   for (const pack of installed) {
     for (const source of pack.sources) occupied.add(sourceKey(source.id))
   }
   const result = projectHomebrewPack(raw, base, occupied)
+  if (result.ok && replacing) {
+    const previousSources = new Set(replacing.sources.map(({ id }) => id))
+    const incomingSources = result.metadata.sources
+    if (
+      incomingSources.length !== previousSources.size ||
+      incomingSources.some(({ json }) => !previousSources.has(json))
+    ) {
+      return {
+        ok: false,
+        issues: [
+          {
+            kind: 'conflict',
+            path: '_meta.sources',
+            message: 'An update must declare the same source IDs as the installed pack.',
+          },
+        ],
+      }
+    }
+  }
   if (result.ok) result.data.lookups = buildGameDataLookups(result.data)
   return result
 }

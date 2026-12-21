@@ -1,11 +1,26 @@
 import { describe, expect, test } from 'vitest'
 import {
+  formatCastingTime,
   formatSpellDisplayName,
   formatSpellLevel,
   getOrdinalForm,
   isRitualSpell,
   ordinalSuffix,
 } from '@/lib/calculations/spellUtils'
+
+test('shows the display name of linked rules in a reaction trigger', () => {
+  const timing = [
+    {
+      number: 1,
+      unit: 'reaction',
+      condition: 'when you are targeted by {@spell magic missile}',
+    },
+  ]
+  expect(formatCastingTime(timing)).toBe('Reaction')
+  expect(formatCastingTime(timing, { showCondition: true })).toBe(
+    'Reaction, when you are targeted by magic missile',
+  )
+})
 
 describe('isRitualSpell', () => {
   test('reads the canonical 5etools meta.ritual flag', () => {

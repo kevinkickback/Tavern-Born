@@ -575,6 +575,7 @@ export interface SpellDuration {
   duration?: {
     type: string
     amount?: number
+    upTo?: boolean
   }
   concentration?: boolean
 }

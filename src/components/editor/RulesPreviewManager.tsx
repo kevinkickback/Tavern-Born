@@ -150,7 +150,7 @@ function PreviewContents({
           <div className="space-y-1 rounded border border-border bg-muted/15 p-2 text-sm">
             <div className="flex items-start gap-2">
               <span className="min-w-[82px] font-semibold">Casting Time:</span>
-              <span>{formatCastingTime(spell.time)}</span>
+              <span>{formatCastingTime(spell.time, { showCondition: true })}</span>
             </div>
             <div className="flex items-start gap-2">
               <span className="min-w-[82px] font-semibold">Range:</span>

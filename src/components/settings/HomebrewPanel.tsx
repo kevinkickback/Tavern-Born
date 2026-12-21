@@ -1,4 +1,5 @@
-import { type ChangeEvent, useId, useRef, useState } from 'react'
+import { CheckCircle, FileJs } from '@phosphor-icons/react'
+import { type ChangeEvent, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -9,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -18,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Section } from '@/components/workspace'
 import type { PackIssue, prepareHomebrewPack } from '@/lib/5etools/homebrewPack'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { GameData } from '@/types/5etools'
@@ -30,6 +33,7 @@ type Preview = Pick<
   basis: GameData
   document: string
   filename: string
+  replacing?: InstalledHomebrewPack
   entries: { name: string; source: string; kind: 'Spell' | 'Item' }[]
 }
 
@@ -49,7 +53,6 @@ function Issues({ issues }: { issues: PackIssue[] }) {
 }
 
 export function HomebrewPanel() {
-  const headingId = useId()
   const gameData = useGameDataStore((state) => state.gameData)
   const library = useGameDataStore((state) => state.homebrewLibrary)
   const blocked = useGameDataStore((state) => state.homebrewBlocked)
@@ -61,8 +64,9 @@ export function HomebrewPanel() {
       !!state.pendingCatalog,
   )
   const canChange = useGameDataStore(
-    (state) => !!state.cacheExpectation && !state.sessionBundledSource && !state.catalogDraftDirty,
+    (state) => !!state.cacheExpectation && !state.sessionBundledSource,
   )
+  const hasCharacterDraft = useGameDataStore((state) => state.catalogDraftDirty)
   const [preview, setPreview] = useState<Preview>()
   const [removal, setRemoval] = useState<{ pack: InstalledHomebrewPack; basis: GameData }>()
   const [issues, setIssues] = useState<PackIssue[]>([])
@@ -70,12 +74,15 @@ export function HomebrewPanel() {
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const picker = useRef<HTMLButtonElement>(null)
-  const ready = !!gameData && !!library && canChange && !catalogBusy && !busy
+  const fileAction = useRef<{ trigger: HTMLButtonElement; replacing?: InstalledHomebrewPack }>(null)
+  const ready = !!gameData && !!library && canChange && !hasCharacterDraft && !catalogBusy && !busy
 
   async function pickFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0]
     event.currentTarget.value = ''
-    if (!file || !gameData || !library) return
+    const { homebrewBase } = useGameDataStore.getState()
+    const replacing = fileAction.current?.replacing
+    if (!file || !gameData || !homebrewBase || !library) return
     setError('')
     setIssues([])
     if (file.size > MAX_HOMEBREW_PACK_BYTES) {
@@ -86,7 +93,12 @@ export function HomebrewPanel() {
     try {
       const document = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
       const { prepareHomebrewPack } = await import('@/lib/5etools/homebrewPack')
-      const result = prepareHomebrewPack(document, gameData, library.packs)
+      const result = prepareHomebrewPack(
+        document,
+        replacing ? homebrewBase : gameData,
+        library.packs,
+        replacing,
+      )
       if (!result.ok) {
         setError(`${file.name} could not be imported.`)
         setIssues(result.issues)
@@ -96,15 +108,16 @@ export function HomebrewPanel() {
         filename: file.name,
         basis: gameData,
         document,
+        ...(replacing && { replacing }),
         metadata: result.metadata,
         counts: result.counts,
         entries: [
-          ...result.data.spells
-            .slice(gameData.spells.length)
-            .map(({ name, source }) => ({ name, source, kind: 'Spell' as const })),
-          ...result.data.items
-            .slice(gameData.items.length)
-            .map(({ name, source }) => ({ name, source, kind: 'Item' as const })),
+          ...(result.counts.spells ? result.data.spells.slice(-result.counts.spells) : []).map(
+            ({ name, source }) => ({ name, source, kind: 'Spell' as const }),
+          ),
+          ...(result.counts.items ? result.data.items.slice(-result.counts.items) : []).map(
+            ({ name, source }) => ({ name, source, kind: 'Item' as const }),
+          ),
         ],
       })
     } catch {
@@ -122,12 +135,14 @@ export function HomebrewPanel() {
       const { changeHomebrew } = useGameDataStore.getState()
       if (preview) {
         await changeHomebrew(preview.basis, {
-          kind: 'install',
+          ...(preview.replacing
+            ? { kind: 'replace', id: preview.replacing.id }
+            : { kind: 'install' }),
           document: preview.document,
           filename: preview.filename,
         })
         setPreview(undefined)
-        toast.success('Homebrew pack installed.')
+        toast.success(preview.replacing ? 'Homebrew pack updated.' : 'Homebrew pack installed.')
       } else if (removal) {
         await changeHomebrew(removal.basis, { kind: 'remove', id: removal.pack.id })
         setRemoval(undefined)
@@ -141,24 +156,12 @@ export function HomebrewPanel() {
   }
 
   return (
-    <section aria-labelledby={headingId} className="mt-6 space-y-4 border-t pt-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h2 id={headingId} className="text-base font-semibold">
-            Homebrew
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Import local 5eTools JSON packs with supported spells and adventuring gear.
-          </p>
-        </div>
-        <Button
-          ref={picker}
-          variant="outline"
-          disabled={!ready}
-          onClick={() => input.current?.click()}
-        >
-          Import JSON pack
-        </Button>
+    <Section
+      aria-label="Homebrew"
+      title="Homebrew"
+      description="Import local 5eTools JSON packs with supported spells and items."
+    >
+      <div className="space-y-4">
         <input
           ref={input}
           type="file"
@@ -166,26 +169,55 @@ export function HomebrewPanel() {
           hidden
           onChange={(event) => void pickFile(event)}
         />
-      </div>
-      {!library && gameData && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Your homebrew storage is unavailable.
-        </p>
-      )}
-      {error && !preview && !removal && (
-        <div role="alert" className="space-y-2 rounded-md border p-3">
-          <p className="text-sm font-medium">{error}</p>
-          <Issues issues={issues} />
-        </div>
-      )}
-      {library &&
-        (library.packs.length ? (
-          <ul className="divide-y" aria-label="Installed homebrew packs">
-            {library.packs.map((pack) => (
-              <li key={pack.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
-                <div className="min-w-0 flex-1 space-y-1 break-words">
-                  <p className="text-sm font-medium">{packName(pack)}</p>
-                  <p className="text-xs text-muted-foreground">{pack.filename}</p>
+        {!library && gameData && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Your homebrew storage is unavailable.
+          </p>
+        )}
+        {hasCharacterDraft && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Save or discard character edits before changing homebrew packs.
+          </p>
+        )}
+        {error && !preview && !removal && (
+          <div role="alert" className="space-y-2 rounded-md border p-3">
+            <p className="text-sm font-medium">{error}</p>
+            <Issues issues={issues} />
+          </div>
+        )}
+        {library &&
+          (library.packs.length ? (
+            <ul className="space-y-3" aria-label="Installed homebrew packs">
+              {library.packs.map((pack) => (
+                <li
+                  key={pack.id}
+                  className="space-y-3 rounded-md border border-border bg-workspace-pane p-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="flex min-w-0 items-center gap-2 text-sm font-medium">
+                      <FileJs className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="break-all">{packName(pack)}</span>
+                    </p>
+                    {blocked[pack.id] ? (
+                      <Badge variant="outline">Unavailable</Badge>
+                    ) : (
+                      <Badge className="gap-1">
+                        <CheckCircle className="size-3.5" /> Active
+                      </Badge>
+                    )}
+                  </div>
+                  <dl className="space-y-1 break-all text-xs text-muted-foreground">
+                    <div>
+                      <dt className="inline font-medium">File</dt>{' '}
+                      <dd className="inline">{pack.filename}</dd>
+                    </div>
+                    <div>
+                      <dt className="inline font-medium">Sources</dt>{' '}
+                      <dd className="inline">
+                        {pack.sources.map(({ id, version }) => `${id} · v${version}`).join(', ')}
+                      </dd>
+                    </div>
+                  </dl>
                   {blocked[pack.id] && (
                     <details className="text-sm">
                       <summary className="cursor-pointer">
@@ -194,26 +226,53 @@ export function HomebrewPanel() {
                       <Issues issues={blocked[pack.id]} />
                     </details>
                   )}
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label={`Remove ${packName(pack)}`}
-                  disabled={!ready}
-                  onClick={() => {
-                    if (!gameData) return
-                    setError('')
-                    setRemoval({ pack, basis: gameData })
-                  }}
-                >
-                  Remove
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">No homebrew packs installed.</p>
-        ))}
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Update ${packName(pack)}`}
+                      disabled={!ready}
+                      onClick={(event) => {
+                        fileAction.current = { trigger: event.currentTarget, replacing: pack }
+                        input.current?.click()
+                      }}
+                    >
+                      Update from file
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Remove ${packName(pack)}`}
+                      disabled={!ready}
+                      onClick={() => {
+                        if (!gameData) return
+                        setError('')
+                        setRemoval({ pack, basis: gameData })
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">No homebrew packs installed.</p>
+          ))}
+        <div className="flex justify-end">
+          <Button
+            ref={picker}
+            variant="outline"
+            disabled={!ready}
+            onClick={(event) => {
+              fileAction.current = { trigger: event.currentTarget }
+              input.current?.click()
+            }}
+          >
+            Import JSON pack
+          </Button>
+        </div>
+      </div>
 
       <Dialog
         open={!!preview}
@@ -229,7 +288,9 @@ export function HomebrewPanel() {
             closeDisabled={busy}
             onCloseAutoFocus={(event) => {
               event.preventDefault()
-              picker.current?.focus()
+              const trigger = fileAction.current?.trigger
+              if (trigger?.isConnected) trigger.focus()
+              else picker.current?.focus()
             }}
           >
             <DialogHeader>
@@ -266,7 +327,9 @@ export function HomebrewPanel() {
                 ))}
               </ul>
               <p className="text-muted-foreground">
-                After installing, enable the pack’s source on characters that use it.
+                {preview.replacing
+                  ? 'Updating keeps the existing source IDs. Entries removed from the pack may become unavailable to saved characters.'
+                  : 'After installing, enable the pack’s source on characters that use it.'}
               </p>
             </div>
             {error && (
@@ -286,7 +349,7 @@ export function HomebrewPanel() {
                 Cancel
               </Button>
               <Button disabled={!ready} onClick={() => void apply()}>
-                Install pack
+                {preview.replacing ? 'Apply pack update' : 'Install pack'}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -332,6 +395,6 @@ export function HomebrewPanel() {
           </AlertDialogContent>
         )}
       </AlertDialog>
-    </section>
+    </Section>
   )
 }

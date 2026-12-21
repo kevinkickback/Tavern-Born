@@ -1,19 +1,25 @@
 import { expect, test } from '@playwright/test'
+import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import {
   makeClassFixture,
   makeGameDataFixture,
   makeSpellFixture,
 } from '../fixtures/gameDataFixtures'
 import { homebrewPackFixture } from '../fixtures/homebrewPackFixture'
-import { seedAppState } from './helpers/startup'
+import { openCharacterFromHome, seedAppState } from './helpers/startup'
 
-test('previews a local homebrew file, installs it across reload, and removes it from the Compendium', async ({
-  page,
-}) => {
+test('manages one persistent homebrew library from Settings and Rules', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 700 })
   await page.goto('/')
+  const character = makeCharacterFixture({
+    originSystem: '2024',
+    classProgression: [{ name: 'Wizard', source: 'XPHB', levels: 1 }],
+    allowedSources: [],
+  })
   await seedAppState(page, {
     sourcePath: 'homebrew-settings-test',
+    characters: [character],
+    activeCharacterId: character.id,
     gameData: makeGameDataFixture({
       classes: [makeClassFixture({ source: 'XPHB' })],
       spells: [makeSpellFixture({ source: 'XPHB' })],
@@ -28,11 +34,11 @@ test('previews a local homebrew file, installs it across reload, and removes it 
   const preview = page.getByRole('dialog', { name: 'Preview homebrew pack' })
   const list = panel.getByRole('list', { name: 'Installed homebrew packs' })
 
-  async function choose(document: string) {
+  async function choose(document: string, button = importButton, filename = 'oakfield.json') {
     const picked = page.waitForEvent('filechooser')
-    await importButton.click()
+    await button.click()
     await (await picked).setFiles({
-      name: 'oakfield.json',
+      name: filename,
       mimeType: 'application/json',
       buffer: Buffer.from(document),
     })
@@ -63,14 +69,48 @@ test('previews a local homebrew file, installs it across reload, and removes it 
   )
   await expect(list.getByRole('listitem')).toHaveCount(1)
 
+  async function openCharacter() {
+    await page.goto('/#/')
+    await openCharacterFromHome(page, character.name)
+  }
+  await openCharacter()
+  await page.getByRole('button', { name: 'Rules', exact: true }).click()
+  await page.getByRole('link', { name: 'Additional Content', exact: true }).click()
+  await page.getByRole('tab', { name: 'Homebrew' }).click()
+  await expect(list).toContainText('Active')
+  const source = page
+    .getByRole('region', { name: 'Homebrew sources for this character' })
+    .getByRole('button', { name: /Oakfield Workshop/ })
+  await expect(source).toHaveAttribute('aria-pressed', 'false')
+  await source.click()
+  await expect(source).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+
+  const update = panel.getByRole('button', { name: 'Update Oakfield Workshop' })
+  const revised = structuredClone(homebrewPackFixture)
+  revised._meta.sources[0].version = '2.0'
+  revised.item[0].name = 'Reinforced Canvas Wrap'
+  await choose(JSON.stringify(revised).replace(/OakfieldWorkshop/g, 'OtherWorkshop'), update)
+  await expect(panel.getByRole('alert')).toContainText('same source IDs')
+  await choose(JSON.stringify(revised), update, 'oakfield-v2.json')
+  await expect(preview).toContainText('Reinforced Canvas Wrap')
+  await preview.getByRole('button', { name: 'Apply pack update' }).click()
+  await expect(list).toContainText('oakfield-v2.json')
+  await page.reload()
+  await openCharacter()
+  await page.goto('/#/sources?view=homebrew')
+  await expect(source).toHaveAttribute('aria-pressed', 'true')
+  await page.goto('/#/settings?section=data')
+  await expect(list).toContainText('v2.0')
+
   await page.goto('/#/compendium')
   const search = page.getByRole('searchbox', { name: 'Search compendium' })
   await search.fill('Canvas Wrap')
-  await expect(page.getByRole('button').filter({ hasText: 'Canvas Wrap' })).toBeVisible()
+  await expect(page.getByRole('button').filter({ hasText: 'Reinforced Canvas Wrap' })).toBeVisible()
   await search.fill('Cinder Signal')
   await expect(page.getByRole('button').filter({ hasText: 'Cinder Signal' })).toBeVisible()
 
-  await page.goto('/#/settings?section=data')
+  await page.goto('/#/sources?view=homebrew')
   const remove = panel.getByRole('button', { name: 'Remove Oakfield Workshop' })
   const confirmation = page.getByRole('alertdialog', { name: 'Remove Oakfield Workshop?' })
   await remove.click()
@@ -80,6 +120,10 @@ test('previews a local homebrew file, installs it across reload, and removes it 
   await confirmation.getByRole('button', { name: 'Remove pack' }).click()
   await expect(panel.getByText('No homebrew packs installed.')).toBeVisible()
   await page.reload()
+  await openCharacter()
+  await page.goto('/#/sources?view=homebrew')
+  await expect(panel.getByText('No homebrew packs installed.')).toBeVisible()
+  await page.goto('/#/settings?section=data')
   await expect(panel.getByText('No homebrew packs installed.')).toBeVisible()
   await page.goto('/#/compendium')
   await search.fill('Canvas Wrap')

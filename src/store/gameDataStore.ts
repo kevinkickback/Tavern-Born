@@ -62,10 +62,14 @@ let activeApply: Pick<CatalogRequest, 'prepared' | 'folderGrant'> | undefined
 let remoteStartupPreparation: AbortController | null = null
 let cacheMutationQueue: Promise<void> = Promise.resolve()
 const catalogWorkflows = new Set<symbol>()
+const characterWorkspaceLocks = new Set<symbol>()
 const WORKFLOW_MESSAGE = 'Finish the character workflow or save or discard its edits first.'
 
-function catalogIsProtected() {
-  return catalogWorkflows.size > 0 || useGameDataStore.getState().catalogDraftDirty
+function catalogIsProtected(allowCharacterWorkspace = false) {
+  return (
+    catalogWorkflows.size > (allowCharacterWorkspace ? characterWorkspaceLocks.size : 0) ||
+    useGameDataStore.getState().catalogDraftDirty
+  )
 }
 
 function resumeCatalogRestore() {
@@ -163,6 +167,7 @@ function enqueueCacheMutation<T>(mutation: () => Promise<T>): Promise<T> {
 
 type HomebrewChange =
   | { kind: 'install'; document: string; filename: string }
+  | { kind: 'replace'; id: string; document: string; filename: string }
   | { kind: 'remove'; id: string }
 
 async function projectHomebrew(base: GameData, library: HomebrewLibrary | null) {
@@ -209,9 +214,10 @@ interface GameDataState {
   isBackgroundRefreshing: boolean
   isStartupRecovering: boolean
   isCatalogActivating: boolean
+  isHomebrewActivating: boolean
   catalogDraftDirty: boolean
   cacheExpectation: GameDataCacheMetadata | null | undefined
-  protectCatalog: () => () => void
+  protectCatalog: (scope?: 'character-workspace') => () => void
   loadProgress: LoadProgress | null
   error: string | null
   errorDetails?: string[]
@@ -276,7 +282,7 @@ export const useGameDataStore = create<GameDataState>()(
           throw new Error('Open your saved game data before changing homebrew.')
         if (basis !== state.gameData)
           throw new Error('Game data changed. Review the homebrew change again.')
-        if (catalogIsProtected()) throw new Error(WORKFLOW_MESSAGE)
+        if (catalogIsProtected(true)) throw new Error(WORKFLOW_MESSAGE)
         if (
           activeLoadController ||
           remoteStartupPreparation ||
@@ -284,7 +290,7 @@ export const useGameDataStore = create<GameDataState>()(
           state.pendingCatalog
         )
           throw new Error('Finish the current game data check before changing homebrew.')
-        set({ isCatalogActivating: true })
+        set({ isCatalogActivating: true, isHomebrewActivating: true })
         try {
           await enqueueCacheMutation(async () => {
             const base = await readCatalogActivationBasis(cacheExpectation)
@@ -295,11 +301,20 @@ export const useGameDataStore = create<GameDataState>()(
 
             let packs = homebrewLibrary.packs
             let projection: Awaited<ReturnType<typeof projectHomebrew>>
-            if (change.kind === 'install') {
-              if (packs.length >= MAX_HOMEBREW_PACKS)
+            if (change.kind !== 'remove') {
+              const replacing =
+                change.kind === 'replace' ? packs.find(({ id }) => id === change.id) : undefined
+              if (change.kind === 'replace' && !replacing)
+                throw new Error('That pack is no longer installed.')
+              if (!replacing && packs.length >= MAX_HOMEBREW_PACKS)
                 throw new Error(`Remove a pack before installing more than ${MAX_HOMEBREW_PACKS}.`)
               const { prepareHomebrewPack } = await import('@/lib/5etools/homebrewPack')
-              const preview = prepareHomebrewPack(change.document, basis, packs)
+              const preview = prepareHomebrewPack(
+                change.document,
+                replacing ? homebrewBase : basis,
+                packs,
+                replacing,
+              )
               if (!preview.ok) throw new Error(preview.issues[0].message)
               const sources = preview.metadata.sources.map(({ json, full, version }) => ({
                 id: json,
@@ -307,19 +322,21 @@ export const useGameDataStore = create<GameDataState>()(
                 version,
               }))
               packs = [
-                ...packs,
+                ...packs.filter(({ id }) => id !== replacing?.id),
                 {
-                  id: crypto.randomUUID(),
+                  id: replacing?.id ?? crypto.randomUUID(),
                   filename: change.filename.slice(0, 255),
                   document: change.document,
                   sources,
                 },
               ]
-              projection = {
-                data: preview.data,
-                blocked: state.homebrewBlocked,
-                sourceCollisions: [],
-              }
+              projection = replacing
+                ? await projectHomebrew(homebrewBase, { ...homebrewLibrary, packs })
+                : {
+                    data: preview.data,
+                    blocked: state.homebrewBlocked,
+                    sourceCollisions: [],
+                  }
             } else {
               const remaining = packs.filter(({ id }) => id !== change.id)
               if (remaining.length === packs.length)
@@ -342,7 +359,7 @@ export const useGameDataStore = create<GameDataState>()(
                 contentFingerprint: computeGameDataFingerprint(projection.data),
               },
               commit: async (characters) => {
-                if (catalogIsProtected()) throw new Error(WORKFLOW_MESSAGE)
+                if (catalogIsProtected(true)) throw new Error(WORKFLOW_MESSAGE)
                 if (get().gameData !== basis || get().homebrewLibrary !== homebrewLibrary)
                   throw new Error('Game data changed. Review the homebrew change again.')
                 await writeHomebrewLibrary(
@@ -363,7 +380,7 @@ export const useGameDataStore = create<GameDataState>()(
             })
           })
         } finally {
-          set({ isCatalogActivating: false })
+          set({ isCatalogActivating: false, isHomebrewActivating: false })
         }
       },
       dataSourceConfig: null,
@@ -371,13 +388,16 @@ export const useGameDataStore = create<GameDataState>()(
       isBackgroundRefreshing: false,
       isStartupRecovering: false,
       isCatalogActivating: false,
+      isHomebrewActivating: false,
       catalogDraftDirty: false,
       cacheExpectation: undefined,
-      protectCatalog: () => {
+      protectCatalog: (scope) => {
         const token = Symbol()
         catalogWorkflows.add(token)
+        if (scope === 'character-workspace') characterWorkspaceLocks.add(token)
         return () => {
           catalogWorkflows.delete(token)
+          characterWorkspaceLocks.delete(token)
           if (get().pendingCatalog?.restoreWhenIdle && !catalogIsProtected()) resumeCatalogRestore()
         }
       },

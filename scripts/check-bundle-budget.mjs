@@ -30,9 +30,8 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
 
 const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
-  // Settings homebrew import adds 19.6 KiB of renderer code.
-  // Node 24 measured 8119.0 KiB, up from 8099.4 KiB on the adapter-only base.
-  rendererCode: 8120 * KIB,
+  // Homebrew compatibility and pack management measured 8130.957 KiB on Node 24.
+  rendererCode: 8131 * KIB,
   largestLazyScript: 900 * KIB,
 })
 

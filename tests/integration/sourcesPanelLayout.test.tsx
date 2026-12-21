@@ -3,15 +3,24 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { NotificationCenter } from '@/components/layout/NotificationCenter'
+import { Tabs } from '@/components/ui/tabs'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { SourcesPage } from '@/pages/rules/SourcesPage'
-import { SourcesPanel } from '@/pages/rules/SourcesPanel'
+import { SourcesPanel as Panel } from '@/pages/rules/SourcesPanel'
 import { useCharacterStore } from '@/store/characterStore'
 import { useNotificationStore } from '@/store/notificationStore'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeNonracialSourceCharacter } from '../fixtures/nonracialSourceCharacter'
 import { makeRacialSourceCharacter } from '../fixtures/racialSourceCharacter'
+
+function SourcesPanel() {
+  return (
+    <Tabs value="sources">
+      <Panel view="sources" navigation={null} />
+    </Tabs>
+  )
+}
 
 vi.mock('@/hooks/ui/useAnchoredHintPosition', () => ({
   useAnchoredHintPosition: () => null,

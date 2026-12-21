@@ -1,9 +1,11 @@
 import { BookOpen, Books, Database, Warning } from '@phosphor-icons/react'
-import { useId, useMemo, useState } from 'react'
+import { type ReactNode, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { SourcebookBrowser } from '@/components/SourcebookBrowser'
+import { HomebrewPanel } from '@/components/settings/HomebrewPanel'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { TabsContent } from '@/components/ui/tabs'
 import { AnchoredHint, WorkspacePaneHeader } from '@/components/workspace'
 import { useClassChoiceFeatureCatalogs } from '@/hooks/character/useClassChoiceFeatureCatalogs'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
@@ -41,7 +43,15 @@ const HINT_ID = 'sources-implicit-rulebook'
 const HINT_WIDTH = 300
 const ALLOWED_SOURCES_HEADER_SELECTOR = '[data-allowed-sources-header]'
 
-export function SourcesPanel({ readinessFocus }: { readinessFocus?: string | null } = {}) {
+export function SourcesPanel({
+  readinessFocus,
+  view,
+  navigation,
+}: {
+  readinessFocus?: string | null
+  view: 'sources' | 'homebrew'
+  navigation: ReactNode
+}) {
   const preferNewerId = useId()
   const filteredData = useFilteredGameData()
   const classChoiceFeatureCatalogs = useClassChoiceFeatureCatalogs()
@@ -50,13 +60,14 @@ export function SourcesPanel({ readinessFocus }: { readinessFocus?: string | nul
   const gameData = useGameDataStore((s) => s.gameData)
   const isSessionSrd = useGameDataStore((s) => Boolean(s.sessionBundledSource))
   const isBundledSource = useGameDataStore((s) => s.dataSourceConfig?.type === 'bundled')
+  const homebrewSources = gameData?.sources.filter((source) => source.group === 'homebrew') ?? []
   const isBundledSrd = isSessionSrd || isBundledSource
   const { ref: sourceControlsRef, highlighted: sourceControlsHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(isSourceReadinessFocus(readinessFocus))
 
   const [showHint, setShowHint] = useState(() => !isHintDismissed(HINT_ID))
   const hintPosition = useAnchoredHintPosition({
-    enabled: showHint && !isBundledSrd,
+    enabled: showHint && view === 'sources' && !isBundledSrd,
     selector: ALLOWED_SOURCES_HEADER_SELECTOR,
     gap: 10,
   })
@@ -128,7 +139,20 @@ export function SourcesPanel({ readinessFocus }: { readinessFocus?: string | nul
   )
 
   if (!character) {
-    return <NoCharCard icon={<Books weight="duotone" />} noun="manage additional content" />
+    return (
+      <>
+        {navigation}
+        {view === 'homebrew' ? (
+          <TabsContent value="homebrew" className="min-h-0 overflow-y-auto p-4">
+            <HomebrewPanel />
+          </TabsContent>
+        ) : (
+          <TabsContent value="sources">
+            <NoCharCard icon={<Books weight="duotone" />} noun="manage additional content" />
+          </TabsContent>
+        )}
+      </>
+    )
   }
 
   const implicitSource = getImplicitSource(character.originSystem)
@@ -176,7 +200,9 @@ export function SourcesPanel({ readinessFocus }: { readinessFocus?: string | nul
     if (!getSourceCompatibility(source, character.originSystem).compatible) return
     const isRemoving = allowedSources.includes(abbr)
     const next = normalizeAllowedSources(
-      isRemoving ? configuredSources.filter((s) => s !== abbr) : [...configuredSources, abbr],
+      isRemoving
+        ? configuredSources.filter((s) => s.trim().toUpperCase() !== abbr.toUpperCase())
+        : [...configuredSources, abbr],
       character.originSystem,
       sources,
     )
@@ -242,7 +268,7 @@ export function SourcesPanel({ readinessFocus }: { readinessFocus?: string | nul
           </span>
         }
       >
-        {!isBundledSrd && (
+        {view === 'sources' && !isBundledSrd && (
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {[
               ...SOURCE_PRESETS.map((preset) => ({
@@ -279,84 +305,109 @@ export function SourcesPanel({ readinessFocus }: { readinessFocus?: string | nul
           </div>
         )}
       </WorkspacePaneHeader>
-
-      {isBundledSrd ? (
-        <div className="flex flex-1 items-center justify-center p-6">
-          <div className="max-w-lg rounded-md border border-border bg-workspace-pane p-5 text-center">
-            <Database className="mx-auto size-7 text-primary" weight="duotone" />
-            <p className="mt-3 text-sm font-semibold text-foreground">Using the included SRD</p>
-            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-              The included SRD does not provide additional sourcebooks to enable. To add more
-              options, open{' '}
-              <Link
-                to="/settings?section=data"
-                className="font-medium text-primary underline underline-offset-2"
-              >
-                Settings → Game Data
-              </Link>{' '}
-              and add compatible 5etools data.
-            </p>
+      {navigation}
+      {view === 'homebrew' && (
+        <TabsContent value="homebrew" className="min-h-0 overflow-y-auto">
+          <div className="mx-auto w-full max-w-[var(--workspace-collection-max-width)] space-y-4 p-4">
+            <HomebrewPanel />
+            {!!homebrewSources.length && (
+              <section aria-label="Homebrew sources for this character" className="space-y-2">
+                <h2 className="text-sm font-semibold">Enable for this character</h2>
+                <SourcebookBrowser
+                  sources={homebrewSources}
+                  allowedSources={allowedSources}
+                  originSystem={character.originSystem}
+                  onToggleSource={toggleSource}
+                />
+              </section>
+            )}
           </div>
-        </div>
-      ) : sources.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center text-muted-foreground">
-          No additional content is available. Load game data in Settings first.
-        </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex min-h-full w-full max-w-[var(--workspace-collection-max-width)] flex-col gap-4 p-4">
-            <aside className="flex shrink-0 items-start gap-3 rounded-md border border-warning/35 bg-warning/10 px-4 py-3">
-              <Warning className="mt-0.5 size-5 shrink-0 text-warning" />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-foreground">Source configuration notes</p>
-                <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
-                  {conflicts.length > 0 && (
-                    <li>
-                      Some character choices use disabled sources:{' '}
-                      {conflicts
-                        .map(({ source, items }) => `${source} (${items.join(', ')})`)
-                        .join('; ')}
-                      .
-                    </li>
-                  )}
-                  {hasNonPresetSourcesSelected && (
-                    <li>Books outside the presets can include DM-only or outdated options.</li>
-                  )}
-                  <li aria-live="polite">{printingNotice}</li>
-                </ul>
+        </TabsContent>
+      )}
+
+      {view === 'sources' && (
+        <TabsContent value="sources" className="flex min-h-0 flex-col overflow-hidden">
+          {isBundledSrd ? (
+            <div className="flex flex-1 items-center justify-center p-6">
+              <div className="max-w-lg rounded-md border border-border bg-workspace-pane p-5 text-center">
+                <Database className="mx-auto size-7 text-primary" weight="duotone" />
+                <p className="mt-3 text-sm font-semibold text-foreground">Using the included SRD</p>
+                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                  The included SRD does not provide additional sourcebooks to enable. To add more
+                  options, open{' '}
+                  <Link
+                    to="/settings?section=data"
+                    className="font-medium text-primary underline underline-offset-2"
+                  >
+                    Settings → Game Data
+                  </Link>{' '}
+                  and add compatible 5etools data.
+                </p>
               </div>
-              <div className="ml-auto flex shrink-0 items-center gap-3 pl-3">
-                <Label
-                  htmlFor={preferNewerId}
-                  className={cn(
-                    'cursor-pointer whitespace-nowrap text-xs font-semibold',
-                    preferNewerPrintingsUnavailable &&
-                      !preferNewerPrintings &&
-                      'cursor-not-allowed text-muted-foreground',
-                  )}
-                >
-                  Prefer Newer Printings
-                </Label>
-                <Switch
-                  id={preferNewerId}
-                  checked={preferNewerPrintings}
-                  onCheckedChange={setPreferNewerPrintings}
-                  disabled={
-                    character.originSystem === '2024' ||
-                    (preferNewerPrintingsUnavailable && !preferNewerPrintings)
-                  }
+            </div>
+          ) : sources.length === 0 ? (
+            <div className="flex-1 flex items-center justify-center text-muted-foreground">
+              No additional content is available. Load game data in Settings first.
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <div className="mx-auto flex min-h-full w-full max-w-[var(--workspace-collection-max-width)] flex-col gap-4 p-4">
+                <aside className="flex shrink-0 items-start gap-3 rounded-md border border-warning/35 bg-warning/10 px-4 py-3">
+                  <Warning className="mt-0.5 size-5 shrink-0 text-warning" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-foreground">
+                      Source configuration notes
+                    </p>
+                    <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+                      {conflicts.length > 0 && (
+                        <li>
+                          Some character choices use disabled sources:{' '}
+                          {conflicts
+                            .map(({ source, items }) => `${source} (${items.join(', ')})`)
+                            .join('; ')}
+                          .
+                        </li>
+                      )}
+                      {hasNonPresetSourcesSelected && (
+                        <li>Books outside the presets can include DM-only or outdated options.</li>
+                      )}
+                      <li aria-live="polite">{printingNotice}</li>
+                    </ul>
+                  </div>
+                  <div className="ml-auto flex shrink-0 items-center gap-3 pl-3">
+                    <Label
+                      htmlFor={preferNewerId}
+                      className={cn(
+                        'cursor-pointer whitespace-nowrap text-xs font-semibold',
+                        preferNewerPrintingsUnavailable &&
+                          !preferNewerPrintings &&
+                          'cursor-not-allowed text-muted-foreground',
+                      )}
+                    >
+                      Prefer Newer Printings
+                    </Label>
+                    <Switch
+                      id={preferNewerId}
+                      checked={preferNewerPrintings}
+                      onCheckedChange={setPreferNewerPrintings}
+                      disabled={
+                        character.originSystem === '2024' ||
+                        (preferNewerPrintingsUnavailable && !preferNewerPrintings)
+                      }
+                    />
+                  </div>
+                </aside>
+
+                <SourcebookBrowser
+                  sources={sources.filter((source) => !IMPLICIT_SOURCES.has(source.abbreviation))}
+                  allowedSources={allowedSources}
+                  originSystem={character.originSystem}
+                  onToggleSource={toggleSource}
                 />
               </div>
-            </aside>
-
-            <SourcebookBrowser
-              sources={sources.filter((source) => !IMPLICIT_SOURCES.has(source.abbreviation))}
-              allowedSources={allowedSources}
-              originSystem={character.originSystem}
-              onToggleSource={toggleSource}
-            />
-          </div>
-        </div>
+            </div>
+          )}
+        </TabsContent>
       )}
     </div>
   )

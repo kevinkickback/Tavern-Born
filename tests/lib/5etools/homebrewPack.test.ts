@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { loadDataFromSource } from '@/lib/5etools/dataLoader'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { prepareHomebrewPack } from '@/lib/5etools/homebrewPack'
+import { formatCastingTime, formatComponents, formatDuration } from '@/lib/calculations/spellUtils'
 import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
 import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
 import { makeCharacterFixture } from '../../fixtures/characterFixtures'
@@ -190,19 +191,78 @@ describe('standalone homebrew packs', () => {
     })
   })
 
-  it('rejects structured material cost and consumption that normal presentation would omit', () => {
+  it('presents reaction triggers, duration limits and structured material requirements', () => {
     const input = {
       ...pack,
       spell: [
-        { ...pack.spell[0], components: { m: { text: 'a pearl', cost: 10000, consume: true } } },
+        {
+          ...pack.spell[0],
+          time: [{ number: 1, unit: 'reaction', condition: 'when a creature moves' }],
+          duration: [{ type: 'timed', duration: { type: 'minute', amount: 1, upTo: true } }],
+          components: { m: { text: 'a pearl', cost: 10000, consume: true } },
+          damageInflict: ['fire'],
+          spellAttack: ['R'],
+        },
       ],
     }
-    expect(prepareHomebrewPack(JSON.stringify(input), makeCatalog())).toMatchObject({
-      ok: false,
-      issues: [
-        { kind: 'unsupported', path: 'spell.0.components.m.cost' },
-        { kind: 'unsupported', path: 'spell.0.components.m.consume' },
+    const preview = prepareHomebrewPack(JSON.stringify(input), makeCatalog())
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    const imported = preview.data.spells.find((spell) => spell.source === source)
+    expect(imported).toMatchObject({ damageInflict: ['fire'], spellAttack: ['R'] })
+    expect(formatCastingTime(imported?.time, { showCondition: true })).toBe(
+      'Reaction, when a creature moves',
+    )
+    expect(formatDuration(imported?.duration)).toBe('Up to 1 minute')
+    expect(formatComponents(imported?.components)).toBe('M (a pearl, Cost: 100 gp, Consumed)')
+  })
+
+  it('keeps a magic item with a short source ID and structured rules text', () => {
+    const input = {
+      _meta: {
+        ...pack._meta,
+        status: 'ready',
+        sources: [{ ...pack._meta.sources[0], json: 'OaW', color: 'abc', targetSchema: '1.0.0' }],
+      },
+      item: [
+        {
+          name: 'Dewdrop Box',
+          source: 'OaW',
+          wondrous: true,
+          rarity: 'uncommon',
+          entries: [{ type: 'list', items: ['Its contents stay dry.'] }],
+        },
       ],
+    }
+    const preview = prepareHomebrewPack(JSON.stringify(input), makeCatalog())
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    const item = preview.data.items[0]
+    expect(equipmentFromItem(item, 'box')).toMatchObject({
+      source: 'OaW',
+      rarity: 'uncommon',
+      wondrous: true,
     })
+    expect(item.entries).toEqual(input.item[0].entries)
+  })
+
+  it('resolves and retains exact ammunition and potion types in owned equipment', () => {
+    const base = makeCatalog()
+    base.itemTypes.push(
+      { abbreviation: 'A', source: 'PHB', name: 'Ammunition' },
+      { abbreviation: 'P', source: 'XPHB', name: 'Potion' },
+    )
+    const input = {
+      _meta: pack._meta,
+      item: [
+        { name: 'Archery Practice Arrow', source, type: 'A|PHB', rarity: 'none' },
+        { name: 'Green Tea Tonic', source, type: 'P|XPHB', rarity: 'common' },
+      ],
+    }
+    const preview = prepareHomebrewPack(JSON.stringify(input), base)
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    const [arrow, potion] = preview.data.items
+    expect(arrow.primaryItemTypeText?.source).toBe('PHB')
+    expect(potion.primaryItemTypeText?.source).toBe('XPHB')
+    expect(equipmentFromItem(arrow, 'arrow').type).toBe('A|PHB')
+    expect(equipmentFromItem(potion, 'potion').type).toBe('P|XPHB')
   })
 })

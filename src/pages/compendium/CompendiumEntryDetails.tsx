@@ -238,7 +238,9 @@ export function CompendiumEntryDetails({ selectedEntry }: CompendiumEntryDetails
             {!!spell.time?.length && (
               <div>
                 <span className="text-muted-foreground">Casting Time: </span>
-                <span className="font-medium">{formatCastingTime(spell.time)}</span>
+                <span className="font-medium">
+                  {formatCastingTime(spell.time, { showCondition: true })}
+                </span>
               </div>
             )}
             {spell.range && (

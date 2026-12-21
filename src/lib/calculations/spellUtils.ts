@@ -1,4 +1,5 @@
 import { SP_SCHOOL_ABV_TO_FULL } from '@/lib/5etools/constants'
+import { splitInlineTagSegments } from '@/lib/5etools/inlineTagSegments'
 import { parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { capitalizeLabel } from '@/lib/displayLabels'
 import type {
@@ -8,6 +9,7 @@ import type {
   SpellDuration,
   SpellRange,
 } from '@/types/5etools'
+import { formatCopperValue } from './currency'
 
 export const SPELL_SCHOOL_NAMES: Readonly<Record<string, string>> = SP_SCHOOL_ABV_TO_FULL
 
@@ -36,17 +38,31 @@ export function getSchoolName(abbreviation: string | undefined): string {
 
 const SP_TIME_SINGLETONS = new Set(['action', 'bonus', 'reaction', 'round'])
 
-export function formatCastingTime(time: CastingTime[] | undefined): string {
+function formatSpellProse(text: string): string {
+  if (!text.includes('{@')) return text
+  return splitInlineTagSegments(text)
+    .map((segment) =>
+      segment.tag ? segment.tag.fields[2] || segment.tag.fields[0] || '' : segment.text,
+    )
+    .join('')
+}
+
+export function formatCastingTime(
+  time: CastingTime[] | undefined,
+  { showCondition = false }: { showCondition?: boolean } = {},
+): string {
   if (!time || time.length === 0) return 'N/A'
   const t = time[0]
   const unitKey = t.unit.toLowerCase()
   const unitDisplay = unitKey === 'bonus' ? 'Bonus Action' : capitalizeLabel(unitKey)
+  const trigger = showCondition && t.condition && formatSpellProse(t.condition)
+  const condition = trigger ? `, ${trigger}` : ''
   if (t.number === 1 && SP_TIME_SINGLETONS.has(unitKey)) {
-    return unitDisplay
+    return unitDisplay + condition
   }
   const rawUnit = unitKey === 'bonus' ? 'bonus action' : unitKey
   const plural = t.number > 1 ? 's' : ''
-  return `${t.number} ${rawUnit}${plural}`
+  return `${t.number} ${rawUnit}${plural}${condition}`
 }
 
 const RANGE_DIST_TYPE_TO_FULL: Record<string, string> = {
@@ -117,9 +133,9 @@ export function formatDuration(duration: SpellDuration[] | undefined): string {
   if (d.type === 'permanent') return 'Permanent'
   if (d.type === 'special') return 'Special'
   if (d.type === 'timed' && d.duration) {
-    const conc = d.concentration ? 'Concentration, up to ' : ''
+    const prefix = d.concentration ? 'Concentration, up to ' : d.duration.upTo ? 'Up to ' : ''
     const unit = d.duration.amount === 1 ? d.duration.type : `${d.duration.type}s`
-    return `${conc}${d.duration.amount} ${unit}`
+    return `${prefix}${d.duration.amount} ${unit}`
   }
   if (d.type === 'until_dispelled') return 'Until dispelled'
   return d.type ?? 'N/A'
@@ -131,11 +147,20 @@ export function formatComponents(components: SpellComponents | undefined): strin
   if (components.v) parts.push('V')
   if (components.s) parts.push('S')
   if (components.m) {
-    const mat =
-      typeof components.m === 'string'
-        ? components.m
-        : ((components.m as { text?: string }).text ?? '')
-    parts.push(mat ? `M (${mat})` : 'M')
+    const material = components.m
+    const details =
+      typeof material === 'string'
+        ? [material]
+        : [
+            material.text,
+            material.cost && `Cost: ${formatCopperValue(material.cost)}`,
+            material.consume === true && 'Consumed',
+          ]
+    const description = details
+      .filter((detail): detail is string => Boolean(detail))
+      .map(formatSpellProse)
+      .join(', ')
+    parts.push(description ? `M (${description})` : 'M')
   }
   return parts.length ? parts.join(', ') : 'N/A'
 }
