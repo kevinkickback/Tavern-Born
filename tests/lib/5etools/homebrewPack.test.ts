@@ -12,41 +12,12 @@ import {
   makeGameDataFixture,
   makeSpellFixture,
 } from '../../fixtures/gameDataFixtures'
+import {
+  homebrewPackFixture as pack,
+  homebrewSource as source,
+} from '../../fixtures/homebrewPackFixture'
 
-const source = 'OakfieldWorkshop'
 const wizard = { name: 'Wizard', source: 'XPHB', levels: 1 }
-const pack = {
-  _meta: {
-    sources: [{ json: source, full: 'Oakfield Workshop', abbreviation: 'OW', version: '1.0.0' }],
-    dateAdded: 1780000000,
-    dateLastModified: 1780000000,
-    edition: 'one',
-  },
-  spell: [
-    {
-      name: 'Cinder Signal',
-      source,
-      level: 1,
-      school: 'V',
-      time: [{ number: 1, unit: 'action' }],
-      range: { type: 'point', distance: { type: 'feet', amount: 30 } },
-      duration: [{ type: 'instant' }],
-      entries: ['A spark travels to a point you can see.'],
-      classes: { fromClassList: [{ name: wizard.name, source: wizard.source }] },
-    },
-  ],
-  item: [
-    {
-      name: 'Canvas Wrap',
-      source,
-      type: 'G|XPHB',
-      rarity: 'none',
-      value: 20,
-      weight: 1,
-      entries: ['A square of heavy canvas.'],
-    },
-  ],
-}
 
 function makeCatalog() {
   return makeGameDataFixture({
@@ -145,6 +116,17 @@ describe('standalone homebrew packs', () => {
     const second = structuredClone(pack)
     second._meta.sources[0].json = source.toUpperCase()
     expect(prepareHomebrewPack(JSON.stringify(second), first.data)).toMatchObject({
+      ok: false,
+      issues: [{ kind: 'conflict', path: '_meta.sources.0.json' }],
+    })
+  })
+
+  it('reserves a source owned only by a creature without a sourcebook descriptor', () => {
+    const base = makeCatalog()
+    base.creatures = [
+      { name: 'Oakfield Fox', source } as NonNullable<typeof base.creatures>[number],
+    ]
+    expect(prepareHomebrewPack(JSON.stringify(pack), base)).toMatchObject({
       ok: false,
       issues: [{ kind: 'conflict', path: '_meta.sources.0.json' }],
     })

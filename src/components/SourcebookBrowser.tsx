@@ -15,6 +15,7 @@ const groupLabels = new Map([
   ['adventure', 'Adventure Books'],
   ['organized-play', 'Organized Play'],
   ['playtest', 'Playtest & Unofficial'],
+  ['homebrew', 'Homebrew'],
   ['other', 'Other Sources'],
 ])
 

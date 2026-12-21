@@ -30,9 +30,9 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
 
 const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
-  // The character-builder stack adds editor artwork and source-aware previews.
-  // Node 24 measured 8099.4 KiB for the full stack, up from 8092.2 KiB on the base.
-  rendererCode: 8100 * KIB,
+  // Settings homebrew import adds 19.6 KiB of renderer code.
+  // Node 24 measured 8119.0 KiB, up from 8099.4 KiB on the adapter-only base.
+  rendererCode: 8120 * KIB,
   largestLazyScript: 900 * KIB,
 })
 

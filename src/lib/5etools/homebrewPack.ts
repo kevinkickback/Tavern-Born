@@ -1,17 +1,18 @@
 import { z } from 'zod'
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { GameData } from '@/types/5etools'
+import { type InstalledHomebrewPack, MAX_HOMEBREW_PACK_BYTES } from '@/types/homebrew'
 import { SP_SCHOOL_ABV_TO_FULL } from './constants'
 import { getEntityLookupKey } from './entityIdentity'
 import reservedSourceIds from './homebrewReservedSources.json'
 import { buildGameDataLookups } from './lookups'
 import { parseItems } from './parsers/basic'
+import { asObject } from './parsers/shared'
 import { parseSpells } from './parsers/spells'
 import { associatePrimaryItemTypes } from './primaryItemTypes'
 
 // Supported projection of the 5etools brew schema at a088bfdb955c307a4e57c4280c0a8fb8ec79087a.
 // Strict objects keep unknown mechanics out of the app's trusted parsed records.
-const MAX_PACK_BYTES = 1024 * 1024
 const MAX_ENTITIES = 200
 const RESERVED_SOURCES = new Set(reservedSourceIds.map((id) => id.toLowerCase()))
 const identity = z
@@ -124,7 +125,7 @@ const document = z
   })
   .refine((pack) => pack.spell || pack.item, 'Add at least one supported spell or item.')
 
-interface PackIssue {
+export interface PackIssue {
   kind: 'invalid' | 'unsupported' | 'conflict' | 'missing'
   path: string
   message: string
@@ -143,9 +144,31 @@ const sourceKey = (value: string) => value.trim().toLowerCase()
 const entityKey = (name: string, sourceId: string) =>
   getEntityLookupKey(name, sourceId).toLowerCase()
 
-/** Prepare an additive projection for a preview. The caller retains the original document. */
-export function prepareHomebrewPack(raw: string, base: GameData): PackPreview {
-  if (raw.length > MAX_PACK_BYTES || new TextEncoder().encode(raw).byteLength > MAX_PACK_BYTES) {
+function collectCatalogSourceIds(data: GameData) {
+  const ids = new Set(data.sources.map(({ abbreviation }) => sourceKey(abbreviation)))
+  const collections = [
+    ...Object.values(data).filter(Array.isArray),
+    data.races.flatMap(({ subraces }) => subraces ?? []),
+    data.classes.flatMap(({ subclasses }) => subclasses ?? []),
+  ]
+  for (const rows of collections) {
+    for (const row of rows) {
+      const { source } = asObject(row)
+      if (typeof source === 'string') ids.add(sourceKey(source))
+    }
+  }
+  return ids
+}
+
+function projectHomebrewPack(
+  raw: string,
+  base: GameData,
+  occupiedSources: ReadonlySet<string>,
+): PackPreview {
+  if (
+    raw.length > MAX_HOMEBREW_PACK_BYTES ||
+    new TextEncoder().encode(raw).byteLength > MAX_HOMEBREW_PACK_BYTES
+  ) {
     return { ok: false, issues: [{ kind: 'invalid', path: '', message: 'Pack exceeds 1 MiB.' }] }
   }
   let input: unknown
@@ -180,10 +203,6 @@ export function prepareHomebrewPack(raw: string, base: GameData): PackPreview {
   const issues: PackIssue[] = []
   const sources = new Map<string, string>()
   const sourceBooks = new Map(base.sources.map((book) => [sourceKey(book.abbreviation), book]))
-  const occupiedSources = new Set(sourceBooks.keys())
-  for (const rows of [base.classes, base.spells, base.items, base.itemsBase]) {
-    for (const row of rows) occupiedSources.add(sourceKey(row.source))
-  }
   for (const [index, book] of pack._meta.sources.entries()) {
     const key = sourceKey(book.json)
     if (
@@ -307,11 +326,59 @@ export function prepareHomebrewPack(raw: string, base: GameData): PackPreview {
       })),
     ],
   }
-  data.lookups = buildGameDataLookups(data)
   return {
     ok: true,
     data,
     metadata: pack._meta,
     counts: { spells: spells.length, items: items.length },
   }
+}
+
+/** Prepare an additive projection for a preview. The caller retains the original document. */
+export function prepareHomebrewPack(
+  raw: string,
+  base: GameData,
+  installed: readonly InstalledHomebrewPack[] = [],
+): PackPreview {
+  const occupied = collectCatalogSourceIds(base)
+  for (const pack of installed) {
+    for (const source of pack.sources) occupied.add(sourceKey(source.id))
+  }
+  const result = projectHomebrewPack(raw, base, occupied)
+  if (result.ok) result.data.lookups = buildGameDataLookups(result.data)
+  return result
+}
+
+export function projectInstalledHomebrew(base: GameData, packs: readonly InstalledHomebrewPack[]) {
+  let data = base
+  const blocked: Record<string, PackIssue[]> = Object.create(null)
+  const occupied = collectCatalogSourceIds(base)
+  const sourceCollisions = packs.flatMap(({ sources }) =>
+    sources.filter(({ id }) => occupied.has(sourceKey(id))).map(({ id }) => id),
+  )
+  for (const pack of packs) {
+    const result = projectHomebrewPack(pack.document, data, occupied)
+    if (!result.ok) {
+      blocked[pack.id] = result.issues
+      continue
+    }
+    const reportedSources = result.metadata.sources.map((source) => source.json)
+    if (
+      reportedSources.length !== pack.sources.length ||
+      reportedSources.some((id, index) => id !== pack.sources[index].id)
+    ) {
+      blocked[pack.id] = [
+        {
+          kind: 'invalid',
+          path: '_meta.sources',
+          message: 'The saved source IDs no longer match this file.',
+        },
+      ]
+      continue
+    }
+    data = result.data
+    for (const id of reportedSources) occupied.add(sourceKey(id))
+  }
+  if (data !== base) data.lookups = buildGameDataLookups(data)
+  return { data, blocked, sourceCollisions }
 }

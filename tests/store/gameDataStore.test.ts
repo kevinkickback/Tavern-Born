@@ -8,6 +8,7 @@ const {
   writeGameDataCacheMock,
   readGameDataCacheMock,
   readGameDataSettingsMock,
+  readStoredHomebrewLibraryMock,
 } = vi.hoisted(() => ({
   loadDataFromSourceMock: vi.fn(),
   loadGameDataSourceStackMock: vi.fn(),
@@ -17,6 +18,7 @@ const {
   })),
   readGameDataCacheMock: vi.fn(),
   readGameDataSettingsMock: vi.fn(),
+  readStoredHomebrewLibraryMock: vi.fn(async () => ({ revision: null, packs: [] })),
 }))
 const { resolveDefaultBundledSourceMock } = vi.hoisted(() => ({
   resolveDefaultBundledSourceMock: vi.fn<() => Promise<BundledDataSourceConfig | null>>(
@@ -89,7 +91,9 @@ vi.mock('@/lib/storage/dataCache', () => ({
     cache: await readGameDataCacheMock(),
     settings: readGameDataSettingsMock(),
     refreshCheck: refreshStorage.check,
+    homebrew: { revision: null, packs: [] },
   }),
+  readStoredHomebrewLibrary: readStoredHomebrewLibraryMock,
   readCatalogExpectation: () => Promise.resolve(undefined),
   writeCatalogRefreshCheck: (check: CatalogRefreshCheck) => {
     refreshStorage.check = check
@@ -161,6 +165,9 @@ describe('gameDataStore', () => {
     readGameDataSettingsMock.mockReturnValue(undefined)
     useGameDataStore.setState({
       gameData: null,
+      homebrewBase: null,
+      homebrewLibrary: null,
+      homebrewBlocked: {},
       dataSourceConfig: null,
       isLoading: false,
       isBackgroundRefreshing: false,
@@ -1173,6 +1180,25 @@ describe('gameDataStore', () => {
         packVersion: '1.0.0',
       }),
     )
+  })
+
+  test('a homebrew read failure allows the session SRD but prevents a durable catalog change', async () => {
+    const data = nonempty('Included')
+    loadDataFromSourceMock.mockResolvedValue(data)
+    readStoredHomebrewLibraryMock.mockRejectedValueOnce(new Error('Profile could not be read'))
+    expect(
+      await useGameDataStore.getState().loadCatalog(bundled, false, { session: true }),
+    ).toMatchObject({ kind: 'applied' })
+    expect(useGameDataStore.getState().gameData).toBe(data)
+    expect(useGameDataStore.getState().sessionBundledSource).toBe(bundled)
+    expect(writeGameDataCacheMock).not.toHaveBeenCalled()
+
+    readStoredHomebrewLibraryMock.mockRejectedValueOnce(new Error('Profile could not be read'))
+    expect(await useGameDataStore.getState().loadCatalog(bundled)).toMatchObject({
+      kind: 'rejected',
+    })
+    expect(useGameDataStore.getState().sessionBundledSource).toBe(bundled)
+    expect(writeGameDataCacheMock).not.toHaveBeenCalled()
   })
 
   test('keeps external data and configuration when bundled restore is unavailable', async () => {

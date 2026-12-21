@@ -844,6 +844,12 @@ export function DataSourceConfigurator({
                 lines={catalogWarningsForDisplay(pending.candidate)}
                 title="Content warnings"
               />
+              {!!pending.homebrewWithdrawals?.length && (
+                <p className="text-sm">
+                  Homebrew packs that will be unavailable: {pending.homebrewWithdrawals.join(', ')}.
+                  Their files will stay installed.
+                </p>
+              )}
               <div className="flex flex-wrap items-start gap-2">
                 {pending.restoreWhenIdle ? (
                   <p role="status" className="text-sm text-muted-foreground">
@@ -914,7 +920,8 @@ export function DataSourceConfigurator({
             <AlertDialogDescription>
               This removes the saved connection to your additional content. The Included SRD and
               your characters will remain, but choices that depend on the removed content may be
-              unavailable until you add it again.
+              unavailable until you add it again. Homebrew packs that depend on it will stay
+              installed and become unavailable until their requirements are restored.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
