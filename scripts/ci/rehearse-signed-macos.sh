@@ -32,7 +32,8 @@ next="$(node --input-type=module -e '
 shopt -s nullglob
 for version in "$current" "$next"; do
   npm run package:candidate -- --macos-update-rehearsal "$version"
-  images=(.tmp/macos-update-rehearsal-*/"Tavern-Born_${version}_aarch64.dmg")
+  # Cargo runs the native test from the crate directory.
+  images=("$PWD"/.tmp/macos-update-rehearsal-*/"Tavern-Born_${version}_aarch64.dmg")
   test "${#images[@]}" -eq 1
   image="${images[0]}"
   archive="$(dirname "$image")/Tavern-Born-${version}-mac-arm64.app.tar.gz"
