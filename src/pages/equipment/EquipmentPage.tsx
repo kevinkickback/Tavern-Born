@@ -445,7 +445,7 @@ export function EquipmentPage() {
                       <SelectTrigger
                         aria-label="Inventory category"
                         size="sm"
-                        className="bg-background dark:bg-background"
+                        className="bg-surface-raised hover:bg-surface-hover dark:bg-surface-raised dark:hover:bg-surface-hover"
                       >
                         <SelectValue />
                       </SelectTrigger>
@@ -453,7 +453,11 @@ export function EquipmentPage() {
                         {ITEM_CATEGORIES.map((category) => {
                           const CategoryIcon = getItemCategoryIcon(category)
                           return (
-                            <SelectItem key={category} value={category}>
+                            <SelectItem
+                              key={category}
+                              value={category}
+                              className="focus:bg-surface-hover focus:text-foreground data-[state=checked]:bg-surface-selected data-[state=checked]:focus:bg-surface-selected-hover"
+                            >
                               <CategoryIcon weight="duotone" aria-hidden />
                               {category === 'All' ? 'All categories' : category}
                             </SelectItem>
