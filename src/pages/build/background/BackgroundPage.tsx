@@ -69,6 +69,7 @@ import { emptyProvenance } from '@/lib/provenance/ledger'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
+import { BuildDetailHeader } from '@/pages/build/BuildDetailHeader'
 import { BuildBackgroundDetailsPanel } from '@/pages/build/background/components/DetailsPanel'
 import { getBackgroundProficiencyDetails } from '@/pages/build/background/model/data'
 import { useBackgroundStartingEquipment } from '@/pages/build/background/model/useBackgroundStartingEquipment'
@@ -493,7 +494,7 @@ export function BuildBackgroundPage() {
               <div className="flex h-full min-h-0 flex-col">
                 <WorkspacePaneHeader title="Background details" className="pr-20" />
                 {selectedBg && (
-                  <section className="max-h-[45%] shrink-0 overflow-auto border-b border-border bg-surface-raised/60 px-5 py-4">
+                  <BuildDetailHeader kind="background" className="max-h-[45%]">
                     <div className="mx-auto w-full max-w-4xl">
                       <h3 className="truncate font-display text-xl font-semibold leading-tight text-foreground">
                         {selectedBg.name}
@@ -549,7 +550,7 @@ export function BuildBackgroundPage() {
                         </div>
                       )}
                     </div>
-                  </section>
+                  </BuildDetailHeader>
                 )}
                 <BuildBackgroundDetailsPanel
                   selectedBackground={selectedBg}

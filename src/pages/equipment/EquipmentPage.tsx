@@ -1,6 +1,5 @@
 import {
   Backpack,
-  CaretDown,
   Coins,
   Diamond,
   Flask,
@@ -25,6 +24,13 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { type CompactPane, SplitPane } from '@/components/ui/SplitPane'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
@@ -76,7 +82,8 @@ const ITEM_CATEGORIES: ItemCategory[] = [
 ]
 const INVENTORY_COLUMNS = '@min-[28rem]:grid-cols-[minmax(0,1fr)_6rem_4.5rem_4.5rem_2.25rem]'
 
-function getItemCategoryIcon(category: Exclude<ItemCategory, 'All'>) {
+function getItemCategoryIcon(category: ItemCategory) {
+  if (category === 'All') return Backpack
   if (category === 'Weapons') return Sword
   if (category === 'Armor') return Shield
   if (category === 'Ammunition') return Target
@@ -431,24 +438,29 @@ export function EquipmentPage() {
                         className="h-8 pl-8 text-sm"
                       />
                     </div>
-                    <div className="relative">
-                      <select
+                    <Select
+                      value={itemTypeFilter}
+                      onValueChange={(value: ItemCategory) => setItemTypeFilter(value)}
+                    >
+                      <SelectTrigger
                         aria-label="Inventory category"
-                        value={itemTypeFilter}
-                        onChange={(event) => setItemTypeFilter(event.target.value as ItemCategory)}
-                        className="h-8 cursor-pointer appearance-none rounded-md border border-input bg-background py-0 pr-8 pl-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+                        size="sm"
+                        className="bg-background dark:bg-background"
                       >
-                        {ITEM_CATEGORIES.map((category) => (
-                          <option key={category} value={category}>
-                            {category === 'All' ? 'All categories' : category}
-                          </option>
-                        ))}
-                      </select>
-                      <CaretDown
-                        aria-hidden="true"
-                        className="pointer-events-none absolute top-1/2 right-2.5 size-3 -translate-y-1/2 text-muted-foreground"
-                      />
-                    </div>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ITEM_CATEGORIES.map((category) => {
+                          const CategoryIcon = getItemCategoryIcon(category)
+                          return (
+                            <SelectItem key={category} value={category}>
+                              <CategoryIcon weight="duotone" aria-hidden />
+                              {category === 'All' ? 'All categories' : category}
+                            </SelectItem>
+                          )
+                        })}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
 

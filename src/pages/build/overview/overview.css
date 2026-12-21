@@ -302,7 +302,15 @@
         @apply grid grid-cols-2 divide-y-0;
 
         > section {
-          @apply border-border py-3 odd:pe-5 even:border-s even:ps-5;
+          @apply relative border-border py-3 odd:pe-5 even:ps-5;
+        }
+
+        > :nth-child(even)::before {
+          @apply pointer-events-none absolute inset-y-3 start-0 border-s border-border content-[''];
+        }
+
+        > :nth-child(2)::before {
+          @apply top-0;
         }
 
         > :nth-child(-n + 2) {

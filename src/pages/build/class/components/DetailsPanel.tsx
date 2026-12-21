@@ -12,6 +12,7 @@ import {
 } from '@/lib/calculations/classUtils'
 import type { ClassFeatureDetailOrigin } from '@/lib/character/classFeatureActivityView'
 import { cn } from '@/lib/utils'
+import { BuildDetailHeader } from '@/pages/build/BuildDetailHeader'
 import type { Class5e } from '@/types/5etools'
 
 export interface ClassFeatureDisplay {
@@ -79,7 +80,7 @@ export function BuildClassDetailsPanel({
       </WorkspacePaneHeader>
 
       {(selectedFeature || viewingClassData) && (
-        <section className="shrink-0 border-b border-border bg-surface-raised/60 px-5 py-4">
+        <BuildDetailHeader kind="class">
           <div className="mx-auto w-full max-w-4xl">
             <h3 className="truncate font-display text-xl font-semibold leading-tight text-foreground">
               {selectedFeature?.name ?? viewingClassData?.name}
@@ -92,7 +93,7 @@ export function BuildClassDetailsPanel({
               )}
             </div>
           </div>
-        </section>
+        </BuildDetailHeader>
       )}
 
       {selectedFeature ? (

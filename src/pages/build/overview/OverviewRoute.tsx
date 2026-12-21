@@ -12,7 +12,7 @@ export function OverviewRoute() {
 
   return (
     <WorkspacePage>
-      <WorkspaceBody className="bg-workspace-pane p-4 [scrollbar-gutter:stable_both-edges]">
+      <WorkspaceBody className="p-4 [scrollbar-gutter:stable_both-edges]">
         <div className="@container mx-auto w-full max-w-7xl">
           <div className="grid min-w-0 gap-4 pb-4">
             {page ? (

@@ -151,14 +151,18 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await expect(page.getByRole('button', { name: /^Shield\b/ })).toBeVisible()
 
   const inventoryCategory = page.getByRole('combobox', { name: 'Inventory category' })
-  await expect(inventoryCategory).toHaveValue('All')
-  await inventoryCategory.selectOption('Armor')
+  await expect(inventoryCategory).toHaveText('All categories')
+  await inventoryCategory.click()
+  const armorCategory = page.getByRole('option', { name: 'Armor', exact: true })
+  await expect(armorCategory.locator('span:last-child > svg')).toBeVisible()
+  await armorCategory.click()
   await expect(
     page.getByRole('button', { name: /^Leather Armor\b/ }).getByText('Light Armor'),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: /^Shield\b/ }).getByText('Shields')).toBeVisible()
   await expect(page.getByRole('button', { name: /^Potion of Healing\b/ })).toHaveCount(0)
-  await inventoryCategory.selectOption('All')
+  await inventoryCategory.click()
+  await page.getByRole('option', { name: 'All categories' }).click()
 
   // Use the same accessible controls a keyboard or assistive-technology user reaches.
   await page.getByRole('button', { name: 'Increase Ring of Testing quantity' }).click()
@@ -221,7 +225,8 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
     ).toBeInViewport({ ratio: 1 })
   }
 
-  await inventoryCategory.selectOption('Scrolls')
+  await inventoryCategory.click()
+  await page.getByRole('option', { name: 'Scrolls', exact: true }).click()
   await expect(page.getByText('No matching equipment')).toBeVisible()
 
   await paneSwitcher.getByRole('tab', { name: 'Item details' }).click()
@@ -230,8 +235,9 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await paneSwitcher.getByRole('tab', { name: 'Inventory' }).click()
   await expect(summary).toBeVisible()
 
-  await expect(inventoryCategory).toHaveValue('Scrolls')
-  await inventoryCategory.selectOption('All')
+  await expect(inventoryCategory).toHaveText('Scrolls')
+  await inventoryCategory.click()
+  await page.getByRole('option', { name: 'All categories', exact: true }).click()
   await page.getByRole('button', { name: /^Ring of Testing\b/ }).click()
   await expect(paneSwitcher.getByRole('tab', { name: 'Item details' })).toHaveAttribute(
     'aria-selected',
