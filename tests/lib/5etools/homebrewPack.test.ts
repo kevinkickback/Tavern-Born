@@ -1,0 +1,215 @@
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { loadDataFromSource } from '@/lib/5etools/dataLoader'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
+import { prepareHomebrewPack } from '@/lib/5etools/homebrewPack'
+import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
+import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
+import { makeCharacterFixture } from '../../fixtures/characterFixtures'
+import {
+  makeClassFixture,
+  makeGameDataFixture,
+  makeSpellFixture,
+} from '../../fixtures/gameDataFixtures'
+
+const source = 'OakfieldWorkshop'
+const wizard = { name: 'Wizard', source: 'XPHB', levels: 1 }
+const pack = {
+  _meta: {
+    sources: [{ json: source, full: 'Oakfield Workshop', abbreviation: 'OW', version: '1.0.0' }],
+    dateAdded: 1780000000,
+    dateLastModified: 1780000000,
+    edition: 'one',
+  },
+  spell: [
+    {
+      name: 'Cinder Signal',
+      source,
+      level: 1,
+      school: 'V',
+      time: [{ number: 1, unit: 'action' }],
+      range: { type: 'point', distance: { type: 'feet', amount: 30 } },
+      duration: [{ type: 'instant' }],
+      entries: ['A spark travels to a point you can see.'],
+      classes: { fromClassList: [{ name: wizard.name, source: wizard.source }] },
+    },
+  ],
+  item: [
+    {
+      name: 'Canvas Wrap',
+      source,
+      type: 'G|XPHB',
+      rarity: 'none',
+      value: 20,
+      weight: 1,
+      entries: ['A square of heavy canvas.'],
+    },
+  ],
+}
+
+function makeCatalog() {
+  return makeGameDataFixture({
+    classes: [makeClassFixture({ source: 'XPHB' })],
+    spells: [makeSpellFixture({ name: 'Cinder Signal', source: 'XPHB' })],
+    itemTypes: [{ abbreviation: 'G', source: 'XPHB', name: 'Adventuring Gear' }],
+    sources: [{ abbreviation: 'XPHB', name: 'Player’s Handbook', group: 'core' }],
+  })
+}
+
+describe('standalone homebrew packs', () => {
+  it('adds the pair to the reopened bundled catalog without regenerating base content', async () => {
+    const included = await loadDataFromSource(
+      {
+        type: 'bundled',
+        path: 'srd/core',
+        packId: 'tavern-born-srd-core',
+        packVersion: '1.0.1',
+        isValid: true,
+      },
+      undefined,
+      {
+        type: 'bundled',
+        readJson: async (file) =>
+          JSON.parse(await readFile(resolve('resources/srd/data', file), 'utf8')),
+      },
+    )
+    const reopened = JSON.parse(JSON.stringify(included)) as typeof included
+    const preview = prepareHomebrewPack(JSON.stringify(pack), reopened)
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    expect(preview.data.races).toBe(reopened.races)
+    expect(preview.data.classes).toBe(reopened.classes)
+    expect(preview.data.itemsBase).toBe(reopened.itemsBase)
+    expect(preview.data.spells.slice(0, -1)).toEqual(reopened.spells)
+    expect(
+      preview.data.items.find((item) => item.source === source)?.primaryItemTypeText?.source,
+    ).toBe('XPHB')
+    expect(preview.metadata.sources[0]).toMatchObject({ json: source, version: '1.0.0' })
+    expect(
+      preview.data.sources.find((book) => book.name === 'Oakfield Workshop')?.abbreviation,
+    ).toBe(source.toUpperCase())
+  })
+
+  it('projects a revised spell and gear into qualified character selection without replacing the same-name printing', () => {
+    const base = makeCatalog()
+    const preview = prepareHomebrewPack(JSON.stringify(pack), base)
+    expect(preview.ok).toBe(true)
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+
+    const chosen = preview.data.lookups!.spellsByKey[`Cinder Signal|${source}`]
+    expect(preview.data.lookups!.spellsByKey['Cinder Signal|XPHB']).toBe(base.spells[0])
+    expect(base.items).toEqual([])
+    const character = makeCharacterFixture({ originSystem: '2024', allowedSources: [source] })
+    expect(hasCurrentClassSpellListRoute(character, wizard, chosen, {}, { directOnly: true })).toBe(
+      true,
+    )
+    expect(
+      hasCurrentClassSpellListRoute(
+        character,
+        { ...wizard, source: 'PHB' },
+        chosen,
+        {},
+        { directOnly: true },
+      ),
+    ).toBe(false)
+
+    const filtered = filterCharacterGameData(preview.data, {
+      originSystem: '2024',
+      allowedSources: [source],
+    })
+    expect(filtered.spells).toContainEqual(chosen)
+    expect(filtered.items).toHaveLength(1)
+    expect(equipmentFromItem(filtered.items[0], 'wrap')).toMatchObject({
+      name: 'Canvas Wrap',
+      source,
+      value: 20,
+      weight: 1,
+    })
+    expect(
+      filterCharacterGameData(preview.data, { originSystem: '2014', allowedSources: [source] })
+        .items,
+    ).toEqual([])
+  })
+
+  it('requires the exact class printing even if another one has the same name', () => {
+    const catalog = { ...makeCatalog(), classes: [makeClassFixture({ source: 'PHB' })] }
+    expect(prepareHomebrewPack(JSON.stringify(pack), catalog)).toMatchObject({
+      ok: false,
+      issues: [{ kind: 'missing', path: 'spell.0.classes.fromClassList.0' }],
+    })
+  })
+
+  it('rejects canonical source collisions before producing an effective catalog', () => {
+    const first = prepareHomebrewPack(JSON.stringify(pack), makeCatalog())
+    if (!first.ok) throw new Error(JSON.stringify(first.issues))
+    const second = structuredClone(pack)
+    second._meta.sources[0].json = source.toUpperCase()
+    expect(prepareHomebrewPack(JSON.stringify(second), first.data)).toMatchObject({
+      ok: false,
+      issues: [{ kind: 'conflict', path: '_meta.sources.0.json' }],
+    })
+  })
+
+  it('rejects a schema-valid gear mechanic the app cannot safely maintain for homebrew', () => {
+    const input = { ...pack, item: [{ ...pack.item[0], bonusAc: '+1' }] }
+    expect(prepareHomebrewPack(JSON.stringify(input), makeCatalog())).toMatchObject({
+      ok: false,
+      issues: [{ kind: 'unsupported', path: 'item.0.bonusAc' }],
+    })
+  })
+
+  it('reserves official sources even when Additional Content is absent', () => {
+    const reserved = 'ScreenWildernessKit'
+    const input = structuredClone(pack)
+    input._meta.sources[0].json = reserved
+    input.spell[0].source = reserved
+    input.item[0].source = reserved
+    expect(prepareHomebrewPack(JSON.stringify(input), makeCatalog())).toMatchObject({
+      ok: false,
+      issues: [{ kind: 'conflict', path: '_meta.sources.0.json' }],
+    })
+  })
+
+  it('omits an unspecified price from equipment while still accepting the source document', () => {
+    const input = { ...pack, item: [{ ...pack.item[0], value: null }] }
+    const preview = prepareHomebrewPack(JSON.stringify(input), makeCatalog())
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    expect(equipmentFromItem(preview.data.items[0], 'wrap').value).toBeUndefined()
+  })
+
+  it('rejects an item whose type text refers to a missing shared entry', () => {
+    const base = makeCatalog()
+    base.itemTypes[0].entries = ['{#itemEntry Missing Gear Rules|XPHB}']
+    expect(prepareHomebrewPack(JSON.stringify(pack), base)).toMatchObject({
+      ok: false,
+      issues: [{ kind: 'conflict', path: 'item.0.type' }],
+    })
+  })
+
+  it('rejects alternate casting times that normal spell presentation would omit', () => {
+    const input = {
+      ...pack,
+      spell: [{ ...pack.spell[0], time: [...pack.spell[0].time, { number: 1, unit: 'bonus' }] }],
+    }
+    expect(prepareHomebrewPack(JSON.stringify(input), makeCatalog())).toMatchObject({
+      ok: false,
+      issues: [{ path: 'spell.0.time' }],
+    })
+  })
+
+  it('rejects structured material cost and consumption that normal presentation would omit', () => {
+    const input = {
+      ...pack,
+      spell: [
+        { ...pack.spell[0], components: { m: { text: 'a pearl', cost: 10000, consume: true } } },
+      ],
+    }
+    expect(prepareHomebrewPack(JSON.stringify(input), makeCatalog())).toMatchObject({
+      ok: false,
+      issues: [
+        { kind: 'unsupported', path: 'spell.0.components.m.cost' },
+        { kind: 'unsupported', path: 'spell.0.components.m.consume' },
+      ],
+    })
+  })
+})
