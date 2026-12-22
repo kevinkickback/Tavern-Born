@@ -7,6 +7,8 @@ import { prepareHomebrewPack, projectInstalledHomebrew } from '@/lib/5etools/hom
 import { formatCastingTime, formatComponents, formatDuration } from '@/lib/calculations/spellUtils'
 import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
 import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
+import { readHomebrewLibrary } from '@/lib/storage/homebrewLibrary'
+import { MAX_HOMEBREW_PACK_BYTES, MAX_HOMEBREW_PACK_MIB } from '@/types/homebrew'
 import { makeCharacterFixture } from '../../fixtures/characterFixtures'
 import {
   makeClassFixture,
@@ -30,6 +32,42 @@ function makeCatalog() {
 }
 
 describe('standalone homebrew packs', () => {
+  it('uses the same UTF-8 byte boundary for import and saved packs', () => {
+    const raw = JSON.stringify({
+      ...pack,
+      spell: [{ ...pack.spell[0], entries: ['A traveler carries the mark 旅.'] }],
+    })
+    const atLimit = raw + ' '.repeat(MAX_HOMEBREW_PACK_BYTES - new TextEncoder().encode(raw).length)
+    const tooLarge = `${atLimit} `
+    const library = {
+      version: 1,
+      revision: 'size-boundary',
+      packs: [
+        {
+          id: 'size-boundary',
+          filename: 'size-boundary.json',
+          document: atLimit,
+          sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+        },
+      ],
+    }
+
+    expect(tooLarge.length).toBeLessThan(MAX_HOMEBREW_PACK_BYTES)
+    expect(prepareHomebrewPack(atLimit, makeCatalog())).toMatchObject({ ok: true })
+    expect(readHomebrewLibrary(library)?.packs).toHaveLength(1)
+    expect(prepareHomebrewPack(tooLarge, makeCatalog())).toEqual({
+      ok: false,
+      issues: [
+        { kind: 'invalid', path: '', message: `Pack exceeds ${MAX_HOMEBREW_PACK_MIB} MiB.` },
+      ],
+    })
+    expect(
+      readHomebrewLibrary({
+        ...library,
+        packs: [{ ...library.packs[0], document: tooLarge }],
+      }),
+    ).toBeNull()
+  })
   it('retains exact mixed-pack approval when already installed game data changes', () => {
     const classOnlyInLaterCatalog = { name: 'Sorcerer', source: 'XPHB' }
     const deferredSpell = {

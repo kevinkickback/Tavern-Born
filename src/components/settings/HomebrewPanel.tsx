@@ -24,7 +24,11 @@ import { Section } from '@/components/workspace'
 import type { PackIssue, prepareHomebrewPack } from '@/lib/5etools/homebrewPack'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { GameData } from '@/types/5etools'
-import { type InstalledHomebrewPack, MAX_HOMEBREW_PACK_BYTES } from '@/types/homebrew'
+import {
+  type InstalledHomebrewPack,
+  MAX_HOMEBREW_PACK_BYTES,
+  MAX_HOMEBREW_PACK_MIB,
+} from '@/types/homebrew'
 
 type Preview = Pick<
   Extract<ReturnType<typeof prepareHomebrewPack>, { ok: true }>,
@@ -102,7 +106,7 @@ export function HomebrewPanel() {
     setError('')
     setIssues([])
     if (file.size > MAX_HOMEBREW_PACK_BYTES) {
-      setError('Choose a homebrew JSON file of 1 MiB or less.')
+      setError(`Choose a homebrew JSON file of ${MAX_HOMEBREW_PACK_MIB} MiB or less.`)
       return
     }
     setBusy(true)

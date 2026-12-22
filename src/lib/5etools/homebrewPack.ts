@@ -5,8 +5,9 @@ import {
   HOMEBREW_SPELL_ORIGIN_PREFIX,
   type HomebrewSelection,
   type InstalledHomebrewPack,
+  isHomebrewDocumentWithinLimit,
   MAX_HOMEBREW_ENTITIES_PER_FAMILY,
-  MAX_HOMEBREW_PACK_BYTES,
+  MAX_HOMEBREW_PACK_MIB,
 } from '@/types/homebrew'
 import { isCircleOfTheLand } from './circleOfTheLand'
 import { getDeclaredSubclassSelectionLevel } from './classFeatureIdentity'
@@ -375,11 +376,13 @@ function projectHomebrewPack(
   occupiedSources: ReadonlySet<string>,
   mixed?: true | HomebrewSelection,
 ): PackPreview {
-  if (
-    raw.length > MAX_HOMEBREW_PACK_BYTES ||
-    new TextEncoder().encode(raw).byteLength > MAX_HOMEBREW_PACK_BYTES
-  ) {
-    return { ok: false, issues: [{ kind: 'invalid', path: '', message: 'Pack exceeds 1 MiB.' }] }
+  if (!isHomebrewDocumentWithinLimit(raw)) {
+    return {
+      ok: false,
+      issues: [
+        { kind: 'invalid', path: '', message: `Pack exceeds ${MAX_HOMEBREW_PACK_MIB} MiB.` },
+      ],
+    }
   }
   let input: unknown
   try {

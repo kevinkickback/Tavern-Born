@@ -1,7 +1,7 @@
 import {
   type HomebrewLibrary,
+  isHomebrewDocumentWithinLimit,
   MAX_HOMEBREW_ENTITIES_PER_FAMILY,
-  MAX_HOMEBREW_PACK_BYTES,
   MAX_HOMEBREW_PACKS,
 } from '@/types/homebrew'
 
@@ -41,7 +41,7 @@ export function readHomebrewLibrary(value: unknown): HomebrewLibrary | null {
       typeof pack.filename !== 'string' ||
       pack.filename.length > 255 ||
       typeof pack.document !== 'string' ||
-      pack.document.length > MAX_HOMEBREW_PACK_BYTES ||
+      !isHomebrewDocumentWithinLimit(pack.document) ||
       !Array.isArray(pack.sources) ||
       !pack.sources.length ||
       pack.sources.length > 16 ||
