@@ -234,6 +234,9 @@ export function buildInitialCharacter(
             selections.race,
             selections.subrace,
             selections.background,
+            [],
+            [],
+            { current: spellLookups?.classChoiceFeatureCatalogs?.featExpertiseFeats },
           ).total.constitution,
         ),
     )

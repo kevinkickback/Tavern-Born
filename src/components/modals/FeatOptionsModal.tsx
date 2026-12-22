@@ -89,6 +89,7 @@ import {
   withAdditionalFeatSkillProficiencies,
 } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
+import { isHomebrewFeatEnabled } from '@/lib/character/homebrewFeatAbility'
 import { getInheritedSpellAbility, resolveAdeptSpell } from '@/lib/character/inheritedFeatCasting'
 import {
   getOptionalFeatureFollowUp,
@@ -102,6 +103,7 @@ import {
 import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { SELECTED_FEAT_ABILITY_BONUS } from '@/lib/featGrants'
+import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import { savedSelectionsFirst } from '@/lib/selectionOrder'
 import { cn } from '@/lib/utils'
@@ -475,12 +477,13 @@ const AbilityScoreStep = memo(function AbilityScoreStep({
     blocks?.length === 1 &&
     choice &&
     (choice.count ?? 1) === 1 &&
-    (choice.amount ?? SELECTED_FEAT_ABILITY_BONUS) === SELECTED_FEAT_ABILITY_BONUS
+    (feat.installedHomebrew ||
+      (choice.amount ?? SELECTED_FEAT_ABILITY_BONUS) === SELECTED_FEAT_ABILITY_BONUS)
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
         {isSingleBonus
-          ? formatAbilityChoice(1, step.from, SELECTED_FEAT_ABILITY_BONUS)
+          ? formatAbilityChoice(1, step.from, choice.amount ?? SELECTED_FEAT_ABILITY_BONUS)
           : step.label}
         {isSingleBonus && step.setsSpellcastingAbility && (
           <>. The increased ability is also your spellcasting ability for this feat.</>
@@ -1436,9 +1439,25 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     if (!isLast) {
       setStepIndex((i) => i + 1)
     } else if (canConfirmDraft()) {
+      if (feat.installedHomebrew) {
+        const match = feats.filter((row) => getFeatSelectionKey(row) === getFeatSelectionKey(feat))
+        if (
+          !activeCharacter ||
+          !isHomebrewFeatEnabled(activeCharacter, feat.source) ||
+          match.length !== 1 ||
+          !match[0].installedHomebrew ||
+          match[0].sourceIdentityConflict ||
+          JSON.stringify(match[0].ability) !== JSON.stringify(feat.ability)
+        ) {
+          toast.info(
+            'This feat changed while setup was open. Reopen it to use the current choices.',
+          )
+          return
+        }
+      }
       onFinish(buildSelections())
     }
-  }, [canAdvance, isLast, canConfirmDraft, buildSelections, onFinish])
+  }, [canAdvance, isLast, canConfirmDraft, activeCharacter, feat, feats, buildSelections, onFinish])
 
   const handleOpenChange = useCallback(
     (isOpen: boolean) => {

@@ -54,8 +54,10 @@ export interface FeatOptionSelections {
   weapons?: string[]
   /** Exact base weapon kind whose mastery property the revised Weapon Master feat unlocks. */
   weaponMastery?: string
-  /** Ability score key targeted (e.g. "str"), for feats with a single +1 to choose. */
+  /** Ability score key targeted by a single choice (e.g. "str"). */
   abilityScore?: string
+  /** The chosen score requires the current standalone homebrew declaration to grant a bonus. */
+  deriveAbilityFromHomebrew?: true
   /** Optional feature name chosen (e.g. a Fighting Style name). */
   optionalFeature?: string
   optionalFeatures?: string[]

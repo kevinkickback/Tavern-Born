@@ -99,30 +99,60 @@ const abilityRequirement = z
   .partialRecord(z.enum(abilityNames), z.number().int().min(1).max(30))
   .refine((record) => Object.keys(record).length > 0)
 const level = z.number().int().min(1).max(20)
-const feat = z.strictObject({
-  name: identity,
-  source: identity,
-  page,
-  entries,
-  category: z.enum(['O', 'G', 'FS', 'EB']).optional(),
-  prerequisite: z
-    .array(
-      z
-        .strictObject({
-          level: level.optional(),
-          ability: z.array(abilityRequirement).min(1).max(6).optional(),
-          spellcasting: z.literal(true).optional(),
-          spellcasting2020: z.literal(true).optional(),
-          spellcastingFeature: z.literal(true).optional(),
-        })
-        .refine((record) => Object.keys(record).length > 0),
-    )
-    .min(1)
-    .max(12)
-    .optional(),
-  // Keep authored ability increases in references until their saved grants follow pack availability.
-  repeatable: z.boolean().optional(),
-})
+const featAbilityAmount = z.number().int().min(1).max(30)
+const fixedFeatAbility = featAbilityAmount.optional()
+const featAbilityMaximum = z.number().int().min(20).max(30).optional()
+const featAbility = z.union([
+  z
+    .strictObject({
+      str: fixedFeatAbility,
+      dex: fixedFeatAbility,
+      con: fixedFeatAbility,
+      int: fixedFeatAbility,
+      wis: fixedFeatAbility,
+      cha: fixedFeatAbility,
+      max: featAbilityMaximum,
+    })
+    .refine((block) => abilityNames.some((key) => block[key] !== undefined)),
+  z.strictObject({
+    max: featAbilityMaximum,
+    choose: z.strictObject({
+      from: z
+        .array(z.enum(abilityNames))
+        .min(1)
+        .max(6)
+        .refine((choices) => new Set(choices).size === choices.length),
+      count: z.literal(1).default(1),
+      amount: featAbilityAmount.optional(),
+    }),
+  }),
+])
+const feat = z
+  .strictObject({
+    name: identity,
+    source: identity,
+    page,
+    entries,
+    category: z.enum(['O', 'G', 'FS', 'EB']).optional(),
+    prerequisite: z
+      .array(
+        z
+          .strictObject({
+            level: level.optional(),
+            ability: z.array(abilityRequirement).min(1).max(6).optional(),
+            spellcasting: z.literal(true).optional(),
+            spellcasting2020: z.literal(true).optional(),
+            spellcastingFeature: z.literal(true).optional(),
+          })
+          .refine((record) => Object.keys(record).length > 0),
+      )
+      .min(1)
+      .max(12)
+      .optional(),
+    ability: z.array(featAbility).length(1).optional(),
+    repeatable: z.boolean().optional(),
+  })
+  .refine((row) => !row.ability || !row.repeatable)
 const subclass = z.strictObject({
   name: identity,
   shortName: identity,
@@ -1153,7 +1183,13 @@ function projectMixedHomebrew(
       ...playable.data,
       classes: withSubclasses.classes,
       feats: direct.feats.length
-        ? [...playable.data.feats, ...parseFeats({ feat: direct.feats.map(({ row }) => row) })]
+        ? [
+            ...playable.data.feats,
+            ...parseFeats({ feat: direct.feats.map(({ row }) => row) }).map((row) => ({
+              ...row,
+              installedHomebrew: true as const,
+            })),
+          ]
         : playable.data.feats,
       sources: [
         ...playable.data.sources,

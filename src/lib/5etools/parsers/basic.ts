@@ -49,7 +49,14 @@ export function parseBackgroundFluff(
 export function parseFeats(data: unknown): Feat5e[] {
   const obj = asObject(data)
   const feats = obj.feat ? asArray(obj.feat) : asArray(data)
-  return auditFixedLayerMultiplicity(feats as Feat5e[], 'named')
+  return auditFixedLayerMultiplicity(
+    (feats as Feat5e[]).map((row) => {
+      if (!row || !Object.getOwnPropertyDescriptor(row, 'installedHomebrew')) return row
+      const { installedHomebrew, ...native } = row
+      return native
+    }),
+    'named',
+  )
 }
 
 export function parseCreatures(data: unknown): Creature5e[] {

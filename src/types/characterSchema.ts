@@ -11,7 +11,7 @@ import {
 } from '@/lib/5etools/startingEquipmentIdentity'
 import { isStormAuraChoiceId } from '@/lib/5etools/stormAuraIdentity'
 import { isEarnedWeaponInscription } from '@/lib/5etools/weaponInscriptionIdentity'
-import { ABILITY_NAMES } from '@/lib/calculations/abilityScores'
+import { ABILITY_NAMES, normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import {
   ABILITY_SCORE_EXTENDED_MAX,
   ABILITY_SCORE_MIN,
@@ -1633,7 +1633,7 @@ const replacementGainUnique = (
     ),
   ).size === rows.length
 
-const featOptionSelectionsSchema = z.object({
+const featOptionSelectionsShape = {
   spellcastingClass: z.string().optional(),
   spellListOwner: z.string().min(1).optional(),
   spellcastingAbility: featSpellcastingAbilitySchema.optional(),
@@ -1692,6 +1692,7 @@ const featOptionSelectionsSchema = z.object({
     .refine((value) => !!exactStartingItemUid(value))
     .optional(),
   abilityScore: z.string().optional(),
+  deriveAbilityFromHomebrew: z.literal(true).optional(),
   optionalFeature: z.string().optional(),
   optionalFeatures: z.array(exactOptionReferenceSchema).optional(),
   optionalFeatureFollowUps: z
@@ -1733,7 +1734,15 @@ const featOptionSelectionsSchema = z.object({
     .refine((value) => ALL_SKILLS.includes(value))
     .nullable()
     .optional(),
-})
+}
+
+const featOptionSelectionsSchema = z
+  .object(featOptionSelectionsShape)
+  .refine(
+    ({ deriveAbilityFromHomebrew, abilityScore }) =>
+      !deriveAbilityFromHomebrew || !!normalizeAbilityName(abilityScore ?? ''),
+    { path: ['abilityScore'], message: 'A homebrew ability choice requires an ability score.' },
+  )
 
 const featSchema = z.object({
   id: z.string().min(1),

@@ -18,6 +18,7 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
     backgroundSource: 'XPHB',
     classProgression: [{ name: 'Wizard', source: 'XPHB', levels: 3 }],
     allowedSources: [],
+    variantRules: { abilityScoreMethod: 'custom' },
   })
   await seedAppState(page, {
     sourcePath: 'homebrew-settings-test',
@@ -57,7 +58,8 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
         name: 'Workshop Lore',
         source: homebrewSource,
         category: 'G',
-        entries: ['Your workshop training broadens your mind.'],
+        ability: [{ choose: { from: ['int', 'wis'], amount: 2 } }],
+        entries: ['Increase Intelligence or Wisdom by 2.'],
       },
     ],
     subclass: [
@@ -157,7 +159,37 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await subclassPicker.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Gallery of Mirrors', exact: true })).toBeVisible()
   await expect(page.getByText('You may open a portal through a mirror.')).toBeVisible()
-  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+
+  await page.goto('/#/feats')
+  await page.getByRole('button', { name: 'Add bonus feats', exact: true }).click()
+  const bonusPicker = page.getByRole('dialog', { name: 'Add bonus feats' })
+  await bonusPicker.locator('button[aria-pressed]').filter({ hasText: 'Workshop Lore' }).click()
+  await bonusPicker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  const featSetup = page.getByRole('dialog', { name: 'Configure: Workshop Lore' })
+  await expect(featSetup.getByText('Choose 1 ability from INT, WIS (+2)')).toBeVisible()
+  await featSetup.getByRole('button', { name: 'Intelligence', exact: true }).click()
+  await featSetup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(featSetup).toBeHidden()
+
+  async function expectIntelligence(score: number) {
+    await page.goto('/#/build/ability-scores')
+    await expect(
+      page
+        .getByRole('button', { name: 'Show intelligence details' })
+        .getByText(`Total ${score}`, { exact: true }),
+    ).toBeVisible()
+  }
+  await expectIntelligence(12)
+  await page.goto('/#/sources?view=homebrew')
+  await source.click()
+  await expect(source).toHaveAttribute('aria-pressed', 'false')
+  await expectIntelligence(10)
+  await page.goto('/#/sources?view=homebrew')
+  await source.click()
+  await expectIntelligence(12)
+  const saveCharacter = page.getByRole('button', { name: 'Save character', exact: true })
+  await saveCharacter.click()
+  await expect(saveCharacter).toBeDisabled()
 
   await page.goto('/#/settings?section=data')
   const update = panel.getByRole('button', { name: 'Update Oakfield Workshop' })
@@ -172,6 +204,7 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await expect(list).toContainText('oakfield-v2.json')
   await page.reload()
   await openCharacter()
+  await expectIntelligence(12)
   await page.getByRole('button', { name: 'Editor', exact: true }).click()
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   await expect(
@@ -202,6 +235,7 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await expect(panel.getByText('No homebrew packs installed.')).toBeVisible()
   await page.goto('/#/sources?view=homebrew')
   await expect(page.getByText('No homebrew sources available')).toBeVisible()
+  await expectIntelligence(10)
   await page.goto('/#/settings?section=data')
   await page.reload()
   await expect(panel.getByText('No homebrew packs installed.')).toBeVisible()
@@ -213,4 +247,6 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await choose(JSON.stringify({ _meta: optionsPack._meta, feat: optionsPack.feat }))
   await preview.getByRole('button', { name: 'Install available content', exact: true }).click()
   await expect(list.getByText('Character options', { exact: true })).toBeVisible()
+  await openCharacter()
+  await expectIntelligence(12)
 })

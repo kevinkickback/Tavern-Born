@@ -4,10 +4,16 @@ import { describe, expect, it } from 'vitest'
 import { loadDataFromSource } from '@/lib/5etools/dataLoader'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { prepareHomebrewPack, projectInstalledHomebrew } from '@/lib/5etools/homebrewPack'
+import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
 import { checkAllPrerequisites } from '@/lib/calculations/prerequisites'
 import { formatCastingTime, formatComponents, formatDuration } from '@/lib/calculations/spellUtils'
 import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
+import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
 import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
+import { parseCharacterData } from '@/lib/character/savedCharacterAdmission'
 import { readHomebrewLibrary } from '@/lib/storage/homebrewLibrary'
 import {
   MAX_HOMEBREW_PACK_BYTES,
@@ -283,12 +289,18 @@ describe('standalone homebrew packs', () => {
           ability: [{ choose: { from: ['int', 'wis'], amount: 1 } }],
           entries: ['Increase your Intelligence or Wisdom by 1.'],
         },
+        {
+          name: 'Workshop Mastery',
+          source,
+          ability: [{ choose: { from: ['int', 'wis', 'cha'], count: 2 } }],
+          entries: ['Increase two ability scores by 1.'],
+        },
       ],
     })
     const base = makeCatalog()
     const preview = prepareHomebrewPack(raw, base, [], undefined, true)
     if (!preview.ok || !preview.partial) throw new Error('Expected a playable feat')
-    expect(preview.counts.feats).toBe(1)
+    expect(preview.counts.feats).toBe(2)
     const legacy = {
       id: 'lore',
       filename: 'workshop-lore.json',
@@ -301,6 +313,7 @@ describe('standalone homebrew packs', () => {
     expect(old.data.homebrewReferences).toMatchObject([
       { name: 'Workshop Lore' },
       { name: 'Workshop Aptitude' },
+      { name: 'Workshop Mastery' },
     ])
     const approved = { ...legacy, selection: preview.partial.selection }
     const saved = readHomebrewLibrary({ version: 1, revision: 'feat', packs: [approved] })
@@ -315,8 +328,9 @@ describe('standalone homebrew packs', () => {
         name: 'Workshop Lore',
         prerequisite: [{ level: 4, ability: [{ int: 13 }] }],
       },
+      { name: 'Workshop Aptitude', installedHomebrew: true },
     ])
-    expect(reopened.data.homebrewReferences).toMatchObject([{ name: 'Workshop Aptitude' }])
+    expect(reopened.data.homebrewReferences).toMatchObject([{ name: 'Workshop Mastery' }])
     const snapshot = makePrereqCharacterSnapshotFixture({
       progression: [{ name: 'Wizard', source: 'XPHB', levels: 4 }],
       abilityScores: { intelligence: 13 },
@@ -326,6 +340,137 @@ describe('standalone homebrew packs', () => {
       checkAllPrerequisites(filtered.feats[0], { ...snapshot, abilityScores: { intelligence: 12 } })
         .met,
     ).toBe(false)
+  })
+
+  it('derives authored feat bonuses from the installed and enabled printing without persisting a grant', () => {
+    const base = makeCatalog()
+    const name = 'Workshop Aptitude'
+    const fixedName = 'Workshop Endurance'
+    const document = JSON.stringify({
+      _meta: pack._meta,
+      feat: [
+        {
+          name,
+          source,
+          ability: [{ max: 22, choose: { from: ['int', 'wis'], amount: 2 } }],
+          entries: ['Increase Intelligence or Wisdom by 2, to a maximum of 22.'],
+        },
+        {
+          name: fixedName,
+          source,
+          ability: [{ con: 1 }],
+          entries: ['Increase Constitution by 1.'],
+        },
+      ],
+    })
+    const preview = prepareHomebrewPack(document, base, [], undefined, true)
+    if (!preview.ok || !preview.partial) throw new Error('Expected playable feat preview')
+    const installed = {
+      id: 'aptitude',
+      filename: 'aptitude.json',
+      document,
+      selection: preview.partial.selection,
+      sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+    }
+    const catalog = projectInstalledHomebrew(base, [installed]).data
+    const baseCharacter = makeCharacterFixture()
+    const opening = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: [source],
+      abilityScores: { ...baseCharacter.abilityScores, intelligence: 19 },
+    })
+    const character = applyCharacterCommandResult(
+      opening,
+      replaceBonusFeatSelectionsCommand(opening, opening.provenance, [
+        { name, source },
+        { name: fixedName, source },
+      ]),
+    )
+    function current(actor: typeof character, data = catalog) {
+      const filtered = filterCharacterGameData(data, {
+        originSystem: actor.originSystem,
+        allowedSources: actor.allowedSources,
+      })
+      const context = getCachedCharacterCalculationContext(
+        actor,
+        filtered,
+        buildGameDataLookups(data),
+      )
+      return {
+        effectiveCharacter: context.character,
+        feats: filtered.feats,
+        lookups: context.lookups.primary,
+        rawLookups: context.lookups.raw,
+        scores: context.abilityScores.total,
+      }
+    }
+    const target = { name, source, selectionKind: 'bonus' as const }
+    expect(current(character).scores).toMatchObject({ intelligence: 19, constitution: 11 })
+    expect(() =>
+      confirmFeatOptionsCommand(character, target, {}, { abilityScore: 'str' }, current(character)),
+    ).toThrow(/choose an ability/i)
+    const draft = applyCharacterCommandResult(
+      character,
+      confirmFeatOptionsCommand(character, target, {}, { abilityScore: 'int' }, current(character)),
+    )
+    const reopenedCharacter = parseCharacterData(JSON.parse(JSON.stringify(draft)))
+    if (!reopenedCharacter.data)
+      throw new Error(reopenedCharacter.error ?? 'Expected a saved feat choice')
+    const selected = reopenedCharacter.data
+    expect(selected.provenance.abilityBonuses).toEqual([])
+    const savedChoice = { abilityScore: 'int', deriveAbilityFromHomebrew: true as const }
+    expect(selected.specialFeats?.[0].options).toEqual(savedChoice)
+    expect(current(selected).scores).toMatchObject({ intelligence: 21, constitution: 11 })
+    const disabled = { ...selected, allowedSources: [] }
+    expect(current(disabled).scores).toMatchObject({ intelligence: 19, constitution: 10 })
+    expect(() =>
+      confirmFeatOptionsCommand(
+        disabled,
+        target,
+        savedChoice,
+        { abilityScore: 'wis' },
+        current(disabled),
+      ),
+    ).toThrow(/restore the current feat/i)
+    const otherPrinting = { ...base, feats: [{ name, source: 'XPHB', ability: [{ int: 2 }] }] }
+    expect(current(selected, otherPrinting).scores).toMatchObject({
+      intelligence: 19,
+      constitution: 10,
+    })
+    expect(() =>
+      confirmFeatOptionsCommand(
+        selected,
+        target,
+        savedChoice,
+        { abilityScore: 'wis' },
+        current(selected, otherPrinting),
+      ),
+    ).toThrow(/restore the current feat/i)
+    const restored = projectInstalledHomebrew(otherPrinting, [installed]).data
+    expect(current(selected, restored).scores).toMatchObject({ intelligence: 21, constitution: 11 })
+    const updatedDocument = JSON.parse(document)
+    delete updatedDocument.feat[0].ability
+    const updatedCatalog = projectInstalledHomebrew(base, [
+      { ...installed, document: JSON.stringify(updatedDocument) },
+    ]).data
+    expect(current(selected, updatedCatalog).scores).toMatchObject({
+      intelligence: 19,
+      constitution: 11,
+    })
+    expect(() =>
+      confirmFeatOptionsCommand(
+        selected,
+        target,
+        savedChoice,
+        { abilityScore: 'wis' },
+        current(selected, updatedCatalog),
+      ),
+    ).toThrow(/choose an ability/i)
+    const cleared = applyCharacterCommandResult(
+      selected,
+      confirmFeatOptionsCommand(selected, target, savedChoice, {}, current(selected, restored)),
+    )
+    expect(current(cleared, restored).scores).toMatchObject({ intelligence: 19, constitution: 11 })
   })
 
   it('activates a direct subclass and its own spell route only under the exact parent printing', () => {

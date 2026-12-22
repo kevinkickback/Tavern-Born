@@ -376,6 +376,8 @@ export interface Spell5e {
 
 export interface Feat5e {
   sourceIdentityConflict?: true
+  /** Catalog-only ownership assigned by the standalone homebrew importer. */
+  installedHomebrew?: true
   optionalfeatureProgression?: unknown
   name: string
   source: string
