@@ -6,8 +6,12 @@ export const PLAYTEST_RELEASES = [
 
 export const MAX_PLAYTEST_DOCUMENT_BYTES = 2 * 1024 * 1024
 
-export interface PlaytestSnapshot {
-  folder: string
+export type PlaytestLocation =
+  | { folder: string; remote?: never }
+  | { folder?: never; remote: { url: string; revision?: string } }
+
+export type PlaytestSnapshot = PlaytestLocation & {
   fingerprint?: string
+  updatedAt?: string
   documents: Record<(typeof PLAYTEST_RELEASES)[number], string>
 }

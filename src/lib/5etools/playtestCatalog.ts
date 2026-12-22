@@ -3,6 +3,7 @@ import type { Class5e, GameData, Subclass5e } from '@/types/5etools'
 import {
   MAX_PLAYTEST_DOCUMENT_BYTES,
   PLAYTEST_RELEASES,
+  type PlaytestLocation,
   type PlaytestSnapshot,
 } from '@/types/playtest'
 import { describeCatalogReference } from './catalogCheckError'
@@ -12,6 +13,8 @@ import { featureOptionRulesSignature } from './featureRulesSignature'
 import { type LocalFolderSelection, readSelectedPlaytestFolder } from './localCatalogAccess'
 import { buildSourcesList } from './parsers/basic'
 import { createIndexedClassDocumentParser, parseClassDocument } from './parsers/classes'
+import { buildRemoteResourceUrl, ResourceHttpError, readRemotePlaytestText } from './resourceReader'
+import { resolveSourceRevision } from './sourceRevision'
 import { getMissingSubclassSpells } from './subclassSpellDependencies'
 
 const [artificerId, eberronId, horrorId] = PLAYTEST_RELEASES
@@ -19,32 +22,83 @@ const key = (name: string, source: string) =>
   `${name.trim().toUpperCase()}|${source.trim().toUpperCase()}`
 const ownerKey = ({ name, source }: Class5e) => key(name, source)
 
-export async function previewPlaytestFolder(selection: LocalFolderSelection) {
-  return readSelectedPlaytestFolder(selection, async (read) => {
-    let index: Record<string, unknown>
-    try {
-      index = asObject(JSON.parse(await read('_generated/index-sources.json', 128 * 1024)))
-    } catch {
-      throw new Error(
-        'Choose the extracted 5etools Prerelease folder containing _generated/index-sources.json.',
-      )
-    }
-    const documents = {} as PlaytestSnapshot['documents']
-    for (const id of PLAYTEST_RELEASES) {
-      const path = index[id]
-      if (typeof path !== 'string' || !/^(?:class|collection|subclass)\/[^/\\]+\.json$/.test(path))
-        throw new Error(`The Prerelease folder is missing a supported source: ${id}.`)
-      documents[id] = await read(path, MAX_PLAYTEST_DOCUMENT_BYTES)
-    }
-    const digest = await crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode(JSON.stringify(documents)),
+async function readPlaytestSnapshot(
+  source: PlaytestLocation,
+  read: (path: string, limit: number) => Promise<string>,
+  verify?: () => Promise<void>,
+) {
+  let index: Record<string, unknown>
+  try {
+    index = asObject(JSON.parse(await read('_generated/index-sources.json', 128 * 1024)))
+  } catch (error) {
+    if (
+      source.remote &&
+      !(error instanceof SyntaxError) &&
+      !(error instanceof ResourceHttpError && (error.status === 404 || error.status === 410))
     )
-    const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
-      byte.toString(16).padStart(2, '0'),
-    ).join('')
-    return { folder: selection.path, fingerprint, documents } satisfies PlaytestSnapshot
-  })
+      throw error
+    throw new Error(
+      source.remote
+        ? 'Use the HTTPS root of a 5etools Prerelease repository containing _generated/index-sources.json.'
+        : 'Choose the extracted 5etools Prerelease folder containing _generated/index-sources.json.',
+    )
+  }
+  const documents = {} as PlaytestSnapshot['documents']
+  for (const id of PLAYTEST_RELEASES) {
+    const path = index[id]
+    if (typeof path !== 'string' || !/^(?:class|collection|subclass)\/[^/\\]+\.json$/.test(path))
+      throw new Error(`The Prerelease folder is missing a supported source: ${id}.`)
+    documents[id] = await read(path, MAX_PLAYTEST_DOCUMENT_BYTES)
+  }
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(JSON.stringify(documents)),
+  )
+  const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
+  await verify?.()
+  const metadata = { fingerprint, documents, updatedAt: new Date().toISOString() }
+  return { ...source, ...metadata } satisfies PlaytestSnapshot
+}
+
+export async function previewPlaytestFolder(selection: LocalFolderSelection) {
+  return readSelectedPlaytestFolder(selection, (read) =>
+    readPlaytestSnapshot({ folder: selection.path }, read),
+  )
+}
+
+export async function previewRemotePlaytest(url: string, signal: AbortSignal) {
+  if (url.trim().length > 2048) throw new Error('The web address is too long.')
+  const resolved = await resolveSourceRevision(
+    { type: 'remote', path: url, isValid: true },
+    signal,
+    undefined,
+    'root',
+  )
+  if (resolved.config.path.length > 2048) throw new Error('The web address is too long.')
+  const root = new URL(resolved.readConfig.path)
+  root.search = ''
+  root.hash = ''
+  const observed = new Map<string, { text: string; limit: number }>()
+  const read = (path: string, limit: number) =>
+    readRemotePlaytestText(buildRemoteResourceUrl(root.href, path, 'root'), limit, signal)
+  return readPlaytestSnapshot(
+    { remote: { url: resolved.config.path, revision: resolved.revision } },
+    async (path, limit) => {
+      const text = await read(path, limit)
+      if (!resolved.revision) observed.set(path, { text, limit })
+      return text
+    },
+    async () => {
+      for (const [path, { text, limit }] of observed) {
+        if ((await read(path, limit)) !== text)
+          throw new Error(
+            'The remote playtest files changed during the check. Check the source again.',
+          )
+      }
+    },
+  )
 }
 
 function readRelease(snapshot: PlaytestSnapshot, id: keyof PlaytestSnapshot['documents']) {

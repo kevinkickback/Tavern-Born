@@ -52,11 +52,15 @@ export function SettingsPage({ pendingUpdate, deferredUpdateNotice }: GeneralPan
           )}
           {activePanel.id === 'appearance' && <AppearancePanel />}
           {activePanel.id === 'data' && (
-            <>
+            <div className="space-y-6 divide-y-2 divide-border">
               <DataSourceConfigurator />
-              <PlaytestPanel />
-              <HomebrewPanel />
-            </>
+              <div className="pt-4">
+                <PlaytestPanel />
+              </div>
+              <div className="pt-4">
+                <HomebrewPanel />
+              </div>
+            </div>
           )}
           {isShortcuts && <KeyboardShortcutsPanel />}
           {activePanel.id === 'about' && <AboutPanel />}

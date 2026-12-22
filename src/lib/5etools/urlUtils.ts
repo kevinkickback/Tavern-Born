@@ -45,8 +45,9 @@ function buildGitHubRawBase(
   repo: string,
   branch: string,
   contentParts: readonly string[],
+  layout: 'game-data' | 'root',
 ): string {
-  const rootParts = getRepositoryRootParts(contentParts)
+  const rootParts = layout === 'game-data' ? getRepositoryRootParts(contentParts) : contentParts
   return `https://raw.githubusercontent.com/${owner}/${repo}/${[branch, ...rootParts].join('/')}`
 }
 
@@ -59,7 +60,10 @@ function ambiguousRefError(): ParsedRemoteDataSourceUrl {
 }
 
 /** Parse and normalize a user-provided remote data source under one HTTPS policy. */
-export function parseRemoteDataSourceUrl(input: string): ParsedRemoteDataSourceUrl {
+export function parseRemoteDataSourceUrl(
+  input: string,
+  layout: 'game-data' | 'root' = 'game-data',
+): ParsedRemoteDataSourceUrl {
   const value = input.trim()
   if (!value) return { kind: 'invalid', error: 'Path cannot be empty' }
 
@@ -123,7 +127,7 @@ export function parseRemoteDataSourceUrl(input: string): ParsedRemoteDataSourceU
         owner,
         repo,
         branch,
-        normalizedUrl: buildGitHubRawBase(owner, repo, branch, contentParts),
+        normalizedUrl: buildGitHubRawBase(owner, repo, branch, contentParts, layout),
       }
     }
 
@@ -168,7 +172,7 @@ export function parseRemoteDataSourceUrl(input: string): ParsedRemoteDataSourceU
         owner,
         repo,
         ...(branch ? { branch } : {}),
-        normalizedUrl: buildGitHubRawBase(owner, repo, branch ?? 'main', contentParts),
+        normalizedUrl: buildGitHubRawBase(owner, repo, branch ?? 'main', contentParts, layout),
       }
     }
 

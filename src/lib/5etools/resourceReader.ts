@@ -90,14 +90,20 @@ function createTimedSignal(parentSignal?: AbortSignal): {
   }
 }
 
-export function buildRemoteResourceUrl(baseUrl: string, relativePath: string): string {
+export function buildRemoteResourceUrl(
+  baseUrl: string,
+  relativePath: string,
+  layout: 'game-data' | 'root' = 'game-data',
+): string {
   const normalizedPath = normalizeJsonResourcePath(relativePath)
-  return `${baseUrl}${baseUrl.endsWith('/') ? '' : '/'}data/${normalizedPath.split('/').map(encodeURIComponent).join('/')}`
+  const prefix = layout === 'game-data' ? 'data/' : ''
+  return `${baseUrl}${baseUrl.endsWith('/') ? '' : '/'}${prefix}${normalizedPath.split('/').map(encodeURIComponent).join('/')}`
 }
 
 async function consumeRemoteBody(
   response: Response,
   consume: (chunk: Uint8Array, offset: number) => void,
+  limit = MAX_REMOTE_JSON_BYTES,
 ): Promise<void> {
   const reader = response.body?.getReader()
   if (!reader) return
@@ -107,8 +113,12 @@ async function consumeRemoteBody(
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
-      if (offset + value.byteLength > MAX_REMOTE_JSON_BYTES)
-        throw new Error('Remote JSON resource exceeds the 50 MiB size limit')
+      if (offset + value.byteLength > limit)
+        throw new Error(
+          limit === MAX_REMOTE_JSON_BYTES
+            ? 'Remote JSON resource exceeds the 50 MiB size limit'
+            : 'The playtest resource exceeds its size limit.',
+        )
       consume(value, offset)
       offset += value.byteLength
     }
@@ -146,6 +156,24 @@ async function parseRemoteResponse(response: Response, url: string): Promise<unk
 
 export async function readRemoteJson(url: string, signal?: AbortSignal): Promise<unknown> {
   return parseRemoteResponse(await fetch(url, { signal }), url)
+}
+
+export async function readRemotePlaytestText(url: string, limit: number, signal: AbortSignal) {
+  const response = await fetch(url, { signal, redirect: 'error', cache: 'no-store' })
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => {})
+    throw new ResourceHttpError(response.status, url)
+  }
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  let text = ''
+  await consumeRemoteBody(
+    response,
+    (chunk) => {
+      text += decoder.decode(chunk, { stream: true })
+    },
+    limit,
+  )
+  return text + decoder.decode()
 }
 
 const isEntityTag = (value: string) => /^(?:W\/)?"[\x21\x23-\x7e\x80-\xff]*"$/.test(value)
