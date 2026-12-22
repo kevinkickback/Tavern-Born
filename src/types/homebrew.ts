@@ -17,6 +17,8 @@ export function isHomebrewDocumentWithinLimit(document: string) {
 export interface HomebrewSelection {
   spell: number[]
   item: number[]
+  feat?: number[]
+  subclass?: number[]
 }
 
 export interface HomebrewReference {

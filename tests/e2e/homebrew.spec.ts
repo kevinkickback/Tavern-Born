@@ -6,7 +6,7 @@ import {
   makeRaceFixture,
   makeSpellFixture,
 } from '../fixtures/gameDataFixtures'
-import { homebrewPackFixture } from '../fixtures/homebrewPackFixture'
+import { homebrewPackFixture, homebrewSource } from '../fixtures/homebrewPackFixture'
 import { openCharacterFromHome, seedAppState } from './helpers/startup'
 
 test('manages one persistent homebrew library from Settings and Rules', async ({ page }) => {
@@ -16,7 +16,7 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
     originSystem: '2024',
     raceSource: 'XPHB',
     backgroundSource: 'XPHB',
-    classProgression: [{ name: 'Wizard', source: 'XPHB', levels: 1 }],
+    classProgression: [{ name: 'Wizard', source: 'XPHB', levels: 3 }],
     allowedSources: [],
   })
   await seedAppState(page, {
@@ -24,7 +24,19 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
     characters: [character],
     activeCharacterId: character.id,
     gameData: makeGameDataFixture({
-      classes: [makeClassFixture({ source: 'XPHB' })],
+      classes: [
+        makeClassFixture({
+          source: 'XPHB',
+          classFeatureRefs: [
+            {
+              ref: 'Wizard Subclass|Wizard|XPHB|3',
+              name: 'Wizard Subclass',
+              className: 'Wizard',
+              gainSubclassFeature: true,
+            },
+          ],
+        }),
+      ],
       races: [makeRaceFixture({ source: 'XPHB' })],
       backgrounds: [{ name: character.background, source: 'XPHB', edition: 'one' }],
       spells: [makeSpellFixture({ source: 'XPHB' })],
@@ -38,6 +50,39 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   const importButton = panel.getByRole('button', { name: 'Import JSON pack' })
   const preview = page.getByRole('dialog', { name: 'Preview homebrew pack' })
   const list = panel.getByRole('list', { name: 'Installed homebrew packs' })
+  const optionsPack = {
+    ...homebrewPackFixture,
+    feat: [
+      {
+        name: 'Workshop Lore',
+        source: homebrewSource,
+        category: 'G',
+        entries: ['Your workshop training broadens your mind.'],
+      },
+    ],
+    subclass: [
+      {
+        name: 'Gallery of Mirrors',
+        shortName: 'Mirrors',
+        source: homebrewSource,
+        className: 'Wizard',
+        classSource: 'XPHB',
+        subclassFeatures: [`Mirror Gate|Wizard|XPHB|Mirrors|${homebrewSource}|3`],
+      },
+    ],
+    subclassFeature: [
+      {
+        name: 'Mirror Gate',
+        source: homebrewSource,
+        className: 'Wizard',
+        classSource: 'XPHB',
+        subclassShortName: 'Mirrors',
+        subclassSource: homebrewSource,
+        level: 3,
+        entries: ['You may open a portal through a mirror.'],
+      },
+    ],
+  }
 
   async function choose(document: string, button = importButton, filename = 'oakfield.json') {
     const picked = page.waitForEvent('filechooser')
@@ -52,10 +97,12 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await choose('{ invalid')
   await expect(panel.getByRole('alert')).toContainText('Expected a valid JSON document')
   await expect(panel.getByText('No homebrew packs installed.')).toBeVisible()
-  await choose(JSON.stringify(homebrewPackFixture))
+  await choose(JSON.stringify(optionsPack))
   await expect(preview).toContainText('Oakfield Workshop')
   await expect(preview).toContainText('1 spell')
   await expect(preview).toContainText('1 item')
+  await expect(preview).toContainText('1 feat')
+  await expect(preview).toContainText('1 subclass')
   await expect(preview.getByRole('list', { name: 'Pack contents' })).toContainText(
     'Cinder Signal · OakfieldWorkshop',
   )
@@ -63,8 +110,8 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await expect(importButton).toBeFocused()
   await expect(list).toHaveCount(0)
 
-  await choose(JSON.stringify(homebrewPackFixture))
-  await preview.getByRole('button', { name: 'Install pack', exact: true }).click()
+  await choose(JSON.stringify(optionsPack))
+  await preview.getByRole('button', { name: 'Install available content', exact: true }).click()
   await expect(list).toContainText('Oakfield Workshop')
   await page.reload()
   await expect(list).toContainText('Oakfield Workshop')
@@ -99,11 +146,22 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await page.getByRole('button', { name: 'None', exact: true }).click()
   await homebrewTab.click()
   await expect(source).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  await page
+    .getByRole('region', { name: 'Level 3 options' })
+    .getByRole('button', { name: 'Choose subclass', exact: true })
+    .click()
+  const subclassPicker = page.getByRole('dialog')
+  await subclassPicker.getByRole('button', { name: /^Gallery of Mirrors/ }).click()
+  await subclassPicker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Gallery of Mirrors', exact: true })).toBeVisible()
+  await expect(page.getByText('You may open a portal through a mirror.')).toBeVisible()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
 
   await page.goto('/#/settings?section=data')
   const update = panel.getByRole('button', { name: 'Update Oakfield Workshop' })
-  const revised = structuredClone(homebrewPackFixture)
+  const revised = structuredClone(optionsPack)
   revised._meta.sources[0].version = '2.0'
   revised.item[0].name = 'Reinforced Canvas Wrap'
   await choose(JSON.stringify(revised).replace(/OakfieldWorkshop/g, 'OtherWorkshop'), update)
@@ -114,6 +172,13 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await expect(list).toContainText('oakfield-v2.json')
   await page.reload()
   await openCharacter()
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  await expect(
+    page
+      .getByRole('region', { name: 'Level 3 options' })
+      .getByText('Gallery of Mirrors', { exact: true }),
+  ).toBeVisible()
   await page.goto('/#/sources?view=homebrew')
   await expect(source).toHaveAttribute('aria-pressed', 'true')
   await page.goto('/#/settings?section=data')
@@ -143,4 +208,9 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await page.goto('/#/compendium')
   await search.fill('Canvas Wrap')
   await expect(page.getByRole('button').filter({ hasText: 'Canvas Wrap' })).toHaveCount(0)
+
+  await page.goto('/#/settings?section=data')
+  await choose(JSON.stringify({ _meta: optionsPack._meta, feat: optionsPack.feat }))
+  await preview.getByRole('button', { name: 'Install available content', exact: true }).click()
+  await expect(list.getByText('Character options', { exact: true })).toBeVisible()
 })

@@ -91,7 +91,8 @@ export function HomebrewPanel() {
 
   function packStatus(pack: InstalledHomebrewPack) {
     if (!pack.selection) return 'Active'
-    if (!pack.selection.spell.length && !pack.selection.item.length) return 'Reference only'
+    const { spell, item, feat, subclass } = pack.selection
+    if (!spell.length && !item.length && !feat?.length && !subclass?.length) return 'Reference only'
     return pack.sources.some(({ id }) => referenceSources.has(id.toUpperCase()))
       ? 'Mixed content'
       : 'Character options'
@@ -141,6 +142,7 @@ export function HomebrewPanel() {
           ...(result.counts.items ? result.data.items.slice(-result.counts.items) : []).map(
             ({ name, source }) => ({ name, source, kind: 'Item' as const }),
           ),
+          ...(result.partial?.additionalOptions ?? []),
           ...(result.partial?.references ?? []).map(({ id, name, source, category }) => ({
             id,
             name,
@@ -346,6 +348,10 @@ export function HomebrewPanel() {
                 {preview.metadata.edition === 'one' ? '2024' : '2014'} rules ·{' '}
                 {preview.counts.spells} {preview.counts.spells === 1 ? 'spell' : 'spells'} ·{' '}
                 {preview.counts.items} {preview.counts.items === 1 ? 'item' : 'items'}
+                {!!preview.counts.feats &&
+                  ` · ${preview.counts.feats} ${preview.counts.feats === 1 ? 'feat' : 'feats'}`}
+                {!!preview.counts.subclasses &&
+                  ` · ${preview.counts.subclasses} ${preview.counts.subclasses === 1 ? 'subclass' : 'subclasses'}`}
                 {!!preview.partial && ` · ${preview.partial.references.length} reference entries`}
               </p>
               {preview.partial &&
@@ -355,10 +361,7 @@ export function HomebrewPanel() {
                     className="rounded-md border border-warning/35 bg-warning/10 p-2"
                   >
                     {!!preview.partial.references.length && (
-                      <>
-                        Reference entries provide searchable rules text in the Compendium. Only
-                        supported spells and items become character options.{' '}
-                      </>
+                      <>Reference entries provide searchable rules text in the Compendium. </>
                     )}
                     {!!preview.partial.skipped &&
                       `${preview.partial.skipped} entries could not be imported. `}
@@ -390,7 +393,7 @@ export function HomebrewPanel() {
                   </li>
                 ))}
               </ul>
-              {(preview.replacing || preview.counts.spells + preview.counts.items > 0) && (
+              {(preview.replacing || Object.values(preview.counts).some(Boolean)) && (
                 <p className="text-muted-foreground">
                   {preview.replacing
                     ? 'Updating keeps the existing source IDs. Entries removed from the pack may become unavailable to saved characters.'
@@ -447,8 +450,8 @@ export function HomebrewPanel() {
                 Remove {packName(removal.pack)}?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                Saved characters keep their selections. Spells and items that use this pack may be
-                unavailable until you install it again.
+                Saved characters keep their selections. Options from this pack may be unavailable
+                until you install it again.
               </AlertDialogDescription>
             </AlertDialogHeader>
             {error && (

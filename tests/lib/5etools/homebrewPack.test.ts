@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { loadDataFromSource } from '@/lib/5etools/dataLoader'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { prepareHomebrewPack, projectInstalledHomebrew } from '@/lib/5etools/homebrewPack'
+import { checkAllPrerequisites } from '@/lib/calculations/prerequisites'
 import { formatCastingTime, formatComponents, formatDuration } from '@/lib/calculations/spellUtils'
 import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
 import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
@@ -13,7 +14,10 @@ import {
   MAX_HOMEBREW_PACK_MIB,
   MAX_HOMEBREW_PACK_SOURCES,
 } from '@/types/homebrew'
-import { makeCharacterFixture } from '../../fixtures/characterFixtures'
+import {
+  makeCharacterFixture,
+  makePrereqCharacterSnapshotFixture,
+} from '../../fixtures/characterFixtures'
 import {
   makeClassFixture,
   makeGameDataFixture,
@@ -125,6 +129,7 @@ describe('standalone homebrew packs', () => {
         {
           name: 'Workshop Lore',
           source: sources[sources.length - 1].json,
+          prerequisite: [{ other: 'Workshop initiation' }],
           entries: ['A workshop rule.'],
         },
       ],
@@ -207,7 +212,14 @@ describe('standalone homebrew packs', () => {
     const raw = JSON.stringify({
       ...pack,
       spell: [pack.spell[0], deferredSpell],
-      feat: [{ name: 'Workshop Lore', source, entries: ['A passage from the workshop.'] }],
+      feat: [
+        {
+          name: 'Workshop Lore',
+          source,
+          prerequisite: [{ other: 'Initiation into the workshop' }],
+          entries: ['A passage from the workshop.'],
+        },
+      ],
       monster: [
         { name: 'Foreign record', source: 'XPHB', entries: ['Do not publish this.'] },
         {
@@ -252,6 +264,172 @@ describe('standalone homebrew packs', () => {
       'Delayed Ember',
       'Workshop Lore',
     ])
+  })
+
+  it('keeps previously installed feat excerpts as references until reapproved', () => {
+    const raw = JSON.stringify({
+      _meta: pack._meta,
+      feat: [
+        {
+          name: 'Workshop Lore',
+          source,
+          category: 'G',
+          prerequisite: [{ level: 4, ability: [{ int: 13 }] }],
+          entries: ['Your workshop training broadens your mind.'],
+        },
+        {
+          name: 'Workshop Aptitude',
+          source,
+          ability: [{ choose: { from: ['int', 'wis'], amount: 1 } }],
+          entries: ['Increase your Intelligence or Wisdom by 1.'],
+        },
+      ],
+    })
+    const base = makeCatalog()
+    const preview = prepareHomebrewPack(raw, base, [], undefined, true)
+    if (!preview.ok || !preview.partial) throw new Error('Expected a playable feat')
+    expect(preview.counts.feats).toBe(1)
+    const legacy = {
+      id: 'lore',
+      filename: 'workshop-lore.json',
+      document: raw,
+      selection: { spell: [], item: [] },
+      sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+    }
+    const old = projectInstalledHomebrew(base, [legacy])
+    expect(old.data.feats).toBe(base.feats)
+    expect(old.data.homebrewReferences).toMatchObject([
+      { name: 'Workshop Lore' },
+      { name: 'Workshop Aptitude' },
+    ])
+    const approved = { ...legacy, selection: preview.partial.selection }
+    const saved = readHomebrewLibrary({ version: 1, revision: 'feat', packs: [approved] })
+    expect(saved).not.toBeNull()
+    const reopened = projectInstalledHomebrew(base, saved?.packs ?? [])
+    const filtered = filterCharacterGameData(reopened.data, {
+      originSystem: '2024',
+      allowedSources: [source],
+    })
+    expect(filtered.feats).toMatchObject([
+      {
+        name: 'Workshop Lore',
+        prerequisite: [{ level: 4, ability: [{ int: 13 }] }],
+      },
+    ])
+    expect(reopened.data.homebrewReferences).toMatchObject([{ name: 'Workshop Aptitude' }])
+    const snapshot = makePrereqCharacterSnapshotFixture({
+      progression: [{ name: 'Wizard', source: 'XPHB', levels: 4 }],
+      abilityScores: { intelligence: 13 },
+    })
+    expect(checkAllPrerequisites(filtered.feats[0], snapshot).met).toBe(true)
+    expect(
+      checkAllPrerequisites(filtered.feats[0], { ...snapshot, abilityScores: { intelligence: 12 } })
+        .met,
+    ).toBe(false)
+  })
+
+  it('activates a direct subclass and its own spell route only under the exact parent printing', () => {
+    const base = makeCatalog()
+    const parent = base.classes[0]
+    parent.classFeatureRefs = [
+      {
+        ref: 'Wizard Subclass|Wizard|XPHB|3',
+        name: 'Wizard Subclass',
+        className: 'Wizard',
+        gainSubclassFeature: true,
+      },
+    ]
+    const option = {
+      name: 'Gallery of Mirrors',
+      shortName: 'Mirrors',
+      source,
+      className: 'Wizard',
+      classSource: 'XPHB',
+      subclassFeatures: [`Mirror Gate|Wizard|XPHB|Mirrors|${source}|3`],
+    }
+    const feature = {
+      name: 'Mirror Gate',
+      source,
+      className: 'Wizard',
+      classSource: 'XPHB',
+      subclassShortName: 'Mirrors',
+      subclassSource: source,
+      level: 3,
+      entries: ['You may open a portal through a mirror.'],
+    }
+    const raw = JSON.stringify({
+      _meta: pack._meta,
+      subclass: [option],
+      subclassFeature: [feature],
+      spell: [
+        {
+          ...pack.spell[0],
+          classes: {
+            fromSubclass: [
+              {
+                class: { name: 'Wizard', source: 'XPHB' },
+                subclass: { name: option.name, shortName: option.shortName, source },
+              },
+            ],
+          },
+        },
+      ],
+    })
+    const preview = prepareHomebrewPack(raw, base, [], undefined, true)
+    if (!preview.ok || !preview.partial) throw new Error('Expected a playable subclass')
+    expect(preview.counts).toEqual({ spells: 1, items: 0, subclasses: 1 })
+    expect(parent.subclasses ?? []).toEqual([])
+    const packRecord = {
+      id: 'mirrors',
+      filename: 'mirrors.json',
+      document: raw,
+      selection: preview.partial.selection,
+      sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+    }
+    const reopened = projectInstalledHomebrew(base, [packRecord])
+    const consumer = prepareHomebrewPack(
+      JSON.stringify({
+        _meta: { ...pack._meta, sources: [{ ...pack._meta.sources[0], json: 'OtherWorkshop' }] },
+        spell: [{ ...JSON.parse(raw).spell[0], source: 'OtherWorkshop' }],
+      }),
+      reopened.data,
+      [packRecord],
+      undefined,
+      true,
+    )
+    expect(consumer.ok && consumer.counts.spells).toBe(0)
+    expect(consumer.ok && consumer.partial?.unresolved[0]).toMatchObject({
+      path: 'spell.0.classes.fromSubclass.0',
+      message: expect.stringContaining('declared in this pack'),
+    })
+    const params = { originSystem: '2024' as const, preferNewerPrintings: true }
+    expect(
+      filterCharacterGameData(reopened.data, { ...params, allowedSources: [] }).classes[0]
+        .subclasses,
+    ).toEqual([])
+    expect(
+      filterCharacterGameData(reopened.data, { ...params, allowedSources: [source] }).classes[0]
+        .subclasses,
+    ).toMatchObject([{ name: option.name, levelFeatures: [{ level: 3, features: [feature] }] }])
+    const wrongPrinting = projectInstalledHomebrew({ ...base, classes: [makeClassFixture()] }, [
+      packRecord,
+    ])
+    expect(wrongPrinting.blocked.mirrors).toContainEqual(
+      expect.objectContaining({ path: 'subclass.0' }),
+    )
+    expect(wrongPrinting.data.classes[0].subclasses ?? []).toEqual([])
+    const ambiguous = prepareHomebrewPack(
+      JSON.stringify({
+        _meta: pack._meta,
+        subclass: [option],
+        subclassFeature: [feature, { ...feature, entries: ['A conflicting body.'] }],
+      }),
+      base,
+      [],
+      undefined,
+      true,
+    )
+    expect(ambiguous.ok && ambiguous.counts.subclasses).toBeFalsy()
   })
 
   it('rejects reserved identities even when the file contains only reference text', () => {

@@ -10,7 +10,13 @@ export const HOMEBREW_LIBRARY_KEY = 'tb:homebrew-library'
 
 function validSelection(value: unknown) {
   if (!value || typeof value !== 'object' || !('spell' in value) || !('item' in value)) return false
-  return [value.spell, value.item].every(
+  return [
+    value.spell,
+    value.item,
+    ...(['feat', 'subclass'] as const)
+      .filter((key) => key in value)
+      .map((key) => (value as Record<string, unknown>)[key]),
+  ].every(
     (indices) =>
       Array.isArray(indices) &&
       indices.length <= MAX_HOMEBREW_ENTITIES_PER_FAMILY &&
