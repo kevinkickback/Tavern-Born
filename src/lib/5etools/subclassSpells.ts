@@ -214,6 +214,12 @@ export function getEarnedSubclassSpellGrants(
     if (
       classData.sourceIdentityConflict ||
       subclass.sourceIdentityConflict ||
+      (subclass.homebrewSubclassCopySources &&
+        (!character ||
+          subclass.homebrewSubclassCopySources.some(
+            (source) =>
+              !character.allowedSources?.some((allowed) => norm(allowed) === norm(source)),
+          ))) ||
       (character &&
         (!permitsClassRuleSource(character, classData.source) ||
           !character.allowedSources?.some((source) => norm(source) === norm(subclass.source))))

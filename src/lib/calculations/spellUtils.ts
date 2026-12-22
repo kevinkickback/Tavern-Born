@@ -176,7 +176,9 @@ export function formatComponents(components: SpellComponents | undefined): strin
         : [
             material.text,
             material.cost && `Cost: ${formatCopperValue(material.cost)}`,
-            material.consume === true && 'Consumed',
+            material.consume === 'optional'
+              ? 'Optionally consumed'
+              : material.consume === true && 'Consumed',
           ]
     const description = details
       .filter((detail): detail is string => Boolean(detail))

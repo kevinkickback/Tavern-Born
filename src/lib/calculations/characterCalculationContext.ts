@@ -700,6 +700,7 @@ export function createCharacterCalculationContext(
       presentEquipment,
       primaryLookups.itemLookup,
       rawLookups.itemLookup,
+      character.allowedSources,
     ),
   ]
   // Recheck the cap against current intrinsic scores before applying the slot's own bonus.

@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/dialog'
 import { Section } from '@/components/workspace'
 import type { PackIssue, prepareHomebrewPack } from '@/lib/5etools/homebrewPack'
+import { downloadFile, safeFilenameBase } from '@/lib/storage/fileDownload'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { GameData } from '@/types/5etools'
 import {
@@ -39,7 +40,7 @@ type Preview = Pick<
   document: string
   filename: string
   replacing?: InstalledHomebrewPack
-  entries: { id?: string; name: string; source: string; kind: string }[]
+  entries: { id?: string; name: string; source: string; kind: string; requiredSources?: string[] }[]
 }
 
 const packName = (pack: InstalledHomebrewPack) => pack.sources.map(({ name }) => name).join(', ')
@@ -81,6 +82,7 @@ export function HomebrewPanel() {
   const [issues, setIssues] = useState<PackIssue[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [exportingPack, setExportingPack] = useState<string>()
   const input = useRef<HTMLInputElement>(null)
   const picker = useRef<HTMLButtonElement>(null)
   const fileAction = useRef<{ trigger: HTMLButtonElement; replacing?: InstalledHomebrewPack }>(null)
@@ -91,9 +93,12 @@ export function HomebrewPanel() {
 
   function packStatus(pack: InstalledHomebrewPack) {
     if (!pack.selection) return 'Active'
-    const { spell, item, feat, subclass, race, subrace, background } = pack.selection
+    const { spell, item, feat, subclass, race, subrace, background, optionalfeature } =
+      pack.selection
     if (
-      ![spell, item, feat, subclass, race, subrace, background].some((indexes) => indexes?.length)
+      ![spell, item, feat, subclass, race, subrace, background, optionalfeature].some(
+        (indexes) => indexes?.length,
+      )
     )
       return 'Reference only'
     return pack.sources.some(({ id }) => referenceSources.has(id.toUpperCase()))
@@ -161,6 +166,25 @@ export function HomebrewPanel() {
     }
   }
 
+  async function exportPack(pack: InstalledHomebrewPack) {
+    setExportingPack(pack.id)
+    try {
+      const filename = `${safeFilenameBase(pack.filename.replace(/\.json$/i, '').slice(0, 240), 'homebrew')}.json`
+      if (import.meta.env.TAURI_DESKTOP) {
+        const { saveTauriExport } = await import('@/lib/storage/tauriFileExport')
+        if (!(await saveTauriExport(filename, pack.document))) return
+      } else {
+        downloadFile(filename, new Blob([pack.document], { type: 'application/json' }))
+      }
+      toast.success('Homebrew pack exported.')
+    } catch (failure) {
+      toast.error(
+        failure instanceof Error ? failure.message : 'Could not export the homebrew pack.',
+      )
+    } finally {
+      setExportingPack(undefined)
+    }
+  }
   async function apply() {
     if (!preview && !removal) return
     setBusy(true)
@@ -279,6 +303,15 @@ export function HomebrewPanel() {
                     <Button
                       variant="outline"
                       size="sm"
+                      aria-label={`Export ${packName(pack)}`}
+                      disabled={exportingPack !== undefined}
+                      onClick={() => void exportPack(pack)}
+                    >
+                      Export JSON
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
                       aria-label={`Update ${packName(pack)}`}
                       disabled={!ready}
                       onClick={(event) => {
@@ -359,6 +392,8 @@ export function HomebrewPanel() {
                 {!!preview.counts.subspecies && ` · ${preview.counts.subspecies} subspecies`}
                 {!!preview.counts.backgrounds &&
                   ` · ${preview.counts.backgrounds} ${preview.counts.backgrounds === 1 ? 'background' : 'backgrounds'}`}
+                {!!preview.counts.optionalFeatures &&
+                  ` · ${preview.counts.optionalFeatures} ${preview.counts.optionalFeatures === 1 ? 'class option' : 'class options'}`}
                 {!!preview.partial && ` · ${preview.partial.references.length} reference entries`}
               </p>
               {preview.partial &&
@@ -376,6 +411,12 @@ export function HomebrewPanel() {
                       `${preview.partial.skippedBookChapters} book ${preview.partial.skippedBookChapters === 1 ? 'chapter' : 'chapters'} could not be imported.`}
                   </p>
                 )}
+              {!!preview.counts.optionalFeatures && (
+                <p className="text-muted-foreground">
+                  Maneuvers and invocations appear in their class pickers. Supported invocation
+                  spells appear on the character sheet. Apply other written effects at the table.
+                </p>
+              )}
               <ul aria-label="Pack sources" className="max-h-28 space-y-1 overflow-y-auto">
                 {preview.metadata.sources.map(({ json, full, version }) => (
                   <li key={json} className="break-words">
@@ -388,13 +429,18 @@ export function HomebrewPanel() {
                 aria-label="Pack contents"
                 className="max-h-40 divide-y overflow-y-auto rounded-md border px-3"
               >
-                {preview.entries.map(({ id, name, source, kind }) => (
+                {preview.entries.map(({ id, name, source, kind, requiredSources }) => (
                   <li
                     key={id ?? `${kind}|${name}|${source}`}
                     className="flex justify-between gap-3 py-1.5"
                   >
                     <span className="min-w-0 break-words">
                       {name} <span className="text-muted-foreground">· {source}</span>
+                      {requiredSources && (
+                        <span className="block text-xs text-muted-foreground">
+                          Enable {requiredSources.join(', ')} in Rules → Additional Content.
+                        </span>
+                      )}
                     </span>
                     <span className="text-muted-foreground">{kind}</span>
                   </li>

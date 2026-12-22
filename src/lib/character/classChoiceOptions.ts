@@ -137,6 +137,7 @@ import {
   type FeatureTableOption,
   resolveFeatureTableOption,
 } from '@/lib/5etools/featureTableOptions'
+import { getHomebrewOptionalChoiceId } from '@/lib/5etools/homebrewOptionalChoices'
 import { getItemPropertyLabel, getItemPropertyReferences } from '@/lib/5etools/itemProperties'
 import {
   getNamedSubclassSpellRule,
@@ -1507,8 +1508,15 @@ export function resolveClassChoiceOptions(
   const reservedArtificerPlans = isArtificerReplicatePlanChoice(choice)
     ? getReservedArtificerPlanKeys(character, ARMOR_REPLICATION_CHOICE_ID)
     : undefined
+  const homebrewOptions = catalogs.optionalFeatures.filter((row) => row.homebrewChoice)
+  const homebrewKeys = new Set(
+    homebrewOptions.map(({ name, source }) =>
+      getClassChoiceOptionKey({ entityType: 'optionalFeature', name, source }),
+    ),
+  )
   const byKey = new Map(
     resolved
+      .filter((option) => !homebrewKeys.has(getClassChoiceOptionKey(option.reference)))
       .map((option) =>
         fightingStyle && declaration ? satisfyFightingStyleRequirement(option) : option,
       )
@@ -1712,6 +1720,51 @@ export function resolveClassChoiceOptions(
       })
       .map((option) => [getClassChoiceOptionKey(option.reference), option]),
   )
+  const [homebrewType] = currentFilter?.featureTypes ?? []
+  const coreSource = choice.owner.source
+  if (
+    character &&
+    homebrewOptions.length &&
+    currentFilter?.entityType === 'optionalFeature' &&
+    (homebrewType === 'EI' || homebrewType === 'MV:B') &&
+    (coreSource === 'PHB' || coreSource === 'XPHB') &&
+    getHomebrewOptionalChoiceId(catalogs.classes ?? [], homebrewType, coreSource) === choice.id
+  ) {
+    for (const feature of homebrewOptions) {
+      const rule = feature.homebrewChoice
+      if (
+        rule?.id !== choice.id ||
+        feature.featureType?.length !== 1 ||
+        feature.featureType[0] !== homebrewType ||
+        feature.sourceIdentityConflict ||
+        !character.allowedSources?.some(
+          (source) => normalized(source) === normalized(feature.source),
+        )
+      )
+        continue
+      const view = toView('optionalFeature', feature, catalogs)
+      const key = getClassChoiceOptionKey(view.reference)
+      const count =
+        catalogs.optionalFeatureCandidates?.get(key)?.length ??
+        homebrewOptions.filter(
+          (row) =>
+            normalized(row.name) === normalized(feature.name) &&
+            normalized(row.source) === normalized(feature.source),
+        ).length
+      if (count !== 1) continue
+      // Invocation replacements can fill an earlier slot at the current class level.
+      byKey.set(
+        key,
+        withEarnedChoiceLevel(
+          choice,
+          view,
+          rule.minimumLevel,
+          homebrewType === 'EI' ? [] : saved,
+          classLevel,
+        ),
+      )
+    }
+  }
   for (const option of saved) {
     const key = getClassChoiceOptionKey(option)
     if (!byKey.has(key)) {

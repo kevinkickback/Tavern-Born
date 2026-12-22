@@ -3,6 +3,7 @@ export interface CharacterImportReport {
     name: string
     renamed: boolean
     idChanged: boolean
+    homebrew?: string
   }>
   failures: Array<{
     label: string

@@ -1,6 +1,9 @@
 import { MAX_CHARACTER_SIZE } from '@/lib/calculations/gameRules'
+import { safeFilenameBase } from '@/lib/storage/fileDownload'
 import type { Character } from '@/types/character'
 import { MAX_CHARACTER_NAME_LENGTH } from '@/types/characterSchema'
+import type { InstalledHomebrewPack } from '@/types/homebrew'
+import { collectHomebrewDependencies, readHomebrewDependencies } from './homebrewTransfer'
 
 export const MAX_LIBRARY_BACKUP_SIZE = 250 * 1024 * 1024
 export const LIBRARY_BACKUP_EXTENSION = '.tbclib'
@@ -24,6 +27,7 @@ export interface DecodedCharacterImport {
     character: unknown
     originalName: string
     originalId?: string
+    homebrew?: ReturnType<typeof readHomebrewDependencies>
   }>
   failures: Array<{ label: string; reason: string; kind: 'parse' | 'format' }>
   isLibraryBackup: boolean
@@ -33,23 +37,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function safeFilenameBase(name: string): string {
-  const base = Array.from(name.trim(), (char) => (char.charCodeAt(0) < 32 ? '_' : char))
-    .join('')
-    .replace(/[<>:"/\\|?*]/g, '_')
-    .replace(/[. ]+$/g, '')
-  const reserved = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?: *\.|$)/i.test(base)
-  return reserved ? `_${base}` : base || 'character'
+export function prepareCharacterDownload(
+  character: Character,
+  packs: readonly InstalledHomebrewPack[] = [],
+): PreparedCharacterDownload {
+  const homebrew = collectHomebrewDependencies([character], packs)
+  const payload = homebrew
+    ? { ...libraryBackupMetadata(new Date().toISOString()), characters: [character], homebrew }
+    : character
+  const text = JSON.stringify(payload, null, 2)
+  const compact = new Blob([text]).size > MAX_CHARACTER_SIZE ? JSON.stringify(payload) : text
+  if (homebrew && new Blob([compact]).size > MAX_CHARACTER_SIZE)
+    throw new RangeError(
+      'This character and its homebrew references exceed the character file limit.',
+    )
+  return { filename: `${safeFilenameBase(character.name)}.tbc`, text: compact }
 }
-
-export function prepareCharacterDownload(character: Character): PreparedCharacterDownload {
-  const text = JSON.stringify(character, null, 2)
-  return {
-    filename: `${safeFilenameBase(character.name)}.tbc`,
-    text: new Blob([text]).size > MAX_CHARACTER_SIZE ? JSON.stringify(character) : text,
-  }
-}
-
 export function prepareUnsupportedCharacterDownload(
   characters: readonly unknown[],
 ): PreparedCharacterDownload | PreparedLibraryRecoveryDownload {
@@ -97,9 +100,15 @@ function prepareLibraryRecoveryDownload(
 export function prepareLibraryDownload(
   characters: readonly Character[],
   exportedAt = new Date().toISOString(),
+  packs: readonly InstalledHomebrewPack[] = [],
 ): PreparedCharacterDownload {
   if (characters.length === 0) throw new RangeError('Select at least one character to export.')
-  const text = JSON.stringify({ ...libraryBackupMetadata(exportedAt), characters }, null, 2)
+  const homebrew = collectHomebrewDependencies(characters, packs)
+  const text = JSON.stringify(
+    { ...libraryBackupMetadata(exportedAt), characters, homebrew },
+    null,
+    2,
+  )
   if (new Blob([text]).size > MAX_LIBRARY_BACKUP_SIZE) {
     throw new RangeError('Library backup exceeds the 250MB safety limit. Export fewer characters.')
   }
@@ -129,7 +138,14 @@ export function decodeCharacterImport(text: string, filename: string): DecodedCh
   }
 
   const backup = isRecord(parsed) && parsed.kind === LIBRARY_BACKUP_KIND ? parsed : null
-  const isLibraryBackup = backup !== null
+  const isLibraryBackup =
+    backup !== null &&
+    !(
+      filename.toLowerCase().endsWith('.tbc') &&
+      Array.isArray(backup.homebrew) &&
+      Array.isArray(backup.characters) &&
+      backup.characters.length === 1
+    )
   if (backup && (backup.version !== LIBRARY_BACKUP_VERSION || !Array.isArray(backup.characters))) {
     return {
       characters: [],
@@ -155,6 +171,7 @@ export function decodeCharacterImport(text: string, filename: string): DecodedCh
     }
   }
 
+  const manifest = Array.isArray(backup?.homebrew) ? backup.homebrew : []
   const characters = values.map((character, index) => {
     const record = isRecord(character) ? character : undefined
     const originalName = typeof record?.name === 'string' ? record.name : ''
@@ -166,6 +183,9 @@ export function decodeCharacterImport(text: string, filename: string): DecodedCh
       character,
       originalName,
       originalId: typeof record?.id === 'string' ? record.id : undefined,
+      ...(manifest.length === values.length && {
+        homebrew: readHomebrewDependencies(manifest[index]),
+      }),
     }
   })
   return { characters, failures: [], isLibraryBackup }

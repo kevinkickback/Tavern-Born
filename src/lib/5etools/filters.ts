@@ -543,6 +543,8 @@ export class DataFilter {
         ),
         subclasses: cls.subclasses
           ?.filter((subclass) => {
+            if (subclass.homebrewSubclassCopySources?.some((source) => !sourcesUpper.has(source)))
+              return false
             const key = getSubclassKey(
               subclass.className || cls.name,
               subclass.classSource || cls.source,

@@ -180,6 +180,8 @@ export interface Subclass5e {
   additionalSpells?: SubclassAdditionalSpells[]
   /** Exact numeric grants or ranked list entries verified by standalone homebrew import. */
   homebrewSubclassSpells?: HomebrewSubclassSpell[]
+  /** Exact playtest prerequisites of a verified homebrew subclass copy. */
+  homebrewSubclassCopySources?: string[]
   [key: string]: unknown
 }
 
@@ -287,6 +289,8 @@ export interface OptionalFeatureLike {
   additionalSpells?: AdditionalSpellBlock[]
   prerequisite?: Raw5ePrereq[]
   sourceIdentityConflict?: boolean
+  /** Approved homebrew-only extension of one native choice pool. */
+  homebrewChoice?: { id: string; minimumLevel: number; spell?: string; ignoresMaterial?: true }
   conditionalProficiencySourceAudit?: {
     version: 1
     certificate: string
@@ -433,6 +437,8 @@ export type ItemPropertyReference = string | { uid: string; note?: string }
 export interface Item5e {
   name: string
   source: string
+  /** Derived from a validated installed pack. */
+  installedHomebrew?: true
   /** Catalog-only own input collection, adapted from upstream Renderer.item Basic classification. */
   startingEquipmentCategory?: 'Basic' | 'Other'
   /** Canonical template target behind a reference-only projection; never saved inventory. */
@@ -582,7 +588,7 @@ export interface SpellRange {
 export interface SpellComponents {
   v?: boolean
   s?: boolean
-  m?: string | { text: string; cost?: number; consume?: boolean }
+  m?: string | { text: string; cost?: number; consume?: boolean | 'optional' }
 }
 
 export interface SpellDuration {

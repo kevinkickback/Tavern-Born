@@ -87,10 +87,12 @@ import {
   prepareLibraryDownload,
   prepareUnsupportedCharacterDownload,
 } from '@/lib/character/characterTransfer'
+import { createHomebrewTransferNotice } from '@/lib/character/homebrewTransfer'
 import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import { getReadinessFocus } from '@/lib/navigation/readinessFocus'
 import { resolvePortraitSrc } from '@/lib/portraitConstants'
 import { isPreV1CharacterSave } from '@/lib/schema/characterSchemaVersion'
+import { downloadFile } from '@/lib/storage/fileDownload'
 import { dismissConfirmation, isConfirmationDismissed } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
@@ -104,18 +106,9 @@ const DELETE_CHARACTER_CONFIRMATION = 'delete-character'
 const FAVORITES_GROUP = Symbol('favorites')
 
 function downloadPreparedFile(file: PreparedCharacterDownload | PreparedLibraryRecoveryDownload) {
-  const dataBlob = 'blob' in file ? file.blob : new Blob([file.text], { type: 'application/json' })
-  const url = URL.createObjectURL(dataBlob)
-  try {
-    const link = document.createElement('a')
-    link.href = url
-    link.download = file.filename
-    link.click()
-  } finally {
-    URL.revokeObjectURL(url)
-  }
+  const contents = 'blob' in file ? file.blob : new Blob([file.text], { type: 'application/json' })
+  downloadFile(file.filename, contents)
 }
-
 function savePreparedCharacterFile(file: PreparedCharacterDownload): Promise<boolean> {
   if (import.meta.env.TAURI_DESKTOP) {
     return import('@/lib/storage/tauriFileExport').then(({ saveTauriExport }) =>
@@ -512,7 +505,14 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
     (character: Character) =>
       runCharacterExport(
         async () => {
-          if (await savePreparedCharacterFile(prepareCharacterDownload(character))) {
+          if (
+            await savePreparedCharacterFile(
+              prepareCharacterDownload(
+                character,
+                useGameDataStore.getState().homebrewLibrary?.packs,
+              ),
+            )
+          ) {
             toast.success('Character exported successfully')
           }
         },
@@ -551,7 +551,15 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const exportLibrary = (selected: readonly Character[]) =>
     runCharacterExport(
       async () => {
-        if (await savePreparedCharacterFile(prepareLibraryDownload(selected))) {
+        if (
+          await savePreparedCharacterFile(
+            prepareLibraryDownload(
+              selected,
+              undefined,
+              useGameDataStore.getState().homebrewLibrary?.packs,
+            ),
+          )
+        ) {
           toast.success(`${selected.length} character${selected.length === 1 ? '' : 's'} exported`)
         }
       },
@@ -637,13 +645,18 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
               })
             })
           const accepted = pendingImports.filter((_, index) => !rejected.has(index))
+          const homebrewNotice = createHomebrewTransferNotice(
+            useGameDataStore.getState().homebrewLibrary?.packs,
+          )
           added.forEach((character, index) => {
             const entry = accepted[index]
             if (!entry) return
+            const homebrew = homebrewNotice(entry.homebrew)
             report.imported.push({
               name: character.name,
               renamed: character.name !== entry.originalName,
               idChanged: character.id !== entry.originalId,
+              ...(homebrew && { homebrew }),
             })
           })
         } catch (error) {
@@ -664,7 +677,11 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
           return
         }
         if (report.imported.length === 1 && report.failures.length === 0) {
-          if (report.imported[0]?.renamed || report.imported[0]?.idChanged) {
+          if (
+            report.imported[0]?.renamed ||
+            report.imported[0]?.idChanged ||
+            report.imported[0]?.homebrew
+          ) {
             setImportReport(report)
           } else {
             toast.success('Character imported successfully', { history: false })

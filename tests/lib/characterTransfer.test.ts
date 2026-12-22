@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  decodeCharacterImport,
   duplicateCharacter,
   getDuplicateCharacterName,
   getImportedCharacterName,
@@ -7,6 +8,7 @@ import {
   prepareLibraryDownload,
   prepareUnsupportedCharacterDownload,
 } from '@/lib/character/characterTransfer'
+import { createHomebrewTransferNotice } from '@/lib/character/homebrewTransfer'
 import { validateCharacterData } from '@/store/characterStore'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
@@ -90,6 +92,50 @@ describe('character transfer', () => {
     expect(parsed.characters[0]?.character.raceSource).toBe('TEST')
   })
 
+  test('exports only used homebrew pack identities and detects another file with the same version', () => {
+    const pack = {
+      id: 'profile-local-id',
+      filename: 'unsafe-metadata-not-transferred.json',
+      document: '{"_meta":{"source":"TEST"}}',
+      sources: [{ id: 'Voyagé_2', name: 'Test Races', version: '1.2.3' }],
+    }
+    const first = { ...makeUsedCharacter(), raceSource: 'Voyagé_2' }
+    const other = makeCharacterFixture({ allowedSources: ['Voyagé_2'] })
+    const single = prepareCharacterDownload(first, [pack])
+    const decoded = decodeCharacterImport(single.text, single.filename)
+    expect(decoded).toMatchObject({
+      isLibraryBackup: false,
+      failures: [],
+      characters: [{ character: first }],
+    })
+    const manifest = decoded.characters[0].homebrew
+    expect(manifest).toEqual([
+      {
+        sources: [{ id: 'Voyagé_2', version: '1.2.3' }],
+        digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+      },
+    ])
+    expect(single.text).not.toContain(pack.id)
+    expect(single.text).not.toContain(pack.filename)
+    expect(single.text).not.toContain(pack.document)
+    expect(createHomebrewTransferNotice([])(manifest)).toContain('Missing Voyagé_2 (1.2.3)')
+    expect(
+      createHomebrewTransferNotice([{ ...pack, document: pack.document + ' ' }])(manifest),
+    ).toContain('Different file installed for Voyagé_2 (1.2.3)')
+    expect(
+      createHomebrewTransferNotice([{ ...pack, id: 'destination-id' }])(manifest),
+    ).toBeUndefined()
+    const backup = prepareLibraryDownload([other, first], '2026-09-28T10:00:00.000Z', [pack])
+    const entries = decodeCharacterImport(backup.text, backup.filename).characters
+    expect(entries.map(({ homebrew }) => homebrew)).toEqual([undefined, manifest])
+    const malformed = JSON.parse(single.text)
+    malformed.homebrew = [Array(17).fill(manifest?.[0])]
+    expect(decodeCharacterImport(JSON.stringify(malformed), single.filename)).toMatchObject({
+      failures: [],
+      characters: [{ character: first, homebrew: undefined }],
+    })
+    expect(JSON.parse(prepareCharacterDownload(other, [pack]).text)).toEqual(other)
+  })
   test('keeps valid backup entries when another entry fails validation', () => {
     const valid = makeUsedCharacter()
     const backup = JSON.stringify({

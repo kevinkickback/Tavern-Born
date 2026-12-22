@@ -22,6 +22,7 @@ export interface HomebrewSelection {
   race?: number[]
   subrace?: number[]
   background?: number[]
+  optionalfeature?: number[]
 }
 
 export interface HomebrewReference {

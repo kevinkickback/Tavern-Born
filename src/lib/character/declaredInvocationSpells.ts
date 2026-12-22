@@ -12,7 +12,10 @@ import {
   permitsClassRuleSource,
 } from '@/lib/5etools/earnedClassFeatureSource'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
-import { auditSpellRouteMultiplicity } from '@/lib/5etools/spellRouteSources'
+import {
+  auditSpellRouteMultiplicity,
+  hasUniqueSpellRouteSource,
+} from '@/lib/5etools/spellRouteSources'
 import { isRevisedInvocationSelection } from '@/lib/5etools/warlockInvocationCantripSource'
 import { toAbilityName } from '@/lib/calculations/abilityNames'
 import {
@@ -74,22 +77,30 @@ export function projectDeclaredInvocationSpells(
         .length !== 1
     )
       continue
-    const feature = revised
-      ? getDeclaredInvocationLeaf(choice, option, catalogs)
-      : getInvocationLeaf(option, catalogs)?.feature
+    const exact = getInvocationLeaf(option, catalogs)?.feature
+    const homebrew = exact?.homebrewChoice
+    if (homebrew && (homebrew.id !== choice.id || !homebrew.spell)) continue
+    const feature =
+      revised && !homebrew ? getDeclaredInvocationLeaf(choice, option, catalogs) : exact
     if (!feature) continue
-    const fixed = readFixedInvocationSpell(feature)
-    const declared = revised ? readDeclaredInvocationCast(feature) : undefined
-    const supplemental = revised ? readSupplementalInvocationCast(feature) : undefined
-    const cast =
-      declared ??
-      ((supplemental || fixed?.limited) &&
-        fixed && {
-          reference: fixed.reference,
+    const fixed = !homebrew && readFixedInvocationSpell(feature)
+    const declared = revised && !homebrew ? readDeclaredInvocationCast(feature) : undefined
+    const supplemental = revised && !homebrew ? readSupplementalInvocationCast(feature) : undefined
+    const cast = homebrew?.spell
+      ? {
+          reference: homebrew.spell,
           ability: undefined,
           learned: false,
-          rules: fixed.rules,
-        })
+          rules: (feature.entries ?? []).join(' '),
+        }
+      : (declared ??
+        ((supplemental || (fixed && fixed.limited)) &&
+          fixed && {
+            reference: fixed.reference,
+            ability: undefined,
+            learned: false,
+            rules: fixed.rules,
+          }))
     if (!cast) continue
     const owner = revised
       ? getSavedRevisedInvocationOwner(character, selection)
@@ -99,11 +110,13 @@ export function projectDeclaredInvocationSpells(
             norm(row.source) === norm(selection.classSource),
         )
     const cls = owner && getCurrentSelectedClass(character, owner, catalogs)
-    const minimum = supplemental
-      ? getDeclaredInvocationRequirement(choice, option, catalogs)?.level
-      : declared
-        ? choice.level
-        : getInvocationSpellMinimumLevel(feature, revised ? 'xphb' : 'phb')
+    const minimum =
+      homebrew?.minimumLevel ??
+      (supplemental
+        ? getDeclaredInvocationRequirement(choice, option, catalogs)?.level
+        : declared
+          ? choice.level
+          : getInvocationSpellMinimumLevel(feature, revised ? 'xphb' : 'phb'))
     if (
       !owner ||
       !cls ||
@@ -139,6 +152,7 @@ export function projectDeclaredInvocationSpells(
       spell.level > 0 &&
       spell.level <= 9 &&
       (!supplemental || spell.classSpellRouteSource?.input.targetOccurrences.length === 1) &&
+      (!homebrew || (!spell.sourceIdentityConflict && hasUniqueSpellRouteSource(spell))) &&
       (!reprint || spell.level === reprint.classic.level) &&
       getSpellReferenceKey(spell.name, spell.source) === key &&
       permitsClassRuleSource(character, spell.source) &&
@@ -153,7 +167,11 @@ export function projectDeclaredInvocationSpells(
       prepared: false,
       castOnly: cast.learned
         ? { castingTime: 'Magic Action' }
-        : /\bwithout (?:using|expending) material components\b/i.test(cast.rules)
+        : (
+              homebrew
+                ? homebrew.ignoresMaterial
+                : /\bwithout (?:using|expending) material components\b/i.test(cast.rules)
+            )
           ? { ignoresMaterial: true }
           : {},
       ...(available

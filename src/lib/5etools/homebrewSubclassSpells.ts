@@ -6,6 +6,7 @@ import type { Class5e, GameData, HomebrewSubclassSpell, Spell5e } from '@/types/
 import { parseAdditionalSpellBlocks } from './additionalSpells'
 import { getClassSpellProfilePolicy } from './classCastingRules'
 import { hasUniqueSpellRouteSource } from './spellRouteSources'
+import { parseSpellToken } from './spellTokens'
 
 const spellToken = z
   .string()
@@ -14,7 +15,7 @@ const spellToken = z
   .regex(/^[^|#{}]+(?:#c)?(?:\|[^|#{}]+(?:#c)?)?$/i)
   .refine((token) => (token.match(/#/g)?.length ?? 0) <= 1)
 const spellList = z.array(spellToken).min(1).max(32)
-const expandedList = z
+export const homebrewSubclassSpellList = z
   .array(spellToken.refine((token) => !token.includes('#')))
   .min(1)
   .max(32)
@@ -23,7 +24,7 @@ export const homebrewSubclassSpellBlocks = z.tuple([
   z.strictObject({
     prepared: classSchedule.optional(),
     known: classSchedule.optional(),
-    expanded: z.record(z.string().regex(/^s[1-9]$/), expandedList).optional(),
+    expanded: z.record(z.string().regex(/^s[1-9]$/), homebrewSubclassSpellList).optional(),
   }),
 ])
 
@@ -35,6 +36,8 @@ export function createHomebrewSubclassSpellParser(base: GameData, edition: '2014
     blocks: z.infer<typeof homebrewSubclassSpellBlocks>,
     parent: Class5e,
     selectionLevel: number,
+    listedSpells?: readonly string[],
+    allowPreparedCantrip = false,
   ): HomebrewSubclassSpell[] | undefined => {
     const { mode } = getClassSpellProfilePolicy(
       { name: parent.name, source: parent.source, levels: selectionLevel },
@@ -83,7 +86,9 @@ export function createHomebrewSubclassSpellParser(base: GameData, edition: '2014
       if (
         grant.spellMode === 'innate' ||
         (grant.expectsCantrip && target.level !== 0) ||
-        (grant.spellMode === 'prepared' && target.level === 0) ||
+        (grant.spellMode === 'prepared' &&
+          target.level === 0 &&
+          !(allowPreparedCantrip && grant.expectsCantrip)) ||
         (grant.spellMode === 'known' && target.level > 0 && mode !== 'known') ||
         (grant.spellMode === 'expanded'
           ? target.level !== grant.expandedRank || !hasUniqueSpellRouteSource(target)
@@ -99,6 +104,10 @@ export function createHomebrewSubclassSpellParser(base: GameData, edition: '2014
         mode: grant.spellMode,
       })
     }
+    // 5etools' flat spell-filter list supplies no earning level or grant mode.
+    // Admit it only when the validated schedule already covers those exact printings.
+    if (listedSpells?.some((token) => !seen.has(getSpellReferenceKey(parseSpellToken(token).name))))
+      return undefined
     return spells.length ? spells : undefined
   }
 }

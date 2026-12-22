@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import {
@@ -9,7 +10,10 @@ import {
 import { homebrewPackFixture, homebrewSource } from '../fixtures/homebrewPackFixture'
 import { openCharacterFromHome, seedAppState } from './helpers/startup'
 
-test('manages one persistent homebrew library from Settings and Rules', async ({ page }) => {
+test('manages one persistent homebrew library from Settings and Rules', async ({
+  browser,
+  page,
+}) => {
   await page.setViewportSize({ width: 960, height: 700 })
   await page.goto('/')
   const character = makeCharacterFixture({
@@ -20,30 +24,31 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
     allowedSources: [],
     variantRules: { abilityScoreMethod: 'custom' },
   })
+  const gameData = makeGameDataFixture({
+    classes: [
+      makeClassFixture({
+        source: 'XPHB',
+        classFeatureRefs: [
+          {
+            ref: 'Wizard Subclass|Wizard|XPHB|3',
+            name: 'Wizard Subclass',
+            className: 'Wizard',
+            gainSubclassFeature: true,
+          },
+        ],
+      }),
+    ],
+    races: [makeRaceFixture({ source: 'XPHB' })],
+    backgrounds: [{ name: character.background, source: 'XPHB', edition: 'one' }],
+    spells: [makeSpellFixture({ source: 'XPHB' })],
+    itemTypes: [{ abbreviation: 'G', source: 'XPHB', name: 'Adventuring Gear' }],
+    sources: [{ abbreviation: 'XPHB', group: 'core', name: 'Player’s Handbook' }],
+  })
   await seedAppState(page, {
     sourcePath: 'homebrew-settings-test',
     characters: [character],
     activeCharacterId: character.id,
-    gameData: makeGameDataFixture({
-      classes: [
-        makeClassFixture({
-          source: 'XPHB',
-          classFeatureRefs: [
-            {
-              ref: 'Wizard Subclass|Wizard|XPHB|3',
-              name: 'Wizard Subclass',
-              className: 'Wizard',
-              gainSubclassFeature: true,
-            },
-          ],
-        }),
-      ],
-      races: [makeRaceFixture({ source: 'XPHB' })],
-      backgrounds: [{ name: character.background, source: 'XPHB', edition: 'one' }],
-      spells: [makeSpellFixture({ source: 'XPHB' })],
-      itemTypes: [{ abbreviation: 'G', source: 'XPHB', name: 'Adventuring Gear' }],
-      sources: [{ abbreviation: 'XPHB', group: 'core', name: 'Player’s Handbook' }],
-    }),
+    gameData,
   })
   await page.evaluate(() => history.replaceState(null, '', '#/settings?section=data'))
   await page.reload()
@@ -117,6 +122,12 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await expect(list).toContainText('Oakfield Workshop')
   await page.reload()
   await expect(list).toContainText('Oakfield Workshop')
+  const downloaded = page.waitForEvent('download')
+  await list.getByRole('button', { name: 'Export Oakfield Workshop' }).click()
+  const exported = await downloaded
+  expect(exported.suggestedFilename()).toBe('oakfield.json')
+  const downloadedPath = await exported.path()
+  expect(await readFile(downloadedPath, 'utf8')).toBe(JSON.stringify(optionsPack))
   await choose(JSON.stringify(homebrewPackFixture))
   await expect(panel.getByRole('alert')).toContainText(
     'Source OakfieldWorkshop is reserved or already in use.',
@@ -191,6 +202,58 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await saveCharacter.click()
   await expect(saveCharacter).toBeDisabled()
 
+  await page.goto('/#/')
+  const characterDownloaded = page.waitForEvent('download')
+  await page
+    .getByRole('button', { name: `Export ${character.name}`, exact: true })
+    .click({ force: true })
+  const characterPath = await (await characterDownloaded).path()
+  const destination = await browser.newPage()
+  try {
+    await destination.goto('/')
+    await seedAppState(destination, {
+      sourcePath: 'homebrew-transfer-test',
+      gameData,
+      characters: [],
+    })
+    await destination.reload()
+    const characterChooser = destination.waitForEvent('filechooser')
+    await destination.getByRole('button', { name: 'Import', exact: true }).click()
+    await (await characterChooser).setFiles({
+      name: 'homebrew-hero.tbc',
+      mimeType: 'application/json',
+      buffer: await readFile(characterPath),
+    })
+    const report = destination.getByRole('dialog')
+    await expect(report).toContainText('Missing OakfieldWorkshop')
+    await report.getByRole('button', { name: 'Done', exact: true }).click()
+    await destination.goto('/#/settings?section=data')
+    const destinationPanel = destination.getByRole('region', { name: 'Homebrew', exact: true })
+    await expect(destinationPanel).toContainText('No homebrew packs installed.')
+    const packChooser = destination.waitForEvent('filechooser')
+    await destinationPanel.getByRole('button', { name: 'Import JSON pack' }).click()
+    await (await packChooser).setFiles({
+      name: exported.suggestedFilename(),
+      mimeType: 'application/json',
+      buffer: await readFile(downloadedPath),
+    })
+    await destination
+      .getByRole('button', { name: 'Install available content', exact: true })
+      .click()
+    await expect(
+      destinationPanel.getByRole('list', { name: 'Installed homebrew packs' }),
+    ).toContainText('Oakfield Workshop')
+    await destination.goto('/#/')
+    await openCharacterFromHome(destination, character.name)
+    await destination.goto('/#/build/ability-scores')
+    await expect(
+      destination
+        .getByRole('button', { name: 'Show intelligence details' })
+        .getByText('Total 12', { exact: true }),
+    ).toBeVisible()
+  } finally {
+    await destination.close()
+  }
   await page.goto('/#/settings?section=data')
   const update = panel.getByRole('button', { name: 'Update Oakfield Workshop' })
   const revised = structuredClone(optionsPack)

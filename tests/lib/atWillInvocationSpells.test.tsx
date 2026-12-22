@@ -7,6 +7,8 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { MovementModal } from '@/components/modals/MovementModal'
 import { useCharacterGameDataParams } from '@/hooks/data/useFilteredGameData'
 import { loadGameDataSourceStack } from '@/lib/5etools/contentLayers'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
+import { prepareHomebrewPack, projectInstalledHomebrew } from '@/lib/5etools/homebrewPack'
 import { buildGameDataLookups, buildSpellLookup } from '@/lib/5etools/lookups'
 import { parseSpellRouteSource } from '@/lib/5etools/spellRouteSources'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
@@ -23,6 +25,7 @@ import {
   applyLevelDown,
   applyLevelUp,
 } from '@/lib/character/commands/classCommands'
+import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
 import {
   type ManagedClassSpellRequest,
   setManagedClassSpellChoicesCommand,
@@ -840,6 +843,174 @@ test('revised replacement may fill the first slot and still follows current Warl
   )
 })
 
+test('a homebrew granted cast follows the exact installed invocation through save, source loss and PDF', async () => {
+  const { data: base, initial } = warlock('2014', 'PHB')
+  const source = 'WorkshopInvocations'
+  const name = 'Workshop Grease'
+  const version = '1.0.0'
+  const raw = JSON.stringify({
+    _meta: {
+      edition: 'classic',
+      sources: [{ json: source, full: 'Workshop Invocations', abbreviation: 'WI', version }],
+    },
+    item: [{ name: 'Workshop Buckler', source, type: 'S', ac: 2, rarity: 'none' }],
+    optionalfeature: [
+      {
+        name,
+        source,
+        featureType: ['EI'],
+        additionalSpells: [{ innate: { _: { daily: { '1e': ['grease'] } } } }],
+        entries: [
+          "You can cast {@spell grease} without expending a spell slot and without using material components. You can't do so again until you finish a long rest.",
+        ],
+      },
+      {
+        name: 'Incorrectly linked cast',
+        source,
+        featureType: ['EI'],
+        additionalSpells: [{ innate: { _: { daily: { '1e': ['heroism'] } } } }],
+        entries: [
+          "You can cast {@spell grease} without expending a spell slot and without using material components. You can't do so again until you finish a long rest.",
+        ],
+      },
+    ],
+  })
+  const preview = prepareHomebrewPack(raw, base, [], undefined, true)
+  if (!preview.ok || !preview.partial) throw new Error('Expected exact and unsupported invocations')
+  expect(preview.partial.selection.optionalfeature).toEqual([0])
+  const pack = {
+    id: 'workshop',
+    filename: 'workshop.json',
+    document: raw,
+    selection: preview.partial.selection,
+    sources: [{ id: source, name: 'Workshop Invocations', version }],
+  }
+  const data = projectInstalledHomebrew(base, [pack]).data
+  const actor = atLevel(
+    { ...initial, allowedSources: [...(initial.allowedSources ?? []), source] },
+    3,
+  )
+  function current(character: Character, catalog = data) {
+    const filtered = filterCharacterGameData(catalog, character)
+    const catalogs = buildClassChoiceFeatureCatalogs(filtered)
+    const lookups = {
+      ...buildGameDataLookups(filtered),
+      classChoiceClasses: filtered.classes,
+      classChoiceFeatureCatalogs: catalogs,
+    }
+    return {
+      catalogs,
+      lookups,
+      classes: filtered.classes,
+      calculation: createCharacterCalculationContext(character, lookups, lookups),
+    }
+  }
+  const authority = current(actor)
+  const cls = authority.classes.find(({ name, source }) => name === 'Warlock' && source === 'PHB')
+  const choice =
+    cls &&
+    getCharacterClassChoices(
+      cls,
+      undefined,
+      createOptionalClassFeatureActivity(actor, authority.catalogs),
+      authority.catalogs,
+    ).find(({ label }) => label === 'Eldritch Invocations')
+  if (!choice) throw new Error('Missing native invocation pool')
+  const invocation = patch(
+    actor,
+    applyClassChoiceSelectionWithGrantsCommand(
+      actor,
+      actor.provenance,
+      choice,
+      [{ entityType: 'optionalFeature', name, source }],
+      authority,
+    ),
+  )
+  const gear = data.items.find((item) => item.name === 'Workshop Buckler' && item.source === source)
+  if (!gear) throw new Error('Missing admitted Workshop Buckler')
+  const withGear = patch(
+    invocation,
+    addManualEquipmentBatchCommand(invocation, invocation.provenance, [gear]),
+  )
+  const selected = characterPersistenceSchema.parse({
+    ...withGear,
+    equipment: withGear.equipment.map((item) =>
+      item.name === gear.name ? { ...item, equipped: true } : item,
+    ),
+  })
+  const profile = current(selected)
+  const statuses = profile.calculation.fixedClassSpellStatuses.filter(
+    ({ featureName }) => featureName === name,
+  )
+  expect(statuses).toMatchObject([
+    {
+      active: true,
+      prepared: false,
+      reference: 'Grease|PHB',
+      castOnly: { ignoresMaterial: true },
+      castingNote: expect.stringContaining('long rest'),
+    },
+  ])
+  expect(profile.calculation.classCasting).toEqual(authority.calculation.classCasting)
+  expect(selected.spells.spellProfiles.flatMap(({ spellsKnown }) => spellsKnown)).not.toContain(
+    'Grease|PHB',
+  )
+  const withoutExact = {
+    ...data,
+    spells: data.spells.filter((spell) => spell.name !== 'Grease' || spell.source !== 'PHB'),
+  }
+  expect(
+    current(selected, withoutExact).calculation.fixedClassSpellStatuses.filter(
+      ({ featureName }) => featureName === name,
+    ),
+  ).toMatchObject([{ active: false, reference: 'Grease|PHB' }])
+  const exact = data.spells.find((spell) => spell.name === 'Grease' && spell.source === 'PHB')
+  if (!exact) throw new Error('Missing classic Grease')
+  const duplicate = { ...data, spells: [...data.spells, exact] }
+  expect(
+    current(selected, duplicate).calculation.fixedClassSpellStatuses.some(
+      ({ active, featureName }) => active && featureName === name,
+    ),
+  ).toBe(false)
+  for (const check of [
+    current({ ...selected, allowedSources: initial.allowedSources }),
+    current(selected, base),
+    current(
+      patch(
+        selected,
+        applyClassChoiceSelectionWithGrantsCommand(
+          selected,
+          selected.provenance,
+          choice,
+          [],
+          authority,
+        ),
+      ),
+    ),
+  ]) {
+    expect(
+      check.calculation.fixedClassSpellStatuses.some(
+        ({ featureName, active }) => active && featureName === name,
+      ),
+    ).toBe(false)
+  }
+  const vm = createCharacterSheetViewModel(selected, profile.lookups, profile.lookups)
+  expect(vm.spellRows).toContainEqual(
+    expect.objectContaining({
+      name: 'Grease',
+      pageReference: 'PHB',
+      material: false,
+      castingNote: expect.stringContaining(name),
+    }),
+  )
+  const bytes = await generateTestCharacterSheet(vm, '2014-official')
+  const form = (await PDFDocument.load(bytes)).getForm()
+  const exportedFields = form
+    .getFields()
+    .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+  expect(exportedFields).toContain('Grease')
+  expect(exportedFields.some((value) => value?.includes('Workshop Buckler'))).toBe(true)
+}, 20_000)
 test('exact spell loss, restoration and clearing preserve independent ownership', () => {
   const fixture = warlock('2014', 'PHB')
   const actor = fixture.bonus(

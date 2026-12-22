@@ -134,7 +134,7 @@ export function renderEntry(entry: unknown): string {
       subclassFeature?: string
       optionalfeature?: string
     }
-    if (entryObj.type === 'entries') {
+    if (['entries', 'section', 'inset', 'insetReadaloud'].includes(entryObj.type ?? '')) {
       if (entryObj.entries !== undefined && !Array.isArray(entryObj.entries)) return ''
       let result = ''
       if (typeof entryObj.name === 'string' && entryObj.name) {
@@ -210,10 +210,6 @@ export function renderEntry(entry: unknown): string {
       return sanitizeRenderedHtml(
         `<table class="w-full border-collapse my-3">${caption}${thead}<tbody>${tbody}</tbody>${footer}</table>`,
       )
-    }
-
-    if (entryObj.type === 'inset') {
-      return sanitizeRenderedHtml(entryArray(entryObj.entries).map(renderEntry).join(' '))
     }
 
     if (entryObj.type === 'refSubclassFeature') {

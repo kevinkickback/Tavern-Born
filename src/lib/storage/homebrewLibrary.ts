@@ -13,7 +13,7 @@ function validSelection(value: unknown) {
   return [
     value.spell,
     value.item,
-    ...(['feat', 'subclass', 'race', 'subrace', 'background'] as const)
+    ...(['feat', 'subclass', 'race', 'subrace', 'background', 'optionalfeature'] as const)
       .filter((key) => key in value)
       .map((key) => (value as Record<string, unknown>)[key]),
   ].every(

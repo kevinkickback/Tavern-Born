@@ -5,18 +5,36 @@ import { loadDataFromSource } from '@/lib/5etools/dataLoader'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { prepareHomebrewPack, projectInstalledHomebrew } from '@/lib/5etools/homebrewPack'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { buildItemLookup } from '@/lib/5etools/startingEquipment'
+import { getEarnedSubclassSpellGrants } from '@/lib/5etools/subclassSpells'
+import { computeEffectiveCharacterArmorClass } from '@/lib/calculations/armorClass'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
 import { deriveEffectiveAbilityScores } from '@/lib/calculations/characterCalculationContext'
+import { deriveStructuredItemEffects } from '@/lib/calculations/characterEffects'
+import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
 import { checkAllPrerequisites } from '@/lib/calculations/prerequisites'
-import { formatCastingTime, formatComponents, formatDuration } from '@/lib/calculations/spellUtils'
+import {
+  formatCastingTime,
+  formatComponents,
+  formatDuration,
+  formatRange,
+} from '@/lib/calculations/spellUtils'
+import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
+import {
+  createClassChoiceCatalogs,
+  getCharacterClassChoices,
+  resolveClassChoiceOptions,
+} from '@/lib/character/classChoiceOptions'
 import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
 import {
   applyBackgroundAbilityChoicesCommand,
   applyBackgroundSelectionCommand,
 } from '@/lib/character/commands/backgroundCommands'
+import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
+import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
 import {
@@ -27,9 +45,11 @@ import {
 import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
+import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { parseCharacterData } from '@/lib/character/savedCharacterAdmission'
 import { readHomebrewLibrary } from '@/lib/storage/homebrewLibrary'
 import {
+  MAX_HOMEBREW_ENTITIES_PER_FAMILY,
   MAX_HOMEBREW_PACK_BYTES,
   MAX_HOMEBREW_PACK_MIB,
   MAX_HOMEBREW_PACK_SOURCES,
@@ -61,6 +81,181 @@ function makeCatalog() {
 }
 
 describe('standalone homebrew packs', () => {
+  it('applies a copied species spell schedule at its authored levels and reopens the exact profile', () => {
+    const base = makeCatalog()
+    base.races = [
+      {
+        name: 'Hillfolk',
+        source: 'XPHB',
+        edition: 'one',
+        size: ['M'],
+        speed: 30,
+        entries: ['Hillfolk traits.'],
+        additionalSpells: [{ ability: 'wis', known: { 1: ['Minor Illusion|XPHB#c'] } }],
+      },
+    ]
+    base.spells.push(makeSpellFixture({ name: 'Minor Illusion', source: 'XPHB', level: 0 }))
+    const copied = { source, _copy: { name: 'Hillfolk', source: 'XPHB' } }
+    const document = JSON.stringify({
+      ...pack,
+      race: [
+        { ...copied, name: 'Watch Hillfolk' },
+        {
+          ...copied,
+          name: 'Signal Hillfolk',
+          additionalSpells: [
+            {
+              ability: 'int',
+              known: { 1: ['Minor Illusion|XPHB#c'] },
+              innate: { 3: { daily: { '1': [`Cinder Signal|${source}`] } } },
+            },
+          ],
+        },
+        { ...copied, name: 'Quiet Hillfolk', additionalSpells: [] },
+      ],
+    })
+    const preview = prepareHomebrewPack(document, base, [], undefined, true)
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    expect(preview.partial?.selection.race).toEqual([0, 1, 2])
+    const character = makeCharacterFixture({ originSystem: '2024', classProgression: [wizard] })
+    const [, inherited, race, clear] = preview.data.races
+    const select = (option: typeof race) =>
+      applyCharacterCommandResult(
+        character,
+        applyRaceSelectionCommand(character, character.provenance, option, undefined, 0, () => []),
+      )
+    const racialProfile = (actor: typeof character) =>
+      actor.spells.spellProfiles.find(({ type }) => type === 'racial')
+    expect(racialProfile(select(inherited))).toMatchObject({
+      castingAbility: 'wis',
+      cantrips: ['Minor Illusion|XPHB'],
+    })
+    expect(racialProfile(select(clear))).toBeUndefined()
+    const draft = select(race)
+    expect(racialProfile(draft)).toMatchObject({
+      raceName: 'Signal Hillfolk',
+      raceSource: source,
+      castingAbility: 'int',
+      cantrips: ['Minor Illusion|XPHB'],
+      spellsKnown: [],
+    })
+    const advanced = refreshNativeRacialSpellState(
+      {
+        ...draft,
+        classProgression: [{ ...wizard, levels: 3 }],
+      },
+      { parentRace: race, subraceData: undefined, subraceIsNested: false },
+    )
+    const { data: reopened, error } = parseCharacterData(JSON.parse(JSON.stringify(advanced)))
+    if (!reopened) throw new Error(error ?? 'Expected a saved racial spell profile')
+    expect(racialProfile(reopened)).toMatchObject({
+      cantrips: ['Minor Illusion|XPHB'],
+      spellsKnown: [`Cinder Signal|${source}`],
+      racial: {
+        fixed: expect.arrayContaining([
+          { reference: `Cinder Signal|${source}`, isCantrip: false, dailyUses: 1 },
+        ]),
+      },
+    })
+    expect(reopened.provenance.spells['cinder signal']).toEqual([
+      expect.objectContaining({ sourceRef: source, grantSource: source }),
+    ])
+  })
+
+  it('keeps species with unresolved or unsupported spell grants in the reference preview', () => {
+    const base = makeCatalog()
+    base.spells.push(makeSpellFixture({ name: 'Light', source: 'XPHB', level: 0 }))
+    const schedule = (innate: unknown) => [{ ability: 'cha', innate }]
+    const inputs = [
+      ['Exact Cantrip', schedule({ 1: ['Light|XPHB#c'] })],
+      ['Wrong Printing', schedule({ 1: ['Light|PHB#c'] })],
+      ['Wrong Rank', schedule({ 1: ['Light|XPHB'] })],
+      ['Upcast', schedule({ 1: ['Cinder Signal|XPHB#2'] })],
+      ['Short Rest', schedule({ 1: { rest: { '1': ['Cinder Signal|XPHB'] } } })],
+      ['Shared Daily', schedule({ 1: { daily: { '1': ['Cinder Signal|XPHB', 'Light|XPHB#c'] } } })],
+      ['Impossible Choice', schedule({ 1: [{ choose: { from: ['Light|XPHB#c'], count: 2 } }] })],
+      ['Empty Suite', [{}]],
+      ['Malformed Suite Name', [{ name: ' Fey ', ...schedule({ 1: ['Light|XPHB#c'] })[0] }]],
+    ] as const
+    const preview = prepareHomebrewPack(
+      JSON.stringify({
+        _meta: pack._meta,
+        race: inputs.map(([name, additionalSpells]) => ({
+          name,
+          source,
+          size: ['M'],
+          speed: 30,
+          entries: ['An example trait.'],
+          additionalSpells,
+        })),
+      }),
+      base,
+      [],
+      undefined,
+      true,
+    )
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    expect(preview.partial?.selection.race).toEqual([0])
+    expect(preview.partial?.references.map(({ name }) => name)).toEqual(
+      inputs.slice(1).map(([name]) => name),
+    )
+  })
+
+  it('keeps common parent spells when a subspecies has no named spell suite', () => {
+    const base = makeCatalog()
+    base.spells.push(
+      makeSpellFixture({ name: 'Light', source: 'XPHB', level: 0 }),
+      makeSpellFixture({ name: 'Minor Illusion', source: 'XPHB', level: 0 }),
+    )
+    const preview = prepareHomebrewPack(
+      JSON.stringify({
+        _meta: pack._meta,
+        race: [
+          {
+            name: 'Hillfolk',
+            source,
+            size: ['M'],
+            speed: 30,
+            entries: ['Hillfolk traits.'],
+            additionalSpells: [
+              { ability: 'cha', known: { 1: ['Light|XPHB#c'] } },
+              { name: 'Fey', ability: 'int', known: { 1: ['Minor Illusion|XPHB#c'] } },
+            ],
+          },
+        ],
+        subrace: ['Plain', 'Fey'].map((name) => ({
+          name,
+          source,
+          raceName: 'Hillfolk',
+          raceSource: source,
+          entries: ['Subspecies traits.'],
+        })),
+      }),
+      base,
+      [],
+      undefined,
+      true,
+    )
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    expect(preview.partial?.selection.subrace).toEqual([0, 1])
+    const [race] = preview.data.races
+    const character = makeCharacterFixture({ originSystem: '2024', classProgression: [wizard] })
+    const result = applyRaceSelectionCommand(
+      character,
+      character.provenance,
+      race,
+      race.subraces?.[0],
+      0,
+      () => [],
+    )
+    expect(
+      result.characterPatch.spells?.spellProfiles.find(({ type }) => type === 'racial'),
+    ).toMatchObject({
+      cantrips: ['Light|XPHB'],
+      castingAbility: 'cha',
+    })
+  })
+
   it('switches a copied species between fixed and weighted alternatives without stacking grants', () => {
     const base = makeGameDataFixture({
       races: [
@@ -444,6 +639,227 @@ describe('standalone homebrew packs', () => {
     )
   })
 
+  it('copies exact subclass declarations and suspends the copied option without its donor sources', () => {
+    const layer = makeBundledClassCastingLayer('class/class-cleric.json')
+    const fromClass = 'XUATestCleric'
+    const fromSubclass = 'XUATestDomain'
+    const donor = {
+      name: 'Workshop Domain',
+      shortName: 'Workshop',
+      source: fromSubclass,
+      className: 'Cleric',
+      classSource: fromClass,
+    }
+    const uid = `Workshop Domain|Cleric|${fromClass}|Workshop|${fromSubclass}|3`
+    const parsed = parseClassDocument({
+      class: [{ name: 'Cleric', source: fromClass }],
+      subclass: [
+        {
+          ...donor,
+          subclassFeatures: [uid],
+          additionalSpells: [{ prepared: { 3: ['Light|XPHB#c'] } }],
+        },
+      ],
+      subclassFeature: [
+        {
+          name: donor.name,
+          source: fromSubclass,
+          className: donor.className,
+          classSource: fromClass,
+          subclassShortName: donor.shortName,
+          subclassSource: fromSubclass,
+          level: 3,
+          entries: ['Your workshop teaches you Light.'],
+        },
+      ],
+    }).classes as typeof layer.classes
+    const base = makeGameDataFixture({
+      classes: [...layer.classes, ...parsed],
+      classFeatures: layer.classFeatures,
+      classCastingSources: layer.classCastingSources,
+      spells: [makeSpellFixture({ name: 'Light', source: 'XPHB', level: 0 })],
+      sources: [
+        { abbreviation: 'XPHB', group: 'core', name: 'Player’s Handbook' },
+        { abbreviation: fromClass.toUpperCase(), group: 'playtest', name: 'Test Cleric' },
+        { abbreviation: fromSubclass.toUpperCase(), group: 'playtest', name: 'Test Domain' },
+      ],
+    })
+    const raw = JSON.stringify({
+      _meta: { ...pack._meta, dependencies: { subclass: [fromSubclass] } },
+      subclass: [{ ...donor, classSource: 'XPHB', source, _copy: donor }],
+    })
+    const preview = prepareHomebrewPack(raw, base, [], undefined, true)
+    if (!preview.ok || !preview.partial) throw new Error('Expected a playable copied subclass')
+    expect(preview.partial.selection.subclass).toEqual([0])
+    const copied = preview.data.classes
+      .find((owner) => owner.source === 'XPHB')
+      ?.subclasses?.find((option) => option.source === source)
+    expect(copied?.subclassFeatureRefs?.[0]).toMatchObject({
+      ref: uid,
+      feature: { source: fromSubclass, classSource: fromClass },
+    })
+    const entry = {
+      name: 'Cleric',
+      source: 'XPHB',
+      levels: 3,
+      subclass: donor.name,
+      subclassSource: source,
+    }
+    const actor = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: [source],
+      classProgression: [entry],
+    })
+    const grants = (allowedSources: string[]) => {
+      const character = { ...actor, allowedSources }
+      const data = filterCharacterGameData(preview.data, character)
+      const owner = data.classes.find((row) => row.source === 'XPHB')
+      return getEarnedSubclassSpellGrants(owner, entry, 3, { character })
+    }
+    expect(grants([source, fromSubclass])).toBeUndefined()
+    expect(grants([source, fromSubclass, fromClass])).toMatchObject([
+      { spellName: 'Light|XPHB', mode: 'prepared', isCantrip: true, expectedSpellLevel: 0 },
+    ])
+    const withoutDonor = { ...base, classes: layer.classes }
+    const installed = {
+      id: 'copied-domain',
+      document: raw,
+      filename: 'copied-domain.json',
+      selection: preview.partial.selection,
+      sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+    }
+    expect(projectInstalledHomebrew(withoutDonor, [installed]).blocked[installed.id]).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: 'subclass.0._copy' })]),
+    )
+    expect(projectInstalledHomebrew(base, [installed]).blocked[installed.id]).toBeUndefined()
+  })
+
+  it('keeps an enabled homebrew invocation in its own native pool through save and reopen', () => {
+    const layer = makeBundledClassCastingLayer('class/class-warlock.json')
+    const base = makeGameDataFixture({
+      ...layer,
+      sources: [{ abbreviation: 'XPHB', name: 'Player’s Handbook', group: 'core' }],
+    })
+    const feature = {
+      name: 'Workshop Whisper',
+      source,
+      featureType: ['EI'],
+      prerequisite: [{ level: { level: 2, class: { name: 'Warlock', source: 'XPHB' } } }],
+      entries: ['You can leave a quiet message in an object for the next person to touch it.'],
+    }
+    const document = JSON.stringify({
+      _meta: pack._meta,
+      optionalfeature: [
+        feature,
+        {
+          ...feature,
+          name: 'Unsupported Grant',
+          additionalSpells: [{ innate: { 1: ['Shield'] } }],
+        },
+      ],
+    })
+    const preview = prepareHomebrewPack(document, base, [], undefined, true)
+    if (!preview.ok || !preview.partial) throw new Error('Expected a playable invocation')
+    expect(preview.counts.optionalFeatures).toBe(1)
+    expect(preview.partial.selection.optionalfeature).toEqual([0])
+    expect(preview.partial.references.map(({ name }) => name)).toContain('Unsupported Grant')
+    const installed = {
+      id: 'workshop-options',
+      filename: 'workshop-options.json',
+      document,
+      selection: preview.partial.selection,
+      sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+    }
+    const projected = projectInstalledHomebrew(base, [installed]).data
+    const initial = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: [source],
+      classProgression: [{ name: 'Warlock', source: 'XPHB', levels: 3 }],
+    })
+    function options(actor: typeof initial, data = projected) {
+      const filtered = filterCharacterGameData(data, actor)
+      const owner = filtered.classes.find(
+        ({ name, source }) => name === 'Warlock' && source === 'XPHB',
+      )
+      const catalogs = buildClassChoiceFeatureCatalogs(filtered)
+      const choice =
+        owner &&
+        getCharacterClassChoices(
+          owner,
+          undefined,
+          createOptionalClassFeatureActivity(actor, catalogs),
+          catalogs,
+        ).find(({ label }) => label === 'Eldritch Invocations')
+      if (!choice) throw new Error('Missing published Invocation pool')
+      const views = resolveClassChoiceOptions(
+        choice,
+        createClassChoiceCatalogs(catalogs),
+        actor.classChoiceSelections?.[0]?.selected,
+        actor.classProgression[0].levels,
+        actor,
+      )
+      return {
+        choice,
+        catalogs,
+        classes: filtered.classes,
+        view: views.find(
+          ({ reference }) => reference.name === feature.name && reference.source === source,
+        ),
+      }
+    }
+    const { choice, catalogs, classes, view } = options(initial)
+    expect(view).toMatchObject({ availability: 'eligible', minimumClassLevel: 2 })
+    if (!view) throw new Error('Missing approved homebrew option')
+    const lowered = {
+      ...initial,
+      classProgression: [{ name: 'Warlock', source: 'XPHB', levels: 1 }],
+    }
+    expect(options(lowered).view?.availability).toBe('retained')
+    expect(() =>
+      applyClassChoiceSelectionWithGrantsCommand(
+        lowered,
+        lowered.provenance,
+        choice,
+        [view.reference],
+        { catalogs, classes },
+      ),
+    ).toThrow(/availability changed/)
+    const disabled = { ...initial, allowedSources: [] }
+    for (const [actor, authority, option] of [
+      [initial, { catalogs, classes }, { ...view.reference, ref: 'unverified' }],
+      [initial, options(initial, base), view.reference],
+      [disabled, options(disabled), view.reference],
+    ] as const) {
+      expect(() =>
+        applyClassChoiceSelectionWithGrantsCommand(
+          actor,
+          actor.provenance,
+          choice,
+          [option],
+          authority,
+        ),
+      ).toThrow(/availability changed/)
+    }
+    const selected = applyCharacterCommandResult(
+      initial,
+      applyClassChoiceSelectionWithGrantsCommand(
+        initial,
+        initial.provenance,
+        choice,
+        [view.reference],
+        { catalogs, classes },
+      ),
+    )
+    const reopened = parseCharacterData(JSON.parse(JSON.stringify(selected)))
+    if (!reopened.data) throw new Error(reopened.error ?? 'Could not reopen')
+    expect(reopened.data.classChoiceSelections?.[0].selected).toMatchObject([
+      { entityType: 'optionalFeature', name: feature.name, source },
+    ])
+    expect(options(reopened.data).view?.availability).toBe('eligible')
+    expect(options({ ...reopened.data, allowedSources: [] }).view?.availability).toBe('retained')
+    expect(options(reopened.data, base).view?.availability).toBe('retained')
+  })
+
   it('projects exact subclass grants and list access at the owning class levels', () => {
     const cleric = makeBundledClassCastingLayer('class/class-cleric.json')
     const base = makeGameDataFixture({
@@ -503,6 +919,7 @@ describe('standalone homebrew packs', () => {
           classSource: 'XPHB',
           subclassFeatures: [`Workshop Spells|Cleric|XPHB|Workshop|${source}|3`],
           additionalSpells,
+          subclassSpells: ['Shield|XPHB', 'Haste|XPHB', 'Light|TCE', 'Mirror Image|XPHB'],
         },
       ],
       subclassFeature: [
@@ -637,6 +1054,19 @@ describe('standalone homebrew packs', () => {
       true,
     )
     expect(wrongRank.ok && wrongRank.counts.subclasses).toBeFalsy()
+    for (const listed of [
+      { ...content.subclass[0], subclassSpells: ['Shield'] },
+      { ...content.subclass[0], additionalSpells: undefined },
+    ]) {
+      const unverified = prepareHomebrewPack(
+        JSON.stringify({ ...content, subclass: [listed] }),
+        base,
+        [],
+        undefined,
+        true,
+      )
+      expect(unverified.ok && unverified.counts.subclasses).toBeFalsy()
+    }
   })
 
   it('imports text from book chapters only when their book ID and declared source resolve together', () => {
@@ -1209,6 +1639,105 @@ describe('standalone homebrew packs', () => {
     expect(preview.metadata._dateLastModifiedHash).toBe('0123456789')
   })
 
+  it('reopens standalone rows from packs with independent copies and VTT metadata', () => {
+    const base = makeCatalog()
+    base.itemTypes.push({ abbreviation: 'RG', source: 'XDMG', name: 'Ring' })
+    const document = JSON.stringify({
+      _meta: {
+        ...pack._meta,
+        dependencies: { item: ['UnavailablePack'] },
+        internalCopies: ['item'],
+      },
+      spell: [
+        {
+          ...pack.spell[0],
+          range: { type: 'emanation', distance: { type: 'feet', amount: 10 } },
+          duration: [{ type: 'special' }],
+          entriesHigherLevel: ['Add a die at the next spell rank.'],
+          foundryActivities: [{ type: 'cast' }],
+        },
+      ],
+      item: [
+        {
+          ...pack.item[0],
+          name: 'Workshop Ring',
+          type: 'RG|XDMG',
+          reqAttune: true,
+          tier: 'minor',
+          foundryEffects: [{ name: 'VTT effect' }],
+        },
+        {
+          name: 'Copied Ring',
+          source,
+          entries: ['A copy with an unavailable parent.'],
+          _copy: { name: 'Original Ring', source: 'UnavailablePack' },
+        },
+      ],
+    })
+    const preview = prepareHomebrewPack(document, base, [], undefined, true)
+    if (!preview.ok || !preview.partial) throw new Error('Expected independent character options')
+    expect(preview.partial.selection).toEqual({ spell: [0], item: [0] })
+    expect(preview.partial.skipped).toBe(1)
+    const reopened = projectInstalledHomebrew(base, [
+      {
+        id: 'workshop-mixed',
+        filename: 'workshop-mixed.json',
+        sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+        document,
+        selection: preview.partial.selection,
+      },
+    ])
+    const imported = reopened.data.spells.find((row) => row.source === source)!
+    expect(formatRange(imported.range, { showAreaDistance: true })).toBe('10 feet')
+    expect(formatDuration(imported.duration)).toBe('Special')
+    expect(imported.entriesHigherLevel).toEqual(['Add a die at the next spell rank.'])
+    expect(imported).not.toHaveProperty('foundryActivities')
+    const [ring] = reopened.data.items
+    expect(ring.primaryItemTypeText).toMatchObject({ name: 'Ring', source: 'XDMG' })
+    expect(ring).not.toHaveProperty('foundryEffects')
+    expect(equipmentFromItem(ring, 'ring')).toMatchObject({
+      name: 'Workshop Ring',
+      reqAttune: true,
+    })
+    expect(reopened.blocked).toEqual({})
+    const invalid = prepareHomebrewPack(
+      document.replace('"internalCopies":["item"]', '"internalCopies":5'),
+      base,
+      [],
+      undefined,
+      true,
+    )
+    expect(invalid.ok && Object.values(invalid.counts).some(Boolean)).toBeFalsy()
+  })
+
+  it('counts only catalog-verified rows toward the playable family limit', () => {
+    const valid = Array.from({ length: MAX_HOMEBREW_ENTITIES_PER_FAMILY + 1 }, (_, index) => ({
+      ...pack.spell[0],
+      name: `Workshop spell ${index}`,
+    }))
+    const preview = prepareHomebrewPack(
+      JSON.stringify({
+        _meta: pack._meta,
+        spell: [
+          {
+            ...pack.spell[0],
+            classes: { fromClassList: [{ name: 'Missing Class', source: 'OtherSource' }] },
+          },
+          ...valid,
+        ],
+      }),
+      makeCatalog(),
+      [],
+      undefined,
+      true,
+    )
+    if (!preview.ok || !preview.partial) throw new Error('Expected verified spells')
+    expect(preview.counts.spells).toBe(MAX_HOMEBREW_ENTITIES_PER_FAMILY)
+    expect(preview.partial.selection.spell).toEqual(
+      Array.from({ length: MAX_HOMEBREW_ENTITIES_PER_FAMILY }, (_, index) => index + 1),
+    )
+  })
+
   it('adds the pair to the reopened bundled catalog without regenerating base content', async () => {
     const included = await loadDataFromSource(
       {
@@ -1316,7 +1845,7 @@ describe('standalone homebrew packs', () => {
     const input = { ...pack, item: [{ ...pack.item[0], bonusAc: '+1' }] }
     expect(prepareHomebrewPack(JSON.stringify(input), makeCatalog())).toMatchObject({
       ok: false,
-      issues: [{ kind: 'unsupported', path: 'item.0.bonusAc' }],
+      issues: [{ kind: 'invalid', path: 'item.0.bonusAc' }],
     })
   })
 
@@ -1332,6 +1861,68 @@ describe('standalone homebrew packs', () => {
     })
   })
 
+  it('retains ordinary saved weapon dice and shield AC and derives exact installed equipment bonuses', () => {
+    const base = makeCatalog()
+    base.itemTypes.push(
+      { abbreviation: 'M', source: 'XPHB', name: 'Melee weapon' },
+      { abbreviation: 'S', source: 'XPHB', name: 'Shield' },
+    )
+    base.itemProperties.push({ abbreviation: 'V', source: 'XPHB', name: 'Versatile' })
+    const item = [
+      {
+        name: 'Workshop Sword',
+        source,
+        type: 'M|XPHB',
+        rarity: 'uncommon',
+        reqAttune: true,
+        weaponCategory: 'martial',
+        dmg1: '1d8',
+        dmg2: '1d10',
+        dmgType: 'S',
+        property: ['V|XPHB'],
+        bonusWeapon: '+2',
+      },
+      { name: 'Workshop Shield', source, type: 'S|XPHB', rarity: 'rare', ac: 2, bonusAc: '+3' },
+    ]
+    const packDocument = JSON.stringify({ _meta: pack._meta, item })
+    const preview = prepareHomebrewPack(packDocument, base)
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    const initial = makeCharacterFixture({ allowedSources: [source] })
+    const inventory = applyCharacterCommandResult(
+      initial,
+      addManualEquipmentBatchCommand(initial, initial.provenance, preview.data.items),
+    )
+    const equipped = {
+      ...inventory,
+      equipment: inventory.equipment.map((row) => ({ ...row, equipped: true, attuned: true })),
+    }
+    const parsed = parseCharacterData(JSON.parse(JSON.stringify(equipped)))
+    if (!parsed.data) throw new Error(parsed.error ?? 'Could not reopen equipment')
+    const [sword, shield] = parsed.data.equipment
+    expect(sword).toMatchObject({ source, dmg1: '1d8', dmg2: '1d10', properties: ['V|XPHB'] })
+    expect(shield).toMatchObject({ source, armorType: 'shield', ac: 2 })
+    const fallback = buildItemLookup(preview.data.items)
+    const effects = deriveStructuredItemEffects(parsed.data.equipment, fallback, fallback, [source])
+    for (const kind of ['attack-roll', 'damage']) {
+      expect(effects).toContainEqual(
+        expect.objectContaining({
+          target: { kind, attackId: sword.id },
+          operation: { kind: 'add', value: 2 },
+        }),
+      )
+    }
+    expect(computeEffectiveCharacterArmorClass(parsed.data, undefined, effects)).toBe(15)
+    expect(deriveStructuredItemEffects(parsed.data.equipment, undefined, fallback, [])).toEqual([])
+    expect(deriveStructuredItemEffects(parsed.data.equipment, fallback, fallback, [])).toEqual([])
+    expect(
+      deriveStructuredItemEffects(parsed.data.equipment, undefined, undefined, [source]),
+    ).toEqual([])
+    expect(computeEffectiveCharacterArmorClass(parsed.data, undefined)).toBe(12)
+    expect(prepareHomebrewPack(packDocument, { ...base, itemProperties: [] })).toMatchObject({
+      ok: false,
+      issues: [{ path: 'item.0.property' }],
+    })
+  })
   it('omits an unspecified price from equipment while still accepting the source document', () => {
     const input = { ...pack, item: [{ ...pack.item[0], value: null }] }
     const preview = prepareHomebrewPack(JSON.stringify(input), makeCatalog())
@@ -1382,6 +1973,36 @@ describe('standalone homebrew packs', () => {
     )
     expect(formatDuration(imported?.duration)).toBe('Up to 1 minute')
     expect(formatComponents(imported?.components)).toBe('M (a pearl, Cost: 100 gp, Consumed)')
+  })
+
+  it('admits named callouts and roll cells and preserves optional spell material consumption', () => {
+    const authored = {
+      ...pack.spell[0],
+      components: { m: { text: 'a pearl', consume: 'optional' } },
+      damageResist: ['fire'],
+      conditionImmune: ['frightened'],
+      entries: [
+        {
+          type: 'section',
+          name: 'Storm signs',
+          entries: [{ type: 'insetReadaloud', name: 'Warning', entries: ['The sky darkens.'] }],
+        },
+        {
+          type: 'table',
+          colLabels: ['Roll', 'Result'],
+          rows: [[{ type: 'cell', roll: { min: 1, max: 2, pad: true } }, 'Thunder']],
+        },
+      ],
+    }
+    const preview = prepareHomebrewPack(
+      JSON.stringify({ _meta: pack._meta, spell: [authored] }),
+      makeCatalog(),
+    )
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    const imported = preview.data.spells.find((spell) => spell.source === source)
+    expect(imported).toMatchObject({ damageResist: ['fire'], conditionImmune: ['frightened'] })
+    expect(formatComponents(imported?.components)).toBe('M (a pearl, Optionally consumed)')
+    expect(imported?.entries).toEqual(authored.entries)
   })
 
   it('preserves a cantrip’s scaling, subschool, flavor text and named list entries', () => {

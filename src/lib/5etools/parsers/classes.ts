@@ -283,6 +283,7 @@ function parsePreparedClasses(data: unknown, scope = subclassFeatureScope(data))
     const {
       scopedSubclassFeatureDependencies: _rawScope,
       homebrewSubclassSpells: _rawHomebrewSpells,
+      homebrewSubclassCopySources: _rawHomebrewCopySources,
       ...scObj
     } = asObject(sc)
     const className = typeof scObj.className === 'string' ? scObj.className : undefined

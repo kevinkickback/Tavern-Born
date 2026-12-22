@@ -74,10 +74,12 @@ export function parseItems(data: unknown): unknown[] {
   // Every input owns its category so copies cannot inherit Basic from an unrelated base record.
   const append = (values: unknown[], category: 'Basic' | 'Other') => {
     items.push(
-      ...values.map((item) => ({
-        ...stripMagicVariantLineage(asObject(item)),
-        startingEquipmentCategory: category,
-      })),
+      ...values.map((item) => {
+        const { installedHomebrew: _rawHomebrew, ...fields } = stripMagicVariantLineage(
+          asObject(item),
+        )
+        return { ...fields, startingEquipmentCategory: category }
+      }),
     )
   }
   if (obj.item) append(asArray(obj.item), 'Other')
@@ -150,7 +152,15 @@ export function parseOptionalFeatures(data: unknown, sourceId?: string): unknown
   const obj = asObject(data)
   const rows = obj.optionalfeature ? asArray(obj.optionalfeature) : Array.isArray(data) ? data : []
   return auditConditionalOptionalFeatures(
-    auditFixedLayerMultiplicity(rows as object[], 'optionalFeatures'),
+    auditFixedLayerMultiplicity(
+      rows.map((row) => {
+        const value = asObject(row)
+        if (!Object.getOwnPropertyDescriptor(value, 'homebrewChoice')) return row as object
+        const { homebrewChoice: _rawHomebrewChoice, ...fields } = value
+        return fields
+      }),
+      'optionalFeatures',
+    ),
     sourceId ?? `optional-feature-document:${subclassProficiencyDigest(data)}`,
   )
 }
