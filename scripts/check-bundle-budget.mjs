@@ -30,8 +30,8 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
 
 const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
-  // Homebrew book reference imports measured 8145.447 KiB on Node 24.
-  rendererCode: 8146 * KIB,
+  // Homebrew species ability distributions fit below 8149 KiB on Node 24.
+  rendererCode: 8149 * KIB,
   largestLazyScript: 900 * KIB,
 })
 

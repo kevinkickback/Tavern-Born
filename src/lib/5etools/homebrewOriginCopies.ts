@@ -98,6 +98,17 @@ function catalogParent(row: Origin) {
   return body
 }
 
+function stripCopiedEntryPages(entries: unknown, depth = 3) {
+  if (!depth || !Array.isArray(entries)) return
+  for (const entry of entries) {
+    const node = asObject(entry)
+    if (typeof node.page === 'number' && Number.isInteger(node.page) && node.page >= 0)
+      delete node.page
+    stripCopiedEntryPages(node.entries, depth - 1)
+    stripCopiedEntryPages(node.items, depth - 1)
+  }
+}
+
 export function prepareHomebrewOriginCopies(
   rows: Record<string, unknown>[],
   selected: number[] | undefined,
@@ -140,6 +151,9 @@ export function prepareHomebrewOriginCopies(
         ) {
           // Optional descriptions are owned by the copied row's exact printing.
           const { fluffEntries: _inheritedFluff, ...body } = changed
+          // Entry page markers on copy edits are bibliographic. The printing keeps its root page.
+          if (kind === 'race' && Array.isArray(body.ability) && body.ability.length > 1)
+            stripCopiedEntryPages(body.entries)
           result[i] =
             rows[i].fluffEntries === undefined
               ? body

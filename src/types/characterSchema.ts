@@ -751,9 +751,10 @@ const originSizeHistoryEntry = playerHistoryBase
 const originAbilitySlots = z
   .array(z.enum(ABILITY_NAMES).nullable())
   .refine((slots) => !slots.length || slots[slots.length - 1] !== null)
+const raceAbilityDistributionIndex = z.union([z.literal(0), z.literal(1), z.literal(2)])
 const originRacialAbilityHistoryValue = z
   .object({
-    distribution: z.union([z.literal(0), z.literal(1)]),
+    distribution: raceAbilityDistributionIndex,
     choices: z
       .array(originAbilitySlots)
       .refine((choices) => !choices.length || !!choices[choices.length - 1].length),
@@ -2297,7 +2298,7 @@ export const characterSchema = z
     playtestSourceApprovals: z.array(sourceSchema).optional(),
     variantRules: variantRulesSchema.optional(),
     raceAsiChoices: z.array(z.array(z.string())).optional(),
-    raceAsiBlockIndex: z.union([z.literal(0), z.literal(1)]).optional(),
+    raceAsiBlockIndex: raceAbilityDistributionIndex.optional(),
     backgroundAsiBlockIndex: finiteInteger().nonnegative().optional(),
     backgroundEquipmentChoices: z.array(z.string()).optional(),
     backgroundEquipmentItemChoices: startingItemChoicesSchema.optional(),

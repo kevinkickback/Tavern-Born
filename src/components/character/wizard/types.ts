@@ -1,5 +1,11 @@
 import type { AbilityScoreMethod } from '@/lib/calculations/abilityScoreMethods'
-import type { AbilityScores, OriginSystem, PortraitTransform, RaceSize } from '@/types/character'
+import type {
+  AbilityScores,
+  OriginSystem,
+  PortraitTransform,
+  RaceAbilityDistributionIndex,
+  RaceSize,
+} from '@/types/character'
 
 export type WizardStepId =
   | 'basics'
@@ -44,7 +50,7 @@ export interface CharacterWizardData {
   allowedSources: string[]
   playtestSourceApprovals?: string[]
   raceAsiChoices: string[][]
-  raceAsiBlockIndex: 0 | 1
+  raceAsiBlockIndex: RaceAbilityDistributionIndex
   backgroundAsi?: { blockIndex: number; choices: string[] }
   variantRules: {
     optionalClassFeatures: boolean

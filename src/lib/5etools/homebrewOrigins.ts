@@ -99,17 +99,29 @@ const speciesAbility = z
         wis: abilityChange,
         cha: abilityChange,
         choose: z
-          .strictObject({
-            from: abilityPool.optional(),
-            count: smallInteger.optional(),
-            amount: z.number().int().min(1).max(4).optional(),
-          })
-          .refine(({ from, count }) => (from?.length ?? 6) >= (count ?? 1))
+          .union([
+            z
+              .strictObject({
+                from: abilityPool.optional(),
+                count: smallInteger.optional(),
+                amount: z.number().int().min(1).max(4).optional(),
+              })
+              .refine(({ from, count }) => (from?.length ?? 6) >= (count ?? 1)),
+            z.strictObject({
+              weighted: z
+                .strictObject({
+                  from: abilityPool,
+                  weights: z.array(z.number().int().min(1).max(4)).min(1).max(6),
+                })
+                .refine(({ from, weights }) => from.length >= weights.length),
+            }),
+          ])
           .optional(),
       })
       .refine((record) => Object.keys(record).length > 0),
   )
-  .length(1)
+  .min(1)
+  .max(3)
   .optional()
 const move = z.number().int().min(0).max(200)
 const mode = z.union([move, z.literal(true)]).optional()

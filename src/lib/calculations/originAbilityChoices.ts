@@ -1,17 +1,16 @@
 import {
   type BackgroundAbilityData,
   getRaceAbilityData,
-  hasFlexibleRaceOriginAsi,
-  type RaceLineageAsiBlockIndex,
+  getRaceAbilityDistributionIndices,
 } from './abilityScores'
 
-export function getOtherRaceAbilityChoices(
+export function getRaceAbilityDistributions(
   race: Parameters<typeof getRaceAbilityData>[0],
   subrace: Parameters<typeof getRaceAbilityData>[1],
-  active: RaceLineageAsiBlockIndex,
 ) {
-  if (!hasFlexibleRaceOriginAsi(race, subrace)) return undefined
-  return getRaceAbilityData(race, subrace, active === 0 ? 1 : 0).choices
+  const indices = getRaceAbilityDistributionIndices(race, subrace)
+  if (indices.length > 1)
+    return indices.map((value) => ({ value, ...getRaceAbilityData(race, subrace, value) }))
 }
 
 export function isFixedBackgroundAbilityBlock(block?: BackgroundAbilityData['blocks'][number]) {
@@ -35,7 +34,9 @@ export function updateRaceAsiChoices(
   const blockSelections = [...(nextChoices[blockIdx] ?? [])]
 
   // Swap intra-block conflict: give displaced slot the current slot's old value
-  const intraConflict = blockSelections.findIndex((s, i) => i !== slotIdx && s === value)
+  const intraConflict = value
+    ? blockSelections.findIndex((s, i) => i !== slotIdx && s === value)
+    : -1
   if (intraConflict >= 0) {
     blockSelections[intraConflict] = blockSelections[slotIdx] ?? ''
   }

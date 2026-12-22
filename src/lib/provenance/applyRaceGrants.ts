@@ -4,6 +4,7 @@ import {
   deriveEffectiveSubraceLanguageBlocks,
 } from '@/lib/calculations/languageOrigin'
 import { getRaceSelectionParent } from '@/lib/calculations/raceSelection'
+import type { RaceAbilityDistributionIndex } from '@/types/character'
 import { applyFeatGrantBlocks } from './applyFeatAndOptionalFeatureGrants'
 import {
   applyProficiencyBlocks,
@@ -56,7 +57,7 @@ export function applyRaceGrants(
     | undefined,
   ledger: ProvenanceLedger,
   resolveFilterOptions?: (domain: RaceFilterDomain, fromFilter: string) => string[],
-  lineageAsiBlockIndex: 0 | 1 = 0,
+  lineageAsiBlockIndex: RaceAbilityDistributionIndex = 0,
   options?: {
     suppressLanguageGrants?: boolean
     suppressAbilityGrants?: boolean
@@ -169,7 +170,7 @@ export function applyRaceAbilityGrants(
     | (NonNullable<Parameters<typeof getRaceAbilityData>[1]> & { name: string; source?: string })
     | undefined,
   ledger: ProvenanceLedger,
-  lineageAsiBlockIndex: 0 | 1 = 0,
+  lineageAsiBlockIndex: RaceAbilityDistributionIndex = 0,
 ): ProvenanceLedger {
   race = getRaceSelectionParent(race, subrace)
   const selection = {

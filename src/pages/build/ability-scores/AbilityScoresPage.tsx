@@ -26,7 +26,7 @@ import type { AbilityScoreMethod } from '@/lib/calculations/abilityScoreMethods'
 import type { AbilityName } from '@/lib/calculations/abilityScores'
 import { getAbilityScoreCap } from '@/lib/calculations/gameRules'
 import {
-  getOtherRaceAbilityChoices,
+  getRaceAbilityDistributions,
   isFixedBackgroundAbilityBlock,
 } from '@/lib/calculations/originAbilityChoices'
 import {
@@ -113,10 +113,9 @@ export function BuildAbilityScoresPage() {
   } = useTotalAbilityScores(character)
 
   const raceAsiChoices: string[][] = projectedRaceAsiChoices ?? EMPTY_RACE_ASI_CHOICES
-  const otherRaceAbilityChoices = getOtherRaceAbilityChoices(
+  const raceDistributions = getRaceAbilityDistributions(
     normalizedRaceSelection.race,
     normalizedRaceSelection.subrace,
-    raceAsiBlockIndex,
   )
   const backgroundAbilityEntity = useMemo(
     () =>
@@ -272,10 +271,10 @@ export function BuildAbilityScoresPage() {
                       data={raceAsiData}
                       selections={raceAsiChoices}
                       distribution={
-                        otherRaceAbilityChoices && selectedRace
+                        raceDistributions && selectedRace
                           ? {
                               active: raceAsiBlockIndex,
-                              otherChoices: otherRaceAbilityChoices,
+                              options: raceDistributions,
                               onChange: (value) =>
                                 applyRaceAsiDistribution(selectedRace, subraceData, value),
                             }

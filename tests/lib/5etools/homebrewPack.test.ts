@@ -8,6 +8,7 @@ import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { buildItemLookup } from '@/lib/5etools/startingEquipment'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
+import { deriveEffectiveAbilityScores } from '@/lib/calculations/characterCalculationContext'
 import { checkAllPrerequisites } from '@/lib/calculations/prerequisites'
 import { formatCastingTime, formatComponents, formatDuration } from '@/lib/calculations/spellUtils'
 import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
@@ -18,7 +19,11 @@ import {
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
-import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
+import {
+  applyRaceAsiChoicesCommand,
+  applyRaceAsiDistributionCommand,
+  applyRaceSelectionCommand,
+} from '@/lib/character/commands/raceCommands'
 import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
@@ -56,6 +61,84 @@ function makeCatalog() {
 }
 
 describe('standalone homebrew packs', () => {
+  it('switches a copied species between fixed and weighted alternatives without stacking grants', () => {
+    const base = makeGameDataFixture({
+      races: [
+        { name: 'Hillfolk', source: 'PHB', size: ['M'], speed: 30, entries: ['Hillfolk traits.'] },
+      ],
+      sources: [{ abbreviation: 'PHB', group: 'core', name: 'Player’s Handbook' }],
+    })
+    const copied = {
+      name: 'Watch Hillfolk',
+      source,
+      _copy: { name: 'Hillfolk', source: 'PHB' },
+      ability: [
+        { str: 2, con: 1 },
+        { con: 3 },
+        { choose: { weighted: { from: ['dex', 'wis', 'cha'], weights: [2, 1] } } },
+      ],
+    }
+    const raw = JSON.stringify({
+      _meta: { ...pack._meta, edition: 'classic' },
+      race: [
+        copied,
+        {
+          ...copied,
+          name: 'Lookout Hillfolk',
+          _copy: {
+            ...copied._copy,
+            _mod: {
+              entries: {
+                mode: 'appendArr',
+                items: {
+                  type: 'entries',
+                  name: 'Lookout',
+                  page: 'two',
+                  entries: ['You stand watch.'],
+                },
+              },
+            },
+          },
+        },
+      ],
+    })
+    const preview = prepareHomebrewPack(raw, base, [], undefined, true)
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    expect(preview.partial?.selection.race).toEqual([0])
+    const race = preview.data.races[1]
+    const draft = makeCharacterFixture()
+    let character = applyCharacterCommandResult(
+      draft,
+      applyRaceSelectionCommand(draft, draft.provenance, race, undefined, 0, () => []),
+    )
+    expect(deriveEffectiveAbilityScores(character, race).racialBonuses).toEqual({
+      strength: 2,
+      constitution: 1,
+    })
+    character = applyCharacterCommandResult(
+      character,
+      applyRaceAsiDistributionCommand(character, character.provenance, race, undefined, 2),
+    )
+    expect(character.provenance.abilityBonuses).toEqual([])
+    character = applyCharacterCommandResult(
+      character,
+      applyRaceAsiChoicesCommand(character, character.provenance, [['dexterity'], ['wisdom']], {
+        parentRace: race,
+        subraceData: undefined,
+      }),
+    )
+    const { data: reopened, error } = parseCharacterData(JSON.parse(JSON.stringify(character)))
+    if (!reopened) throw new Error(error ?? 'Expected a saved ability distribution')
+    expect(reopened.raceAsiBlockIndex).toBe(2)
+    expect(deriveEffectiveAbilityScores(reopened, race).racialBonuses).toEqual({
+      dexterity: 2,
+      wisdom: 1,
+    })
+    expect(
+      deriveEffectiveAbilityScores({ ...reopened, originSystem: '2024' }, race).racialBonuses,
+    ).toEqual({})
+  })
+
   it('restores an approved native species copy only with its exact unambiguous parent', () => {
     const parent = {
       name: 'Valley Gnome',
@@ -216,7 +299,7 @@ describe('standalone homebrew packs', () => {
           source,
           size: ['M'],
           speed: 30,
-          ability: [{ con: 3 }, { con: 2, str: 1 }],
+          ability: [{ con: 3 }, { con: 2, str: 1 }, { str: 3 }, { dex: 3 }],
           entries: ['Choose from the alternative ability increases.'],
         },
       ],

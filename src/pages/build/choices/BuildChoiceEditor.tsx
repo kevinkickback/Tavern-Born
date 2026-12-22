@@ -14,7 +14,7 @@ import { useRaceProvenanceMutations } from '@/hooks/character/useRaceProvenanceM
 import { useSpellProvenanceMutations } from '@/hooks/character/useSpellProvenanceMutations'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import {
-  getOtherRaceAbilityChoices,
+  getRaceAbilityDistributions,
   isFixedBackgroundAbilityBlock,
 } from '@/lib/calculations/originAbilityChoices'
 import { normalizeBackgroundForOriginSystem } from '@/lib/calculations/originSystem'
@@ -348,20 +348,20 @@ function OriginBuildChoiceEditor({
         )
         break
       default: {
-        const active = character.raceAsiBlockIndex === 1 ? 1 : 0
-        const otherChoices = getOtherRaceAbilityChoices(normalized.race, normalized.subrace, active)
+        const active = calculation.character.raceAsiBlockIndex ?? 0
+        const raceDistributions = getRaceAbilityDistributions(normalized.race, normalized.subrace)
         controls = (
           <RacialAbilityBonusPanel
             layout="inline"
             data={raceAsiData}
-            onlyIndex={otherChoices ? undefined : editor.index}
+            onlyIndex={raceDistributions ? undefined : editor.index}
             selections={calculation.character.raceAsiChoices ?? []}
             onChoicesChange={race.applyRaceAsiChoices}
             distribution={
-              otherChoices
+              raceDistributions
                 ? {
                     active,
-                    otherChoices,
+                    options: raceDistributions,
                     onChange: (value) =>
                       race.applyRaceAsiDistribution(parentRace, subraceData, value),
                   }

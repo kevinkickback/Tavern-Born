@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { RacialAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import { INITIAL_CHARACTER_DATA } from '@/components/character/wizard/constants'
 import { RaceStep } from '@/components/character/wizard/steps/3-RaceStep'
 import { validateStep } from '@/components/character/wizard/validation'
@@ -20,6 +21,62 @@ describe('RaceStep', () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+  })
+
+  test('offers fixed homebrew ability distributions without needing ability dropdowns', async () => {
+    const race: Race5e = {
+      name: 'Observatory Kin',
+      source: 'OBS',
+      homebrewAbilityDistributions: true,
+      ability: [{ con: 2 }, { int: 2 }, { wis: 2 }],
+    }
+    const onChange = vi.fn()
+    const { getByRole, queryByRole } = render(
+      <RaceStep
+        data={{
+          ...INITIAL_CHARACTER_DATA,
+          originSystem: '2014',
+          race: race.name,
+          raceSource: race.source,
+        }}
+        onChange={onChange}
+        races={[race]}
+        recursiveLookup={buildRecursiveLookup({})}
+      />,
+    )
+    expect((getByRole('radio', { name: 'CON +2' }) as HTMLInputElement).checked).toBe(true)
+    expect(queryByRole('combobox', { name: /racial ability bonus/i })).toBeNull()
+    await userEvent.setup().click(getByRole('radio', { name: 'WIS +2' }))
+    expect(onChange).toHaveBeenLastCalledWith({ raceAsiBlockIndex: 2, raceAsiChoices: [] })
+  })
+
+  test('lets a fully assigned weighted ability pool be edited without allowing duplicates', async () => {
+    const from = ['strength', 'dexterity'] as const
+    const onChange = vi.fn()
+    const panel = (selections: string[][]) => (
+      <RacialAbilityBonusPanel
+        data={{
+          fixed: [],
+          choices: [2, 1].map((amount) => ({ source: 'race', count: 1, amount, from: [...from] })),
+        }}
+        selections={selections}
+        onChoicesChange={onChange}
+      />
+    )
+    const { getByRole, rerender } = render(panel([['strength'], ['dexterity']]))
+    const user = userEvent.setup()
+    await user.click(getByRole('combobox', { name: 'Racial ability bonus +1, group 2, choice 1' }))
+    await user.click(getByRole('option', { name: 'Clear selection' }))
+    expect(onChange).toHaveBeenLastCalledWith([['strength'], ['']])
+    rerender(panel([['strength'], ['']]))
+    await user.click(getByRole('combobox', { name: 'Racial ability bonus +2, group 1, choice 1' }))
+    await user.click(getByRole('option', { name: 'DEX' }))
+    expect(onChange).toHaveBeenLastCalledWith([['dexterity'], ['']])
+    rerender(panel([['dexterity'], ['']]))
+    await user.click(getByRole('combobox', { name: 'Racial ability bonus +1, group 2, choice 1' }))
+    expect(getByRole('option', { name: 'DEX' }).getAttribute('aria-disabled')).toBe('true')
+    await user.click(getByRole('option', { name: 'STR' }))
+    expect(onChange).toHaveBeenLastCalledWith([['dexterity'], ['strength']])
   })
 
   test.each([

@@ -1,5 +1,8 @@
 import { z } from 'zod'
-import { getRaceAbilityData } from '@/lib/calculations/abilityScores'
+import {
+  getRaceAbilityData,
+  getRaceAbilityDistributionIndices,
+} from '@/lib/calculations/abilityScores'
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { Background5e, Class5e, GameData, Race5e, Subclass5e } from '@/types/5etools'
 import {
@@ -1012,7 +1015,17 @@ function projectDirectOptions(
         return []
       const source = canonicalSource(row.source)
       if (!source || (row.edition && row.edition !== metadata.edition)) return []
-      return [{ index, row: { ...row, source, edition: metadata.edition } }]
+      return [
+        {
+          index,
+          row: {
+            ...row,
+            source,
+            edition: metadata.edition,
+            ...(family !== 'background' && { homebrewAbilityDistributions: true as const }),
+          },
+        },
+      ]
     })
   }
   const children = Array.isArray(content.subrace) ? content.subrace : []
@@ -1036,12 +1049,21 @@ function projectDirectOptions(
         !compatibleSpecies(child)
       )
         return false
-      // Each direct row can add one choice. Both choices need enough distinct abilities.
-      const { choices } = getRaceAbilityData(row, child)
-      return (
-        new Set(choices.flatMap(({ from }) => from)).size >=
-        choices.reduce((total, { count }) => total + count, 0)
+      // Each owner uses one ability pool per distribution. A single saved index cannot
+      // represent independent distributions from an additive parent and child.
+      if (
+        !child.overwrite?.ability &&
+        (row.ability?.length ?? 0) > 1 &&
+        (child.ability?.length ?? 0) > 1
       )
+        return false
+      return getRaceAbilityDistributionIndices(row, child).every((mode) => {
+        const { choices } = getRaceAbilityData(row, child, mode)
+        return (
+          new Set(choices.flatMap(({ from }) => from)).size >=
+          choices.reduce((total, { count }) => total + count, 0)
+        )
+      })
     })
     subraces.push(
       ...matched.map(({ index, row: child }) => ({

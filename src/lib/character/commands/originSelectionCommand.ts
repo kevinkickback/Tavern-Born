@@ -13,7 +13,7 @@ import { createEmptyCharacter, emptyProvenance } from '@/lib/character/createCha
 import { sameStartingReference } from '@/lib/character/startingEquipmentGrants'
 import { knownPlaytestSources } from '@/lib/playtestSources'
 import type { Background5e, Class5e, Item5e, Race5e } from '@/types/5etools'
-import type { Character } from '@/types/character'
+import type { Character, RaceAbilityDistributionIndex } from '@/types/character'
 import {
   applyBackgroundAbilityChoicesCommand,
   applyBackgroundSelectionCommand,
@@ -34,7 +34,7 @@ export interface InitialCharacterSelections {
   subraceIsNested?: boolean
   classEntity?: Class5e
   background?: Background5e
-  raceAsiBlockIndex?: 0 | 1
+  raceAsiBlockIndex?: RaceAbilityDistributionIndex
   raceAsiChoices?: string[][]
   classEquipmentChoices?: string[]
   backgroundEquipmentChoices?: string[]

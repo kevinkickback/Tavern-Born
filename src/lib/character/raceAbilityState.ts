@@ -4,8 +4,11 @@ import { getSelectedRaceAbilityChoices, isSelectedRaceOwner } from '@/lib/proven
 import { resolveRaceAsiChoicesInLedger } from '@/lib/provenance/resolveRaceAsiChoices'
 import type { ChoiceRecord, ProvenanceLedger } from '@/lib/provenance/types'
 import type { Race5e } from '@/types/5etools'
-import type { Character } from '@/types/character'
-import { normalizeAbilityName } from '../calculations/abilityScores'
+import type { Character, RaceAbilityDistributionIndex } from '@/types/character'
+import {
+  getRaceAbilityDistributionIndices,
+  normalizeAbilityName,
+} from '../calculations/abilityScores'
 import { normalizeRaceSelectionForOriginSystem } from '../calculations/originSystem'
 
 export function hasResolvedRaceAbilitySelection(
@@ -28,7 +31,7 @@ export function rebuildRaceAbilityGrants(
   ledger: ProvenanceLedger,
   race: Race5e,
   subrace: Race5e | undefined,
-  mode: 0 | 1,
+  mode: RaceAbilityDistributionIndex,
 ): ProvenanceLedger {
   const selection = {
     race: race.name,
@@ -90,12 +93,20 @@ export function refreshRaceAbilityState(
         source: character.subraceSource ?? normalized.subrace.source,
       }
     : undefined
-  const rebuilt = rebuildRaceAbilityGrants(
-    ledger,
-    currentRace,
-    currentChild,
-    (character.raceAsiBlockIndex ?? 0) as 0 | 1,
+  const mode = character.raceAsiBlockIndex ?? 0
+  if (
+    !getRaceAbilityDistributionIndices(currentRace, currentChild).includes(mode) &&
+    (mode === 2 ||
+      currentRace.homebrewAbilityDistributions ||
+      currentChild?.homebrewAbilityDistributions)
   )
+    return {
+      ...character,
+      raceAsiBlockIndex: 0,
+      raceAsiChoices: [],
+      provenance: rebuildRaceAbilityGrants(ledger, currentRace, currentChild, 0),
+    }
+  const rebuilt = rebuildRaceAbilityGrants(ledger, currentRace, currentChild, mode)
   const previous = getSelectedRaceAbilityChoices(ledger, character)
   const current = getSelectedRaceAbilityChoices(rebuilt, character)
   const previousSlots = character.raceAsiChoices ?? []

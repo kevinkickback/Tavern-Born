@@ -17,6 +17,7 @@ import type { CharacterEffect } from './effects'
 export type { FeatOptionSelections } from '@/types/feat'
 
 export type OriginSystem = '2014' | '2024'
+export type RaceAbilityDistributionIndex = 0 | 1 | 2
 
 export type AbilityName =
   | 'strength'
@@ -292,7 +293,7 @@ export interface Character {
   raceAsiChoices?: string[][]
 
   /** Selected ASI block for lineage races (0 = +2/+1, 1 = +1/+1/+1). */
-  raceAsiBlockIndex?: 0 | 1
+  raceAsiBlockIndex?: RaceAbilityDistributionIndex
 
   /**
    * Which weighted-choice block from the background's ability array the player chose.

@@ -11,6 +11,7 @@ import type {
   MysticDisciplineReplacement,
   OptionalClassFeatureOwner,
   Proficiencies,
+  RaceAbilityDistributionIndex,
   RaceSize,
   RaceSpellChoice,
   RacialSpellContext,
@@ -209,8 +210,14 @@ export type OriginChoiceHistoryChange = { ownerLabel: string } & (
   | {
       kind: 'origin-racial-abilities'
       race: RacialSpellContext
-      before: { distribution: 0 | 1; choices: Array<Array<AbilityName | null>> }
-      after: { distribution: 0 | 1; choices: Array<Array<AbilityName | null>> }
+      before: {
+        distribution: RaceAbilityDistributionIndex
+        choices: Array<Array<AbilityName | null>>
+      }
+      after: {
+        distribution: RaceAbilityDistributionIndex
+        choices: Array<Array<AbilityName | null>>
+      }
     }
   | {
       kind: 'origin-background-abilities'

@@ -18,6 +18,8 @@ export interface Race5e {
         burrow?: number | boolean
       }
   ability?: AbilityBonus[]
+  /** Only the homebrew origin adapter opts authored ability arrays into alternative semantics. */
+  homebrewAbilityDistributions?: true
   entries?: unknown[]
   /** Entry sections left after ingestion marks sections represented by structured race fields. */
   presentationEntries?: unknown[]

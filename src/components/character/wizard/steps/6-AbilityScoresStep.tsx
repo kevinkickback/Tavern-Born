@@ -8,7 +8,7 @@ import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
 import type { AbilityScoreMethod } from '@/lib/calculations/abilityScoreMethods'
 import type { AbilityName, BackgroundAbilityData } from '@/lib/calculations/abilityScores'
 import { getAbilityScoreCap } from '@/lib/calculations/gameRules'
-import { getOtherRaceAbilityChoices } from '@/lib/calculations/originAbilityChoices'
+import { getRaceAbilityDistributions } from '@/lib/calculations/originAbilityChoices'
 import { projectDraftAbilityBonuses } from '../projectDraftAbilityBonuses'
 import type { CharacterWizardData, StepProps } from '../types'
 
@@ -26,11 +26,7 @@ export function AbilityScoresStep({
   const method = data.abilityScoreMethod
   const { abilityBonuses, raceAsiData, raceSelection, showRaceOriginBonuses } =
     projectDraftAbilityBonuses(data, raceResolution, backgroundAbilityData)
-  const otherAbilityChoices = getOtherRaceAbilityChoices(
-    raceSelection.race,
-    raceSelection.subrace,
-    data.raceAsiBlockIndex,
-  )
+  const raceDistributions = getRaceAbilityDistributions(raceSelection.race, raceSelection.subrace)
 
   const setAllScores = (next: CharacterWizardData['abilityScores']) => {
     onChange({ abilityScores: next })
@@ -65,10 +61,10 @@ export function AbilityScoresStep({
                 data={raceAsiData}
                 selections={data.raceAsiChoices}
                 distribution={
-                  otherAbilityChoices
+                  raceDistributions
                     ? {
                         active: data.raceAsiBlockIndex,
-                        otherChoices: otherAbilityChoices,
+                        options: raceDistributions,
                         onChange: (value) =>
                           onChange({ raceAsiBlockIndex: value, raceAsiChoices: [] }),
                       }

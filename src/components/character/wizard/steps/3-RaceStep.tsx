@@ -6,8 +6,8 @@ import { RaceSizeOption, SubraceOption } from '@/components/character/RaceIdenti
 import { Input } from '@/components/ui/input'
 import { useRetainedToolProficiencyPools } from '@/hooks/data/useGameData'
 import { getAsiDisplay } from '@/lib/calculations/abilityScoreDisplay'
-import { getRaceAbilityData, hasFlexibleRaceOriginAsi } from '@/lib/calculations/abilityScores'
-import { getOtherRaceAbilityChoices } from '@/lib/calculations/originAbilityChoices'
+import { getRaceAbilityData, retainRaceAbilityDistribution } from '@/lib/calculations/abilityScores'
+import { getRaceAbilityDistributions } from '@/lib/calculations/originAbilityChoices'
 import {
   normalizeRaceSelectionForOriginSystem,
   usesRaceOriginBenefits,
@@ -180,10 +180,17 @@ export function RaceStep({
       normalizedSelection.subrace,
       data.raceAsiBlockIndex,
     )
-    const after = getRaceAbilityData(next.race, next.subrace, data.raceAsiBlockIndex)
+    const mode = retainRaceAbilityDistribution(
+      selectedRace,
+      selectedSubrace,
+      subrace,
+      data.raceAsiBlockIndex,
+    )
+    const after = getRaceAbilityData(next.race, next.subrace, mode)
     const raceAsiChoices = after.choices.map((choice, index) => {
       const previous = before.choices[index]
-      return choice.source === 'race' &&
+      return mode === data.raceAsiBlockIndex &&
+        choice.source === 'race' &&
         previous?.source === 'race' &&
         choice.count === previous.count &&
         choice.amount === previous.amount &&
@@ -193,6 +200,7 @@ export function RaceStep({
     })
     onChange({
       subrace: subrace.name,
+      ...(mode !== data.raceAsiBlockIndex && { raceAsiBlockIndex: mode }),
       subraceSource: subrace.source ?? '',
       raceSize:
         selectedSubrace?._isVersion || subrace._isVersion || selectedSubrace?.size || subrace.size
@@ -214,7 +222,11 @@ export function RaceStep({
   const sizeOptions = getRaceSizeOptions(displayRace)
   const hasSubraceChoice = subraces.length > 1
   const hasSizeChoice = sizeOptions.length > 1
-  const hasAbilityChoice = !!asi?.choices.length
+  const raceDistributions = getRaceAbilityDistributions(
+    normalizedSelection.race,
+    normalizedSelection.subrace,
+  )
+  const hasAbilityChoice = !!(asi?.choices.length || raceDistributions)
   const groups =
     raceCharacter &&
     choiceCatalog &&
@@ -248,12 +260,9 @@ export function RaceStep({
     selectedRace && selectedSubrace
       ? getSubraceDisplayName(selectedRace.name, selectedSubrace.name)
       : undefined
-  const abilityOffers = (
-    hasFlexibleRaceOriginAsi(parent, child) ? ([0, 1] as const) : ([0] as const)
-  )
+  const abilityOffers = (raceDistributions?.map(({ value }) => value) ?? ([0] as const))
     .map((index) => getAsiDisplay(parent, index, undefined, child).join(' · '))
     .filter(Boolean)
-  const otherAbilityChoices = getOtherRaceAbilityChoices(parent, child, data.raceAsiBlockIndex)
   const facts = [
     {
       label: 'Ability Scores',
@@ -416,10 +425,10 @@ export function RaceStep({
                   data={asi}
                   selections={data.raceAsiChoices}
                   distribution={
-                    otherAbilityChoices
+                    raceDistributions
                       ? {
                           active: data.raceAsiBlockIndex,
-                          otherChoices: otherAbilityChoices,
+                          options: raceDistributions,
                           onChange: (value) =>
                             onChange({ raceAsiBlockIndex: value, raceAsiChoices: [] }),
                         }

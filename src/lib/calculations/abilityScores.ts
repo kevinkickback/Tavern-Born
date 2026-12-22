@@ -1,4 +1,6 @@
-import type { AbilityName, AbilityScores } from '@/types/character'
+import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import type { Race5e } from '@/types/5etools'
+import type { AbilityName, AbilityScores, RaceAbilityDistributionIndex } from '@/types/character'
 import {
   ABILITY_ABBREV_ORDER,
   ABILITY_ABBREV_TO_FULL,
@@ -224,6 +226,7 @@ export function buildRacialBonuses(
 
 type FlexibleRaceAbilitySource = {
   ability?: unknown[]
+  homebrewAbilityDistributions?: true
   lineage?: string | boolean
   _tavernBornFlexibleAsi?: boolean
   _tavernBornSuppressFlexibleAsi?: boolean
@@ -247,7 +250,42 @@ export function hasFlexibleRaceOriginAsi(
   )
 }
 
-export type RaceLineageAsiBlockIndex = 0 | 1
+type RaceAbilityChild = FlexibleRaceAbilitySource & {
+  _isVersion?: unknown
+  overwrite?: { ability?: boolean }
+}
+
+export function getRaceAbilityDistributionIndices(
+  race?: FlexibleRaceAbilitySource | null,
+  subrace?: RaceAbilityChild | null,
+): RaceAbilityDistributionIndex[] {
+  const parent = subrace?._isVersion || subrace?.overwrite?.ability ? undefined : race
+  const length = Math.max(
+    parent?.homebrewAbilityDistributions ? (parent.ability?.length ?? 0) : 0,
+    subrace?.homebrewAbilityDistributions ? (subrace.ability?.length ?? 0) : 0,
+    hasFlexibleRaceOriginAsi(race, subrace) ? 2 : 1,
+  )
+  return ([0, 1, 2] as const).slice(0, length)
+}
+
+export function retainRaceAbilityDistribution(
+  race: FlexibleRaceAbilitySource | undefined,
+  previous: Race5e | undefined,
+  next: Race5e | undefined,
+  mode: RaceAbilityDistributionIndex,
+) {
+  if (
+    (normalizeOwnerIdentity(previous?.name) !== normalizeOwnerIdentity(next?.name) ||
+      normalizeOwnerIdentity(previous?.source) !== normalizeOwnerIdentity(next?.source)) &&
+    ([previous, next].some(
+      (child) => child?.homebrewAbilityDistributions && (child.ability?.length ?? 0) > 1,
+    ) ||
+      (race?.homebrewAbilityDistributions &&
+        (previous?.overwrite?.ability === true) !== (next?.overwrite?.ability === true)))
+  )
+    return 0
+  return mode
+}
 
 interface BackgroundAbilityBlock {
   from: AbilityName[]
@@ -326,24 +364,24 @@ export function buildBackgroundBonuses(
  * Extract fixed bonuses and choosable bonuses from 5etools race/subrace ability arrays.
  */
 export function getRaceAbilityData(
-  race?: {
-    ability?: unknown[]
-    lineage?: string | boolean
-    _tavernBornFlexibleAsi?: boolean
-    _tavernBornSuppressFlexibleAsi?: boolean
-  } | null,
-  subrace?:
-    | (FlexibleRaceAbilitySource & { _isVersion?: unknown; overwrite?: { ability?: boolean } })
-    | null,
-  lineageAsiBlockIndex: RaceLineageAsiBlockIndex = 0,
+  race?: FlexibleRaceAbilitySource | null,
+  subrace?: RaceAbilityChild | null,
+  lineageAsiBlockIndex: RaceAbilityDistributionIndex = 0,
 ): RaceAbilityData {
   const fixed: FixedAbilityBonus[] = []
   const choices: ChoosableAbilityBonus[] = []
   const flexibleSource = subrace?._isVersion === true ? 'subrace' : 'race'
   const usesTashasLineageAsi = hasFlexibleRaceOriginAsi(race, subrace)
 
-  function processEntries(entries: unknown[] | undefined, source: 'race' | 'subrace') {
-    if (!entries) return
+  function processEntries(
+    owner: FlexibleRaceAbilitySource | null | undefined,
+    source: 'race' | 'subrace',
+  ) {
+    if (!owner?.ability?.length) return
+    const authored = owner.homebrewAbilityDistributions
+    const entries = authored
+      ? [owner.ability[lineageAsiBlockIndex] ?? owner.ability[0]]
+      : owner.ability
     for (const entry of entries) {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
       for (const [key, val] of Object.entries(entry)) {
@@ -354,6 +392,19 @@ export function getRaceAbilityData(
       }
       const choose = (entry as { choose?: unknown }).choose
       if (!choose || typeof choose !== 'object' || Array.isArray(choose)) continue
+      const weighted =
+        authored && (choose as { weighted?: { from: string[]; weights: number[] } }).weighted
+      if (Array.isArray(weighted?.from) && Array.isArray(weighted.weights)) {
+        const from = weighted.from.map(normalizeAbilityName).filter((name) => name !== null)
+        for (const amount of new Set(weighted.weights))
+          choices.push({
+            count: weighted.weights.filter((weight) => weight === amount).length,
+            amount,
+            from,
+            source,
+          })
+        continue
+      }
       if (Object.keys(choose).some((key) => !['count', 'amount', 'from'].includes(key))) continue
       const {
         count = 1,
@@ -388,7 +439,7 @@ export function getRaceAbilityData(
 
   const replacesParentAbility = subrace?._isVersion !== true && subrace?.overwrite?.ability === true
   if (!replacesParentAbility && subrace?._isVersion !== true) {
-    processEntries(race?.ability, 'race')
+    processEntries(race, 'race')
   }
 
   // Lineage races follow Tasha's ASI choice at character creation:
@@ -419,7 +470,7 @@ export function getRaceAbilityData(
     }
   }
 
-  processEntries(subrace?.ability, 'subrace')
+  processEntries(subrace, 'subrace')
 
   return { fixed, choices }
 }

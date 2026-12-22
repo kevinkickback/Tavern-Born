@@ -417,7 +417,7 @@ export function deriveEffectiveAbilityScores(
     ? getRaceAbilityData(
         normalizedRaceSelection.race,
         normalizedRaceSelection.subrace,
-        (character?.raceAsiBlockIndex ?? 0) as 0 | 1,
+        character?.raceAsiBlockIndex ?? 0,
       )
     : { fixed: [], choices: [] }
   const hasDataDrivenRacialBonuses = raceAsiData.fixed.length > 0 || raceAsiData.choices.length > 0
