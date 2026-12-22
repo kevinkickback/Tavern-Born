@@ -78,7 +78,7 @@ export function validateSourceReferences(
           'sources',
           `Restore the playtest source for ${label}`,
           `This character needs ${playtest} and its prerequisites.`,
-          '/sources?view=playtest',
+          '/sources',
         ),
       )
       continue

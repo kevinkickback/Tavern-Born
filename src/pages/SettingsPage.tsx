@@ -6,7 +6,6 @@ import { DataSourceConfigurator } from '@/components/settings/DataSourceConfigur
 import { GeneralPanel, type GeneralPanelProps } from '@/components/settings/GeneralPanel'
 import { HomebrewPanel } from '@/components/settings/HomebrewPanel'
 import { KeyboardShortcutsPanel } from '@/components/settings/KeyboardShortcutsPanel'
-import { PlaytestPanel } from '@/components/settings/PlaytestPanel'
 import { WorkspaceBody, WorkspacePage } from '@/components/workspace'
 import { getSettingsSection } from '@/lib/navigation/settingsNavigation'
 
@@ -17,14 +16,8 @@ export function SettingsPage({ pendingUpdate, deferredUpdateNotice }: GeneralPan
   const isShortcuts = activePanel.id === 'shortcuts'
 
   useEffect(() => {
-    if (
-      activePanel.id === 'data' &&
-      ['#game-data-update', '#playtest-data'].includes(location.hash)
-    ) {
-      const target =
-        (location.hash === '#playtest-data'
-          ? dataRegion.current?.querySelector<HTMLElement>('[data-playtest-settings]')
-          : document.getElementById('game-data-update')) ?? dataRegion.current
+    if (activePanel.id === 'data' && location.hash === '#game-data-update') {
+      const target = document.getElementById('game-data-update') ?? dataRegion.current
       target?.focus()
     }
   }, [activePanel.id, location])
@@ -54,9 +47,6 @@ export function SettingsPage({ pendingUpdate, deferredUpdateNotice }: GeneralPan
           {activePanel.id === 'data' && (
             <div className="space-y-6 divide-y-2 divide-border">
               <DataSourceConfigurator />
-              <div className="pt-4">
-                <PlaytestPanel />
-              </div>
               <div className="pt-4">
                 <HomebrewPanel />
               </div>

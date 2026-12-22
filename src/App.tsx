@@ -124,6 +124,11 @@ const RulesPage = lazy(() =>
 const SourcesPage = lazy(() =>
   import('@/pages/rules/SourcesPage').then((module) => ({ default: module.SourcesPage })),
 )
+const CustomPlaytestPage = lazy(() =>
+  import('@/pages/rules/CustomPlaytestPage').then((module) => ({
+    default: module.CustomPlaytestPage,
+  })),
+)
 const SpellsPage = lazy(() =>
   import('@/pages/spells/SpellsPage').then((module) => ({ default: module.SpellsPage })),
 )
@@ -462,6 +467,7 @@ function AppWorkspace() {
               />
               <Route element={workspaceRoute}>
                 <Route path="/" element={<HomePage showCompatibilityDialog={startupComplete} />} />
+                <Route path="/sources/unearthed-arcana/custom" element={<CustomPlaytestPage />} />
                 <Route
                   path="/settings"
                   element={

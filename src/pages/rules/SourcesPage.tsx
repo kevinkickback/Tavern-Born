@@ -1,4 +1,4 @@
-import { BookOpen, Books, Flask } from '@phosphor-icons/react'
+import { BookOpen, Books } from '@phosphor-icons/react'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
 import { useSearchParams } from 'react-router-dom'
 import { Tabs } from '@/components/ui/tabs'
@@ -8,7 +8,6 @@ import { SourcesPanel } from '@/pages/rules/SourcesPanel'
 
 const SOURCE_TABS = [
   { value: 'sources', label: 'Official Sources', icon: Books },
-  { value: 'playtest', label: 'Playtest', icon: Flask },
   { value: 'homebrew', label: 'Homebrew', icon: BookOpen },
 ] as const
 
@@ -16,8 +15,7 @@ export function SourcesPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const focus = getReadinessFocus(searchParams)
   const requestedView = searchParams.get('view')
-  const view =
-    requestedView === 'playtest' || requestedView === 'homebrew' ? requestedView : 'sources'
+  const view = requestedView === 'homebrew' ? 'homebrew' : 'sources'
 
   return (
     <WorkspacePage>
@@ -35,6 +33,7 @@ export function SourcesPage() {
         >
           <SourcesPanel
             readinessFocus={focus}
+            focusUnearthedArcana={requestedView === 'playtest'}
             view={view}
             navigation={
               <div className="h-full min-w-0 flex-1 overflow-x-auto">

@@ -3,6 +3,7 @@ import { type ReactNode, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { usePlaytestSourceReview } from '@/components/PlaytestSourceReview'
 import { SourcebookBrowser } from '@/components/SourcebookBrowser'
+import { SourcebookChoice } from '@/components/SourcebookChoice'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { TabsContent } from '@/components/ui/tabs'
@@ -45,15 +46,18 @@ const ALLOWED_SOURCES_HEADER_SELECTOR = '[data-allowed-sources-header]'
 
 export function SourcesPanel({
   readinessFocus,
+  focusUnearthedArcana = false,
   view,
   navigation,
 }: {
   readinessFocus?: string | null
-  view: 'sources' | 'homebrew' | 'playtest'
+  focusUnearthedArcana?: boolean
+  view: 'sources' | 'homebrew'
   navigation: ReactNode
 }) {
   const playtestReview = usePlaytestSourceReview()
   const preferNewerId = useId()
+  const playtestHeadingId = useId()
   const filteredData = useFilteredGameData()
   const classChoiceFeatureCatalogs = useClassChoiceFeatureCatalogs()
   const character = useCharacterStore((s) => s.activeCharacter)
@@ -62,12 +66,20 @@ export function SourcesPanel({
   const isSessionSrd = useGameDataStore((s) => Boolean(s.sessionBundledSource))
   const isBundledSource = useGameDataStore((s) => s.dataSourceConfig?.type === 'bundled')
   const isBundledSrd = isSessionSrd || isBundledSource
+  const hasCustomPlaytest = useGameDataStore((s) => Boolean(s.homebrewLibrary?.playtest))
+  const playtestError = useGameDataStore((s) => s.playtestError)
+  const missingPlaytestSource = readinessFocus?.startsWith('source:playtest:')
+    ? readinessFocus.slice('source:playtest:'.length)
+    : undefined
+  const focusPlaytest = view === 'sources' && (focusUnearthedArcana || !!missingPlaytestSource)
   const { ref: sourceControlsRef, highlighted: sourceControlsHighlighted } =
-    useRouteFocusTarget<HTMLDivElement>(isSourceReadinessFocus(readinessFocus))
+    useRouteFocusTarget<HTMLDivElement>(isSourceReadinessFocus(readinessFocus) && !focusPlaytest)
+  const { ref: playtestRef, highlighted: playtestHighlighted } =
+    useRouteFocusTarget<HTMLElement>(focusPlaytest)
 
   const [showHint, setShowHint] = useState(() => !isHintDismissed(HINT_ID))
   const hintPosition = useAnchoredHintPosition({
-    enabled: showHint && view === 'sources' && !isBundledSrd,
+    enabled: showHint && view === 'sources' && !isBundledSrd && !focusPlaytest,
     selector: ALLOWED_SOURCES_HEADER_SELECTOR,
     gap: 10,
   })
@@ -78,10 +90,9 @@ export function SourcesPanel({
     [allSources],
   )
   const homebrewSources = sources.filter((source) => source.group === 'homebrew')
-  const playtestSources = allSources.filter((source) => source.group === 'playtest')
-  const missingPlaytestSource = readinessFocus?.startsWith('source:playtest:')
-    ? readinessFocus.slice('source:playtest:'.length)
-    : undefined
+  const playtestSources = allSources
+    .filter((source) => source.group === 'playtest')
+    .sort((a, b) => a.name.localeCompare(b.name) || a.abbreviation.localeCompare(b.abbreviation))
   const officialSources = sources.filter(
     ({ group }) => group !== 'homebrew' && group !== 'playtest',
   )
@@ -104,8 +115,8 @@ export function SourcesPanel({
   }, [allowedSources, character, sources])
 
   const sourceNameMap = useMemo(
-    () => new Map(sources.map((s) => [s.abbreviation, s.name])),
-    [sources],
+    () => new Map(allSources.map((s) => [s.abbreviation, s.name])),
+    [allSources],
   )
 
   const conflicts = useMemo(
@@ -232,7 +243,7 @@ export function SourcesPanel({
       character.originSystem,
       sources,
     )
-    if (isRemoving && view !== 'playtest') applySourceSelection(next)
+    if (isRemoving) applySourceSelection(next)
     else patch({ allowedSources: next })
   }
 
@@ -328,35 +339,14 @@ export function SourcesPanel({
         )}
       </WorkspacePaneHeader>
       {playtestReview.dialog}
-      {view !== 'sources' && (
-        <TabsContent value={view} className="min-h-0 overflow-y-auto">
+      {view === 'homebrew' && (
+        <TabsContent value="homebrew" className="min-h-0 overflow-y-auto">
           <div className="mx-auto w-full max-w-[var(--workspace-collection-max-width)] p-4">
-            {view === 'playtest' && missingPlaytestSource && (
-              <p role="status" className="mb-3 text-sm text-muted-foreground">
-                This character needs{' '}
-                {sourceNameMap.get(missingPlaytestSource) ?? missingPlaytestSource}. Enable the
-                source and its prerequisites or restore its files in{' '}
-                <Link
-                  className="underline underline-offset-2"
-                  to="/settings?section=data#playtest-data"
-                >
-                  Playtest Data
-                </Link>
-                .
-              </p>
-            )}
-            {(view === 'playtest' ? playtestSources : homebrewSources).length ? (
-              <section
-                aria-label={
-                  view === 'playtest'
-                    ? 'Playtest sources for this character'
-                    : 'Homebrew sources for this character'
-                }
-                className="space-y-2"
-              >
+            {homebrewSources.length ? (
+              <section aria-label="Homebrew sources for this character" className="space-y-2">
                 <h2 className="text-sm font-semibold">Enable for this character</h2>
                 <SourcebookBrowser
-                  sources={view === 'playtest' ? playtestSources : homebrewSources}
+                  sources={homebrewSources}
                   allowedSources={allowedSources}
                   originSystem={character.originSystem}
                   onToggleSource={toggleSource}
@@ -364,22 +354,14 @@ export function SourcesPanel({
               </section>
             ) : (
               <div className="rounded-md border border-border bg-workspace-pane p-5 text-center">
-                <p className="text-sm font-semibold">
-                  {view === 'playtest'
-                    ? 'No playtest data is available'
-                    : 'No homebrew sources available'}
-                </p>
+                <p className="text-sm font-semibold">No homebrew sources available</p>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Manage installed packs in{' '}
                   <Link
                     className="font-medium text-primary underline underline-offset-2"
-                    to={
-                      view === 'playtest'
-                        ? '/settings?section=data#playtest-data'
-                        : '/settings?section=data'
-                    }
+                    to="/settings?section=data"
                   >
-                    {view === 'playtest' ? 'Manage Playtest Data' : 'Settings → Game Data'}
+                    Settings → Game Data
                   </Link>
                   .
                 </p>
@@ -390,32 +372,33 @@ export function SourcesPanel({
       )}
 
       {view === 'sources' && (
-        <TabsContent value="sources" className="flex min-h-0 flex-col overflow-hidden">
-          {isBundledSrd ? (
-            <div className="flex flex-1 items-center justify-center p-6">
-              <div className="max-w-lg rounded-md border border-border bg-workspace-pane p-5 text-center">
-                <Database className="mx-auto size-7 text-primary" weight="duotone" />
-                <p className="mt-3 text-sm font-semibold text-foreground">Using the included SRD</p>
-                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                  The included SRD does not provide additional sourcebooks to enable. To add more
-                  options, open{' '}
-                  <Link
-                    to="/settings?section=data"
-                    className="font-medium text-primary underline underline-offset-2"
-                  >
-                    Settings → Game Data
-                  </Link>{' '}
-                  and add compatible 5etools data.
-                </p>
+        <TabsContent value="sources" className="min-h-0 overflow-y-auto">
+          <div className="mx-auto flex min-h-full w-full max-w-[var(--workspace-collection-max-width)] flex-col gap-4 p-4">
+            {isBundledSrd ? (
+              <div className="flex items-center justify-center p-6">
+                <div className="max-w-lg rounded-md border border-border bg-workspace-pane p-5 text-center">
+                  <Database className="mx-auto size-7 text-primary" weight="duotone" />
+                  <p className="mt-3 text-sm font-semibold text-foreground">
+                    Using the included SRD
+                  </p>
+                  <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                    To add published sourcebooks, open{' '}
+                    <Link
+                      to="/settings?section=data"
+                      className="font-medium text-primary underline underline-offset-2"
+                    >
+                      Settings → Game Data
+                    </Link>{' '}
+                    and add compatible 5etools data.
+                  </p>
+                </div>
               </div>
-            </div>
-          ) : officialSources.length === 0 ? (
-            <div className="flex-1 flex items-center justify-center text-muted-foreground">
-              No additional content is available. Load game data in Settings first.
-            </div>
-          ) : (
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="mx-auto flex min-h-full w-full max-w-[var(--workspace-collection-max-width)] flex-col gap-4 p-4">
+            ) : officialSources.length === 0 ? (
+              <div className="flex items-center justify-center text-muted-foreground">
+                No additional published sources are available.
+              </div>
+            ) : (
+              <>
                 <aside className="flex shrink-0 items-start gap-3 rounded-md border border-warning/35 bg-warning/10 px-4 py-3">
                   <Warning className="mt-0.5 size-5 shrink-0 text-warning" />
                   <div className="min-w-0 flex-1">
@@ -470,9 +453,63 @@ export function SourcesPanel({
                   originSystem={character.originSystem}
                   onToggleSource={toggleSource}
                 />
-              </div>
-            </div>
-          )}
+              </>
+            )}
+            <section
+              ref={playtestRef}
+              aria-labelledby={playtestHeadingId}
+              className={cn(
+                '@container space-y-2 border-t border-border pt-4',
+                playtestHighlighted && 'animate-route-focus',
+              )}
+            >
+              <h2 id={playtestHeadingId} className="text-sm font-semibold">
+                Unearthed Arcana
+              </h2>
+              {missingPlaytestSource && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  This character needs{' '}
+                  {sourceNameMap.get(missingPlaytestSource) ?? missingPlaytestSource}. Enable the
+                  source and its prerequisites when available.
+                </p>
+              )}
+              {playtestError && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {playtestError}
+                </p>
+              )}
+              {playtestSources.length ? (
+                <div className="grid gap-2 @min-[25rem]:grid-cols-2 @min-[54rem]:grid-cols-3 @min-[68rem]:grid-cols-4">
+                  {playtestSources.map((source) => (
+                    <SourcebookChoice
+                      key={source.abbreviation}
+                      source={source}
+                      selected={allowedSources.includes(source.abbreviation)}
+                      compatibility={
+                        source.hasCharacterOptions === false
+                          ? { compatible: false, reason: 'Compendium only' }
+                          : getSourceCompatibility(source, character.originSystem)
+                      }
+                      onClick={() => toggleSource(source.abbreviation)}
+                      className="min-h-14 cursor-pointer transition-colors"
+                    />
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No Unearthed Arcana sources are available.
+                </p>
+              )}
+              {hasCustomPlaytest && (
+                <Link
+                  to="/sources/unearthed-arcana/custom"
+                  className="inline-block text-sm font-medium text-primary underline underline-offset-2"
+                >
+                  Manage custom playtest data
+                </Link>
+              )}
+            </section>
+          </div>
         </TabsContent>
       )}
     </div>

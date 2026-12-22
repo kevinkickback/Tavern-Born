@@ -31,6 +31,7 @@ const dataSourceFixture = vi.hoisted(() => ({
   hasReprints: true,
   sessionSrd: false,
   catalogDraftDirty: false,
+  hasPlaytest: false,
 }))
 
 vi.mock('@/store/gameDataStore', () => {
@@ -40,6 +41,16 @@ vi.mock('@/store/gameDataStore', () => {
     catalogDraftDirty: dataSourceFixture.catalogDraftDirty,
     gameData: {
       sources: [
+        ...(dataSourceFixture.hasPlaytest
+          ? [
+              {
+                name: 'Unearthed Arcana 2024: The Artificer',
+                abbreviation: 'XUA2024ARTIFICER',
+                group: 'playtest',
+                minimumRuleset: '2024',
+              },
+            ]
+          : []),
         { name: "Player's Handbook", abbreviation: 'PHB', group: 'core' },
         {
           name: "Dungeon Master's Guide",
@@ -105,6 +116,7 @@ describe('Rules Additional Content panel layout', () => {
     dataSourceFixture.type = 'local'
     dataSourceFixture.hasReprints = true
     dataSourceFixture.sessionSrd = false
+    dataSourceFixture.hasPlaytest = false
     const character = makeCharacterFixture({ allowedSources: ['PHB', 'XGE'] })
     useCharacterStore.setState({
       characters: [character],
@@ -341,6 +353,10 @@ describe('Rules Additional Content panel layout', () => {
 
     expect(container.querySelector('[data-slot="workspace-body"]')).toBeTruthy()
     expect(screen.getByText('Additional Content')).toBeTruthy()
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Official Sources',
+      'Homebrew',
+    ])
     expect(screen.queryByRole('tablist', { name: 'Rules category' })).toBeNull()
   })
 
@@ -350,17 +366,37 @@ describe('Rules Additional Content panel layout', () => {
     expect(screen.queryByRole('button', { name: /Monster Manual MM/ })).toBeNull()
   })
 
-  test('explains bundled SRD source limits and links to Game Data settings', () => {
+  test('offers Unearthed Arcana with Included SRD and links to Game Data for published books', async () => {
     dataSourceFixture.type = 'bundled'
+    dataSourceFixture.hasPlaytest = true
+    const character = makeCharacterFixture({ originSystem: '2024' })
+    useCharacterStore.setState({
+      characters: [character],
+      activeCharacter: character,
+      activeCharacterId: character.id,
+    })
 
     render(
-      <MemoryRouter>
-        <SourcesPanel />
+      <MemoryRouter
+        initialEntries={['/sources?view=playtest&attention=source:playtest:XUA2024ARTIFICER']}
+      >
+        <SourcesPage />
       </MemoryRouter>,
     )
 
     expect(screen.getByText('Using the included SRD')).toBeTruthy()
-    expect(screen.getByText(/does not provide additional sourcebooks/)).toBeTruthy()
+    expect(screen.getByText(/To add published sourcebooks/)).toBeTruthy()
+    const arcana = within(screen.getByRole('region', { name: 'Unearthed Arcana' }))
+    expect(arcana.getByRole('status').textContent).toContain(
+      'This character needs Unearthed Arcana',
+    )
+    const artificer = arcana.getByRole('button', { name: /The Artificer/ })
+    expect(artificer.getAttribute('aria-pressed')).toBe('false')
+    await userEvent.setup().click(artificer)
+    expect(artificer.getAttribute('aria-pressed')).toBe('true')
+    expect(useCharacterStore.getState().activeCharacter?.playtestSourceApprovals).toEqual([
+      'XUA2024ARTIFICER',
+    ])
     expect(screen.getByText(/add compatible 5etools data/)).toBeTruthy()
     expect(document.querySelector('[data-allowed-sources-count]')).toBeNull()
     expect(screen.getByRole('link', { name: 'Settings → Game Data' }).getAttribute('href')).toBe(
