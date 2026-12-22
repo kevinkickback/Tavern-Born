@@ -6,13 +6,19 @@ import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { prepareHomebrewPack, projectInstalledHomebrew } from '@/lib/5etools/homebrewPack'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
+import { buildItemLookup } from '@/lib/5etools/startingEquipment'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
 import { checkAllPrerequisites } from '@/lib/calculations/prerequisites'
 import { formatCastingTime, formatComponents, formatDuration } from '@/lib/calculations/spellUtils'
 import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
+import {
+  applyBackgroundAbilityChoicesCommand,
+  applyBackgroundSelectionCommand,
+} from '@/lib/character/commands/backgroundCommands'
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
+import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
@@ -50,6 +56,169 @@ function makeCatalog() {
 }
 
 describe('standalone homebrew packs', () => {
+  it('applies direct species and a same-source subspecies through the normal character grants', () => {
+    const content = {
+      _meta: { ...pack._meta, edition: 'classic', internalCopies: ['race'] },
+      race: [
+        {
+          name: 'Marshkin',
+          source,
+          size: ['M'],
+          speed: 30,
+          ability: [{ con: 2 }],
+          entries: ['Marshkin traits.'],
+        },
+        { name: 'Dunefolk', source, size: ['M'], speed: 30, entries: ['Dunefolk traits.'] },
+        {
+          name: 'Hillfolk',
+          source,
+          size: ['M'],
+          speed: 30,
+          ability: [{ con: 3 }, { con: 2, str: 1 }],
+          entries: ['Choose from the alternative ability increases.'],
+        },
+      ],
+      subrace: [
+        {
+          name: 'Reed Runner',
+          source,
+          raceName: 'marshkin',
+          raceSource: source,
+          speed: { walk: 30, swim: 20 },
+          darkvision: 60,
+          resist: ['acid'],
+          skillProficiencies: [{ athletics: true }],
+          entries: ['You swim through the marsh.'],
+        },
+        {
+          name: 'Sand Runner',
+          source,
+          raceName: 'Dunefolk',
+          raceSource: source,
+          additionalSpells: [{}],
+          entries: ['You learn a spell.'],
+        },
+      ],
+    }
+    const base = makeCatalog()
+    const document = JSON.stringify(content)
+    const preview = prepareHomebrewPack(document, base, [], undefined, true)
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    expect(preview.counts).toMatchObject({ species: 1, subspecies: 1 })
+    expect(preview.partial?.references.map(({ name }) => name)).toEqual([
+      'Dunefolk',
+      'Hillfolk',
+      'Sand Runner',
+    ])
+    const installed = {
+      id: 'origins',
+      filename: 'origins.json',
+      document,
+      sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+      selection: preview.partial?.selection,
+    }
+    const { data } = projectInstalledHomebrew(base, [installed])
+    const filter = (allowedSources: string[]) =>
+      filterCharacterGameData(data, { originSystem: '2014', allowedSources })
+    expect(filter([]).races).toEqual([])
+    const [race] = filter([source]).races
+    const [subrace] = race.subraces ?? []
+    const character = makeCharacterFixture()
+    const result = applyRaceSelectionCommand(
+      character,
+      character.provenance,
+      race,
+      subrace,
+      0,
+      () => [],
+    )
+    expect(result.characterPatch).toMatchObject({
+      race: 'Marshkin',
+      raceSource: source,
+      subrace: 'Reed Runner',
+      subraceSource: source,
+      movement: { speeds: { walk: 30, swim: 20 } },
+    })
+    expect(result.provenanceUpdate.proficiencies.skills.athletics).toHaveLength(1)
+    expect(result.provenanceUpdate.abilityBonuses).toContainEqual(
+      expect.objectContaining({ ability: 'constitution', value: 2 }),
+    )
+    const oldApproval = projectInstalledHomebrew(base, [
+      { ...installed, selection: { spell: [], item: [] } },
+    ])
+    expect(oldApproval.data.races).toEqual([])
+    expect(oldApproval.data.homebrewReferences?.map(({ name }) => name)).toContain('Marshkin')
+  })
+
+  it('admits a revised background with an exact Origin feat and approved starting gear', () => {
+    const base = makeCatalog()
+    base.feats = [{ name: 'Skilled', source: 'XPHB', category: 'O' }]
+    base.items = [{ ...pack.item[0], name: 'Generic Template', source: 'XPHB', type: 'GV' }]
+    const background = {
+      name: 'Port Reporter',
+      source,
+      ability: [{ choose: { weighted: { from: ['int', 'wis', 'cha'], weights: [2, 1] } } }],
+      feats: [{ 'Skilled|XPHB': true }],
+      skillProficiencies: [{ investigation: true }],
+      startingEquipment: [{ A: [`Canvas Wrap|${source}`, { value: 200 }], B: [{ value: 5000 }] }],
+      entries: ['You cover events at the harbor.'],
+    }
+    const document = JSON.stringify({
+      ...pack,
+      background: [
+        background,
+        { ...background, name: 'Unknown Feat', feats: [{ 'Skilled|PHB': true }] },
+        { ...background, name: 'Unknown Gear', startingEquipment: [{ _: ['Canvas Wrap|XPHB'] }] },
+        {
+          ...background,
+          name: 'Generic Gear',
+          startingEquipment: [{ _: ['Generic Template|XPHB'] }],
+        },
+      ],
+    })
+    const preview = prepareHomebrewPack(document, base, [], undefined, true)
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    expect(preview.partial?.selection.background).toEqual([0])
+    expect(preview.partial?.references.map(({ name }) => name)).toEqual([
+      'Unknown Feat',
+      'Unknown Gear',
+      'Generic Gear',
+    ])
+    const [reporter] = preview.data.backgrounds
+    expect(reporter.normalizedOriginRules).toMatchObject({
+      ability: background.ability,
+      feats: background.feats,
+    })
+    const character = makeCharacterFixture({ originSystem: '2024' })
+    const result = applyBackgroundSelectionCommand(
+      character,
+      character.provenance,
+      reporter,
+      ['A'],
+      buildItemLookup(preview.data.items),
+    )
+    expect(result.characterPatch).toMatchObject({
+      background: 'Port Reporter',
+      backgroundSource: source,
+    })
+    expect(result.provenanceUpdate.proficiencies.skills.investigation).toHaveLength(1)
+    expect(result.provenanceUpdate.feats.skilled).toEqual([
+      expect.objectContaining({ grantSource: 'XPHB' }),
+    ])
+    expect(result.characterPatch.startingEquipmentGrants?.background).toMatchObject({
+      items: [{ reference: { name: 'Canvas Wrap', source }, issuedQuantity: 1 }],
+      declaredCurrency: { gp: 2 },
+    })
+    const applied = applyCharacterCommandResult(character, result)
+    const ability = applyBackgroundAbilityChoicesCommand(applied, applied.provenance, reporter, 0, [
+      'intelligence',
+      'wisdom',
+    ])
+    expect(ability.provenanceUpdate.abilityBonuses).toContainEqual(
+      expect.objectContaining({ ability: 'intelligence', value: 2 }),
+    )
+  })
+
   it('projects exact subclass grants and list access at the owning class levels', () => {
     const cleric = makeBundledClassCastingLayer('class/class-cleric.json')
     const base = makeGameDataFixture({

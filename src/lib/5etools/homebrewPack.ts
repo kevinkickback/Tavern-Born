@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import { getRaceAbilityData } from '@/lib/calculations/abilityScores'
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
-import type { Class5e, GameData, Subclass5e } from '@/types/5etools'
+import type { Background5e, Class5e, GameData, Race5e, Subclass5e } from '@/types/5etools'
 import {
   HOMEBREW_SPELL_ORIGIN_PREFIX,
   type HomebrewSelection,
@@ -19,6 +20,11 @@ import {
 } from './classFeatureIdentity'
 import { SP_SCHOOL_ABV_TO_FULL } from './constants'
 import { getEntityLookupKey } from './entityIdentity'
+import {
+  createHomebrewBackgroundValidator,
+  homebrewBackgroundFields,
+  homebrewSpeciesFields,
+} from './homebrewOrigins'
 import { collectHomebrewReferences } from './homebrewReferences'
 import reservedSourceIds from './homebrewReservedSources.json'
 import {
@@ -26,8 +32,9 @@ import {
   homebrewSubclassSpellBlocks,
 } from './homebrewSubclassSpells'
 import { buildGameDataLookups } from './lookups'
-import { parseFeats, parseItems } from './parsers/basic'
+import { parseBackgrounds, parseFeats, parseItems } from './parsers/basic'
 import { parseClassDocument } from './parsers/classes'
+import { parseRaces } from './parsers/races'
 import { asObject } from './parsers/shared'
 import { parseSpells } from './parsers/spells'
 import playtestSourceIds from './playtestSourceIds.json'
@@ -67,7 +74,7 @@ const table = z
   })
 
 // Bound nesting before validation and accept only shapes used by the shared entry renderer.
-function createEntrySchema(leaf: z.ZodType, listItem?: z.ZodType) {
+function createEntrySchema(leaf: z.ZodType, listItem?: z.ZodType, allowFeatureMarker = false) {
   let entry = leaf
   for (let depth = 0; depth < 3; depth += 1) {
     entry = z.union([
@@ -77,6 +84,9 @@ function createEntrySchema(leaf: z.ZodType, listItem?: z.ZodType) {
           type: z.literal('entries'),
           name: prose.optional(),
           entries: entryList(entry),
+          ...(allowFeatureMarker && {
+            data: z.strictObject({ isFeature: z.boolean() }).optional(),
+          }),
         }),
         z.strictObject({
           type: z.literal('list'),
@@ -102,6 +112,35 @@ function createEntrySchema(leaf: z.ZodType, listItem?: z.ZodType) {
 const entry = createEntrySchema(prose)
 const entries = entryList(entry)
 const page = z.number().int().nonnegative().optional()
+const originEntry = createEntrySchema(prose, undefined, true)
+const originIdentity = {
+  name: identity,
+  source: identity,
+  page,
+  entries: entryList(originEntry),
+  fluffEntries: entryList(originEntry).optional(),
+}
+const race = z.strictObject({
+  ...originIdentity,
+  ...homebrewSpeciesFields,
+  sizeEntry: originEntry.optional(),
+})
+const subrace = z.strictObject({
+  ...originIdentity,
+  ...homebrewSpeciesFields,
+  size: homebrewSpeciesFields.size.optional(),
+  speed: homebrewSpeciesFields.speed.optional(),
+  raceName: identity,
+  raceSource: identity,
+  sizeEntry: originEntry.optional(),
+  overwrite: z
+    .strictObject({
+      ability: z.boolean().optional(),
+      skillProficiencies: z.boolean().optional(),
+    })
+    .optional(),
+})
+const background = z.strictObject({ ...originIdentity, ...homebrewBackgroundFields })
 const abilityNames = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const
 const abilityRequirement = z
   .partialRecord(z.enum(abilityNames), z.number().int().min(1).max(30))
@@ -450,7 +489,15 @@ type PackPreview =
       ok: true
       data: GameData
       metadata: z.infer<typeof document>['_meta']
-      counts: { spells: number; items: number; feats?: number; subclasses?: number }
+      counts: {
+        spells: number
+        items: number
+        feats?: number
+        subclasses?: number
+        species?: number
+        subspecies?: number
+        backgrounds?: number
+      }
       partial?: {
         selection: HomebrewSelection
         references: NonNullable<GameData['homebrewReferences']>
@@ -460,7 +507,7 @@ type PackPreview =
         additionalOptions?: {
           name: string
           source: string
-          kind: 'Feat' | 'Subclass'
+          kind: 'Feat' | 'Subclass' | 'Species' | 'Subspecies' | 'Background'
           id: string
         }[]
       }
@@ -846,6 +893,13 @@ const directOptionMetadataKeys = new Set([
   'optionalFeatureTypes',
   'unlisted',
 ])
+// Direct origins cannot inherit rows, and supported equipment amounts are already in copper.
+const directOriginMetadataKeys = new Set([
+  ...directOptionMetadataKeys,
+  'dependencies',
+  'internalCopies',
+  'currencyConversions',
+])
 
 function namedRowKey(row: Record<string, unknown>) {
   if (typeof row.name === 'string' && typeof row.source === 'string') {
@@ -889,6 +943,20 @@ function directOptionBody(row: unknown) {
   return body
 }
 
+function originBody(value: unknown) {
+  const { fluff, foundrySystem, foundryEffects, alias, ...body } = directOptionBody(value)
+  const described = entryList(originEntry).safeParse(asObject(fluff).entries)
+  return described.success ? { ...body, fluffEntries: described.data } : body
+}
+
+function subraceParentKey(value: unknown) {
+  const row = asObject(value)
+  const copy = asObject(row._copy)
+  const name = row.raceName ?? copy.raceName
+  const source = row.raceSource ?? copy.raceSource ?? row.source
+  if (typeof name === 'string' && typeof source === 'string') return entityKey(name, source)
+}
+
 function* nestedSubclassFeatureReferences(entries: unknown[]): Generator<string> {
   for (const entry of entries) {
     const node = asObject(entry)
@@ -908,12 +976,70 @@ function projectDirectOptions(
   const canUseRows = Object.keys(asObject(content._meta)).every((key) =>
     directOptionMetadataKeys.has(key),
   )
+  const canUseOrigins = Object.keys(asObject(content._meta)).every((key) =>
+    directOriginMetadataKeys.has(key),
+  )
   const canonicalSource = (sourceId: string) => {
     const declared = sources.get(sourceKey(sourceId))
     return declared && sourceKey(declared).toLowerCase() === nameKey(declared)
       ? declared
       : undefined
   }
+  const selectOrigins = <T extends { source: string; edition?: 'classic' | 'one' }>(
+    schema: z.ZodType<T>,
+    family: 'race' | 'subrace' | 'background',
+    keyFor = namedRowKey,
+  ) => {
+    const records = content[family]
+    if (!canUseOrigins || !Array.isArray(records)) return []
+    return selectPlayableRows(
+      schema,
+      records.map(originBody),
+      saved ? (saved[family] ?? []) : undefined,
+      keyFor,
+    ).flatMap(({ index, row }) => {
+      const source = canonicalSource(row.source)
+      if (!source || (row.edition && row.edition !== metadata.edition)) return []
+      return [{ index, row: { ...row, source, edition: metadata.edition } }]
+    })
+  }
+  const children = Array.isArray(content.subrace) ? content.subrace : []
+  const declaredParents = new Set(children.map(subraceParentKey))
+  const childCandidates = selectOrigins(subrace, 'subrace', (row) => {
+    const child = namedRowKey(row)
+    const parent = subraceParentKey(row)
+    if (child && parent) return `${parent}|${child}`
+  })
+  const compatibleSpecies = (row: z.infer<typeof subrace> | z.infer<typeof race>) =>
+    metadata.edition === 'classic' || (!row.ability && !row.languageProficiencies)
+  const subraces: typeof childCandidates = []
+  const races = selectOrigins(race, 'race').filter(({ row }) => {
+    if (!compatibleSpecies(row)) return false
+    const key = entityKey(row.name, row.source)
+    if (!declaredParents.has(key)) return true
+    const matched = childCandidates.filter(({ row: child }) => {
+      if (
+        child.source !== row.source ||
+        subraceParentKey(child) !== key ||
+        !compatibleSpecies(child)
+      )
+        return false
+      // Each direct row can add one choice. Both choices need enough distinct abilities.
+      const { choices } = getRaceAbilityData(row, child)
+      return (
+        new Set(choices.flatMap(({ from }) => from)).size >=
+        choices.reduce((total, { count }) => total + count, 0)
+      )
+    })
+    subraces.push(
+      ...matched.map(({ index, row: child }) => ({
+        index,
+        row: { ...child, raceName: row.name, raceSource: row.source },
+      })),
+    )
+    return matched.length > 0
+  })
+  const backgroundCandidates = selectOrigins(background, 'background')
   const feats = canUseRows
     ? selectPlayableRows(
         feat,
@@ -1046,7 +1172,7 @@ function projectDirectOptions(
       featureIndices: features.map(({ index }) => index),
     })
   }
-  return { feats, subclasses }
+  return { feats, subclasses, races, subraces, backgroundCandidates }
 }
 
 function projectMixedHomebrew(
@@ -1110,6 +1236,8 @@ function projectMixedHomebrew(
       ['item', items, saved.item],
       ['feat', direct.feats, saved.feat ?? []],
       ['subclass', direct.subclasses, saved.subclass ?? []],
+      ['race', direct.races, saved.race ?? []],
+      ['subrace', direct.subraces, saved.subrace ?? []],
     ] as const) {
       const admitted = new Set(rows.map(({ index }) => index))
       for (const index of indexes) {
@@ -1156,11 +1284,32 @@ function projectMixedHomebrew(
     spells = spells.filter((_, index) => !rejectedSpells.has(index))
     items = items.filter((_, index) => !rejectedItems.has(index))
   }
+  let backgrounds = direct.backgroundCandidates
+  if (backgrounds.length) {
+    const validateBackground = createHomebrewBackgroundValidator(
+      playable.data,
+      new Set(_meta.sources.map(({ json }) => nameKey(json))),
+      direct.feats.map(({ row }) => row),
+      _meta.edition,
+    )
+    backgrounds = backgrounds.filter(({ row }) => validateBackground(row as Background5e))
+  }
+  for (const index of saved?.background ?? []) {
+    if (!backgrounds.some((entry) => entry.index === index))
+      unresolved.push({
+        kind: 'unsupported',
+        path: `background.${index}`,
+        message: 'This previously installed character option no longer passes validation.',
+      })
+  }
   const selection: HomebrewSelection = saved ?? {
     spell: playable.counts.spells ? spells.map(({ index }) => index) : [],
     item: playable.counts.items ? items.map(({ index }) => index) : [],
     ...(direct.feats.length && { feat: direct.feats.map(({ index }) => index) }),
     ...(direct.subclasses.length && { subclass: direct.subclasses.map(({ index }) => index) }),
+    ...(direct.races.length && { race: direct.races.map(({ index }) => index) }),
+    ...(direct.subraces.length && { subrace: direct.subraces.map(({ index }) => index) }),
+    ...(backgrounds.length && { background: backgrounds.map(({ index }) => index) }),
   }
   const approved = new Set([
     ...selection.spell.map((index) => `spell.${index}`),
@@ -1170,6 +1319,9 @@ function projectMixedHomebrew(
     ...direct.subclasses.flatMap(({ featureIndices }) =>
       featureIndices.map((index) => `subclassFeature.${index}`),
     ),
+    ...direct.races.map(({ index }) => `race.${index}`),
+    ...direct.subraces.map(({ index }) => `subrace.${index}`),
+    ...backgrounds.map(({ index }) => `background.${index}`),
   ])
   const { references, skipped, skippedBookChapters } = collectHomebrewReferences(
     content,
@@ -1181,6 +1333,8 @@ function projectMixedHomebrew(
     !Object.values(playable.counts).some(Boolean) &&
     !direct.feats.length &&
     !direct.subclasses.length &&
+    !direct.races.length &&
+    !backgrounds.length &&
     !references.length
   ) {
     return {
@@ -1209,6 +1363,20 @@ function projectMixedHomebrew(
       id: `subclass.${index}`,
       kind: 'Subclass' as const,
     })),
+    ...(
+      [
+        ['race', 'Species', direct.races],
+        ['subrace', 'Subspecies', direct.subraces],
+        ['background', 'Background', backgrounds],
+      ] as const
+    ).flatMap(([family, kind, rows]) =>
+      rows.map(({ index, row }) => ({
+        name: row.name,
+        source: row.source,
+        id: `${family}.${index}`,
+        kind,
+      })),
+    ),
   ]
   const usedSources = new Set(additionalOptions.map(({ source }) => source))
   const registeredSources = new Set(playable.data.sources.map(({ abbreviation }) => abbreviation))
@@ -1218,10 +1386,30 @@ function projectMixedHomebrew(
       ...playable.counts,
       ...(direct.feats.length && { feats: direct.feats.length }),
       ...(direct.subclasses.length && { subclasses: direct.subclasses.length }),
+      ...(direct.races.length && { species: direct.races.length }),
+      ...(direct.subraces.length && { subspecies: direct.subraces.length }),
+      ...(backgrounds.length && { backgrounds: backgrounds.length }),
     },
     data: {
       ...playable.data,
       classes: withSubclasses.classes,
+      races: direct.races.length
+        ? [
+            ...base.races,
+            ...(parseRaces({
+              race: direct.races.map(({ row }) => row),
+              subrace: direct.subraces.map(({ row }) => row),
+            }) as Race5e[]),
+          ]
+        : base.races,
+      backgrounds: backgrounds.length
+        ? [
+            ...base.backgrounds,
+            ...(parseBackgrounds({
+              background: backgrounds.map(({ row }) => row),
+            }) as Background5e[]),
+          ]
+        : base.backgrounds,
       feats: direct.feats.length
         ? [
             ...playable.data.feats,

@@ -7,7 +7,7 @@ interface CharacterItemFilterOptions {
   suppressedKeys?: Set<string>
 }
 
-function isPublicCoreItem(item: Item5e, originSystem: '2014' | '2024'): boolean {
+export function isPublicCoreItem(item: Item5e, originSystem: '2014' | '2024'): boolean {
   return originSystem === '2024'
     ? item.source.toUpperCase() === 'XDMG' && Boolean(item.srd52 || item.basicRules2024)
     : item.source.toUpperCase() === 'DMG' && Boolean(item.srd || item.basicRules)

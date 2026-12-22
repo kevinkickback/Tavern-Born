@@ -91,8 +91,11 @@ export function HomebrewPanel() {
 
   function packStatus(pack: InstalledHomebrewPack) {
     if (!pack.selection) return 'Active'
-    const { spell, item, feat, subclass } = pack.selection
-    if (!spell.length && !item.length && !feat?.length && !subclass?.length) return 'Reference only'
+    const { spell, item, feat, subclass, race, subrace, background } = pack.selection
+    if (
+      ![spell, item, feat, subclass, race, subrace, background].some((indexes) => indexes?.length)
+    )
+      return 'Reference only'
     return pack.sources.some(({ id }) => referenceSources.has(id.toUpperCase()))
       ? 'Mixed content'
       : 'Character options'
@@ -352,6 +355,10 @@ export function HomebrewPanel() {
                   ` · ${preview.counts.feats} ${preview.counts.feats === 1 ? 'feat' : 'feats'}`}
                 {!!preview.counts.subclasses &&
                   ` · ${preview.counts.subclasses} ${preview.counts.subclasses === 1 ? 'subclass' : 'subclasses'}`}
+                {!!preview.counts.species && ` · ${preview.counts.species} species`}
+                {!!preview.counts.subspecies && ` · ${preview.counts.subspecies} subspecies`}
+                {!!preview.counts.backgrounds &&
+                  ` · ${preview.counts.backgrounds} ${preview.counts.backgrounds === 1 ? 'background' : 'backgrounds'}`}
                 {!!preview.partial && ` · ${preview.partial.references.length} reference entries`}
               </p>
               {preview.partial &&

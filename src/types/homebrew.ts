@@ -19,6 +19,9 @@ export interface HomebrewSelection {
   item: number[]
   feat?: number[]
   subclass?: number[]
+  race?: number[]
+  subrace?: number[]
+  background?: number[]
 }
 
 export interface HomebrewReference {
