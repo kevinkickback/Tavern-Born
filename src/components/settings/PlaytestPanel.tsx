@@ -19,7 +19,6 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 import { TabsContent } from '@/components/ui/tabs'
 import { Section } from '@/components/workspace'
 import {
@@ -40,7 +39,12 @@ import {
   samePlaytestContent,
   usePlaytestRefreshStore,
 } from '@/store/playtestRefreshStore'
-import { CatalogSourceSummary, CatalogSourceTabs, formatCatalogDate } from './CatalogSourceControls'
+import {
+  CatalogAutoCheck,
+  CatalogSourceSummary,
+  CatalogSourceTabs,
+  formatCatalogDate,
+} from './CatalogSourceControls'
 
 const sourceHint = 'Add the 5etools Prerelease repository, then enable its sources in Rules.'
 
@@ -78,7 +82,6 @@ export function PlaytestPanel() {
   const [issue, setIssue] = useState<string>()
   const urlId = useId()
   const folderId = useId()
-  const autoId = useId()
 
   const showEditor = editing
   const revision = library?.revision
@@ -101,6 +104,9 @@ export function PlaytestPanel() {
     refresh.receipt?.fingerprint === installed?.fingerprint
       ? refresh.receipt?.at
       : undefined
+  const visibleIssue =
+    !review &&
+    (issue ?? (!showEditor ? ((checkedAt ? refresh.error : undefined) ?? error) : undefined))
 
   useEffect(() => {
     if (
@@ -327,13 +333,25 @@ export function PlaytestPanel() {
             </TabsContent>
           </CatalogSourceTabs>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            {sources.length
-              ? 'Playtest sources are available from Game Data.'
-              : 'No separate playtest source is configured.'}
-          </p>
+          <CatalogSourceSummary
+            type="bundled"
+            title={sources.length ? 'Playtest Data from Game Data' : 'No Playtest Source'}
+            status={sources.length ? 'Active' : 'Not configured'}
+            rows={
+              sources.length
+                ? [['Location', 'Game Data']]
+                : [
+                    ['Location', 'No source configured'],
+                    ['Last Updated', 'Not yet'],
+                    ['Last Checked', 'Not yet'],
+                  ]
+            }
+          />
         )}
-        <div aria-live="polite" className="text-sm">
+        <div
+          aria-live="polite"
+          className={validating || compatible || visibleIssue ? 'text-sm' : 'sr-only'}
+        >
           {validating && <p className="text-muted-foreground">Checking compatibility…</p>}
           {!validating && compatible && (
             <p className="flex items-center gap-2 text-success">
@@ -341,10 +359,10 @@ export function PlaytestPanel() {
               {unchanged ? 'Playtest Data is up to date.' : 'Compatible playtest data found.'}
             </p>
           )}
-          {!review && (issue || (!showEditor && ((checkedAt && refresh.error) || error))) && (
+          {visibleIssue && (
             <p role="alert" className="flex items-start gap-2 text-destructive">
               <XCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-              {issue ?? (checkedAt ? refresh.error : undefined) ?? error}
+              {visibleIssue}
             </p>
           )}
         </div>
@@ -366,7 +384,7 @@ export function PlaytestPanel() {
             </div>
           </div>
         )}
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {showEditor ? (
             <>
               {installed && (
@@ -419,6 +437,13 @@ export function PlaytestPanel() {
             </>
           ) : (
             <>
+              {installed?.remote && (
+                <CatalogAutoCheck
+                  label="Check automatically for Playtest Data updates"
+                  checked={auto}
+                  onCheckedChange={setAuto}
+                />
+              )}
               <Button
                 variant="outline"
                 disabled={blocked || !data || refresh.checking}
@@ -447,17 +472,6 @@ export function PlaytestPanel() {
             </>
           )}
         </div>
-        {installed?.remote && !showEditor && (
-          <div className="space-y-2 border-t border-border pt-3">
-            <div className="flex items-center justify-between gap-4">
-              <Label htmlFor={autoId}>Automatic playtest update checks</Label>
-              <Switch id={autoId} checked={auto} onCheckedChange={setAuto} />
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Checks about once a day. Updates wait for review.
-            </p>
-          </div>
-        )}
         {!showEditor && sources.length > 0 && (
           <details className="border-t border-border pt-3 text-sm">
             <summary className="cursor-pointer font-medium">

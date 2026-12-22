@@ -25,7 +25,6 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 import { TabsContent } from '@/components/ui/tabs'
 import { Section } from '@/components/workspace'
 import type { BundledSrdManifestSummary } from '@/lib/5etools/bundledManifest'
@@ -47,7 +46,12 @@ import { useCharacterStore } from '@/store/characterStore'
 import { INTERACTIVE_CATALOG_TIMEOUT_MS, useGameDataStore } from '@/store/gameDataStore'
 import { toast } from '@/store/notificationToast'
 import { CatalogCharacterImpact } from './CatalogCharacterImpact'
-import { CatalogSourceSummary, CatalogSourceTabs, formatCatalogDate } from './CatalogSourceControls'
+import {
+  CatalogAutoCheck,
+  CatalogSourceSummary,
+  CatalogSourceTabs,
+  formatCatalogDate,
+} from './CatalogSourceControls'
 
 type ValidationStatus = 'idle' | 'validating' | 'valid' | 'invalid'
 
@@ -650,7 +654,7 @@ export function DataSourceConfigurator({
             </>
           )}
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {selectorOnly && onCancel && (
               <Button onClick={onCancel} disabled={isLoading} variant="outline" className="gap-2">
                 <ArrowLeft className="size-4" />
@@ -669,7 +673,17 @@ export function DataSourceConfigurator({
                   Remove additional content
                 </Button>
               )}
-            <div className="flex gap-2 ml-auto">
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              {!selectorOnly &&
+                hasActiveDataSource &&
+                !isSelectingDataSource &&
+                dataSourceConfig.type !== 'bundled' && (
+                  <CatalogAutoCheck
+                    label="Check automatically for Game Data updates"
+                    checked={autoRefreshGameData}
+                    onCheckedChange={setAutoRefreshGameData}
+                  />
+                )}
               {!selectorOnly && hasActiveDataSource && !isSelectingDataSource && (
                 <Button
                   onClick={() => {
@@ -845,18 +859,6 @@ export function DataSourceConfigurator({
               Some character options may be unavailable until your additional content is restored.
             </p>
           )}
-        </Section>
-      )}
-
-      {!selectorOnly && !isSelectingDataSource && dataSourceConfig?.type !== 'bundled' && (
-        <Section
-          title="Automatic update checks"
-          description="Tavern Born checks about once a day when you open or return to the app. If a check fails, it waits before trying again."
-        >
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-sm font-medium">Check automatically</p>
-            <Switch checked={autoRefreshGameData} onCheckedChange={setAutoRefreshGameData} />
-          </div>
         </Section>
       )}
 

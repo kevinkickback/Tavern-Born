@@ -1,6 +1,7 @@
 import { CheckCircle, CloudArrowDown, Database, FolderOpen } from '@phosphor-icons/react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useId } from 'react'
 import { Badge } from '@/components/ui/badge'
+import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 export function CatalogSourceSummary({
@@ -22,7 +23,7 @@ export function CatalogSourceSummary({
           <Icon className="size-[1.125rem] shrink-0 text-muted-foreground" aria-hidden />
           <span className="text-sm font-medium">{title}</span>
         </div>
-        <Badge variant="default" className="gap-1">
+        <Badge variant={status === 'Active' ? 'default' : 'outline'} className="gap-1">
           {status === 'Active' && <CheckCircle className="size-3.5" aria-hidden />}
           {status}
         </Badge>
@@ -39,6 +40,28 @@ export function CatalogSourceSummary({
         )}
       </dl>
     </div>
+  )
+}
+
+export function CatalogAutoCheck({
+  checked,
+  onCheckedChange,
+  label,
+}: {
+  checked: boolean
+  onCheckedChange: (checked: boolean) => void
+  label: string
+}) {
+  const id = useId()
+  return (
+    <label
+      htmlFor={id}
+      className="mr-2 inline-flex min-h-9 items-center gap-2 text-sm text-muted-foreground"
+      title="Checks about once a day when Tavern Born is opened or focused."
+    >
+      Check automatically
+      <Switch id={id} aria-label={label} checked={checked} onCheckedChange={onCheckedChange} />
+    </label>
   )
 }
 
