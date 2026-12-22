@@ -387,6 +387,7 @@ describe('Rules Additional Content panel layout', () => {
     expect(screen.getByText('Using the included SRD')).toBeTruthy()
     expect(screen.getByText(/To add published sourcebooks/)).toBeTruthy()
     const arcana = within(screen.getByRole('region', { name: 'Unearthed Arcana' }))
+    expect(arcana.getByRole('heading', { name: 'Unearthed Arcana' }).textContent).toContain('1')
     expect(arcana.getByRole('status').textContent).toContain(
       'This character needs Unearthed Arcana',
     )

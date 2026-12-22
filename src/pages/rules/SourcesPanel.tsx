@@ -457,13 +457,16 @@ export function SourcesPanel({
             <section
               ref={playtestRef}
               aria-labelledby={playtestHeadingId}
-              className={cn(
-                '@container space-y-2 border-t border-border pt-4',
-                playtestHighlighted && 'animate-route-focus',
-              )}
+              className={cn('@container space-y-2', playtestHighlighted && 'animate-route-focus')}
             >
-              <h2 id={playtestHeadingId} className="text-sm font-semibold">
+              <h2
+                id={playtestHeadingId}
+                className="flex items-baseline gap-2 text-sm font-semibold"
+              >
                 Unearthed Arcana
+                <span aria-hidden="true" className="text-xs font-normal text-muted-foreground">
+                  {playtestSources.length}
+                </span>
               </h2>
               {missingPlaytestSource && (
                 <p role="status" className="text-sm text-muted-foreground">
