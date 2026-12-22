@@ -2,6 +2,7 @@ import {
   type HomebrewLibrary,
   isHomebrewDocumentWithinLimit,
   MAX_HOMEBREW_ENTITIES_PER_FAMILY,
+  MAX_HOMEBREW_PACK_SOURCES,
   MAX_HOMEBREW_PACKS,
 } from '@/types/homebrew'
 
@@ -44,7 +45,7 @@ export function readHomebrewLibrary(value: unknown): HomebrewLibrary | null {
       !isHomebrewDocumentWithinLimit(pack.document) ||
       !Array.isArray(pack.sources) ||
       !pack.sources.length ||
-      pack.sources.length > 16 ||
+      pack.sources.length > MAX_HOMEBREW_PACK_SOURCES ||
       (pack.selection !== undefined && !validSelection(pack.selection))
     )
       return null

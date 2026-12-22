@@ -8,7 +8,11 @@ import { formatCastingTime, formatComponents, formatDuration } from '@/lib/calcu
 import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
 import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
 import { readHomebrewLibrary } from '@/lib/storage/homebrewLibrary'
-import { MAX_HOMEBREW_PACK_BYTES, MAX_HOMEBREW_PACK_MIB } from '@/types/homebrew'
+import {
+  MAX_HOMEBREW_PACK_BYTES,
+  MAX_HOMEBREW_PACK_MIB,
+  MAX_HOMEBREW_PACK_SOURCES,
+} from '@/types/homebrew'
 import { makeCharacterFixture } from '../../fixtures/characterFixtures'
 import {
   makeClassFixture,
@@ -32,6 +36,130 @@ function makeCatalog() {
 }
 
 describe('standalone homebrew packs', () => {
+  it('imports text from book chapters only when their book ID and declared source resolve together', () => {
+    const input = {
+      _meta: pack._meta,
+      book: [
+        { id: 'TownGuide', source, name: 'Oakfield Gazetteer' },
+        { id: 'Duplicate', source, name: 'Ambiguous Gazetteer' },
+      ],
+      bookData: [
+        {
+          id: 'townguide',
+          source,
+          data: [
+            { type: 'section', name: 'Arrival', entries: ['The village lies beyond the ridge.'] },
+            { type: 'table', caption: 'Market Days', colLabels: ['Day'], rows: [['Solstice']] },
+            {
+              type: 'section',
+              name: 'Map',
+              entries: [{ type: 'image', href: { url: 'https://example.test/map.png' } }],
+            },
+            { type: 'image', entries: ['An unsupported chapter envelope.'] },
+          ],
+        },
+        { id: 'TownGuide', source: 'XPHB', data: [{ entries: ['Foreign body.'] }] },
+        { id: 'Duplicate', source, data: [{ entries: ['First competing version.'] }] },
+        { id: 'Duplicate', source, data: [{ entries: ['Second competing version.'] }] },
+      ],
+    }
+    const preview = prepareHomebrewPack(JSON.stringify(input), makeCatalog(), [], undefined, true)
+    if (!preview.ok || !preview.partial) throw new Error('Expected readable book chapters')
+    expect(preview.counts).toEqual({ spells: 0, items: 0 })
+    expect(preview.partial.references).toMatchObject([
+      {
+        name: 'Arrival',
+        category: 'Book chapter',
+        source,
+        context: 'Oakfield Gazetteer',
+        entries: ['The village lies beyond the ridge.'],
+      },
+      { name: 'Market Days', category: 'Book chapter', source, context: 'Oakfield Gazetteer' },
+    ])
+    expect(preview.partial.skipped).toBe(4)
+    expect(preview.partial.skippedBookChapters).toBe(2)
+    expect(
+      preview.data.sources.some(({ abbreviation }) => abbreviation === source.toUpperCase()),
+    ).toBe(false)
+  })
+
+  it('displays authored spell-copy text without granting or inheriting the base spell', () => {
+    const copy = { name: 'Cinder Signal', source: 'XPHB' }
+    const raw = JSON.stringify({
+      _meta: { ...pack._meta, dependencies: { spell: ['XPHB'] } },
+      spell: [
+        { name: 'Ice Signal', source, _copy: copy, entries: ['A frost signal appears.'] },
+        { name: 'Missing Signal', source, _copy: copy },
+        {
+          name: 'Modified Signal',
+          source,
+          _copy: { ...copy, _mod: { entries: [] } },
+          entries: ['An unresolved modification.'],
+        },
+      ],
+    })
+    const base = makeCatalog()
+    const preview = prepareHomebrewPack(raw, base, [], undefined, true)
+    if (!preview.ok || !preview.partial) throw new Error('Expected a local spell excerpt')
+    expect(preview.data.spells).toEqual(base.spells)
+    expect(preview.partial.references).toMatchObject([
+      {
+        name: 'Ice Signal',
+        context: 'Local text for Cinder Signal (XPHB) variant',
+        entries: ['A frost signal appears.'],
+      },
+    ])
+    expect(preview.partial.skipped).toBe(2)
+  })
+
+  it('keeps the same source-count limit on import and reopen', () => {
+    const sources = Array.from({ length: MAX_HOMEBREW_PACK_SOURCES }, (_, index) => ({
+      json: `Workshop${index}`,
+      full: `Workshop ${index}`,
+      abbreviation: `W${index}`,
+      version: '1',
+    }))
+    const document = JSON.stringify({
+      _meta: { ...pack._meta, sources },
+      feat: [
+        {
+          name: 'Workshop Lore',
+          source: sources[sources.length - 1].json,
+          entries: ['A workshop rule.'],
+        },
+      ],
+    })
+    const base = makeCatalog()
+    const preview = prepareHomebrewPack(document, base, [], undefined, true)
+    if (!preview.ok || !preview.partial) throw new Error('Expected a pack with many sources')
+    const library = {
+      version: 1,
+      revision: 'source-boundary',
+      packs: [
+        {
+          id: 'source-boundary',
+          filename: 'workshops.json',
+          document,
+          selection: preview.partial.selection,
+          sources: sources.map(({ json, full, version }) => ({ id: json, name: full, version })),
+        },
+      ],
+    }
+    const persisted = readHomebrewLibrary(library)
+    expect(
+      projectInstalledHomebrew(base, persisted?.packs ?? []).data.homebrewReferences,
+    ).toMatchObject([{ name: 'Workshop Lore', source: sources[sources.length - 1].json }])
+    const excessive = [...sources, { ...sources[0], json: 'SurplusWorkshop' }]
+    expect(
+      prepareHomebrewPack(
+        JSON.stringify({ _meta: { ...pack._meta, sources: excessive } }),
+        base,
+        [],
+        undefined,
+        true,
+      ),
+    ).toMatchObject({ ok: false, issues: [{ kind: 'invalid', path: '_meta.sources' }] })
+  })
   it('uses the same UTF-8 byte boundary for import and saved packs', () => {
     const raw = JSON.stringify({
       ...pack,

@@ -361,10 +361,12 @@ export function HomebrewPanel() {
                       </>
                     )}
                     {!!preview.partial.skipped &&
-                      `${preview.partial.skipped} entries could not be imported.`}
+                      `${preview.partial.skipped} entries could not be imported. `}
+                    {!!preview.partial.skippedBookChapters &&
+                      `${preview.partial.skippedBookChapters} book ${preview.partial.skippedBookChapters === 1 ? 'chapter' : 'chapters'} could not be imported.`}
                   </p>
                 )}
-              <ul className="space-y-1">
+              <ul aria-label="Pack sources" className="max-h-28 space-y-1 overflow-y-auto">
                 {preview.metadata.sources.map(({ json, full, version }) => (
                   <li key={json} className="break-words">
                     <span className="font-medium">{full}</span> · {json}

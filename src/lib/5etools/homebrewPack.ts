@@ -8,6 +8,7 @@ import {
   isHomebrewDocumentWithinLimit,
   MAX_HOMEBREW_ENTITIES_PER_FAMILY,
   MAX_HOMEBREW_PACK_MIB,
+  MAX_HOMEBREW_PACK_SOURCES,
 } from '@/types/homebrew'
 import { isCircleOfTheLand } from './circleOfTheLand'
 import { getDeclaredSubclassSelectionLevel } from './classFeatureIdentity'
@@ -314,7 +315,7 @@ const document = z
   .strictObject({
     $schema: z.string().max(2048).optional(),
     _meta: z.strictObject({
-      sources: z.array(source).min(1).max(16),
+      sources: z.array(source).min(1).max(MAX_HOMEBREW_PACK_SOURCES),
       edition: z.enum(['classic', 'one']),
       dateAdded: z.number().int().nonnegative(),
       dateLastModified: z.number().int().nonnegative(),
@@ -343,6 +344,7 @@ type PackPreview =
         selection: HomebrewSelection
         references: NonNullable<GameData['homebrewReferences']>
         skipped: number
+        skippedBookChapters: number
         unresolved: PackIssue[]
       }
     }
@@ -701,7 +703,7 @@ const mixedMetadata = z.object({
       }),
     )
     .min(1)
-    .max(16),
+    .max(MAX_HOMEBREW_PACK_SOURCES),
   edition: z.enum(['classic', 'one']),
   dateAdded: z.number().int().nonnegative().default(0),
   dateLastModified: z.number().int().nonnegative().default(0),
@@ -827,7 +829,7 @@ function projectMixedHomebrew(
     ...selection.spell.map((index) => `spell.${index}`),
     ...selection.item.map((index) => `item.${index}`),
   ])
-  const { references, skipped } = collectHomebrewReferences(
+  const { references, skipped, skippedBookChapters } = collectHomebrewReferences(
     content,
     _meta.sources,
     _meta.edition,
@@ -859,6 +861,7 @@ function projectMixedHomebrew(
       selection,
       references,
       skipped: Math.max(0, skipped),
+      skippedBookChapters,
       unresolved,
     },
   }

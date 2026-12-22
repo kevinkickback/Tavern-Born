@@ -114,6 +114,72 @@ function bodyRows(input: unknown, depth = 0): unknown[] {
   })
 }
 
+function indexBookRows(input: unknown) {
+  const indexed = new Map<string, Record<string, unknown> | null>()
+  if (!Array.isArray(input)) return indexed
+  for (const value of input) {
+    const row = asObject(value)
+    const id = nameOf(row.id)
+    const source = nameOf(row.source)
+    if (!id || !source) continue
+    const key = JSON.stringify([source.toUpperCase(), id.toLowerCase()])
+    indexed.set(key, indexed.has(key) || '_copy' in row || '_mod' in row ? null : row)
+  }
+  return indexed
+}
+
+function collectBookReferences(
+  input: Record<string, unknown>,
+  sourceById: ReadonlyMap<string, { json: string; full: string }>,
+  edition: HomebrewReference['edition'],
+  limit: number,
+) {
+  const references: HomebrewReference[] = []
+  if (!limit) return { references, coveredRows: 0, skippedBookChapters: 0 }
+  const bodies = indexBookRows(input.bookData)
+  let coveredRows = 0
+  let skippedBookChapters = 0
+  for (const [id, header] of indexBookRows(input.book)) {
+    const book = sourceById.get(nameOf(header?.source).toUpperCase())
+    const title = nameOf(header?.name)
+    const chapters = bodies.get(id)?.data
+    if (!book || !title || !Array.isArray(chapters)) continue
+    const previousCount = references.length
+    for (const [index, rawChapter] of chapters.slice(0, MAX_BODY_ROWS).entries()) {
+      const chapter = asObject(rawChapter)
+      if ('_copy' in chapter || '_mod' in chapter) continue
+      if (
+        chapter.type !== undefined &&
+        chapter.type !== 'section' &&
+        chapter.type !== 'entries' &&
+        chapter.type !== 'table'
+      )
+        continue
+      const entries = bodyRows(chapter.type === 'table' ? [chapter] : chapter.entries)
+      if (!entries.length) continue
+      const name = nameOf(chapter.name ?? chapter.caption) || `Chapter ${index + 1}`
+      references.push({
+        id: JSON.stringify(['book', id, index, name]),
+        name,
+        source: book.json,
+        sourceName: book.full,
+        category: 'Book chapter',
+        context: title,
+        edition,
+        entries,
+      })
+      if (references.length === limit) break
+    }
+    const importedChapters = references.length - previousCount
+    if (importedChapters) {
+      coveredRows += 2
+      skippedBookChapters += chapters.length - importedChapters
+    }
+    if (references.length === limit) break
+  }
+  return { references, coveredRows, skippedBookChapters }
+}
+
 export function collectHomebrewReferences(
   input: Record<string, unknown>,
   sources: readonly { json: string; full: string }[],
@@ -156,15 +222,33 @@ export function collectHomebrewReferences(
         continue
       }
       references.set(id, null)
-      if ('_copy' in row || '_mod' in row) continue
-      const entries = [
-        ...bodyRows(kind === 'table' ? [{ ...row, type: 'table' }] : row.entries),
-        ...bodyRows(row.entriesHigherLevel),
-        ...['trait', 'action', 'bonus', 'reaction', 'legendary', 'mythic'].flatMap((key) =>
-          bodyRows(row[key]),
-        ),
-        ...bodyRows(asObject(row.fluff).entries),
-      ]
+      if ('_mod' in row) continue
+      let entries: unknown[]
+      if ('_copy' in row) {
+        const copy = asObject(row._copy)
+        const name = nameOf(copy.name)
+        const source = nameOf(copy.source)
+        // Only display explicit replacement text. Inheritance and copy modifications
+        // require the original provider and remain outside the reference projection.
+        if (
+          kind !== 'spell' ||
+          !name ||
+          !source ||
+          Object.keys(copy).some((key) => key !== 'name' && key !== 'source')
+        )
+          continue
+        entries = bodyRows(row.entries)
+        contextParts.push(`Local text for ${name} (${source}) variant`)
+      } else {
+        entries = [
+          ...bodyRows(kind === 'table' ? [{ ...row, type: 'table' }] : row.entries),
+          ...bodyRows(row.entriesHigherLevel),
+          ...['trait', 'action', 'bonus', 'reaction', 'legendary', 'mythic'].flatMap((key) =>
+            bodyRows(row[key]),
+          ),
+          ...bodyRows(asObject(row.fluff).entries),
+        ]
+      }
       if (!entries.length) continue
       references.set(id, {
         id,
@@ -181,5 +265,10 @@ export function collectHomebrewReferences(
   const rows = [...references.values()]
     .filter((reference): reference is HomebrewReference => reference !== null)
     .slice(0, MAX_REFERENCES)
-  return { references: rows, skipped: total - approved.size - rows.length }
+  const books = collectBookReferences(input, sourceById, edition, MAX_REFERENCES - rows.length)
+  return {
+    references: [...rows, ...books.references],
+    skipped: total - approved.size - rows.length - books.coveredRows,
+    skippedBookChapters: books.skippedBookChapters,
+  }
 }
