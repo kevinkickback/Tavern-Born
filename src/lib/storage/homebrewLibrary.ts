@@ -1,6 +1,22 @@
-import { type HomebrewLibrary, MAX_HOMEBREW_PACK_BYTES, MAX_HOMEBREW_PACKS } from '@/types/homebrew'
+import {
+  type HomebrewLibrary,
+  MAX_HOMEBREW_ENTITIES_PER_FAMILY,
+  MAX_HOMEBREW_PACK_BYTES,
+  MAX_HOMEBREW_PACKS,
+} from '@/types/homebrew'
 
 export const HOMEBREW_LIBRARY_KEY = 'tb:homebrew-library'
+
+function validSelection(value: unknown) {
+  if (!value || typeof value !== 'object' || !('spell' in value) || !('item' in value)) return false
+  return [value.spell, value.item].every(
+    (indices) =>
+      Array.isArray(indices) &&
+      indices.length <= MAX_HOMEBREW_ENTITIES_PER_FAMILY &&
+      indices.every((index) => Number.isSafeInteger(index) && index >= 0) &&
+      new Set(indices).size === indices.length,
+  )
+}
 
 export function readHomebrewLibrary(value: unknown): HomebrewLibrary | null {
   if (value === undefined) return { revision: null, packs: [] }
@@ -28,7 +44,8 @@ export function readHomebrewLibrary(value: unknown): HomebrewLibrary | null {
       pack.document.length > MAX_HOMEBREW_PACK_BYTES ||
       !Array.isArray(pack.sources) ||
       !pack.sources.length ||
-      pack.sources.length > 16
+      pack.sources.length > 16 ||
+      (pack.selection !== undefined && !validSelection(pack.selection))
     )
       return null
     packIds.add(pack.id)

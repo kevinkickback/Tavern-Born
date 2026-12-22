@@ -846,8 +846,8 @@ export function DataSourceConfigurator({
               />
               {!!pending.homebrewWithdrawals?.length && (
                 <p className="text-sm">
-                  Homebrew packs that will be unavailable: {pending.homebrewWithdrawals.join(', ')}.
-                  Their files will stay installed.
+                  Homebrew content that will become unavailable:{' '}
+                  {pending.homebrewWithdrawals.join(', ')}. Their files will stay installed.
                 </p>
               )}
               <div className="flex flex-wrap items-start gap-2">

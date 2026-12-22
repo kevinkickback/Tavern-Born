@@ -668,6 +668,8 @@ export interface GameDataSourceStack {
 }
 
 export interface GameData {
+  /** Compendium text excerpts kept outside every playable catalog collection and lookup. */
+  homebrewReferences?: import('./homebrew').HomebrewReference[]
   /** Derived filtered Class-only dependencies; never ordinary source availability. */
   legacySubclassChoices?: readonly import('./classRules').LegacySubclassChoiceCatalog[]
   psionics?: Psionic5e[]

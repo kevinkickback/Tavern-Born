@@ -170,6 +170,7 @@ function getClassRenderableEntries(data: Class5e): unknown[] {
 }
 
 function getRenderableEntries(selectedEntry: CompendiumEntry): unknown[] {
+  if (selectedEntry.type === 'Homebrew Reference') return selectedEntry.data.entries
   if (selectedEntry.type === 'Item')
     return getItemRulesEntries(selectedEntry.data as unknown as Item5e)
   const entryList = asArray(selectedEntry.data.entries as unknown)
@@ -226,6 +227,12 @@ export function CompendiumEntryDetails({ selectedEntry }: CompendiumEntryDetails
         </div>
         {selectedEntry.context && (
           <p className="text-sm text-muted-foreground">{selectedEntry.context}</p>
+        )}
+        {selectedEntry.type === 'Homebrew Reference' && (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Rules text for reference. Some details may be omitted. This entry is unavailable for
+            character selection.
+          </p>
         )}
       </div>
 
@@ -284,7 +291,9 @@ export function CompendiumEntryDetails({ selectedEntry }: CompendiumEntryDetails
               <GameContent
                 key={`${selectedEntry.name}|${selectedEntry.source}|${entryKey}`}
                 entry={entry}
-                recursiveLookup={recursiveLookup}
+                recursiveLookup={
+                  selectedEntry.type === 'Homebrew Reference' ? undefined : recursiveLookup
+                }
                 className="text-sm leading-relaxed [&_ul]:list-disc [&_ul]:ml-4 [&_li]:my-1 [&_p]:my-2 [&_strong]:font-semibold [&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-border [&_th]:p-2 [&_th]:bg-muted [&_td]:border [&_td]:border-border [&_td]:p-2"
               />
             )

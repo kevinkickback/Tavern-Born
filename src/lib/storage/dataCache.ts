@@ -157,9 +157,13 @@ export function computeGameDataFingerprint(
   data: GameData,
   compareFields: (a: string, b: string) => number = (a, b) => a.localeCompare(b),
 ): string {
-  // Exclude runtime-only lookups from fingerprint. Sort top-level keys before
+  // Exclude runtime lookups and Compendium-only homebrew excerpts. Sort top-level keys before
   // serializing to guard against insertion-order differences across parser versions.
-  const { lookups: _lookups, ...fingerprintData } = data as GameData & {
+  const {
+    lookups: _lookups,
+    homebrewReferences: _references,
+    ...fingerprintData
+  } = data as GameData & {
     lookups?: unknown
   }
   const sorted = Object.fromEntries(
@@ -460,11 +464,13 @@ export async function writeHomebrewLibrary(
   signal: AbortSignal,
   characterLibrary?: CatalogCharacterLibraryUpdate,
 ) {
+  const payload = { version: 1, ...library }
+  if (!readHomebrewLibrary(payload)) throw new Error('Cannot save an invalid homebrew library.')
   const written = await writeBeforeAbort(signal, (store, done) => {
     withExpectedCatalog(store, base, () => {
       withHomebrewRevision(store, expectedRevision, () => {
         const commit = () => {
-          store.put({ version: 1, ...library }, HOMEBREW_LIBRARY_KEY)
+          store.put(payload, HOMEBREW_LIBRARY_KEY)
           if (characterLibrary?.write)
             putCharacterLibrary(
               store,

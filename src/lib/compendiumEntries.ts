@@ -14,6 +14,7 @@ import type {
   Spell5e,
   SubclassFeature,
 } from '@/types/5etools'
+import type { HomebrewReference } from '@/types/homebrew'
 
 interface CompendiumEntryBase {
   id: string
@@ -22,6 +23,7 @@ interface CompendiumEntryBase {
   description?: string
   context?: string
   searchText?: string
+  edition?: CompendiumEditionFilter
 }
 
 type UntypedEntryType =
@@ -51,6 +53,7 @@ export type CompendiumEntry =
   | (CompendiumEntryBase & { type: 'Feat'; data: Feat5e })
   | (CompendiumEntryBase & { type: 'Creature'; data: Creature5e })
   | (CompendiumEntryBase & { type: 'Subclass Feature'; data: SubclassFeature })
+  | (CompendiumEntryBase & { type: 'Homebrew Reference'; data: HomebrewReference })
   | (CompendiumEntryBase & { type: UntypedEntryType; data: Record<string, unknown> })
 
 export type CompendiumEditionFilter = '5e' | '5.5e' | 'both'
@@ -58,6 +61,11 @@ export type CompendiumEditionFilter = '5e' | '5.5e' | 'both'
 const REVISED_CORE_SOURCES = new Set(['XPHB', 'XDMG', 'XMM'])
 
 interface CompendiumGameData {
+  homebrewReferences?: HomebrewReference[]
+  sources?: Pick<
+    import('@/types/5etools').SourceBook,
+    'abbreviation' | 'group' | 'minimumRuleset'
+  >[]
   races?: Race5e[] | Record<string, Race5e>
   classes?: Class5e[] | Record<string, Class5e>
   spells?: Spell5e[] | Record<string, Spell5e>
@@ -349,12 +357,47 @@ function scoreEntry(entry: CompendiumEntry, queryLower: string, terms: string[])
   return score
 }
 
+function referenceSearchText(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value)) return value.map(referenceSearchText).join(' ')
+  if (!value || typeof value !== 'object') return ''
+  const row = asObj(value)
+  return referenceSearchText([
+    row.name,
+    row.caption,
+    row.entries,
+    row.items,
+    row.colLabels,
+    row.rows,
+  ])
+}
+
 export function buildCompendiumEntries(
   gameData: CompendiumGameData | null | undefined,
 ): CompendiumEntry[] {
   if (!gameData) return []
 
   const entries: CompendiumEntry[] = []
+
+  for (const reference of gameData.homebrewReferences ?? []) {
+    const description = getPreviewDescription(reference.entries)
+    const context = [reference.category, reference.context].filter(Boolean).join(' · ')
+    entries.push({
+      id: `homebrew-reference:${reference.id}`,
+      name: reference.name,
+      type: 'Homebrew Reference',
+      source: reference.source,
+      description,
+      context,
+      searchText: normalizeSearchText(
+        reference.name,
+        reference.sourceName,
+        context,
+        referenceSearchText(reference.entries),
+      ),
+      data: reference,
+    })
+  }
 
   if (gameData.races) {
     asCollection<Race5e>(gameData.races).forEach((race) => {
@@ -744,7 +787,14 @@ export function buildCompendiumEntries(
     })
   }
 
-  return deduplicateEntries(entries)
+  const revisedHomebrew = new Set(
+    (gameData.sources ?? [])
+      .filter(({ group, minimumRuleset }) => group === 'homebrew' && minimumRuleset === '2024')
+      .map(({ abbreviation }) => abbreviation.toUpperCase()),
+  )
+  return deduplicateEntries(entries).map((entry) =>
+    revisedHomebrew.has(entry.source.toUpperCase()) ? { ...entry, edition: '5.5e' } : entry,
+  )
 }
 
 const entriesByCatalog = new WeakMap<CompendiumGameData, readonly CompendiumEntry[]>()
@@ -764,6 +814,7 @@ function getCompendiumEntryEdition(
   entry: CompendiumEntry,
 ): Exclude<CompendiumEditionFilter, 'both'> {
   const data = entry.data as Record<string, unknown>
+  if (entry.edition === '5.5e') return entry.edition
   return data.edition === 'one' || REVISED_CORE_SOURCES.has(entry.source.toUpperCase())
     ? '5.5e'
     : '5e'

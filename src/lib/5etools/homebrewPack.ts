@@ -3,13 +3,16 @@ import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { GameData } from '@/types/5etools'
 import {
   HOMEBREW_SPELL_ORIGIN_PREFIX,
+  type HomebrewSelection,
   type InstalledHomebrewPack,
+  MAX_HOMEBREW_ENTITIES_PER_FAMILY,
   MAX_HOMEBREW_PACK_BYTES,
 } from '@/types/homebrew'
 import { isCircleOfTheLand } from './circleOfTheLand'
 import { getDeclaredSubclassSelectionLevel } from './classFeatureIdentity'
 import { SP_SCHOOL_ABV_TO_FULL } from './constants'
 import { getEntityLookupKey } from './entityIdentity'
+import { collectHomebrewReferences } from './homebrewReferences'
 import reservedSourceIds from './homebrewReservedSources.json'
 import { buildGameDataLookups } from './lookups'
 import { parseItems } from './parsers/basic'
@@ -20,8 +23,8 @@ import { hasWarlockPatronSpellConfiguration } from './warlockPatronConfiguration
 
 // Supported projection of the 5etools brew schema at a088bfdb955c307a4e57c4280c0a8fb8ec79087a.
 // Strict objects keep unknown mechanics out of the app's trusted parsed records.
-const MAX_ENTITIES = 200
-const RESERVED_SOURCES = new Set(reservedSourceIds.map((id) => id.toLowerCase()))
+const MAX_ENTITIES = MAX_HOMEBREW_ENTITIES_PER_FAMILY
+const RESERVED_SOURCES = new Set(reservedSourceIds.map((id) => id.toUpperCase()))
 const identity = z
   .string()
   .min(1)
@@ -298,6 +301,14 @@ const item = z
     message: 'Declare a supported item type or mark the item as wondrous.',
   })
 
+const playableSpell = spell.refine(
+  ({ level, scalingLevelDice }) => !scalingLevelDice || level === 0,
+  {
+    path: ['scalingLevelDice'],
+    message: 'Character-level dice scaling is supported for cantrips.',
+  },
+)
+
 const document = z
   .strictObject({
     $schema: z.string().max(2048).optional(),
@@ -309,16 +320,7 @@ const document = z
       _dateLastModifiedHash: z.string().length(10).optional(),
       status: z.enum(['ready', 'wip', 'deprecated']).optional(),
     }),
-    spell: z
-      .array(
-        spell.refine(({ level, scalingLevelDice }) => !scalingLevelDice || level === 0, {
-          path: ['scalingLevelDice'],
-          message: 'Character-level dice scaling is supported for cantrips.',
-        }),
-      )
-      .min(1)
-      .max(MAX_ENTITIES)
-      .optional(),
+    spell: z.array(playableSpell).min(1).max(MAX_ENTITIES).optional(),
     item: z.array(item).min(1).max(MAX_ENTITIES).optional(),
   })
   .refine((pack) => pack.spell || pack.item, 'Add at least one supported spell or item.')
@@ -336,11 +338,20 @@ type PackPreview =
       data: GameData
       metadata: z.infer<typeof document>['_meta']
       counts: { spells: number; items: number }
+      partial?: {
+        selection: HomebrewSelection
+        references: NonNullable<GameData['homebrewReferences']>
+        skipped: number
+        unresolved: PackIssue[]
+      }
     }
 
-const sourceKey = (value: string) => value.trim().toLowerCase()
+const sourceKey = (value: string) => value.trim().toUpperCase()
+const nameKey = (value: string) => value.trim().toLowerCase()
 const entityKey = (name: string, sourceId: string) =>
-  getEntityLookupKey(name, sourceId).toLowerCase()
+  getEntityLookupKey(nameKey(name), sourceKey(sourceId))
+const exactClassKey = (name: string, sourceId: string) =>
+  getEntityLookupKey(nameKey(name), nameKey(sourceId))
 
 function collectCatalogSourceIds(data: GameData) {
   const ids = new Set(data.sources.map(({ abbreviation }) => sourceKey(abbreviation)))
@@ -362,6 +373,7 @@ function projectHomebrewPack(
   raw: string,
   base: GameData,
   occupiedSources: ReadonlySet<string>,
+  mixed?: true | HomebrewSelection,
 ): PackPreview {
   if (
     raw.length > MAX_HOMEBREW_PACK_BYTES ||
@@ -376,6 +388,38 @@ function projectHomebrewPack(
     return {
       ok: false,
       issues: [{ kind: 'invalid', path: '', message: 'Expected a valid JSON document.' }],
+    }
+  }
+  if (mixed === true) {
+    const strict = projectStrictHomebrew(input, base, occupiedSources)
+    return strict.ok
+      ? strict
+      : projectMixedHomebrew(input, base, occupiedSources, undefined, strict.issues)
+  }
+  return mixed
+    ? projectMixedHomebrew(input, base, occupiedSources, mixed)
+    : projectStrictHomebrew(input, base, occupiedSources)
+}
+
+function projectStrictHomebrew(
+  input: unknown,
+  base: GameData,
+  occupiedSources: ReadonlySet<string>,
+): PackPreview {
+  const raw = asObject(input)
+  for (const family of ['spell', 'item'] as const) {
+    const rows = raw[family]
+    if (Array.isArray(rows) && rows.length > MAX_ENTITIES) {
+      return {
+        ok: false,
+        issues: [
+          {
+            kind: 'invalid',
+            path: family,
+            message: `At most ${MAX_ENTITIES} entries can be used as character options.`,
+          },
+        ],
+      }
     }
   }
   const parsed = document.safeParse(input)
@@ -397,14 +441,23 @@ function projectHomebrewPack(
     }
   }
 
-  const pack = parsed.data
+  const result = projectPlayableHomebrew(parsed.data, base, occupiedSources)
+  return result.ok ? result : { ...result, issues: result.issues.slice(0, 32) }
+}
+
+function projectPlayableHomebrew(
+  pack: z.infer<typeof document>,
+  base: GameData,
+  occupiedSources: ReadonlySet<string>,
+  usedSourcesOnly = false,
+): PackPreview {
   const issues: PackIssue[] = []
   const sources = new Map<string, string>()
   const sourceBooks = new Map(base.sources.map((book) => [sourceKey(book.abbreviation), book]))
   for (const [index, book] of pack._meta.sources.entries()) {
     const key = sourceKey(book.json)
     if (
-      /^x?ua/.test(key) ||
+      /^X?UA/.test(key) ||
       RESERVED_SOURCES.has(key) ||
       occupiedSources.has(key) ||
       sources.has(key)
@@ -421,11 +474,21 @@ function projectHomebrewPack(
   for (const family of ['spell', 'item'] as const) {
     const seen = new Set<string>()
     for (const [index, row] of (pack[family] ?? []).entries()) {
-      if (!sources.has(sourceKey(row.source))) {
+      const declared = sources.get(sourceKey(row.source))
+      if (!declared) {
         issues.push({
           kind: 'missing',
           path: `${family}.${index}.source`,
           message: `Source ${row.source} is not declared in this pack.`,
+        })
+      } else if (
+        sourceKey(declared).toLowerCase() !== nameKey(declared) ||
+        nameKey(row.source) !== nameKey(declared)
+      ) {
+        issues.push({
+          kind: 'unsupported',
+          path: `${family}.${index}.source`,
+          message: `Source ${row.source} cannot be matched exactly in character sources.`,
         })
       }
       const key = entityKey(row.name, row.source)
@@ -442,7 +505,7 @@ function projectHomebrewPack(
 
   const classes = new Map<string, GameData['classes']>()
   for (const owner of base.classes) {
-    const key = entityKey(owner.name, owner.source)
+    const key = exactClassKey(owner.name, owner.source)
     const owners = classes.get(key) ?? []
     owners.push(owner)
     classes.set(key, owners)
@@ -453,7 +516,7 @@ function projectHomebrewPack(
   for (const [index, row] of (pack.spell ?? []).entries()) {
     const routes = new Set<string>()
     for (const [routeIndex, route] of (row.classes.fromClassList ?? []).entries()) {
-      const key = entityKey(route.name, route.source)
+      const key = exactClassKey(route.name, route.source)
       const path = `spell.${index}.classes.fromClassList.${routeIndex}`
       const owners = classes.get(key)
       if (!owners?.length) {
@@ -478,7 +541,7 @@ function projectHomebrewPack(
       routes.add(key)
     }
     for (const [routeIndex, route] of (row.classes.fromSubclass ?? []).entries()) {
-      const parentKey = entityKey(route.class.name, route.class.source)
+      const parentKey = exactClassKey(route.class.name, route.class.source)
       const owners = classes.get(parentKey) ?? []
       const { name, source, shortName } = route.subclass
       const path = `spell.${index}.classes.fromSubclass.${routeIndex}`
@@ -492,12 +555,12 @@ function projectHomebrewPack(
             typeof candidate.source === 'string' &&
             typeof candidate.className === 'string' &&
             typeof candidate.classSource === 'string' &&
-            entityKey(candidate.className, candidate.classSource) === parentKey &&
-            sourceKey(candidate.source) === sourceKey(source) &&
+            exactClassKey(candidate.className, candidate.classSource) === parentKey &&
+            nameKey(candidate.source) === nameKey(source) &&
             [candidate.name, candidateShortName].some(
-              (label) => sourceKey(label) === sourceKey(name),
+              (label) => nameKey(label) === nameKey(name),
             ) &&
-            (shortName === undefined || sourceKey(candidateShortName) === sourceKey(shortName))
+            (shortName === undefined || nameKey(candidateShortName) === nameKey(shortName))
           )
         })
       const [candidate] = candidates
@@ -550,7 +613,7 @@ function projectHomebrewPack(
     }
   }
 
-  if (issues.length) return { ok: false, issues: issues.slice(0, 32) }
+  if (issues.length) return { ok: false, issues }
 
   const withCanonicalSource = <T extends { source: string }>(row: T) => ({
     ...row,
@@ -559,7 +622,7 @@ function projectHomebrewPack(
   const spells = parseSpells(
     { spell: pack.spell?.map(withCanonicalSource) },
     {
-      origin: `${HOMEBREW_SPELL_ORIGIN_PREFIX}${[...sources.keys()].join('|')}`,
+      origin: `${HOMEBREW_SPELL_ORIGIN_PREFIX}${[...sources.values()].map((id) => id.toLowerCase()).join('|')}`,
     },
   ) as GameData['spells']
   const items = associatePrimaryItemTypes(
@@ -582,20 +645,27 @@ function projectHomebrewPack(
       })
     }
   }
-  if (issues.length) return { ok: false, issues: issues.slice(0, 32) }
+  if (issues.length) return { ok: false, issues }
   const data: GameData = {
     ...base,
     spells: [...base.spells, ...spells],
     items: [...base.items, ...items],
     sources: [
       ...base.sources,
-      ...pack._meta.sources.map((book) => ({
-        abbreviation: book.json.toUpperCase(),
-        name: book.full,
-        group: 'homebrew',
-        hasCharacterOptions: true,
-        ...(pack._meta.edition === 'one' && { minimumRuleset: '2024' as const }),
-      })),
+      ...pack._meta.sources
+        .filter(
+          (book) =>
+            !usedSourcesOnly ||
+            spells.some((row) => row.source === book.json) ||
+            items.some((row) => row.source === book.json),
+        )
+        .map((book) => ({
+          abbreviation: book.json.toUpperCase(),
+          name: book.full,
+          group: 'homebrew',
+          hasCharacterOptions: true,
+          ...(pack._meta.edition === 'one' && { minimumRuleset: '2024' as const }),
+        })),
     ],
   }
   return {
@@ -606,12 +676,198 @@ function projectHomebrewPack(
   }
 }
 
+const mixedMetadata = z.object({
+  sources: z
+    .array(
+      z.object({
+        json: identity
+          .regex(/^[-\p{L}\p{M}\p{N}_&+! .':,()/]+$/u)
+          .refine(
+            (id) => sourceKey(id).length <= 128,
+            'Source ID is too long after normalization.',
+          ),
+        full: identity,
+        abbreviation: identity.optional(),
+        version: z.preprocess(
+          (value) =>
+            (typeof value === 'string' || typeof value === 'number') && String(value).trim()
+              ? String(value).trim()
+              : 'Unspecified',
+          identity,
+        ),
+      }),
+    )
+    .min(1)
+    .max(16),
+  edition: z.enum(['classic', 'one']),
+  dateAdded: z.number().int().nonnegative().default(0),
+  dateLastModified: z.number().int().nonnegative().default(0),
+})
+const playableMetadataKeys = new Set(Object.keys(document.shape._meta.shape))
+
+function selectPlayableRows<T>(schema: z.ZodType<T>, records: unknown, selected?: number[]) {
+  if (!Array.isArray(records)) return []
+  const occurrences = new Map<string, number>()
+  for (const record of records) {
+    const row = asObject(record)
+    if (typeof row.name !== 'string' || typeof row.source !== 'string') continue
+    const key = entityKey(row.name.trim(), row.source.trim())
+    occurrences.set(key, (occurrences.get(key) ?? 0) + 1)
+  }
+  return (selected ?? records.map((_, index) => index))
+    .flatMap((index) => {
+      const row = asObject(records[index])
+      if (
+        typeof row.name !== 'string' ||
+        typeof row.source !== 'string' ||
+        occurrences.get(entityKey(row.name.trim(), row.source.trim())) !== 1
+      )
+        return []
+      const parsed = schema.safeParse(row)
+      return parsed.success ? [{ index, row: parsed.data }] : []
+    })
+    .slice(0, MAX_ENTITIES)
+}
+
+function projectMixedHomebrew(
+  input: unknown,
+  base: GameData,
+  occupiedSources: ReadonlySet<string>,
+  saved?: HomebrewSelection,
+  strictIssues?: PackIssue[],
+): PackPreview {
+  const content = asObject(input)
+  const metadata = mixedMetadata.safeParse(content._meta)
+  if (!metadata.success) {
+    return {
+      ok: false,
+      issues: metadata.error.issues.slice(0, 32).map(({ path, message }) => ({
+        kind: 'invalid',
+        path: ['_meta', ...path].join('.'),
+        message,
+      })),
+    }
+  }
+  const _meta = {
+    ...metadata.data,
+    sources: metadata.data.sources.map((book) => ({
+      ...book,
+      abbreviation: book.abbreviation ?? book.json,
+    })),
+  }
+  const envelope = projectPlayableHomebrew({ _meta }, base, occupiedSources, true)
+  if (!envelope.ok) return envelope
+  // Metadata directives can change record meaning. Only ordinary bookkeeping is
+  // safe to ignore when projecting an otherwise supported row for character use.
+  const canUseRows = Object.keys(asObject(content._meta)).every((key) =>
+    playableMetadataKeys.has(key),
+  )
+  let spells = canUseRows ? selectPlayableRows(playableSpell, content.spell, saved?.spell) : []
+  let items = canUseRows ? selectPlayableRows(item, content.item, saved?.item) : []
+  let playable: Extract<PackPreview, { ok: true }> = envelope
+  const unresolved: PackIssue[] = []
+  if (saved) {
+    for (const [family, rows, indexes] of [
+      ['spell', spells, saved.spell],
+      ['item', items, saved.item],
+    ] as const) {
+      const admitted = new Set(rows.map(({ index }) => index))
+      for (const index of indexes) {
+        if (!admitted.has(index))
+          unresolved.push({
+            kind: 'unsupported',
+            path: `${family}.${index}`,
+            message: 'This previously installed character option no longer passes validation.',
+          })
+      }
+    }
+  }
+  // Class/identity failures and item-type failures are reported in two stages.
+  // Drop only the affected original rows, then rerun the existing full validator.
+  for (let attempt = 0; attempt < 3 && (spells.length || items.length); attempt += 1) {
+    const candidate = projectPlayableHomebrew(
+      {
+        _meta,
+        spell: spells.map(({ row }) => row),
+        item: items.map(({ row }) => row),
+      },
+      base,
+      occupiedSources,
+      true,
+    )
+    if (candidate.ok) {
+      playable = candidate
+      break
+    }
+    const rejectedSpells = new Set<number>()
+    const rejectedItems = new Set<number>()
+    for (const issue of candidate.issues) {
+      const [family, position, ...fields] = issue.path.split('.')
+      const index = Number(position)
+      const rows = family === 'spell' ? spells : items
+      if ((family !== 'spell' && family !== 'item') || !rows[index]) return candidate
+      const rejected = family === 'spell' ? rejectedSpells : rejectedItems
+      rejected.add(index)
+      unresolved.push({
+        ...issue,
+        path: [family, rows[index].index, ...fields].join('.'),
+      })
+    }
+    spells = spells.filter((_, index) => !rejectedSpells.has(index))
+    items = items.filter((_, index) => !rejectedItems.has(index))
+  }
+  const selection: HomebrewSelection = saved ?? {
+    spell: playable.counts.spells ? spells.map(({ index }) => index) : [],
+    item: playable.counts.items ? items.map(({ index }) => index) : [],
+  }
+  const approved = new Set([
+    ...selection.spell.map((index) => `spell.${index}`),
+    ...selection.item.map((index) => `item.${index}`),
+  ])
+  const { references, skipped } = collectHomebrewReferences(
+    content,
+    _meta.sources,
+    _meta.edition,
+    approved,
+  )
+  if (!playable.counts.spells && !playable.counts.items && !references.length) {
+    return {
+      ok: false,
+      issues:
+        strictIssues ??
+        (unresolved.length
+          ? unresolved
+          : [
+              {
+                kind: 'unsupported',
+                path: '',
+                message: 'No supported character options or readable reference entries were found.',
+              },
+            ]),
+    }
+  }
+  return {
+    ...playable,
+    data: {
+      ...playable.data,
+      homebrewReferences: [...(base.homebrewReferences ?? []), ...references],
+    },
+    partial: {
+      selection,
+      references,
+      skipped: Math.max(0, skipped),
+      unresolved,
+    },
+  }
+}
+
 /** Prepare an additive projection for a preview. The caller retains the original document. */
 export function prepareHomebrewPack(
   raw: string,
   base: GameData,
   installed: readonly InstalledHomebrewPack[] = [],
   replacing?: InstalledHomebrewPack,
+  allowMixed = false,
 ): PackPreview {
   if (replacing) {
     installed = installed.filter(({ id }) => id !== replacing.id)
@@ -621,7 +877,7 @@ export function prepareHomebrewPack(
   for (const pack of installed) {
     for (const source of pack.sources) occupied.add(sourceKey(source.id))
   }
-  const result = projectHomebrewPack(raw, base, occupied)
+  const result = projectHomebrewPack(raw, base, occupied, allowMixed || undefined)
   if (result.ok && replacing) {
     const previousSources = new Set(replacing.sources.map(({ id }) => id))
     const incomingSources = result.metadata.sources
@@ -653,7 +909,7 @@ export function projectInstalledHomebrew(base: GameData, packs: readonly Install
     sources.filter(({ id }) => occupied.has(sourceKey(id))).map(({ id }) => id),
   )
   for (const pack of packs) {
-    const result = projectHomebrewPack(pack.document, data, occupied)
+    const result = projectHomebrewPack(pack.document, data, occupied, pack.selection)
     if (!result.ok) {
       blocked[pack.id] = result.issues
       continue
@@ -673,6 +929,7 @@ export function projectInstalledHomebrew(base: GameData, packs: readonly Install
       continue
     }
     data = result.data
+    if (result.partial?.unresolved.length) blocked[pack.id] = result.partial.unresolved
     for (const id of reportedSources) occupied.add(sourceKey(id))
   }
   if (data !== base) data.lookups = buildGameDataLookups(data)

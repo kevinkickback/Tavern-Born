@@ -16,7 +16,6 @@ import {
 } from '@/components/workspace'
 import {
   type CompendiumEditionFilter,
-  type CompendiumEntry,
   filterCompendiumEntries,
   getCachedCompendiumEntries,
 } from '@/lib/compendiumEntries'
@@ -49,6 +48,7 @@ const ENTRY_TYPES = [
   'Trap / Hazard',
   'Reward',
   'Cult / Boon',
+  'Homebrew Reference',
 ] as const
 
 const MAX_DISPLAY = 200
@@ -65,7 +65,7 @@ export function CompendiumPage() {
   const [sourceSearch, setSourceSearch] = useState('')
   const [sourceTrigger, setSourceTrigger] = useState<HTMLButtonElement | null>(null)
   const [editionFilter, setEditionFilter] = useState<CompendiumEditionFilter>('both')
-  const [selectedEntry, setSelectedEntry] = useState<CompendiumEntry | null>(null)
+  const [selectedEntryId, setSelectedEntryId] = useState<string>()
 
   const activeTypes = useMemo(
     () =>
@@ -82,10 +82,17 @@ export function CompendiumPage() {
     for (const source of gameData?.sources ?? []) {
       map.set(source.abbreviation.trim().toUpperCase(), source.name)
     }
+    for (const reference of gameData?.homebrewReferences ?? []) {
+      map.set(reference.source.toUpperCase(), reference.sourceName)
+    }
     return map
-  }, [gameData?.sources])
+  }, [gameData?.sources, gameData?.homebrewReferences])
 
   const allEntries = getCachedCompendiumEntries(gameData)
+  const selectedEntry = useMemo(
+    () => (selectedEntryId ? allEntries.find(({ id }) => id === selectedEntryId) : undefined),
+    [allEntries, selectedEntryId],
+  )
 
   const allSources = useMemo(
     () =>
@@ -305,7 +312,7 @@ export function CompendiumPage() {
                           <button
                             type="button"
                             aria-pressed={selected}
-                            onClick={() => setSelectedEntry(entry)}
+                            onClick={() => setSelectedEntryId(entry.id)}
                             className={cn(
                               'relative flex w-full items-start gap-2 border-b border-border/70 px-3 py-2 text-left transition-colors',
                               selected ? 'bg-secondary text-foreground' : 'hover:bg-secondary/45',

@@ -161,10 +161,11 @@ function enqueueCacheMutation<T>(mutation: () => Promise<T>): Promise<T> {
   return operation
 }
 
-type HomebrewChange =
-  | { kind: 'install'; document: string; filename: string }
-  | { kind: 'replace'; id: string; document: string; filename: string }
+type HomebrewChange = (
+  | { kind: 'install'; document: string; filename: string; allowMixed?: true }
+  | { kind: 'replace'; id: string; document: string; filename: string; allowMixed?: true }
   | { kind: 'remove'; id: string }
+) & { expectedLibraryRevision?: string | null }
 
 async function projectHomebrew(base: GameData, library: HomebrewLibrary | null) {
   if (!library?.packs.length)
@@ -275,7 +276,11 @@ export const useGameDataStore = create<GameDataState>()(
         const { homebrewBase, homebrewLibrary, cacheExpectation } = state
         if (!homebrewLibrary || !homebrewBase || !cacheExpectation || state.sessionBundledSource)
           throw new Error('Open your saved game data before changing homebrew.')
-        if (basis !== state.gameData)
+        if (
+          basis !== state.gameData ||
+          (change.expectedLibraryRevision !== undefined &&
+            change.expectedLibraryRevision !== homebrewLibrary.revision)
+        )
           throw new Error('Game data changed. Review the homebrew change again.')
         if (catalogIsProtected()) throw new Error(WORKFLOW_MESSAGE)
         if (
@@ -309,6 +314,7 @@ export const useGameDataStore = create<GameDataState>()(
                 replacing ? homebrewBase : basis,
                 packs,
                 replacing,
+                change.allowMixed,
               )
               if (!preview.ok) throw new Error(preview.issues[0].message)
               const sources = preview.metadata.sources.map(({ json, full, version }) => ({
@@ -323,6 +329,7 @@ export const useGameDataStore = create<GameDataState>()(
                   filename: change.filename.slice(0, 255),
                   document: change.document,
                   sources,
+                  ...(preview.partial && { selection: preview.partial.selection }),
                 },
               ]
               projection = replacing
@@ -1129,10 +1136,17 @@ export const useGameDataStore = create<GameDataState>()(
             rejectHomebrewSourceCollisions(homebrewProjection)
           }
           const homebrewWithdrawals = homebrew?.packs
-            .filter(
-              ({ id }) =>
-                homebrewProjection?.blocked[id] &&
-                (prior.sessionBundledSource || !prior.homebrewBlocked[id]),
+            .filter(({ id }) =>
+              homebrewProjection?.blocked[id]?.some(
+                (issue) =>
+                  prior.sessionBundledSource ||
+                  !prior.homebrewBlocked[id]?.some(
+                    (previous) =>
+                      previous.path === issue.path &&
+                      previous.kind === issue.kind &&
+                      previous.message === issue.message,
+                  ),
+              ),
             )
             .flatMap(({ sources }) => sources.map(({ name }) => name))
           const stageCatalog = async (review: NonNullable<GameDataState['pendingCatalog']>) => {

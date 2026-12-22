@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadDataFromSource } from '@/lib/5etools/dataLoader'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
-import { prepareHomebrewPack } from '@/lib/5etools/homebrewPack'
+import { prepareHomebrewPack, projectInstalledHomebrew } from '@/lib/5etools/homebrewPack'
 import { formatCastingTime, formatComponents, formatDuration } from '@/lib/calculations/spellUtils'
 import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
 import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
@@ -30,6 +30,91 @@ function makeCatalog() {
 }
 
 describe('standalone homebrew packs', () => {
+  it('retains exact mixed-pack approval when already installed game data changes', () => {
+    const classOnlyInLaterCatalog = { name: 'Sorcerer', source: 'XPHB' }
+    const deferredSpell = {
+      ...pack.spell[0],
+      name: 'Delayed Ember',
+      classes: { fromClassList: [classOnlyInLaterCatalog] },
+    }
+    const raw = JSON.stringify({
+      ...pack,
+      spell: [pack.spell[0], deferredSpell],
+      feat: [{ name: 'Workshop Lore', source, entries: ['A passage from the workshop.'] }],
+      monster: [
+        { name: 'Foreign record', source: 'XPHB', entries: ['Do not publish this.'] },
+        {
+          name: 'Copied record',
+          source,
+          _copy: { name: 'Wolf' },
+          entries: ['Unresolved overlay.'],
+        },
+      ],
+    })
+    const base = makeCatalog()
+    const preview = prepareHomebrewPack(raw, base, [], undefined, true)
+    if (!preview.ok || !preview.partial) throw new Error('Expected a mixed pack preview')
+    expect(preview.counts).toEqual({ spells: 1, items: 1 })
+    expect(preview.partial.skipped).toBe(2)
+    expect(preview.partial.references.map(({ name }) => name)).toEqual([
+      'Delayed Ember',
+      'Workshop Lore',
+    ])
+    expect(preview.data.feats).toBe(base.feats)
+    expect(preview.data.lookups?.spellsByKey[`Delayed Ember|${source}`]).toBeUndefined()
+
+    const installed = {
+      id: 'mixed',
+      filename: 'mixed.json',
+      document: raw,
+      selection: preview.partial.selection,
+      sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+    }
+    const updatedBase = {
+      ...base,
+      classes: [...base.classes, makeClassFixture(classOnlyInLaterCatalog)],
+    }
+    const reopened = projectInstalledHomebrew(updatedBase, [installed])
+    expect(reopened.data.spells.map(({ name }) => name)).not.toContain('Delayed Ember')
+    expect(reopened.data.homebrewReferences?.map(({ name }) => name)).toContain('Delayed Ember')
+    const missing = projectInstalledHomebrew({ ...updatedBase, classes: [] }, [installed])
+    expect(missing.blocked.mixed).toContainEqual(
+      expect.objectContaining({ path: 'spell.0.classes.fromClassList.0' }),
+    )
+    expect(missing.data.homebrewReferences?.map(({ name }) => name)).toEqual([
+      'Delayed Ember',
+      'Workshop Lore',
+    ])
+  })
+
+  it('rejects reserved identities even when the file contains only reference text', () => {
+    const input = {
+      _meta: { ...pack._meta, sources: [{ ...pack._meta.sources[0], json: 'PHB' }] },
+      feat: [{ name: 'Reserved record', source: 'PHB', entries: ['An excerpt.'] }],
+    }
+    expect(
+      prepareHomebrewPack(JSON.stringify(input), makeCatalog(), [], undefined, true),
+    ).toMatchObject({ ok: false, issues: [{ kind: 'conflict', path: '_meta.sources.0.json' }] })
+  })
+
+  it('reserves the same source IDs used by character filters and storage', () => {
+    const unicode = 'Straße'
+    const sourceBook = { ...pack._meta.sources[0], json: unicode }
+    const base = makeCatalog()
+    const raw = JSON.stringify({
+      _meta: { ...pack._meta, sources: [sourceBook] },
+      spell: [{ ...pack.spell[0], source: unicode }],
+    })
+    const preview = prepareHomebrewPack(raw, base, [], undefined, true)
+    if (!preview.ok || !preview.partial) throw new Error('Expected a reference-only source')
+    expect(preview.counts.spells).toBe(0)
+    expect(preview.partial.references).toHaveLength(1)
+    base.sources.push({ abbreviation: 'STRASSE', name: 'Same source identity', group: 'other' })
+    expect(prepareHomebrewPack(raw, base, [], undefined, true)).toMatchObject({
+      ok: false,
+      issues: [{ kind: 'conflict', path: '_meta.sources.0.json' }],
+    })
+  })
   it('accepts repository-generated timestamp metadata alongside a supported spell', () => {
     const input = {
       _meta: { ...pack._meta, _dateLastModifiedHash: '0123456789' },

@@ -28,13 +28,14 @@ import { type InstalledHomebrewPack, MAX_HOMEBREW_PACK_BYTES } from '@/types/hom
 
 type Preview = Pick<
   Extract<ReturnType<typeof prepareHomebrewPack>, { ok: true }>,
-  'metadata' | 'counts'
+  'metadata' | 'counts' | 'partial'
 > & {
   basis: GameData
+  libraryRevision: string | null
   document: string
   filename: string
   replacing?: InstalledHomebrewPack
-  entries: { name: string; source: string; kind: 'Spell' | 'Item' }[]
+  entries: { id?: string; name: string; source: string; kind: string }[]
 }
 
 const packName = (pack: InstalledHomebrewPack) => pack.sources.map(({ name }) => name).join(', ')
@@ -42,7 +43,7 @@ const packName = (pack: InstalledHomebrewPack) => pack.sources.map(({ name }) =>
 function Issues({ issues }: { issues: PackIssue[] }) {
   return (
     <ul className="space-y-1 text-sm text-muted-foreground">
-      {issues.map(({ path, message }) => (
+      {issues.slice(0, 32).map(({ path, message }) => (
         <li key={`${path}:${message}`} className="break-words">
           {path && <span className="font-medium text-foreground">{path} · </span>}
           {message}
@@ -68,7 +69,11 @@ export function HomebrewPanel() {
   )
   const hasCharacterDraft = useGameDataStore((state) => state.catalogDraftDirty)
   const [preview, setPreview] = useState<Preview>()
-  const [removal, setRemoval] = useState<{ pack: InstalledHomebrewPack; basis: GameData }>()
+  const [removal, setRemoval] = useState<{
+    pack: InstalledHomebrewPack
+    basis: GameData
+    libraryRevision: string | null
+  }>()
   const [issues, setIssues] = useState<PackIssue[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -76,6 +81,17 @@ export function HomebrewPanel() {
   const picker = useRef<HTMLButtonElement>(null)
   const fileAction = useRef<{ trigger: HTMLButtonElement; replacing?: InstalledHomebrewPack }>(null)
   const ready = !!gameData && !!library && canChange && !hasCharacterDraft && !catalogBusy && !busy
+  const referenceSources = new Set(
+    gameData?.homebrewReferences?.map(({ source }) => source.toUpperCase()),
+  )
+
+  function packStatus(pack: InstalledHomebrewPack) {
+    if (!pack.selection) return 'Active'
+    if (!pack.selection.spell.length && !pack.selection.item.length) return 'Reference only'
+    return pack.sources.some(({ id }) => referenceSources.has(id.toUpperCase()))
+      ? 'Mixed content'
+      : 'Character options'
+  }
 
   async function pickFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0]
@@ -98,6 +114,7 @@ export function HomebrewPanel() {
         replacing ? homebrewBase : gameData,
         library.packs,
         replacing,
+        true,
       )
       if (!result.ok) {
         setError(`${file.name} could not be imported.`)
@@ -107,10 +124,12 @@ export function HomebrewPanel() {
       setPreview({
         filename: file.name,
         basis: gameData,
+        libraryRevision: library.revision,
         document,
         ...(replacing && { replacing }),
         metadata: result.metadata,
         counts: result.counts,
+        partial: result.partial,
         entries: [
           ...(result.counts.spells ? result.data.spells.slice(-result.counts.spells) : []).map(
             ({ name, source }) => ({ name, source, kind: 'Spell' as const }),
@@ -118,6 +137,12 @@ export function HomebrewPanel() {
           ...(result.counts.items ? result.data.items.slice(-result.counts.items) : []).map(
             ({ name, source }) => ({ name, source, kind: 'Item' as const }),
           ),
+          ...(result.partial?.references ?? []).map(({ id, name, source, category }) => ({
+            id,
+            name,
+            source,
+            kind: `${category} · Reference`,
+          })),
         ],
       })
     } catch {
@@ -140,11 +165,17 @@ export function HomebrewPanel() {
             : { kind: 'install' }),
           document: preview.document,
           filename: preview.filename,
+          expectedLibraryRevision: preview.libraryRevision,
+          ...(preview.partial && { allowMixed: true }),
         })
         setPreview(undefined)
         toast.success(preview.replacing ? 'Homebrew pack updated.' : 'Homebrew pack installed.')
       } else if (removal) {
-        await changeHomebrew(removal.basis, { kind: 'remove', id: removal.pack.id })
+        await changeHomebrew(removal.basis, {
+          kind: 'remove',
+          id: removal.pack.id,
+          expectedLibraryRevision: removal.libraryRevision,
+        })
         setRemoval(undefined)
         toast.success('Homebrew pack removed.')
       }
@@ -159,7 +190,7 @@ export function HomebrewPanel() {
     <Section
       aria-label="Homebrew"
       title="Homebrew"
-      description="Import local 5eTools JSON packs with supported spells and items."
+      description="Import local 5eTools JSON packs with character options and Compendium references."
     >
       <div className="space-y-4">
         <input
@@ -199,10 +230,12 @@ export function HomebrewPanel() {
                       <span className="break-all">{packName(pack)}</span>
                     </p>
                     {blocked[pack.id] ? (
-                      <Badge variant="outline">Unavailable</Badge>
+                      <Badge variant="outline">
+                        {pack.selection ? 'Check availability' : 'Unavailable'}
+                      </Badge>
                     ) : (
                       <Badge className="gap-1">
-                        <CheckCircle className="size-3.5" /> Active
+                        <CheckCircle className="size-3.5" /> {packStatus(pack)}
                       </Badge>
                     )}
                   </div>
@@ -214,14 +247,21 @@ export function HomebrewPanel() {
                     <div>
                       <dt className="inline font-medium">Sources</dt>{' '}
                       <dd className="inline">
-                        {pack.sources.map(({ id, version }) => `${id} · v${version}`).join(', ')}
+                        {pack.sources
+                          .map(
+                            ({ id, version }) =>
+                              `${id} · ${version === 'Unspecified' ? 'Version unspecified' : `v${version}`}`,
+                          )
+                          .join(', ')}
                       </dd>
                     </div>
                   </dl>
                   {blocked[pack.id] && (
                     <details className="text-sm">
                       <summary className="cursor-pointer">
-                        Unavailable with current game data
+                        {pack.selection
+                          ? 'Entries unavailable with current game data'
+                          : 'Unavailable with current game data'}
                       </summary>
                       <Issues issues={blocked[pack.id]} />
                     </details>
@@ -247,7 +287,7 @@ export function HomebrewPanel() {
                       onClick={() => {
                         if (!gameData) return
                         setError('')
-                        setRemoval({ pack, basis: gameData })
+                        setRemoval({ pack, basis: gameData, libraryRevision: library.revision })
                       }}
                     >
                       Remove
@@ -302,11 +342,29 @@ export function HomebrewPanel() {
                 {preview.metadata.edition === 'one' ? '2024' : '2014'} rules ·{' '}
                 {preview.counts.spells} {preview.counts.spells === 1 ? 'spell' : 'spells'} ·{' '}
                 {preview.counts.items} {preview.counts.items === 1 ? 'item' : 'items'}
+                {!!preview.partial && ` · ${preview.partial.references.length} reference entries`}
               </p>
+              {preview.partial &&
+                (preview.partial.references.length > 0 || preview.partial.skipped > 0) && (
+                  <p
+                    role="status"
+                    className="rounded-md border border-warning/35 bg-warning/10 p-2"
+                  >
+                    {!!preview.partial.references.length && (
+                      <>
+                        Reference entries provide searchable rules text in the Compendium. Only
+                        supported spells and items become character options.{' '}
+                      </>
+                    )}
+                    {!!preview.partial.skipped &&
+                      `${preview.partial.skipped} entries could not be imported.`}
+                  </p>
+                )}
               <ul className="space-y-1">
                 {preview.metadata.sources.map(({ json, full, version }) => (
                   <li key={json} className="break-words">
-                    <span className="font-medium">{full}</span> · {json} · v{version}
+                    <span className="font-medium">{full}</span> · {json}
+                    {version === 'Unspecified' ? ' · Version unspecified' : ` · v${version}`}
                   </li>
                 ))}
               </ul>
@@ -314,9 +372,9 @@ export function HomebrewPanel() {
                 aria-label="Pack contents"
                 className="max-h-40 divide-y overflow-y-auto rounded-md border px-3"
               >
-                {preview.entries.map(({ name, source, kind }) => (
+                {preview.entries.map(({ id, name, source, kind }) => (
                   <li
-                    key={`${kind}|${name}|${source}`}
+                    key={id ?? `${kind}|${name}|${source}`}
                     className="flex justify-between gap-3 py-1.5"
                   >
                     <span className="min-w-0 break-words">
@@ -326,11 +384,13 @@ export function HomebrewPanel() {
                   </li>
                 ))}
               </ul>
-              <p className="text-muted-foreground">
-                {preview.replacing
-                  ? 'Updating keeps the existing source IDs. Entries removed from the pack may become unavailable to saved characters.'
-                  : 'After installing, enable the pack’s source on characters that use it.'}
-              </p>
+              {(preview.replacing || preview.counts.spells + preview.counts.items > 0) && (
+                <p className="text-muted-foreground">
+                  {preview.replacing
+                    ? 'Updating keeps the existing source IDs. Entries removed from the pack may become unavailable to saved characters.'
+                    : 'After installing, enable the pack’s source on characters that use it.'}
+                </p>
+              )}
             </div>
             {error && (
               <p role="alert" className="text-sm">
@@ -349,7 +409,11 @@ export function HomebrewPanel() {
                 Cancel
               </Button>
               <Button disabled={!ready} onClick={() => void apply()}>
-                {preview.replacing ? 'Apply pack update' : 'Install pack'}
+                {preview.replacing
+                  ? 'Apply pack update'
+                  : preview.partial
+                    ? 'Install available content'
+                    : 'Install pack'}
               </Button>
             </DialogFooter>
           </DialogContent>

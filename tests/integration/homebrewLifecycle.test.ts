@@ -7,6 +7,7 @@ import {
 import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
 import {
   clearGameDataCache,
+  computeGameDataFingerprint,
   readGameDataCachePair,
   writeGameDataCache,
 } from '@/lib/storage/dataCache'
@@ -59,6 +60,44 @@ afterEach(async () => {
   await createIdbStorage<{ characters: Character[] }>().removeItem('character-storage')
   await del(HOMEBREW_LIBRARY_KEY)
   await clearGameDataCache(true)
+})
+
+test('reference-only content stays out of character sources and fingerprints across reopen and removal', async () => {
+  await openCatalog()
+  const previous = state().gameData!
+  const document = JSON.stringify({
+    _meta: homebrewPackFixture._meta,
+    subclassFeature: [
+      {
+        name: 'Crafter’s Echo',
+        source: homebrewSource,
+        className: 'Wizard',
+        subclassShortName: 'Artisan',
+        level: 3,
+        entries: ['Touch a crafted object to hear the last oath spoken in its presence.'],
+      },
+    ],
+  })
+  await state().changeHomebrew(previous, {
+    kind: 'install',
+    filename: 'reference.json',
+    document,
+    allowMixed: true,
+  })
+  const library = (await readGameDataCachePair()).homebrew
+  expect(library?.packs[0]).toMatchObject({ selection: { spell: [], item: [] } })
+  expect(state().gameData!.sources).toEqual(previous.sources)
+  expect(computeGameDataFingerprint(state().gameData!)).toBe(computeGameDataFingerprint(previous))
+  await state().loadFromCache()
+  expect(state().gameData?.homebrewReferences).toMatchObject([
+    {
+      name: 'Crafter’s Echo',
+      context: 'Wizard · Artisan · Level 3',
+    },
+  ])
+  const [installed] = state().homebrewLibrary!.packs
+  await state().changeHomebrew(state().gameData!, { kind: 'remove', id: installed.id })
+  expect(state().gameData?.homebrewReferences).toBeUndefined()
 })
 
 test('a failed homebrew write leaves the pack, base cache, effective catalog and saved character intact', async () => {
