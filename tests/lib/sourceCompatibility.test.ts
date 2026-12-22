@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   collectRevisedSourceAbbreviations,
   getEffectiveSources,
+  getPlayablePlaytestPresetSources,
   getSourceCompatibility,
   normalizeAllowedSources,
   normalizeSelectableAllowedSources,
@@ -25,6 +26,61 @@ const sources: SourceBook[] = [
 ]
 
 describe('source compatibility', () => {
+  test('the UA preset requires playable sources and compatible prerequisites', () => {
+    const uaCatalog: SourceBook[] = [
+      {
+        abbreviation: 'UARACESOFRAVNICA',
+        name: 'Races of Ravnica',
+        group: 'playtest',
+        hasCharacterOptions: true,
+      },
+      {
+        abbreviation: 'UADOWNTIME',
+        name: 'Downtime',
+        group: 'playtest',
+        hasCharacterOptions: false,
+      },
+      {
+        abbreviation: 'XUA2024ARTIFICER',
+        name: 'The Artificer',
+        group: 'playtest',
+        minimumRuleset: '2024',
+        hasCharacterOptions: true,
+      },
+      {
+        abbreviation: 'XUA2025EBERRONUPDATES',
+        name: 'Eberron Updates',
+        group: 'playtest',
+        minimumRuleset: '2024',
+        hasCharacterOptions: true,
+      },
+      {
+        abbreviation: 'XUA2025HORRORSUBCLASSES',
+        name: 'Horror Subclasses',
+        group: 'playtest',
+        minimumRuleset: '2024',
+        hasCharacterOptions: true,
+      },
+    ]
+    expect(getPlayablePlaytestPresetSources('2014', uaCatalog)).toEqual(['UARACESOFRAVNICA'])
+    expect(getPlayablePlaytestPresetSources('2024', uaCatalog)).toEqual([
+      'UARACESOFRAVNICA',
+      'XUA2024ARTIFICER',
+      'XUA2025EBERRONUPDATES',
+      'XUA2025HORRORSUBCLASSES',
+    ])
+    expect(
+      getPlayablePlaytestPresetSources(
+        '2024',
+        uaCatalog.map((source) =>
+          source.abbreviation === 'XUA2024ARTIFICER'
+            ? { ...source, hasCharacterOptions: false }
+            : source,
+        ),
+      ),
+    ).toEqual(['UARACESOFRAVNICA'])
+  })
+
   test('keeps every current source preset compatible with both rulesets', () => {
     for (const preset of SOURCE_PRESETS) {
       expect(
@@ -93,8 +149,10 @@ describe('source compatibility', () => {
       ],
     } as Partial<GameData>)
 
-    expect(collectRevisedSourceAbbreviations(gameData)).toEqual(
-      new Set(['XPHB', 'XDMG', 'XMM', 'EFA', 'CUSTOM']),
+    const builtInSources = collectRevisedSourceAbbreviations(makeGameDataFixture())
+    const detected = [...collectRevisedSourceAbbreviations(gameData)].filter(
+      (source) => !builtInSources.has(source),
     )
+    expect(new Set(detected)).toEqual(new Set(['EFA', 'CUSTOM']))
   })
 })

@@ -1,11 +1,13 @@
 export interface SourcePreset {
-  id: 'recommended' | 'expanded'
+  id: 'recommended' | 'expanded' | 'expanded-playtest'
   label: string
   description: string
   abbreviations: string[]
+  includePlaytest?: true
 }
 
 const RECOMMENDED_SOURCES = ['XGE', 'TCE', 'MPMM', 'ERLW', 'EGW', 'MOT', 'VRGR']
+const EXPANDED_SOURCES = [...RECOMMENDED_SOURCES, 'GGR', 'SCC', 'EFA', 'FRHOF', 'WOW']
 
 export const SOURCE_PRESETS: SourcePreset[] = [
   {
@@ -18,7 +20,14 @@ export const SOURCE_PRESETS: SourcePreset[] = [
     id: 'expanded',
     label: 'Expanded',
     description: 'Standard sources plus more campaign settings supported by your ruleset.',
-    abbreviations: [...RECOMMENDED_SOURCES, 'GGR', 'SCC', 'EFA', 'FRHOF', 'WOW'],
+    abbreviations: EXPANDED_SOURCES,
+  },
+  {
+    id: 'expanded-playtest',
+    label: 'Expanded + Unearthed Arcana',
+    description: 'Expanded sources plus playable Unearthed Arcana supported by your ruleset.',
+    abbreviations: EXPANDED_SOURCES,
+    includePlaytest: true,
   },
 ]
 

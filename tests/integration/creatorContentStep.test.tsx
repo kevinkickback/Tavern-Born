@@ -20,6 +20,67 @@ const sources: SourceBook[] = [
 ]
 afterEach(cleanup)
 
+test('offers the UA preset with Included SRD and saves the explicit opt-in on the draft', async () => {
+  const onChange = vi.fn()
+  const catalog: SourceBook[] = [
+    sources[4],
+    { abbreviation: 'WOW', name: 'Local pack', group: 'homebrew', hasCharacterOptions: true },
+    {
+      abbreviation: 'XUA2024ARTIFICER',
+      name: 'The Artificer',
+      group: 'playtest',
+      minimumRuleset: '2024',
+      hasCharacterOptions: true,
+    },
+    {
+      abbreviation: 'UADOWNTIME',
+      name: 'Downtime',
+      group: 'playtest',
+      hasCharacterOptions: false,
+    },
+  ]
+  function Harness() {
+    const [data, setData] = useState<CharacterWizardData>({
+      ...INITIAL_CHARACTER_DATA,
+      originSystem: '2024',
+    })
+    return (
+      <ContentStep
+        data={data}
+        sources={catalog}
+        isBundledSrd
+        onChange={(updates) => {
+          onChange(updates)
+          setData((previous) => ({ ...previous, ...updates }))
+        }}
+      />
+    )
+  }
+  render(<Harness />)
+  expect(screen.queryByRole('button', { name: /^Expanded$/ })).toBeNull()
+  const preset = screen.getByRole('button', { name: 'Expanded + Unearthed Arcana' })
+  const user = userEvent.setup()
+  await user.click(preset)
+  expect(onChange).toHaveBeenLastCalledWith({
+    allowedSources: ['XUA2024ARTIFICER'],
+    playtestSourceApprovals: ['XUA2024ARTIFICER'],
+  })
+  expect(preset.getAttribute('aria-pressed')).toBe('true')
+  expect(
+    screen
+      .getByText(/Books outside the presets/)
+      .closest('p')
+      ?.getAttribute('aria-hidden'),
+  ).toBe('true')
+  await user.click(screen.getByRole('button', { name: /Local pack/ }))
+  await user.click(preset)
+  expect(onChange).toHaveBeenLastCalledWith({
+    allowedSources: ['XUA2024ARTIFICER', 'WOW'],
+    playtestSourceApprovals: ['XUA2024ARTIFICER'],
+  })
+  expect(preset.getAttribute('aria-pressed')).toBe('true')
+})
+
 test('source search is a view filter and hidden selections, presets and None use the full catalog', async () => {
   const user = userEvent.setup()
   function Harness() {

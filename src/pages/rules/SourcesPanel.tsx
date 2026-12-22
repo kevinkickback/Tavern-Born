@@ -16,6 +16,7 @@ import { hasAvailableReprintPair } from '@/lib/5etools/reprints'
 import { getEffectiveClassChoiceSelections } from '@/lib/character/classChoiceActivity'
 import { isSourceReadinessFocus } from '@/lib/navigation/readinessFocus'
 import {
+  getPlayablePlaytestPresetSources,
   getSourceCompatibility,
   normalizeAllowedSources,
   normalizeSelectableAllowedSources,
@@ -105,6 +106,9 @@ export function SourcesPanel({
   )
   const availableSourceSet = new Set(officialSources.map((s) => s.abbreviation.toUpperCase()))
   const allowedOfficialSources = allowedSources.filter((id) => availableSourceSet.has(id))
+  const playtestPresetSources = character
+    ? getPlayablePlaytestPresetSources(character.originSystem, allSources)
+    : []
   // Unknown IDs can belong to a pack the character will use again after reinstall.
   const retainedSources = allowedSources.filter((id) => !availableSourceSet.has(id))
 
@@ -145,14 +149,23 @@ export function SourcesPanel({
       character?.originSystem ?? '2014',
       sources,
     )
-    return (
-      filtered.length > 0 &&
+    const officialMatches =
       filtered.length === allowedOfficialSources.length &&
       filtered.every((a) => allowedOfficialSources.includes(a))
-    )
+    if (!officialMatches) return false
+    return preset.includePlaytest
+      ? playtestPresetSources.length > 0 &&
+          playtestPresetSources.every(
+            (id) => allowedSources.includes(id) && character?.playtestSourceApprovals?.includes(id),
+          )
+      : filtered.length > 0
   }
+  const playtestPreset = SOURCE_PRESETS.find(
+    (preset) => preset.includePlaytest && isPresetActive(preset),
+  )
   const activePreset =
-    allowedOfficialSources.length === 0 ? 'none' : SOURCE_PRESETS.find(isPresetActive)?.id
+    playtestPreset?.id ??
+    (allowedOfficialSources.length === 0 ? 'none' : SOURCE_PRESETS.find(isPresetActive)?.id)
 
   const preferNewerPrintings =
     character?.originSystem === '2024' || (character?.variantRules?.preferNewerPrintings ?? false)
@@ -194,14 +207,18 @@ export function SourcesPanel({
   const getEffectiveSourcesForCharacter = (nextAllowed: string[]): string[] =>
     resolveEffectiveSources(nextAllowed, character.originSystem, sources)
 
-  const applySourceSelection = (nextAllowed: string[]) => {
+  const applySourceSelection = (nextAllowed: string[], approvals?: string[]) => {
     const previous = useCharacterStore.getState().activeCharacter
     if (previous?.id !== character.id) return
     const prune = pruneSpellsForDisabledSources(
       previous,
       getEffectiveSourcesForCharacter(nextAllowed),
     )
-    patch({ allowedSources: nextAllowed, ...prune })
+    patch({
+      allowedSources: nextAllowed,
+      ...(approvals && { playtestSourceApprovals: approvals }),
+      ...prune,
+    })
     const accepted = useCharacterStore.getState().activeCharacter
     if (!prune || accepted?.id !== previous.id || accepted === previous) return
     const removed = getRemovedSpellSelections(previous, accepted.spells.spellProfiles)
@@ -247,12 +264,22 @@ export function SourcesPanel({
   }
 
   const applyPreset = (preset: SourcePreset) => {
+    const playtest = preset.includePlaytest ? playtestPresetSources : []
     const next = normalizeAllowedSources(
-      [...retainedSources, ...preset.abbreviations.filter((a) => availableSourceSet.has(a))],
+      [
+        ...retainedSources,
+        ...preset.abbreviations.filter((a) => availableSourceSet.has(a)),
+        ...playtest,
+      ],
       character.originSystem,
       sources,
     )
-    applySourceSelection(next)
+    applySourceSelection(
+      next,
+      preset.includePlaytest
+        ? [...new Set([...(character.playtestSourceApprovals ?? []), ...playtest])]
+        : undefined,
+    )
   }
 
   const clearSources = () => {
@@ -300,23 +327,29 @@ export function SourcesPanel({
             </span>
           )}
         </div>
-        {view === 'sources' && !isBundledSrd && (
-          <div className="ml-auto flex shrink-0 items-center gap-1">
+        {view === 'sources' && (!isBundledSrd || playtestPresetSources.length > 0) && (
+          <div className="ml-auto flex min-w-0 max-w-[72%] items-center gap-1 overflow-x-auto">
             {[
-              ...SOURCE_PRESETS.map((preset) => ({
+              ...SOURCE_PRESETS.filter((preset) =>
+                preset.includePlaytest ? playtestPresetSources.length > 0 : !isBundledSrd,
+              ).map((preset) => ({
                 key: preset.id,
                 label: preset.label,
                 title: preset.description,
                 onClick: () => applyPreset(preset),
                 active: activePreset === preset.id,
               })),
-              {
-                key: 'none',
-                label: 'None',
-                title: 'Clear selected official sources',
-                onClick: clearSources,
-                active: activePreset === 'none',
-              },
+              ...(!isBundledSrd
+                ? [
+                    {
+                      key: 'none',
+                      label: 'None',
+                      title: 'Clear selected official sources',
+                      onClick: clearSources,
+                      active: activePreset === 'none',
+                    },
+                  ]
+                : []),
             ].map((action) => (
               <button
                 key={action.key}
@@ -325,7 +358,7 @@ export function SourcesPanel({
                 title={action.title}
                 aria-pressed={action.active}
                 className={cn(
-                  'h-8 cursor-pointer rounded-md px-2.5 text-xs font-medium transition-colors',
+                  'h-8 shrink-0 cursor-pointer whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors',
                   action.active
                     ? 'bg-surface-selected text-foreground'
                     : 'text-muted-foreground hover:bg-surface-hover hover:text-foreground',

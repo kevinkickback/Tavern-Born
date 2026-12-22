@@ -1,4 +1,5 @@
 import playtestSourceIds from '@/lib/5etools/playtestSourceIds.json'
+import { filterPlaytestSourceDependencies } from '@/lib/playtestSources'
 import type { GameData, SourceBook } from '@/types/5etools'
 import type { OriginSystem } from '@/types/character'
 import { getImplicitSource } from './sourcePresets'
@@ -93,6 +94,27 @@ export function normalizeSelectableAllowedSources(
     originSystem,
     sourceCatalog,
   )
+}
+
+export function getPlayablePlaytestPresetSources(
+  originSystem: OriginSystem,
+  catalog: readonly SourceBook[],
+): string[] {
+  let available = normalizeAllowedSources(
+    catalog
+      .filter(
+        ({ group, hasCharacterOptions }) => group === 'playtest' && hasCharacterOptions === true,
+      )
+      .map(({ abbreviation }) => abbreviation),
+    originSystem,
+    catalog,
+  )
+  // Removing an unavailable prerequisite can also invalidate its dependents.
+  while (true) {
+    const eligible = filterPlaytestSourceDependencies(available, catalog)
+    if (eligible.length === available.length) return eligible
+    available = eligible
+  }
 }
 
 export function getEffectiveSources(

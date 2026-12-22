@@ -48,6 +48,7 @@ vi.mock('@/store/gameDataStore', () => {
                 abbreviation: 'XUA2024ARTIFICER',
                 group: 'playtest',
                 minimumRuleset: '2024',
+                hasCharacterOptions: true,
               },
             ]
           : []),
@@ -143,6 +144,37 @@ describe('Rules Additional Content panel layout', () => {
     )
     expect(screen.queryByRole('button', { name: 'None' })).toBeNull()
     expect(useCharacterStore.getState().activeCharacter?.allowedSources).toEqual(['PHB', 'DMG'])
+  })
+
+  test('only the UA preset opts into playable playtest sources and records approvals', async () => {
+    dataSourceFixture.hasPlaytest = true
+    const character = makeCharacterFixture({ originSystem: '2024', allowedSources: [] })
+    useCharacterStore.setState({
+      characters: [character],
+      activeCharacter: character,
+      activeCharacterId: character.id,
+    })
+    render(<SourcesPanel />)
+    const user = userEvent.setup()
+    const expanded = screen.getByRole('button', { name: /^Expanded$/ })
+    const expandedUa = screen.getByRole('button', { name: 'Expanded + Unearthed Arcana' })
+    await user.click(expanded)
+    expect(useCharacterStore.getState().activeCharacter?.allowedSources).toEqual([
+      'XGE',
+      'TCE',
+      'EFA',
+      'WOW',
+    ])
+    await user.click(expandedUa)
+    expect(useCharacterStore.getState().activeCharacter).toMatchObject({
+      allowedSources: ['XGE', 'TCE', 'EFA', 'WOW', 'XUA2024ARTIFICER'],
+      playtestSourceApprovals: ['XUA2024ARTIFICER'],
+    })
+    expect(expandedUa.getAttribute('aria-pressed')).toBe('true')
+    await user.click(expanded)
+    expect(useCharacterStore.getState().activeCharacter?.allowedSources).toContain(
+      'XUA2024ARTIFICER',
+    )
   })
 
   test('search and filters affect only the visible books while presets use the full catalog', async () => {
