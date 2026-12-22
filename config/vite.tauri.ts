@@ -9,6 +9,7 @@ export default defineConfig({
   ...renderer,
   define: {
     'import.meta.env.TAURI_DESKTOP': 'true',
+    'import.meta.env.BUNDLED_PLAYTEST': 'true',
     'import.meta.env.TAVERN_BORN_WINDOWS_BRIDGE': 'false',
   },
   plugins: [

@@ -46,8 +46,6 @@ import {
   formatCatalogDate,
 } from './CatalogSourceControls'
 
-const sourceHint = 'Add the 5etools Prerelease repository, then enable its sources in Rules.'
-
 function messageFor(error: unknown) {
   return error instanceof Error ? error.message : 'Could not check Playtest Data.'
 }
@@ -56,6 +54,7 @@ export function PlaytestPanel() {
   const data = useGameDataStore((state) => state.gameData)
   const library = useGameDataStore((state) => state.homebrewLibrary)
   const installed = library?.playtest
+  const usingIncluded = useGameDataStore((state) => state.usingIncludedPlaytest)
   const error = useGameDataStore((state) => state.playtestError)
   const blocked = useGameDataStore(
     (state) =>
@@ -231,7 +230,7 @@ export function PlaytestPanel() {
       )
         throw new Error('Game Data changed. Check the playtest source again.')
       await current.changePlaytest(review.basis, review.snapshot)
-      toast.success(review.snapshot ? 'Playtest Data applied.' : 'Playtest source removed.')
+      toast.success(review.snapshot ? 'Playtest Data applied.' : 'Custom playtest source removed.')
       setReview(undefined)
       setEditing(false)
       setCandidate(undefined)
@@ -261,7 +260,11 @@ export function PlaytestPanel() {
       data-playtest-settings
       tabIndex={-1}
       title="Playtest Data"
-      description={sourceHint}
+      description={
+        import.meta.env.BUNDLED_PLAYTEST
+          ? 'Enable available playtest sources for your character in Rules.'
+          : 'Add the 5etools Prerelease repository, then enable its sources in Rules.'
+      }
     >
       <div className="space-y-4">
         {installed && !showEditor ? (
@@ -335,16 +338,30 @@ export function PlaytestPanel() {
         ) : (
           <CatalogSourceSummary
             type="bundled"
-            title={sources.length ? 'Playtest Data from Game Data' : 'No Playtest Source'}
-            status={sources.length ? 'Active' : 'Not configured'}
+            title={
+              usingIncluded
+                ? 'Included Playtest Data'
+                : sources.length
+                  ? 'Playtest Data from Game Data'
+                  : 'No Playtest Source'
+            }
+            status={
+              sources.some(({ hasCharacterOptions }) => hasCharacterOptions !== false)
+                ? 'Active'
+                : usingIncluded
+                  ? 'Configured'
+                  : 'Not configured'
+            }
             rows={
-              sources.length
-                ? [['Location', 'Game Data']]
-                : [
-                    ['Location', 'No source configured'],
-                    ['Last Updated', 'Not yet'],
-                    ['Last Checked', 'Not yet'],
-                  ]
+              usingIncluded
+                ? [['Location', 'Included with Tavern Born']]
+                : sources.length
+                  ? [['Location', 'Game Data']]
+                  : [
+                      ['Location', 'No source configured'],
+                      ['Last Updated', 'Not yet'],
+                      ['Last Checked', 'Not yet'],
+                    ]
             }
           />
         )}
@@ -450,7 +467,9 @@ export function PlaytestPanel() {
                 onClick={editSource}
               >
                 <ArrowsLeftRight className="size-4" aria-hidden />
-                {installed ? 'Change playtest data' : 'Add playtest data'}
+                {installed || usingIncluded || sources.length
+                  ? 'Change playtest data'
+                  : 'Add playtest data'}
               </Button>
               {installed && (
                 <Button
@@ -500,7 +519,7 @@ export function PlaytestPanel() {
               <DialogDescription>
                 {review.snapshot
                   ? 'This source supplies the supported Artificer and Horror Subclasses packages. Companion setup remains unavailable for the UA Reanimator.'
-                  : 'Sources supplied only by this location may become unavailable. Saved character references are kept.'}
+                  : 'The app will use the remaining playtest sources. Saved character references are kept.'}
               </DialogDescription>
             </DialogHeader>
             <ul className="max-h-48 space-y-1 overflow-y-auto text-sm">

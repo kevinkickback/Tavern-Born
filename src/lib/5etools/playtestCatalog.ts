@@ -6,6 +6,7 @@ import {
   type PlaytestLocation,
   type PlaytestSnapshot,
 } from '@/types/playtest'
+import includedPackUrl from '../../../resources/playtest/prerelease.pack?url'
 import { describeCatalogReference } from './catalogCheckError'
 import { assertLayerDependencies, composeGameDataLayers } from './contentLayers'
 import { createEmptyGameData } from './emptyGameData'
@@ -20,7 +21,21 @@ import { getMissingSubclassSpells } from './subclassSpellDependencies'
 const [artificerId, eberronId, horrorId] = PLAYTEST_RELEASES
 const key = (name: string, source: string) =>
   `${name.trim().toUpperCase()}|${source.trim().toUpperCase()}`
-const ownerKey = ({ name, source }: Class5e) => key(name, source)
+const ownerKey = ({ name, source }: Pick<Class5e, 'name' | 'source'>) => key(name, source)
+
+async function readPlaytestDocuments(
+  read: (path: string, limit: number) => Promise<string>,
+  index: Record<string, unknown>,
+) {
+  const documents = {} as PlaytestSnapshot['documents']
+  for (const id of PLAYTEST_RELEASES) {
+    const path = index[id]
+    if (typeof path !== 'string' || !/^(?:class|collection|subclass)\/[^/\\]+\.json$/.test(path))
+      throw new Error(`The Prerelease folder is missing a supported source: ${id}.`)
+    documents[id] = await read(path, MAX_PLAYTEST_DOCUMENT_BYTES)
+  }
+  return documents
+}
 
 async function readPlaytestSnapshot(
   source: PlaytestLocation,
@@ -43,13 +58,7 @@ async function readPlaytestSnapshot(
         : 'Choose the extracted 5etools Prerelease folder containing _generated/index-sources.json.',
     )
   }
-  const documents = {} as PlaytestSnapshot['documents']
-  for (const id of PLAYTEST_RELEASES) {
-    const path = index[id]
-    if (typeof path !== 'string' || !/^(?:class|collection|subclass)\/[^/\\]+\.json$/.test(path))
-      throw new Error(`The Prerelease folder is missing a supported source: ${id}.`)
-    documents[id] = await read(path, MAX_PLAYTEST_DOCUMENT_BYTES)
-  }
+  const documents = await readPlaytestDocuments(read, index)
   const digest = await crypto.subtle.digest(
     'SHA-256',
     new TextEncoder().encode(JSON.stringify(documents)),
@@ -101,8 +110,35 @@ export async function previewRemotePlaytest(url: string, signal: AbortSignal) {
   )
 }
 
-function readRelease(snapshot: PlaytestSnapshot, id: keyof PlaytestSnapshot['documents']) {
-  const document = asObject(JSON.parse(snapshot.documents[id]))
+type PlaytestDocuments = PlaytestSnapshot['documents']
+
+let includedDocuments: Promise<PlaytestDocuments> | undefined
+
+function loadIncludedPlaytest() {
+  includedDocuments ??= (async () => {
+    const response = await fetch(includedPackUrl, {
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!response.ok || !response.body) throw new Error('Included Playtest Data could not be read.')
+    const archive = response.body.pipeThrough(new DecompressionStream('gzip'))
+    const pack = asObject(await new Response(archive).json())
+    const files = asObject(pack.documents)
+    const read = async (path: string, limit: number) => {
+      const text = files[path]
+      if (typeof text !== 'string' || new TextEncoder().encode(text).length > limit)
+        throw new Error(`Included Playtest Data has an invalid file: ${path}.`)
+      return text
+    }
+    const index = asObject(JSON.parse(await read('_generated/index-sources.json', 128 * 1024)))
+    return readPlaytestDocuments(read, index)
+  })().catch(() => {
+    throw new Error('Included Playtest Data could not be read. Reopen Tavern Born to try again.')
+  })
+  return includedDocuments
+}
+
+function readRelease(documents: PlaytestDocuments, id: keyof PlaytestDocuments) {
+  const document = asObject(JSON.parse(documents[id]))
   const metadata = asObject(document._meta)
   const sources = asArray(metadata.sources).map(asObject)
   const books = asArray(document.book).map(asObject)
@@ -169,9 +205,17 @@ function mergeSubclasses(owner: Class5e, candidates: readonly Subclass5e[]) {
 
 /** First supported prerelease family: the two Artificer printings and Horror Subclasses. */
 export function composePlaytestCatalog(base: GameData, snapshot: PlaytestSnapshot) {
-  const earlier = readRelease(snapshot, artificerId)
-  const eberron = readRelease(snapshot, eberronId)
-  const horror = readRelease(snapshot, horrorId)
+  return projectPlaytestCatalog(base, snapshot.documents).data
+}
+
+export async function composeIncludedPlaytestCatalog(base: GameData) {
+  return projectPlaytestCatalog(base, await loadIncludedPlaytest(), true)
+}
+
+function projectPlaytestCatalog(base: GameData, documents: PlaytestDocuments, included = false) {
+  const earlier = readRelease(documents, artificerId)
+  const eberron = readRelease(documents, eberronId)
+  const horror = readRelease(documents, horrorId)
   const index = {
     [artificerId]: 'class-ua-artificer-2024.json',
     [eberronId]: 'class-ua-artificer-2025.json',
@@ -222,7 +266,7 @@ export function composePlaytestCatalog(base: GameData, snapshot: PlaytestSnapsho
     part.classFeatures.push(...(layer.classFeatures as GameData['classFeatures']))
   }
   const resolvedClasses = composeGameDataLayers([part]).classes
-  const additions = resolvedClasses.map((owner) => {
+  let additions = resolvedClasses.map((owner) => {
     const existing = officialOwners.get(ownerKey(owner))
     if (!existing || !PLAYTEST_RELEASES.some((id) => id === owner.source)) return owner
     const classRules = ({
@@ -248,14 +292,48 @@ export function composePlaytestCatalog(base: GameData, snapshot: PlaytestSnapsho
     if (existing?.year && source.year && existing.year !== source.year)
       throw new Error(`Conflicting playtest publication year for ${source.abbreviation}.`)
   }
+  let warning: string | undefined
+  if (included) {
+    const missing = getMissingSubclassSpells(base, part).filter(({ subclass }) =>
+      releaseIds.has(subclass.source.toUpperCase()),
+    )
+    if (missing.length) {
+      const blocked = new Set(
+        missing.map(({ parent, subclass }) => `${ownerKey(parent)}/${ownerKey(subclass)}`),
+      )
+      const omitBlockedSubclasses = (owner: Class5e) => ({
+        ...owner,
+        subclasses: owner.subclasses?.filter(
+          (subclass) => !blocked.has(`${ownerKey(owner)}/${ownerKey(subclass)}`),
+        ),
+      })
+      additions = additions.map(omitBlockedSubclasses)
+      part.classes = part.classes.map(omitBlockedSubclasses)
+      const available = new Set(
+        additions.flatMap((owner) => [
+          owner.source,
+          ...(owner.subclasses ?? []).map((row) => row.source),
+        ]),
+      )
+      part.sources = part.sources.map((source) =>
+        PLAYTEST_RELEASES.some(
+          (id) => available.has(id) && id.toUpperCase() === source.abbreviation,
+        )
+          ? source
+          : { ...source, hasCharacterOptions: false },
+      )
+      const affected = [...new Set(missing.map(({ subclass }) => subclass.name))].join(', ')
+      warning = `Some included playtest subclasses need spells from compatible Game Data: ${affected}.`
+    }
+  }
   const composed = composeGameDataLayers([base, { ...part, classes: additions }])
   assertLayerDependencies(composed, part)
-  const missing = getMissingSubclassSpells(composed, part)
+  const missing = included ? [] : getMissingSubclassSpells(composed, part)
   if (missing.length) {
     const first = missing[0]
     throw new Error(
       `${first.subclass.name} requires ${describeCatalogReference(first.reference)}. Add a compatible Game Data catalog and check again.`,
     )
   }
-  return composed
+  return { data: composed, warning }
 }

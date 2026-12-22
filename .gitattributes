@@ -13,3 +13,4 @@
 *.eot binary
 *.otf binary
 *.pdf binary
+resources/playtest/*.pack binary

@@ -13,6 +13,36 @@ export function knownPlaytestSources(sources: readonly string[]) {
   return sources.map((source) => source.toUpperCase()).filter((source) => recognized.has(source))
 }
 
+export function findWithdrawnPlaytestOptions(previous: GameData, next: GameData) {
+  const normalize = (value: string) => value.trim().toUpperCase()
+  const identity = (parts: string[]) => JSON.stringify(parts.map(normalize))
+  const options = ({ classes, sources }: GameData) => {
+    const playtest = new Set(
+      sources
+        .filter(
+          ({ group, hasCharacterOptions }) => group === 'playtest' && hasCharacterOptions !== false,
+        )
+        .map(({ abbreviation }) => normalize(abbreviation)),
+    )
+    const entries = new Map<string, string>()
+    for (const owner of classes) {
+      const parent = [owner.name, owner.source]
+      if (playtest.has(normalize(owner.source)))
+        entries.set(identity(parent), `${owner.name} (${owner.source})`)
+      for (const subclass of owner.subclasses ?? []) {
+        if (playtest.has(normalize(subclass.source)))
+          entries.set(
+            identity([...parent, subclass.name, subclass.source]),
+            `${subclass.name} (${subclass.source})`,
+          )
+      }
+    }
+    return entries
+  }
+  const available = options(next)
+  return [...options(previous)].filter(([id]) => !available.has(id)).map(([, name]) => name)
+}
+
 /** Rebuild source visibility from an accepted older catalog without refetching it. */
 export function qualifyPlaytestSourceCatalog(data: GameData): GameData {
   if (

@@ -823,9 +823,7 @@ export function DataSourceConfigurator({
                 </p>
               )}
               {pending.playtestWithdrawal && (
-                <p className="text-sm">
-                  Playtest Data will become unavailable. {pending.playtestWithdrawal}
-                </p>
+                <p className="text-sm">{pending.playtestWithdrawal}</p>
               )}
               <div className="flex flex-wrap items-start gap-2">
                 {pending.restoreWhenIdle ? (

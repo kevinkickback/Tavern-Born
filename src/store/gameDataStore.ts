@@ -28,7 +28,11 @@ import type { PackIssue } from '@/lib/5etools/homebrewPack'
 import { approveLocalCatalogRoot, discardLocalCatalogGrant } from '@/lib/5etools/localCatalogAccess'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { settleOnAbort } from '@/lib/abortable'
-import { qualifyPlaytestSourceCatalog } from '@/lib/playtestSources'
+import {
+  findWithdrawnPlaytestOptions,
+  knownPlaytestSources,
+  qualifyPlaytestSourceCatalog,
+} from '@/lib/playtestSources'
 import {
   CatalogRestoreLibraryChanged,
   cacheMetadata,
@@ -176,12 +180,29 @@ async function projectHomebrew(
 ) {
   let base = qualifyPlaytestSourceCatalog(standard)
   let playtestError: string | undefined
-  if (library?.playtest) {
-    const { composePlaytestCatalog } = await import('@/lib/5etools/playtestCatalog')
+  const snapshot = library?.playtest
+  const usingIncludedPlaytest =
+    !!import.meta.env.BUNDLED_PLAYTEST &&
+    !snapshot &&
+    !knownPlaytestSources(
+      base.sources
+        .filter(({ group, hasCharacterOptions }) => group === 'playtest' && hasCharacterOptions)
+        .map(({ abbreviation }) => abbreviation),
+    ).length
+  if (snapshot || usingIncludedPlaytest) {
     try {
-      base = composePlaytestCatalog(base, library.playtest)
+      const { composeIncludedPlaytestCatalog, composePlaytestCatalog } = await import(
+        '@/lib/5etools/playtestCatalog'
+      )
+      if (snapshot) {
+        base = composePlaytestCatalog(base, snapshot)
+      } else {
+        const { data, warning } = await composeIncludedPlaytestCatalog(base)
+        base = data
+        playtestError = warning
+      }
     } catch (error) {
-      if (requirePlaytest) throw error
+      if (requirePlaytest && snapshot) throw error
       playtestError = error instanceof Error ? error.message : 'Playtest data is unavailable.'
     }
   }
@@ -189,12 +210,18 @@ async function projectHomebrew(
     return {
       base,
       playtestError,
+      usingIncludedPlaytest,
       data: base,
       blocked: {} as Record<string, PackIssue[]>,
       sourceCollisions: [],
     }
   const { projectInstalledHomebrew } = await import('@/lib/5etools/homebrewPack')
-  return { base, playtestError, ...projectInstalledHomebrew(base, library.packs) }
+  return {
+    base,
+    playtestError,
+    usingIncludedPlaytest,
+    ...projectInstalledHomebrew(base, library.packs),
+  }
 }
 
 function rejectHomebrewSourceCollisions(projection: Awaited<ReturnType<typeof projectHomebrew>>) {
@@ -229,6 +256,7 @@ interface GameDataState {
   homebrewLibrary: HomebrewLibrary | null
   homebrewBlocked: Record<string, PackIssue[]>
   playtestError?: string
+  usingIncludedPlaytest?: boolean
   previewPlaytest: (basis: GameData, snapshot: PlaytestSnapshot | undefined) => Promise<GameData>
   changePlaytest: (basis: GameData, snapshot: PlaytestSnapshot | undefined) => Promise<void>
   changeHomebrew: (basis: GameData, change: HomebrewChange) => Promise<void>
@@ -372,6 +400,7 @@ export const useGameDataStore = create<GameDataState>()(
                   homebrewBase: projection.base,
                   homebrewBlocked: projection.blocked,
                   playtestError: projection.playtestError,
+                  usingIncludedPlaytest: projection.usingIncludedPlaytest,
                 }),
             })
           })
@@ -445,6 +474,7 @@ export const useGameDataStore = create<GameDataState>()(
                 : {
                     base: homebrewBase,
                     playtestError: state.playtestError,
+                    usingIncludedPlaytest: state.usingIncludedPlaytest ?? false,
                     data: preview.data,
                     blocked: state.homebrewBlocked,
                     sourceCollisions: [],
@@ -692,6 +722,7 @@ export const useGameDataStore = create<GameDataState>()(
             gameData: projection.data,
             homebrewBase: projection.base,
             playtestError: projection.playtestError,
+            usingIncludedPlaytest: projection.usingIncludedPlaytest,
             homebrewBlocked: projection.blocked,
             lastDataChangedAt: lastDataChangedAt ?? cachedAt,
             lastContentFingerprint:
@@ -1244,7 +1275,10 @@ export const useGameDataStore = create<GameDataState>()(
           const compatibleRebuild = verifiedLibraryRevision !== undefined
           const restoring = verifiedRestore || (request?.confirmed && pending?.restoreWhenIdle)
           let homebrewProjection: Awaited<ReturnType<typeof projectHomebrew>> | undefined
-          if ((homebrew?.packs.length || homebrew?.playtest) && candidate) {
+          if (
+            candidate &&
+            (homebrew?.packs.length || homebrew?.playtest || import.meta.env.BUNDLED_PLAYTEST)
+          ) {
             prepared ??= await materializeCatalogCandidate(candidate, signal)
             homebrewProjection = await projectHomebrew(prepared.data, homebrew)
             signal.throwIfAborted()
@@ -1264,10 +1298,27 @@ export const useGameDataStore = create<GameDataState>()(
               ),
             )
             .flatMap(({ sources }) => sources.map(({ name }) => name))
-          const playtestWithdrawal =
-            homebrewProjection?.playtestError !== prior.playtestError
-              ? homebrewProjection?.playtestError
-              : undefined
+          const lostPlaytestSources = prior.gameData?.sources.filter(
+            ({ abbreviation, group, hasCharacterOptions }) =>
+              group === 'playtest' &&
+              hasCharacterOptions !== false &&
+              homebrewProjection &&
+              !homebrewProjection.data.sources.some(
+                (source) =>
+                  source.abbreviation === abbreviation && source.hasCharacterOptions !== false,
+              ),
+          )
+          const lostPlaytestOptions =
+            prior.homebrewBase && homebrewProjection
+              ? findWithdrawnPlaytestOptions(prior.homebrewBase, homebrewProjection.base)
+              : []
+          const playtestWithdrawal = lostPlaytestSources?.length
+            ? `Unavailable playtest sources: ${lostPlaytestSources.map(({ name }) => name).join(', ')}.`
+            : lostPlaytestOptions.length
+              ? `Unavailable playtest options: ${lostPlaytestOptions.join(', ')}.`
+              : prior.gameData && homebrewProjection?.playtestError !== prior.playtestError
+                ? homebrewProjection?.playtestError
+                : undefined
           const stageCatalog = async (review: NonNullable<GameDataState['pendingCatalog']>) => {
             const recorded = rememberCheck(true, true, expectedCache)
             staged = {
@@ -1359,6 +1410,7 @@ export const useGameDataStore = create<GameDataState>()(
               gameData: effective.data,
               homebrewBase: effective.base,
               playtestError: effective.playtestError,
+              usingIncludedPlaytest: effective.usingIncludedPlaytest,
               homebrewBlocked: effective.blocked,
               remoteStartup: null,
               sessionBundledSource: config,
@@ -1449,6 +1501,9 @@ export const useGameDataStore = create<GameDataState>()(
                   playtestError: shouldHydrateMemory
                     ? effective.playtestError
                     : get().playtestError,
+                  usingIncludedPlaytest: shouldHydrateMemory
+                    ? effective.usingIncludedPlaytest
+                    : get().usingIncludedPlaytest,
                   homebrewBlocked: shouldHydrateMemory ? effective.blocked : get().homebrewBlocked,
                   dataSourceConfig: acceptedConfig,
                   externalKeys: prepared?.keys,
@@ -1483,7 +1538,7 @@ export const useGameDataStore = create<GameDataState>()(
                 readPrior: async () => {
                   if (expectedCache?.contentFingerprint === fingerprint) return null
                   const previous = await readCatalogActivationBasis(expectedCache ?? null)
-                  if (!previous || (!homebrew?.packs.length && !homebrew?.playtest)) return previous
+                  if (!previous) return previous
                   const data = await projectCatalogHomebrew(previous.data, homebrew)
                   return data === previous.data
                     ? previous
