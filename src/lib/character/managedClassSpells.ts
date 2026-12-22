@@ -482,7 +482,11 @@ function targetError(
         grant.mode !== 'expanded' &&
         grant.mode !== 'cast-only' &&
         !(saved && grant.namedChoice) &&
-        getSpellNameKey(grant.spellName) === getSpellNameKey(spell.name),
+        (grant.installedHomebrew
+          ? getSpellReferenceKey(grant.spellName) ===
+              getSpellReferenceKey(spell.name, spell.source) &&
+            grant.expectedSpellLevel === spell.level
+          : getSpellNameKey(grant.spellName) === getSpellNameKey(spell.name)),
     )
   )
     return 'Choose another spell; this class already grants that spell at this level.'

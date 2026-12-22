@@ -5,6 +5,7 @@ import { loadDataFromSource } from '@/lib/5etools/dataLoader'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { prepareHomebrewPack, projectInstalledHomebrew } from '@/lib/5etools/homebrewPack'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
 import { checkAllPrerequisites } from '@/lib/calculations/prerequisites'
 import { formatCastingTime, formatComponents, formatDuration } from '@/lib/calculations/spellUtils'
@@ -13,6 +14,8 @@ import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatO
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
 import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
+import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
+import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
 import { parseCharacterData } from '@/lib/character/savedCharacterAdmission'
 import { readHomebrewLibrary } from '@/lib/storage/homebrewLibrary'
 import {
@@ -24,6 +27,7 @@ import {
   makeCharacterFixture,
   makePrereqCharacterSnapshotFixture,
 } from '../../fixtures/characterFixtures'
+import { makeBundledClassCastingLayer } from '../../fixtures/classCastingFixtures'
 import {
   makeClassFixture,
   makeGameDataFixture,
@@ -46,6 +50,201 @@ function makeCatalog() {
 }
 
 describe('standalone homebrew packs', () => {
+  it('projects exact subclass grants and list access at the owning class levels', () => {
+    const cleric = makeBundledClassCastingLayer('class/class-cleric.json')
+    const base = makeGameDataFixture({
+      classes: cleric.classes,
+      classFeatures: cleric.classFeatures,
+      classCastingSources: cleric.classCastingSources,
+      spells: parseSpells([
+        makeSpellFixture({ name: 'Shield', source: 'XPHB', level: 1 }),
+        makeSpellFixture({ name: 'Mirror Image', source: 'XPHB', level: 2 }),
+        makeSpellFixture({ name: 'Light', source: 'TCE', level: 0 }),
+        makeSpellFixture({
+          name: 'Light',
+          source: 'XPHB',
+          level: 0,
+          classes: { fromClassList: [{ name: 'Cleric', source: 'XPHB' }] },
+        }),
+        makeSpellFixture({ name: 'Haste', source: 'XPHB', level: 3 }),
+        makeSpellFixture({ name: 'Shield', source: 'PHB', level: 1 }),
+      ]) as ReturnType<typeof makeGameDataFixture>['spells'],
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook', group: 'core' },
+        { abbreviation: 'TCE', name: 'Tasha’s Cauldron of Everything', group: 'supplement' },
+      ],
+    })
+    const name = 'Workshop Domain'
+    const additionalSpells = [
+      {
+        prepared: { 3: ['Shield|XPHB'], 5: ['Haste|XPHB'] },
+        known: { 3: ['Light|TCE#c'] },
+        expanded: { s2: ['Mirror Image|XPHB'] },
+      },
+    ]
+    const openingFeature = {
+      name: 'Workshop Spells',
+      source,
+      className: 'Cleric',
+      classSource: 'XPHB',
+      subclassShortName: 'Workshop',
+      subclassSource: source,
+      level: 3,
+      entries: [
+        'You gain the Workshop Spells.',
+        {
+          type: 'refSubclassFeature',
+          subclassFeature: `Arcane Lessons|Cleric|XPHB|Workshop|${source}|3`,
+        },
+      ],
+    }
+    const content = {
+      _meta: pack._meta,
+      subclass: [
+        {
+          name,
+          shortName: 'Workshop',
+          source,
+          className: 'Cleric',
+          classSource: 'XPHB',
+          subclassFeatures: [`Workshop Spells|Cleric|XPHB|Workshop|${source}|3`],
+          additionalSpells,
+        },
+      ],
+      subclassFeature: [
+        openingFeature,
+        { ...openingFeature, name: 'Arcane Lessons', entries: ['The tabletop lessons continue.'] },
+      ],
+    }
+    const raw = JSON.stringify(content)
+    const preview = prepareHomebrewPack(raw, base, [], undefined, true)
+    if (!preview.ok || !preview.partial) throw new Error('Expected a playable subclass')
+    expect(preview.counts.subclasses).toBe(1)
+    const imported = preview.data.classes
+      .find((row) => row.source === 'XPHB')
+      ?.subclasses?.find((row) => row.name === name && row.source === source)
+    expect(imported?.levelFeatures?.[0].features[0].entries).toContainEqual(
+      expect.objectContaining({
+        feature: expect.objectContaining({
+          name: 'Arcane Lessons',
+          entries: ['The tabletop lessons continue.'],
+        }),
+      }),
+    )
+    const installed = {
+      id: 'workshop-domain',
+      document: raw,
+      filename: 'workshop-domain.json',
+      selection: preview.partial.selection,
+      sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+    }
+    const catalog = projectInstalledHomebrew(base, [installed]).data
+    const selected = {
+      name: 'Cleric',
+      source: 'XPHB',
+      levels: 3,
+      subclass: name,
+      subclassSource: source,
+    }
+    const character = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: [source, 'TCE'],
+      classProgression: [selected],
+    })
+    function current(actor: typeof character, gameData = catalog) {
+      const filtered = filterCharacterGameData(gameData, {
+        originSystem: actor.originSystem,
+        allowedSources: actor.allowedSources,
+      })
+      const context = getCachedCharacterCalculationContext(
+        actor,
+        filtered,
+        buildGameDataLookups(gameData),
+      )
+      const profile = context.character.spells.spellProfiles.find(
+        ({ className }) => className === 'Cleric',
+      )
+      return {
+        prepared: profile?.alwaysPreparedSpells ?? [],
+        cantrips: profile?.cantrips ?? [],
+        expanded: hasCurrentClassSpellListRoute(actor, actor.classProgression[0], base.spells[1], {
+          catalogs: context.classChoices.catalogs,
+          spellsByKey: context.lookups.primary.spellsByKey,
+        }),
+      }
+    }
+    expect(current(character)).toEqual({
+      prepared: ['Shield|XPHB'],
+      cantrips: ['Light|TCE'],
+      expanded: true,
+    })
+    const withCoreOnly = {
+      ...character,
+      allowedSources: [source],
+      classProgression: [{ ...selected, levels: 4 }],
+    }
+    const filtered = filterCharacterGameData(catalog, withCoreOnly)
+    const actor = getCachedCharacterCalculationContext(
+      withCoreOnly,
+      filtered,
+      buildGameDataLookups(catalog),
+    )
+    const spellContext = actor.classChoices.spellContext
+    if (!spellContext) throw new Error('Expected current spellcasting rules')
+    const slot = getManagedClassSpellSlots(
+      withCoreOnly.classProgression[0],
+      withCoreOnly,
+      spellContext.catalogs,
+    ).find((address) => address[1] === 'class-cantrip' && address[3] === 4)
+    if (!slot) throw new Error('Expected the level 4 cantrip choice')
+    expect(getManagedClassSpellPool(withCoreOnly, slot, spellContext).defaultReferences).toContain(
+      'light|xphb',
+    )
+    expect(
+      current({
+        ...character,
+        classProgression: [{ ...selected, levels: 5 }],
+      }).prepared,
+    ).toEqual(['Shield|XPHB', 'Haste|XPHB'])
+    const unavailable = { prepared: [], cantrips: [], expanded: false }
+    expect(current({ ...character, classProgression: [{ ...selected, levels: 2 }] })).toEqual(
+      unavailable,
+    )
+    expect(current({ ...character, allowedSources: [] })).toEqual(unavailable)
+    expect(current(character, base)).toEqual(unavailable)
+    const missingTarget = {
+      ...base,
+      spells: base.spells.filter((spell) => spell.name !== 'Shield' || spell.source !== 'XPHB'),
+    }
+    const withoutExactPrinting = projectInstalledHomebrew(missingTarget, [installed])
+    expect(current(character, withoutExactPrinting.data)).toEqual(unavailable)
+    expect(withoutExactPrinting.blocked[installed.id]).toContainEqual(
+      expect.objectContaining({ path: 'subclass.0' }),
+    )
+    expect(current(character, projectInstalledHomebrew(base, [installed]).data)).toEqual(
+      current(character),
+    )
+    const cycle = prepareHomebrewPack(
+      JSON.stringify({
+        ...content,
+        subclassFeature: [openingFeature, { ...openingFeature, name: 'Arcane Lessons' }],
+      }),
+      base,
+      [],
+      undefined,
+      true,
+    )
+    expect(cycle.ok && cycle.counts.subclasses).toBeFalsy()
+    const wrongRank = prepareHomebrewPack(
+      raw.replace('Mirror Image|XPHB', 'Mirror Image|XPHB#c'),
+      base,
+      [],
+      undefined,
+      true,
+    )
+    expect(wrongRank.ok && wrongRank.counts.subclasses).toBeFalsy()
+  })
+
   it('imports text from book chapters only when their book ID and declared source resolve together', () => {
     const input = {
       _meta: pack._meta,

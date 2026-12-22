@@ -176,7 +176,16 @@ export interface Subclass5e {
   preparedSpellsChange?: string
   edition?: string
   additionalSpells?: SubclassAdditionalSpells[]
+  /** Exact numeric grants or ranked list entries verified by standalone homebrew import. */
+  homebrewSubclassSpells?: HomebrewSubclassSpell[]
   [key: string]: unknown
+}
+
+export interface HomebrewSubclassSpell {
+  reference: string
+  classLevel: number
+  spellLevel: number
+  mode: 'prepared' | 'known' | 'expanded'
 }
 
 export type RaceSpellSchedule = AdditionalSpellSchedule

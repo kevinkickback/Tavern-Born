@@ -103,6 +103,7 @@ export interface SubclassSpellGrant {
   spellName: string
   level: number
   isCantrip: boolean
+  installedHomebrew?: true
   expandedRank?: number
   expectedSpellLevel?: number
   requiresClassicReprint?: true
@@ -207,6 +208,29 @@ export function getEarnedSubclassSpellGrants(
   )
   // Ranger's ordinary class spellcasting is independent of its subclass grants.
   if (subclasses.length !== 1) return norm(entry.name) === 'ranger' ? [] : unavailable
+  const subclass = subclasses[0]
+  if (subclass.homebrewSubclassSpells) {
+    const character = landContext?.character
+    if (
+      classData.sourceIdentityConflict ||
+      subclass.sourceIdentityConflict ||
+      (character &&
+        (!permitsClassRuleSource(character, classData.source) ||
+          !character.allowedSources?.some((source) => norm(source) === norm(subclass.source))))
+    )
+      return []
+    return subclass.homebrewSubclassSpells
+      .filter(({ classLevel: gain }) => gain <= classLevel)
+      .map(({ reference, classLevel: gain, spellLevel, mode }) => ({
+        spellName: reference,
+        level: gain,
+        isCantrip: spellLevel === 0,
+        expectedSpellLevel: spellLevel,
+        installedHomebrew: true as const,
+        ...(mode === 'expanded' && { expandedRank: spellLevel }),
+        mode,
+      }))
+  }
   if (!land) {
     const thralls =
       landContext?.character &&

@@ -253,6 +253,27 @@ export function hasCurrentClassSpellListRoute(
             norm(row.classSource) === norm(entry.source),
         )
       : []
+  const currentSubclass = currentSubclasses?.length === 1 ? currentSubclasses[0] : undefined
+  if (
+    currentSubclass?.homebrewSubclassSpells &&
+    !currentParent?.[0]?.sourceIdentityConflict &&
+    !currentSubclass.sourceIdentityConflict &&
+    owner[0] === 'class' &&
+    owner[1] === norm(entry.name) &&
+    owner[2] === norm(entry.source) &&
+    !options.requestedTarget &&
+    allowed?.has(norm(currentSubclass.source)) &&
+    permitted(allowed, entry.source) &&
+    hasUniqueSpellRouteSource(spell) &&
+    currentSubclass.homebrewSubclassSpells.some(
+      (grant) =>
+        grant.mode === 'expanded' &&
+        grant.classLevel <= Math.min(entry.levels, options.acquisitionLevel ?? entry.levels) &&
+        grant.spellLevel === spell.level &&
+        getSpellReferenceKey(grant.reference) === target,
+    )
+  )
+    return true
   if (
     currentSubclasses?.length === 1 &&
     !isCircleOfTheLand(entry.name, entry.source, entry.subclass ?? '', entry.subclassSource) &&

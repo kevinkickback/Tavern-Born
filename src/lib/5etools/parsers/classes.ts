@@ -280,7 +280,11 @@ function parsePreparedClasses(data: unknown, scope = subclassFeatureScope(data))
   // Group subclasses by parent class (by className + classSource)
   const subclassMap = new Map<string, unknown[]>()
   for (const sc of subclassEntries) {
-    const { scopedSubclassFeatureDependencies: _rawScope, ...scObj } = asObject(sc)
+    const {
+      scopedSubclassFeatureDependencies: _rawScope,
+      homebrewSubclassSpells: _rawHomebrewSpells,
+      ...scObj
+    } = asObject(sc)
     const className = typeof scObj.className === 'string' ? scObj.className : undefined
     const classSource = typeof scObj.classSource === 'string' ? scObj.classSource : undefined
     if (!className) continue

@@ -21,6 +21,10 @@ import { SP_SCHOOL_ABV_TO_FULL } from './constants'
 import { getEntityLookupKey } from './entityIdentity'
 import { collectHomebrewReferences } from './homebrewReferences'
 import reservedSourceIds from './homebrewReservedSources.json'
+import {
+  createHomebrewSubclassSpellParser,
+  homebrewSubclassSpellBlocks,
+} from './homebrewSubclassSpells'
 import { buildGameDataLookups } from './lookups'
 import { parseFeats, parseItems } from './parsers/basic'
 import { parseClassDocument } from './parsers/classes'
@@ -63,35 +67,39 @@ const table = z
   })
 
 // Bound nesting before validation and accept only shapes used by the shared entry renderer.
-let entry: z.ZodType = prose
-for (let depth = 0; depth < 3; depth += 1) {
-  entry = z.union([
-    prose,
-    z.discriminatedUnion('type', [
-      z.strictObject({
-        type: z.literal('entries'),
-        name: prose.optional(),
-        entries: entryList(entry),
-      }),
-      z.strictObject({
-        type: z.literal('list'),
-        style: z.literal('list-hang-notitle').optional(),
-        items: entryList(entry),
-      }),
-      z
-        .strictObject({
-          type: z.literal('item'),
-          name: prose,
-          entry: prose.optional(),
-          entries: entryList(entry).optional(),
-        })
-        .refine((item) => Boolean(item.entry) !== Boolean(item.entries), {
-          message: 'Provide one list-item body.',
+function createEntrySchema(leaf: z.ZodType, listItem?: z.ZodType) {
+  let entry = leaf
+  for (let depth = 0; depth < 3; depth += 1) {
+    entry = z.union([
+      leaf,
+      z.discriminatedUnion('type', [
+        z.strictObject({
+          type: z.literal('entries'),
+          name: prose.optional(),
+          entries: entryList(entry),
         }),
-      table,
-    ]),
-  ])
+        z.strictObject({
+          type: z.literal('list'),
+          style: z.literal('list-hang-notitle').optional(),
+          items: entryList(listItem ?? entry),
+        }),
+        z
+          .strictObject({
+            type: z.literal('item'),
+            name: prose,
+            entry: prose.optional(),
+            entries: entryList(entry).optional(),
+          })
+          .refine((item) => Boolean(item.entry) !== Boolean(item.entries), {
+            message: 'Provide one list-item body.',
+          }),
+        table,
+      ]),
+    ])
+  }
+  return entry
 }
+const entry = createEntrySchema(prose)
 const entries = entryList(entry)
 const page = z.number().int().nonnegative().optional()
 const abilityNames = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const
@@ -162,6 +170,7 @@ const subclass = z.strictObject({
   page,
   edition: z.enum(['classic', 'one']).optional(),
   subclassFeatures: z.array(z.string().max(1024)).min(1).max(32),
+  additionalSpells: homebrewSubclassSpellBlocks.optional(),
 })
 const subclassFeature = z.strictObject({
   name: identity,
@@ -173,7 +182,18 @@ const subclassFeature = z.strictObject({
   level,
   page,
   header: z.number().int().min(0).max(4).optional(),
-  entries,
+  entries: entryList(
+    createEntrySchema(
+      z.union([
+        prose,
+        z.strictObject({
+          type: z.literal('refSubclassFeature'),
+          subclassFeature: z.string().max(1024),
+        }),
+      ]),
+      entry,
+    ),
+  ),
 })
 const exactReference = z.strictObject({ name: identity, source: identity })
 const measuredDistance = z.strictObject({
@@ -869,6 +889,15 @@ function directOptionBody(row: unknown) {
   return body
 }
 
+function* nestedSubclassFeatureReferences(entries: unknown[]): Generator<string> {
+  for (const entry of entries) {
+    const node = asObject(entry)
+    if (node.type === 'refSubclassFeature' && typeof node.subclassFeature === 'string')
+      yield node.subclassFeature
+    else if (Array.isArray(node.entries)) yield* nestedSubclassFeatureReferences(node.entries)
+  }
+}
+
 function projectDirectOptions(
   content: Record<string, unknown>,
   metadata: z.infer<typeof document>['_meta'],
@@ -931,6 +960,7 @@ function projectDirectOptions(
     featureIndices: number[]
   }[] = []
   const edition = metadata.edition === 'one' ? '2024' : '2014'
+  const parseSubclassSpells = createHomebrewSubclassSpellParser(base, edition)
   for (const { row, index } of candidates) {
     const source = canonicalSource(row.source)
     if (!source || (row.edition && row.edition !== metadata.edition)) continue
@@ -947,14 +977,18 @@ function projectDirectOptions(
     if (!getSourceCompatibility(book ?? parent.source, edition).compatible) continue
     const selectionLevel = getDeclaredSubclassSelectionLevel(parent.classFeatureRefs)
     if (!selectionLevel) continue
+    const spells =
+      row.additionalSpells && parseSubclassSpells(row.additionalSpells, parent, selectionLevel)
+    if (row.additionalSpells && !spells) continue
     const levels = new Set(
       parent.classFeatureRefs
         ?.filter(({ gainSubclassFeature }) => gainSubclassFeature)
         .map(getClassFeatureReferenceLevel),
     )
     const targets = new Set<string>()
-    const features = row.subclassFeatures.flatMap((ref) => {
-      if (ref.split('|').length > 7) return []
+    const features: { index: number; row: z.infer<typeof subclassFeature> }[] = []
+    const collectFeature = (ref: string, depth: number, inheritedLevel?: number): boolean => {
+      if (ref.split('|').length > 7 || depth > 5 || features.length >= MAX_ENTITIES) return false
       const target = decodeSubclassFeatureReference(ref)
       const key = getSubclassFeatureIdentity(target)
       if (
@@ -964,17 +998,23 @@ function projectDirectOptions(
         nameKey(target.subclassShortName ?? '') !== nameKey(row.shortName) ||
         nameKey(target.subclassSource ?? '') !== nameKey(source) ||
         nameKey(target.source ?? '') !== nameKey(source) ||
-        !levels.has(target.level)
+        !levels.has(target.level) ||
+        (inheritedLevel !== undefined && inheritedLevel !== target.level)
       )
-        return []
+        return false
       targets.add(key)
       const matches = featureRows.get(key)
-      if (matches?.length !== 1) return []
+      if (matches?.length !== 1) return false
       const parsed = subclassFeature.safeParse(directOptionBody(matches[0].row))
-      return parsed.success ? [{ index: matches[0].index, row: parsed.data }] : []
-    })
+      if (!parsed.success) return false
+      features.push({ index: matches[0].index, row: parsed.data })
+      for (const child of nestedSubclassFeatureReferences(parsed.data.entries)) {
+        if (!collectFeature(child, depth + 1, parsed.data.level)) return false
+      }
+      return true
+    }
     if (
-      features.length !== row.subclassFeatures.length ||
+      !row.subclassFeatures.every((ref) => collectFeature(ref, 0)) ||
       !features.some(({ row }) => row.level === selectionLevel)
     )
       continue
@@ -993,7 +1033,7 @@ function projectDirectOptions(
     const [option] = (parsed.classes[0] as Class5e).subclasses ?? []
     if (
       !option ||
-      option.subclassFeatureRefs?.length !== features.length ||
+      option.subclassFeatureRefs?.length !== row.subclassFeatures.length ||
       option.subclassFeatureRefs.some(
         ({ feature, sourceIdentityConflict }) => !feature || sourceIdentityConflict,
       )
@@ -1002,7 +1042,7 @@ function projectDirectOptions(
     subclasses.push({
       index,
       parent,
-      row: option,
+      row: spells ? { ...option, homebrewSubclassSpells: spells } : option,
       featureIndices: features.map(({ index }) => index),
     })
   }
