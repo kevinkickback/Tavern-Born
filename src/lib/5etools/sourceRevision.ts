@@ -10,10 +10,9 @@ export async function resolveSourceRevision(
   config: External,
   signal: AbortSignal,
   read?: ReadSourceJson,
-  layout: 'game-data' | 'root' = 'game-data',
 ) {
   if (config.type === 'local') return { config, readConfig: config }
-  const parsed = parseRemoteDataSourceUrl(config.path, layout)
+  const parsed = parseRemoteDataSourceUrl(config.path)
   if (parsed.kind === 'invalid') throw new Error(parsed.error)
   if (parsed.kind === 'remote') {
     const normalized = { ...config, path: parsed.normalizedUrl }

@@ -54,6 +54,7 @@ export type CompendiumEntry =
   | (CompendiumEntryBase & { type: 'Creature'; data: Creature5e })
   | (CompendiumEntryBase & { type: 'Subclass Feature'; data: SubclassFeature })
   | (CompendiumEntryBase & { type: 'Homebrew Reference'; data: HomebrewReference })
+  | (CompendiumEntryBase & { type: 'Unearthed Arcana Reference'; data: HomebrewReference })
   | (CompendiumEntryBase & { type: UntypedEntryType; data: Record<string, unknown> })
 
 export type CompendiumEditionFilter = '5e' | '5.5e' | 'both'
@@ -378,14 +379,20 @@ export function buildCompendiumEntries(
   if (!gameData) return []
 
   const entries: CompendiumEntry[] = []
+  const playtestSources = new Set(
+    gameData.sources
+      ?.filter(({ group }) => group === 'playtest')
+      .map(({ abbreviation }) => abbreviation),
+  )
 
   for (const reference of gameData.homebrewReferences ?? []) {
+    const isPlaytest = playtestSources.has(reference.source.toUpperCase())
     const description = getPreviewDescription(reference.entries)
     const context = [reference.category, reference.context].filter(Boolean).join(' · ')
     entries.push({
-      id: `homebrew-reference:${reference.id}`,
+      id: `${isPlaytest ? 'playtest' : 'homebrew'}-reference:${reference.id}`,
       name: reference.name,
-      type: 'Homebrew Reference',
+      type: isPlaytest ? 'Unearthed Arcana Reference' : 'Homebrew Reference',
       source: reference.source,
       description,
       context,

@@ -1,4 +1,3 @@
-import { parseRemoteDataSourceUrl } from '@/lib/5etools/urlUtils'
 import {
   type HomebrewLibrary,
   isHomebrewDocumentWithinLimit,
@@ -6,7 +5,6 @@ import {
   MAX_HOMEBREW_PACK_SOURCES,
   MAX_HOMEBREW_PACKS,
 } from '@/types/homebrew'
-import { MAX_PLAYTEST_DOCUMENT_BYTES, PLAYTEST_RELEASES } from '@/types/playtest'
 
 export const HOMEBREW_LIBRARY_KEY = 'tb:homebrew-library'
 
@@ -71,37 +69,6 @@ export function readHomebrewLibrary(value: unknown): HomebrewLibrary | null {
       sourceIds.add(key)
     }
   }
-  const playtest = row.playtest
-  if (playtest !== undefined) {
-    if (
-      !playtest ||
-      (playtest.remote !== undefined
-        ? playtest.folder !== undefined ||
-          !playtest.remote ||
-          typeof playtest.remote.url !== 'string' ||
-          playtest.remote.url.length > 2048 ||
-          parseRemoteDataSourceUrl(playtest.remote.url, 'root').kind === 'invalid' ||
-          (playtest.remote.revision !== undefined &&
-            !/^[a-f\d]{40}$/i.test(playtest.remote.revision))
-        : typeof playtest.folder !== 'string' ||
-          !playtest.folder ||
-          playtest.folder.length > 32768) ||
-      (playtest.updatedAt !== undefined &&
-        (typeof playtest.updatedAt !== 'string' ||
-          !Number.isFinite(Date.parse(playtest.updatedAt)))) ||
-      (playtest.fingerprint !== undefined && !/^[a-f0-9]{64}$/.test(playtest.fingerprint)) ||
-      !playtest.documents ||
-      Object.keys(playtest.documents).length !== PLAYTEST_RELEASES.length ||
-      !PLAYTEST_RELEASES.every((id) => {
-        const text = playtest.documents[id]
-        return (
-          typeof text === 'string' &&
-          text.length <= MAX_PLAYTEST_DOCUMENT_BYTES &&
-          new TextEncoder().encode(text).length <= MAX_PLAYTEST_DOCUMENT_BYTES
-        )
-      })
-    )
-      return null
-  }
-  return { revision: row.revision, packs: row.packs, ...(playtest && { playtest }) }
+  // Legacy Playtest uploads are superseded by the bundled catalog. Keep installed packs.
+  return { revision: row.revision, packs: row.packs }
 }

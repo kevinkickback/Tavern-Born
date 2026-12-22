@@ -1,5 +1,3 @@
-import type { PlaytestSnapshot } from './playtest'
-
 export const MAX_HOMEBREW_PACK_MIB = 5
 export const MAX_HOMEBREW_PACK_BYTES = MAX_HOMEBREW_PACK_MIB * 1024 * 1024
 export const MAX_HOMEBREW_PACKS = 16
@@ -44,6 +42,4 @@ export interface InstalledHomebrewPack {
 export interface HomebrewLibrary {
   revision: string | null
   packs: InstalledHomebrewPack[]
-  /** Shares the supplemental catalog transaction and revision with installed packs. */
-  playtest?: PlaytestSnapshot
 }

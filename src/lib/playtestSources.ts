@@ -1,31 +1,33 @@
+import sourceIds from '@/lib/5etools/playtestSourceIds.json'
 import type { GameData, SourceBook } from '@/types/5etools'
 import type { Character } from '@/types/character'
-import { PLAYTEST_RELEASES } from '@/types/playtest'
 
-const recognized = new Set(PLAYTEST_RELEASES.map((id) => id.toUpperCase()))
-const names = [
-  'Unearthed Arcana 2024: The Artificer',
-  'Unearthed Arcana 2025: Eberron Updates',
-  'Unearthed Arcana 2025: Horror Subclasses',
-] as const
+const recognized = new Set(sourceIds)
+const legacySources: Readonly<Record<string, { name: string; year: number }>> = {
+  XUA2024ARTIFICER: { name: 'Unearthed Arcana 2024: The Artificer', year: 2024 },
+  XUA2025EBERRONUPDATES: { name: 'Unearthed Arcana 2025: Eberron Updates', year: 2025 },
+  XUA2025HORRORSUBCLASSES: { name: 'Unearthed Arcana 2025: Horror Subclasses', year: 2025 },
+}
 
 export function knownPlaytestSources(sources: readonly string[]) {
-  return sources.map((source) => source.toUpperCase()).filter((source) => recognized.has(source))
+  return sources
+    .map((source) => source.trim().toUpperCase())
+    .filter((source) => recognized.has(source))
 }
 
 export function findWithdrawnPlaytestOptions(previous: GameData, next: GameData) {
   const normalize = (value: string) => value.trim().toUpperCase()
   const identity = (parts: string[]) => JSON.stringify(parts.map(normalize))
-  const options = ({ classes, sources }: GameData) => {
+  const options = (data: GameData) => {
     const playtest = new Set(
-      sources
+      data.sources
         .filter(
           ({ group, hasCharacterOptions }) => group === 'playtest' && hasCharacterOptions !== false,
         )
         .map(({ abbreviation }) => normalize(abbreviation)),
     )
     const entries = new Map<string, string>()
-    for (const owner of classes) {
+    for (const owner of data.classes) {
       const parent = [owner.name, owner.source]
       if (playtest.has(normalize(owner.source)))
         entries.set(identity(parent), `${owner.name} (${owner.source})`)
@@ -34,6 +36,28 @@ export function findWithdrawnPlaytestOptions(previous: GameData, next: GameData)
           entries.set(
             identity([...parent, subclass.name, subclass.source]),
             `${subclass.name} (${subclass.source})`,
+          )
+      }
+    }
+    for (const [family, records] of [
+      ['spell', data.spells],
+      ['item', data.items],
+      ['base item', data.itemsBase],
+      ['feat', data.feats],
+      ['background', data.backgrounds],
+      ['species', data.races],
+    ] as const) {
+      for (const row of records) {
+        if (playtest.has(normalize(row.source)))
+          entries.set(identity([family, row.name, row.source]), `${row.name} (${row.source})`)
+      }
+    }
+    for (const race of data.races) {
+      for (const subrace of race.subraces ?? []) {
+        if (playtest.has(normalize(subrace.source)))
+          entries.set(
+            identity(['subspecies', race.name, race.source, subrace.name, subrace.source]),
+            `${subrace.name} (${subrace.source})`,
           )
       }
     }
@@ -58,35 +82,30 @@ export function qualifyPlaytestSourceCatalog(data: GameData): GameData {
   )
     return data
 
-  const [earlier, eberron, horror] = PLAYTEST_RELEASES
-  const seen = new Set<string>()
-  for (const owner of data.classes) {
-    if (owner.name !== 'Artificer') continue
-    if (owner.source === earlier || owner.source === eberron) seen.add(owner.source.toUpperCase())
-    if (
-      owner.source === eberron &&
-      owner.subclasses?.some(
-        (subclass) =>
-          subclass.name === 'Reanimator' &&
-          subclass.source === horror &&
-          subclass.className === owner.name &&
-          subclass.classSource === owner.source,
-      )
-    )
-      seen.add(horror.toUpperCase())
-  }
+  const seen = new Set(
+    [
+      ...data.classes.flatMap((owner) => [owner, ...(owner.subclasses ?? [])]),
+      ...data.races.flatMap((race) => [race, ...(race.subraces ?? [])]),
+      ...data.spells,
+      ...data.feats,
+      ...data.backgrounds,
+      ...data.items,
+      ...data.itemsBase,
+    ].map((option) => option.source?.toUpperCase()),
+  )
   let changed = false
   const sources = data.sources.map((source): SourceBook => {
     const id = source.abbreviation
-    const index = PLAYTEST_RELEASES.findIndex((release) => release.toUpperCase() === id)
-    if (index < 0 && source.group !== 'prerelease' && source.group !== 'playtest') return source
+    if (!recognized.has(id) && source.group !== 'prerelease' && source.group !== 'playtest')
+      return source
     const hasCharacterOptions = seen.has(id)
-    const name = index < 0 ? source.name : names[index]
+    const revised = id.startsWith('XUA')
+    const name = legacySources[id]?.name ?? source.name
     if (
       source.group === 'playtest' &&
       source.hasCharacterOptions === hasCharacterOptions &&
       source.name === name &&
-      (index < 0 || source.minimumRuleset === '2024')
+      (!revised || source.minimumRuleset === '2024')
     )
       return source
     changed = true
@@ -95,18 +114,16 @@ export function qualifyPlaytestSourceCatalog(data: GameData): GameData {
       name,
       group: 'playtest',
       hasCharacterOptions,
-      ...(index >= 0 && { minimumRuleset: '2024' as const }),
+      ...(revised && { minimumRuleset: '2024' as const }),
     }
   })
-  for (const [index, id] of PLAYTEST_RELEASES.entries()) {
-    const abbreviation = id.toUpperCase()
+  for (const [abbreviation, details] of Object.entries(legacySources)) {
     if (!seen.has(abbreviation) || sources.some((source) => source.abbreviation === abbreviation))
       continue
     sources.push({
       abbreviation,
-      name: names[index],
+      ...details,
       group: 'playtest',
-      year: index === 0 ? 2024 : 2025,
       minimumRuleset: '2024',
       hasCharacterOptions: true,
     })
@@ -124,19 +141,22 @@ export function admitSavedPlaytestSources<
   if (!playtest.length) return character
   const approvals = new Set(character.playtestSourceApprovals ?? [])
   if (!character.playtestSourceApprovals) {
-    const [earlier, eberron, horror] = PLAYTEST_RELEASES.map((id) => id.toUpperCase())
-    const selected = character.classProgression.flatMap((entry) => {
+    // Only these exact printings were available before explicit approvals.
+    for (const entry of character.classProgression) {
       const source = entry.source?.toUpperCase()
-      if (entry.name !== 'Artificer' || (source !== earlier && source !== eberron)) return []
-      return source === eberron &&
+      if (
+        entry.name !== 'Artificer' ||
+        (source !== 'XUA2024ARTIFICER' && source !== 'XUA2025EBERRONUPDATES')
+      )
+        continue
+      if (playtest.includes(source)) approvals.add(source)
+      if (
+        source === 'XUA2025EBERRONUPDATES' &&
         entry.subclass === 'Reanimator' &&
-        entry.subclassSource?.toUpperCase() === horror
-        ? [source, horror]
-        : [source]
-    })
-    for (const source of knownPlaytestSources(selected)) {
-      if (!playtest.includes(source)) continue
-      approvals.add(source)
+        entry.subclassSource?.toUpperCase() === 'XUA2025HORRORSUBCLASSES' &&
+        playtest.includes('XUA2025HORRORSUBCLASSES')
+      )
+        approvals.add('XUA2025HORRORSUBCLASSES')
     }
   }
   const authorized = new Set(
@@ -152,11 +172,13 @@ export function admitSavedPlaytestSources<
 }
 
 const dependencies: Readonly<Record<string, readonly string[]>> = {
+  XUA2025PSIONUPDATE: ['XUA2025PSION'],
+  XUA2025ARCANEUPDATES: ['XUA2025ARCANESUBCLASSES'],
   XUA2025EBERRONUPDATES: ['XUA2024ARTIFICER'],
   XUA2025HORRORSUBCLASSES: ['XUA2024ARTIFICER', 'XUA2025EBERRONUPDATES'],
 }
 
-/** The first qualified Artificer package needs its inherited feature sources at runtime. */
+/** Exact earlier UA releases referenced by the authored feature packages. */
 export function getPlaytestPrerequisites(source: string) {
   return dependencies[source.toUpperCase()] ?? []
 }

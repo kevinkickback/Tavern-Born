@@ -145,7 +145,8 @@ describe('standalone homebrew packs', () => {
         },
       ],
     }
-    const persisted = readHomebrewLibrary(library)
+    // Libraries from the standalone Playtest importer still reopen their Homebrew packs.
+    const persisted = readHomebrewLibrary({ ...library, playtest: { outdated: true } })
     expect(
       projectInstalledHomebrew(base, persisted?.packs ?? []).data.homebrewReferences,
     ).toMatchObject([{ name: 'Workshop Lore', source: sources[sources.length - 1].json }])

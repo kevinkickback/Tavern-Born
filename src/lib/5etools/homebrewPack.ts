@@ -20,13 +20,17 @@ import { buildGameDataLookups } from './lookups'
 import { parseItems } from './parsers/basic'
 import { asObject } from './parsers/shared'
 import { parseSpells } from './parsers/spells'
+import playtestSourceIds from './playtestSourceIds.json'
 import { associatePrimaryItemTypes } from './primaryItemTypes'
 import { hasWarlockPatronSpellConfiguration } from './warlockPatronConfigurations'
 
 // Supported projection of the 5etools brew schema at a088bfdb955c307a4e57c4280c0a8fb8ec79087a.
 // Strict objects keep unknown mechanics out of the app's trusted parsed records.
 const MAX_ENTITIES = MAX_HOMEBREW_ENTITIES_PER_FAMILY
-const RESERVED_SOURCES = new Set(reservedSourceIds.map((id) => id.toUpperCase()))
+const RESERVED_SOURCES = new Set([
+  ...reservedSourceIds.map((id) => id.toUpperCase()),
+  ...playtestSourceIds,
+])
 const identity = z
   .string()
   .min(1)

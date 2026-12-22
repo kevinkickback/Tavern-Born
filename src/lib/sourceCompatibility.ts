@@ -1,6 +1,6 @@
+import playtestSourceIds from '@/lib/5etools/playtestSourceIds.json'
 import type { GameData, SourceBook } from '@/types/5etools'
 import type { OriginSystem } from '@/types/character'
-import { PLAYTEST_RELEASES } from '@/types/playtest'
 import { getImplicitSource } from './sourcePresets'
 
 const CORE_SOURCE_RULESETS: Readonly<Record<string, OriginSystem>> = {
@@ -16,7 +16,7 @@ const REVISED_CORE_SOURCES = new Set([
   'XPHB',
   'XDMG',
   'XMM',
-  ...PLAYTEST_RELEASES.map((id) => id.toUpperCase()),
+  ...playtestSourceIds.filter((id) => id.startsWith('XUA')),
 ])
 
 type SourceDescriptor = Pick<SourceBook, 'abbreviation' | 'minimumRuleset'>

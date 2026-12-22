@@ -66,7 +66,6 @@ export function SourcesPanel({
   const isSessionSrd = useGameDataStore((s) => Boolean(s.sessionBundledSource))
   const isBundledSource = useGameDataStore((s) => s.dataSourceConfig?.type === 'bundled')
   const isBundledSrd = isSessionSrd || isBundledSource
-  const hasCustomPlaytest = useGameDataStore((s) => Boolean(s.homebrewLibrary?.playtest))
   const playtestError = useGameDataStore((s) => s.playtestError)
   const missingPlaytestSource = readinessFocus?.startsWith('source:playtest:')
     ? readinessFocus.slice('source:playtest:'.length)
@@ -499,14 +498,6 @@ export function SourcesPanel({
                 <p className="text-sm text-muted-foreground">
                   No Unearthed Arcana sources are available.
                 </p>
-              )}
-              {hasCustomPlaytest && (
-                <Link
-                  to="/sources/unearthed-arcana/custom"
-                  className="inline-block text-sm font-medium text-primary underline underline-offset-2"
-                >
-                  Manage custom playtest data
-                </Link>
               )}
             </section>
           </div>

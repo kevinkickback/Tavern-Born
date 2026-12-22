@@ -27,6 +27,14 @@ for (const path of Object.values(index)) {
   if (!Object.hasOwn(documents, path)) throw new Error(`Missing indexed Playtest file: ${path}`)
 }
 
+await writeFile(
+  new URL('../src/lib/5etools/playtestSourceIds.json', import.meta.url),
+  `${JSON.stringify(
+    Object.keys(index).map((id) => id.toUpperCase()),
+    null,
+    2,
+  )}\n`,
+)
 const directory = new URL('../resources/playtest/', import.meta.url)
 await mkdir(directory, { recursive: true })
 await writeFile(

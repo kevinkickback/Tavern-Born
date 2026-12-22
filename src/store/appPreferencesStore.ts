@@ -45,7 +45,6 @@ interface AppPreferencesState {
   themeAccent: AccentTheme
   themeAppearance: AppearanceTheme
   autoRefreshGameData: boolean
-  autoRefreshPlaytestData: boolean
   autoUpdate: boolean
   uiScale: UiScale
   secondarySidebarOpen: boolean
@@ -57,7 +56,6 @@ interface AppPreferencesState {
   setThemeAccent: (accent: AccentTheme) => void
   setThemeAppearance: (appearance: AppearanceTheme) => void
   setAutoRefreshGameData: (enabled: boolean) => void
-  setAutoRefreshPlaytestData: (enabled: boolean) => void
   setAutoUpdate: (enabled: boolean) => void
   setUiScale: (scale: UiScale) => void
   toggleSecondarySidebar: () => void
@@ -75,7 +73,6 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       themeAccent: getStoredAccentTheme(),
       themeAppearance: getStoredAppearanceTheme(),
       autoRefreshGameData: true,
-      autoRefreshPlaytestData: true,
       autoUpdate: true,
       uiScale: DEFAULT_UI_SCALE,
       secondarySidebarOpen: true,
@@ -108,7 +105,6 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setThemeAppearance: (appearance) => set({ themeAppearance: appearance }),
 
       setAutoRefreshGameData: (enabled) => set({ autoRefreshGameData: enabled }),
-      setAutoRefreshPlaytestData: (enabled) => set({ autoRefreshPlaytestData: enabled }),
 
       setAutoUpdate: (enabled) => set({ autoUpdate: enabled }),
     }),
@@ -120,7 +116,6 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         themeAccent: state.themeAccent,
         themeAppearance: state.themeAppearance,
         autoRefreshGameData: state.autoRefreshGameData,
-        autoRefreshPlaytestData: state.autoRefreshPlaytestData,
         autoUpdate: state.autoUpdate,
         uiScale: state.uiScale,
         secondarySidebarOpen: state.secondarySidebarOpen,
@@ -138,7 +133,6 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         state.themeAccent = normalizeAccentTheme(state.themeAccent)
         state.themeAppearance = normalizeAppearanceTheme(state.themeAppearance)
         state.autoRefreshGameData = state.autoRefreshGameData !== false
-        state.autoRefreshPlaytestData = state.autoRefreshPlaytestData !== false
         state.autoUpdate = state.autoUpdate !== false
         state.secondarySidebarOpen = state.secondarySidebarOpen !== false
         state.compendiumFiltersOpen = state.compendiumFiltersOpen !== false

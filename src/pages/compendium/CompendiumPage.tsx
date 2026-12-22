@@ -49,6 +49,7 @@ const ENTRY_TYPES = [
   'Reward',
   'Cult / Boon',
   'Homebrew Reference',
+  'Unearthed Arcana Reference',
 ] as const
 
 const MAX_DISPLAY = 200
