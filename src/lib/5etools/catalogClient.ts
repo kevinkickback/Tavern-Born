@@ -185,7 +185,8 @@ export async function prepareCatalogCandidate(
   folderGrant?: string,
 ): Promise<CatalogCandidate | null> {
   if (!hasCatalogWorker()) {
-    if (import.meta.env.DESKTOP_CATALOG_WORKER) throw new Error('Catalog utility is unavailable.')
+    if (import.meta.env.TAURI_DESKTOP || import.meta.env.DESKTOP_CATALOG_WORKER)
+      throw new Error('Catalog utility is unavailable.')
     const catalog = await import('./catalogCandidate')
     return verifiedRevision
       ? catalog.checkCatalogRevision(config, base, verifiedRevision, signal, progress)

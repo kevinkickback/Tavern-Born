@@ -45,6 +45,7 @@ import {
 } from '@/lib/character/optionalClassFeatureIdentity'
 import { raceHistoryAddress } from '@/lib/character/originChoiceHistory'
 import { IMAGE_FRAMING_LIMITS } from '@/lib/imageFraming'
+import { admitSavedPlaytestSources } from '@/lib/playtestSources'
 import { isReservedProficiencyCheckNoteId } from '@/lib/provenance/conditionalProficiencyIdentity'
 import {
   getEarnedMagicInitiateId,
@@ -2284,6 +2285,7 @@ export const characterSchema = z
     features: z.array(featureSchema),
     feats: z.array(featSchema),
     allowedSources: z.array(sourceSchema).default([]),
+    playtestSourceApprovals: z.array(sourceSchema).optional(),
     variantRules: variantRulesSchema.optional(),
     raceAsiChoices: z.array(z.array(z.string())).optional(),
     raceAsiBlockIndex: z.union([z.literal(0), z.literal(1)]).optional(),
@@ -2796,7 +2798,9 @@ export const characterSchema = z
       }
     }
   })
-  .transform(({ movementHoverOverride: _retiredHoverOverride, ...character }) => character)
+  .transform(({ movementHoverOverride: _retiredHoverOverride, ...character }) =>
+    admitSavedPlaytestSources(character),
+  )
 
 export const characterPersistenceSchema = characterSchema
 

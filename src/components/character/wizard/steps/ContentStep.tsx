@@ -1,5 +1,6 @@
 import { Info, Warning } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
+import { usePlaytestSourceReview } from '@/components/PlaytestSourceReview'
 import { SourcebookBrowser } from '@/components/SourcebookBrowser'
 import { Button } from '@/components/ui/button'
 import {
@@ -28,6 +29,7 @@ export function ContentStep({
   isBundledSrd?: boolean
   renderIntro?: (titleAccessory?: ReactNode, actions?: ReactNode) => ReactNode
 }) {
+  const playtestReview = usePlaytestSourceReview()
   const selectableSources = sources.filter((source) => source.hasCharacterOptions !== false)
   const displaySources = sources.filter(
     (source) => source.hasCharacterOptions !== false || IMPLICIT_SOURCES.has(source.abbreviation),
@@ -56,12 +58,29 @@ export function ContentStep({
     sources,
   )
   const availableSourceSet = new Set(selectableSources.map((source) => source.abbreviation))
+  const selectedPlaytest = allowedSources.filter((source) =>
+    displaySources.some((book) => book.group === 'playtest' && book.abbreviation === source),
+  )
 
   const toggleSource = (sourceAbbr: string) => {
     if (IMPLICIT_SOURCES.has(sourceAbbr)) return
     const source =
       selectableSources.find((candidate) => candidate.abbreviation === sourceAbbr) ?? sourceAbbr
     if (!getSourceCompatibility(source, data.originSystem).compatible) return
+    if (typeof source === 'object' && source.group === 'playtest') {
+      playtestReview.request(
+        source,
+        selectableSources,
+        allowedSources,
+        data.playtestSourceApprovals ?? [],
+        (next, approvals) =>
+          onChange({
+            allowedSources: normalizeAllowedSources(next, data.originSystem, sources),
+            playtestSourceApprovals: approvals,
+          }),
+      )
+      return
+    }
     const nextSources = allowedSources.includes(sourceAbbr)
       ? allowedSources.filter((source) => source !== sourceAbbr)
       : [...allowedSources, sourceAbbr]
@@ -114,7 +133,9 @@ export function ContentStep({
           variant={activePreset === preset.id ? 'default' : 'outline'}
           aria-pressed={activePreset === preset.id}
           title={preset.description}
-          onClick={() => onChange({ allowedSources: getPresetSources(preset) })}
+          onClick={() =>
+            onChange({ allowedSources: [...getPresetSources(preset), ...selectedPlaytest] })
+          }
         >
           {preset.label}
         </Button>
@@ -124,7 +145,7 @@ export function ContentStep({
         size="sm"
         variant={activePreset === 'none' ? 'default' : 'outline'}
         aria-pressed={activePreset === 'none'}
-        onClick={() => onChange({ allowedSources: [] })}
+        onClick={() => onChange({ allowedSources: selectedPlaytest })}
       >
         None
       </Button>
@@ -133,8 +154,9 @@ export function ContentStep({
 
   return (
     <section className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-2 max-lg:gap-1.5">
+      {playtestReview.dialog}
       {renderIntro ? renderIntro(count, presets) : presets}
-      {isBundledSrd || displaySources.length === 0 ? (
+      {(isBundledSrd && !hasAdditionalSources) || displaySources.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-4 text-center">
           <div className="my-auto">
             {isBundledSrd && <p className="mb-1 text-sm font-semibold">Using the included SRD</p>}

@@ -1,6 +1,7 @@
 import { Books, Database, Warning } from '@phosphor-icons/react'
 import { type ReactNode, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { usePlaytestSourceReview } from '@/components/PlaytestSourceReview'
 import { SourcebookBrowser } from '@/components/SourcebookBrowser'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -48,9 +49,10 @@ export function SourcesPanel({
   navigation,
 }: {
   readinessFocus?: string | null
-  view: 'sources' | 'homebrew'
+  view: 'sources' | 'homebrew' | 'playtest'
   navigation: ReactNode
 }) {
+  const playtestReview = usePlaytestSourceReview()
   const preferNewerId = useId()
   const filteredData = useFilteredGameData()
   const classChoiceFeatureCatalogs = useClassChoiceFeatureCatalogs()
@@ -76,7 +78,13 @@ export function SourcesPanel({
     [allSources],
   )
   const homebrewSources = sources.filter((source) => source.group === 'homebrew')
-  const officialSources = sources.filter(({ group }) => group !== 'homebrew')
+  const playtestSources = allSources.filter((source) => source.group === 'playtest')
+  const missingPlaytestSource = readinessFocus?.startsWith('source:playtest:')
+    ? readinessFocus.slice('source:playtest:'.length)
+    : undefined
+  const officialSources = sources.filter(
+    ({ group }) => group !== 'homebrew' && group !== 'playtest',
+  )
   const configuredSources = character?.allowedSources ?? []
   const allowedSources = useMemo(
     () =>
@@ -195,8 +203,27 @@ export function SourcesPanel({
   }
 
   const toggleSource = (abbr: string) => {
+    if (
+      allSources.some(
+        (candidate) => candidate.abbreviation === abbr && candidate.hasCharacterOptions === false,
+      )
+    )
+      return
     const source = sources.find((candidate) => candidate.abbreviation === abbr) ?? abbr
     if (!getSourceCompatibility(source, character.originSystem).compatible) return
+    if (typeof source === 'object' && source.group === 'playtest') {
+      playtestReview.request(
+        source,
+        playtestSources,
+        configuredSources,
+        character.playtestSourceApprovals ?? [],
+        (next, approvals) => {
+          const allowedSources = normalizeAllowedSources(next, character.originSystem, sources)
+          patch({ allowedSources, playtestSourceApprovals: approvals })
+        },
+      )
+      return
+    }
     const isRemoving = allowedSources.includes(abbr)
     const next = normalizeAllowedSources(
       isRemoving
@@ -205,7 +232,7 @@ export function SourcesPanel({
       character.originSystem,
       sources,
     )
-    if (isRemoving) applySourceSelection(next)
+    if (isRemoving && view !== 'playtest') applySourceSelection(next)
     else patch({ allowedSources: next })
   }
 
@@ -300,14 +327,36 @@ export function SourcesPanel({
           </div>
         )}
       </WorkspacePaneHeader>
-      {view === 'homebrew' && (
-        <TabsContent value="homebrew" className="min-h-0 overflow-y-auto">
+      {playtestReview.dialog}
+      {view !== 'sources' && (
+        <TabsContent value={view} className="min-h-0 overflow-y-auto">
           <div className="mx-auto w-full max-w-[var(--workspace-collection-max-width)] p-4">
-            {homebrewSources.length ? (
-              <section aria-label="Homebrew sources for this character" className="space-y-2">
+            {view === 'playtest' && missingPlaytestSource && (
+              <p role="status" className="mb-3 text-sm text-muted-foreground">
+                This character needs{' '}
+                {sourceNameMap.get(missingPlaytestSource) ?? missingPlaytestSource}. Enable the
+                source and its prerequisites or restore its files in{' '}
+                <Link
+                  className="underline underline-offset-2"
+                  to="/settings?section=data#playtest-data"
+                >
+                  Playtest Data
+                </Link>
+                .
+              </p>
+            )}
+            {(view === 'playtest' ? playtestSources : homebrewSources).length ? (
+              <section
+                aria-label={
+                  view === 'playtest'
+                    ? 'Playtest sources for this character'
+                    : 'Homebrew sources for this character'
+                }
+                className="space-y-2"
+              >
                 <h2 className="text-sm font-semibold">Enable for this character</h2>
                 <SourcebookBrowser
-                  sources={homebrewSources}
+                  sources={view === 'playtest' ? playtestSources : homebrewSources}
                   allowedSources={allowedSources}
                   originSystem={character.originSystem}
                   onToggleSource={toggleSource}
@@ -315,14 +364,22 @@ export function SourcesPanel({
               </section>
             ) : (
               <div className="rounded-md border border-border bg-workspace-pane p-5 text-center">
-                <p className="text-sm font-semibold">No homebrew sources available</p>
+                <p className="text-sm font-semibold">
+                  {view === 'playtest'
+                    ? 'No playtest data is available'
+                    : 'No homebrew sources available'}
+                </p>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Manage installed packs in{' '}
                   <Link
                     className="font-medium text-primary underline underline-offset-2"
-                    to="/settings?section=data"
+                    to={
+                      view === 'playtest'
+                        ? '/settings?section=data#playtest-data'
+                        : '/settings?section=data'
+                    }
                   >
-                    Settings → Game Data
+                    {view === 'playtest' ? 'Manage Playtest Data' : 'Settings → Game Data'}
                   </Link>
                   .
                 </p>

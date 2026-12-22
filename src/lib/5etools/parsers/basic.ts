@@ -212,6 +212,7 @@ export function buildSourcesList(
   booksData: unknown,
   adventuresData?: unknown,
   revisedSources: ReadonlySet<string> = new Set(),
+  playablePlaytestSources: ReadonlySet<string> = new Set(),
 ): Array<{
   abbreviation: string
   name: string
@@ -270,13 +271,17 @@ export function buildSourcesList(
       const rawGroup = typeof bookObj.group === 'string' ? bookObj.group : 'other'
       // Normalize 5etools internal group variants to standard display groups
       const group =
-        rawGroup === 'supplement-alt'
-          ? 'supplement'
-          : rawGroup === 'setting-alt'
-            ? 'setting'
-            : rawGroup
+        rawGroup === 'prerelease'
+          ? 'playtest'
+          : rawGroup === 'supplement-alt'
+            ? 'supplement'
+            : rawGroup === 'setting-alt'
+              ? 'setting'
+              : rawGroup
 
-      const hasCharacterOptions = characterRelevantGroups.includes(rawGroup)
+      const hasCharacterOptions =
+        (group === 'playtest' && playablePlaytestSources.has(abbr)) ||
+        characterRelevantGroups.includes(rawGroup)
       const published = typeof bookObj.published === 'string' ? bookObj.published : undefined
 
       const abbreviation = abbr.toUpperCase()

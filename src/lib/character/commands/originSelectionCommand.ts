@@ -11,6 +11,7 @@ import { normalizeBackgroundForOriginSystem } from '@/lib/calculations/originSys
 import { mergeRaceWithSubrace } from '@/lib/calculations/raceUtils'
 import { createEmptyCharacter, emptyProvenance } from '@/lib/character/createCharacter'
 import { sameStartingReference } from '@/lib/character/startingEquipmentGrants'
+import { knownPlaytestSources } from '@/lib/playtestSources'
 import type { Background5e, Class5e, Item5e, Race5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import {
@@ -105,9 +106,13 @@ export function buildInitialCharacter(
   ) {
     throw new RangeError('Review the choices for your selected race.')
   }
+  const playtestSourceApprovals =
+    selections.initial.playtestSourceApprovals ??
+    knownPlaytestSources(selections.initial.allowedSources ?? [])
   let character = createEmptyCharacter({
     ...raceDraft,
     ...selections.initial,
+    ...(playtestSourceApprovals.length > 0 && { playtestSourceApprovals }),
     raceAsiChoices: selections.raceAsiChoices ?? selections.initial.raceAsiChoices ?? [],
   })
   let ledger = character.provenance ?? emptyProvenance()

@@ -14,7 +14,7 @@ const groupLabels = new Map([
   ['setting', 'Setting Books'],
   ['adventure', 'Adventure Books'],
   ['organized-play', 'Organized Play'],
-  ['playtest', 'Playtest & Unofficial'],
+  ['playtest', 'Playtest'],
   ['homebrew', 'Homebrew'],
   ['other', 'Other Sources'],
 ])
@@ -163,7 +163,11 @@ export function SourcebookBrowser({
                   source={source}
                   selected={selected.has(source.abbreviation)}
                   required={source.abbreviation === requiredSource}
-                  compatibility={getSourceCompatibility(source, originSystem)}
+                  compatibility={
+                    source.group === 'playtest' && source.hasCharacterOptions === false
+                      ? { compatible: false, reason: 'Compendium only' }
+                      : getSourceCompatibility(source, originSystem)
+                  }
                   onClick={() => onToggleSource(source.abbreviation)}
                   variant={variant}
                   className={isWizard ? undefined : 'min-h-14 cursor-pointer transition-colors'}

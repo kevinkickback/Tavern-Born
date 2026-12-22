@@ -7,6 +7,7 @@ import { mapWithConcurrency } from '@/lib/async'
 import { validateArmorTypeCodes } from '@/lib/calculations/armorClass'
 import { validateSkillToAbilityMap } from '@/lib/calculations/skills'
 import { validateParsedSpellSlotProgressions } from '@/lib/calculations/spellSlots'
+import { qualifyPlaytestSourceCatalog } from '@/lib/playtestSources'
 import { collectRevisedSourceAbbreviations } from '@/lib/sourceCompatibility'
 import type { DataSourceConfig, GameData } from '@/types/5etools'
 import { prepareBackgroundSources } from './backgroundSources'
@@ -593,7 +594,7 @@ export class FiveEToolsDataLoader {
             ...source,
             hasCharacterOptions: BUNDLED_SRD_SELECTABLE_SOURCES.has(source.abbreviation),
           }))
-        : sourceCatalog
+        : qualifyPlaytestSourceCatalog({ ...gameData, sources: sourceCatalog }).sources
     gameData.lookups = buildGameDataLookups(gameData)
 
     if (import.meta.env.DEV) {
@@ -695,6 +696,7 @@ export class FiveEToolsDataLoader {
         optionalClassFeatureSources.push(...parsedDocument.optionalClassFeatureSources)
         classCastingSources.push(...parsedDocument.classCastingSources)
         this.addItemSources(classes, sourcesSet)
+        for (const owner of classes) this.addItemSources(owner.subclasses ?? [], sourcesSet)
         this.addItemSources(features, sourcesSet)
       } catch (error) {
         reportIndexedFailure(`class/${file}`, error, options)

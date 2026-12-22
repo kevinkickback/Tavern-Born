@@ -850,6 +850,11 @@ export function DataSourceConfigurator({
                   {pending.homebrewWithdrawals.join(', ')}. Their files will stay installed.
                 </p>
               )}
+              {pending.playtestWithdrawal && (
+                <p className="text-sm">
+                  Playtest Data will become unavailable. {pending.playtestWithdrawal}
+                </p>
+              )}
               <div className="flex flex-wrap items-start gap-2">
                 {pending.restoreWhenIdle ? (
                   <p role="status" className="text-sm text-muted-foreground">

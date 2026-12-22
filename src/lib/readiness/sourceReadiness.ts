@@ -1,9 +1,11 @@
+import { getSelectedSubclassData } from '@/lib/5etools/classData'
 import { findClassReference } from '@/lib/5etools/classReference'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getRaceDisplayName } from '@/lib/calculations/raceDisplay'
 import { requiresDraconicAncestry } from '@/lib/calculations/raceUtils'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
+import { knownPlaytestSources } from '@/lib/playtestSources'
 import type { Character } from '@/types/character'
 import { readinessClassKey, readinessIssue } from './readinessIssue'
 import type { CharacterReadinessIssue } from './types'
@@ -61,7 +63,26 @@ export function validateSourceReferences(
     )
   }
   for (const entry of getCharacterClassEntries(character)) {
-    if (findClassReference(entry, calculation.classes)) continue
+    const owner = findClassReference(entry, calculation.classes)
+    if (owner && !entry.subclass) continue
+    const [playtest] = knownPlaytestSources([
+      (owner && entry.subclass ? entry.subclassSource : entry.source) ?? '',
+    ])
+    if (owner && (!playtest || getSelectedSubclassData(owner, entry))) continue
+    if (playtest) {
+      const label = owner ? entry.subclass : entry.name
+      issues.push(
+        readinessIssue(
+          `source:playtest:${playtest}`,
+          'blocking',
+          'sources',
+          `Restore the playtest source for ${label}`,
+          `This character needs ${playtest} and its prerequisites.`,
+          '/sources?view=playtest',
+        ),
+      )
+      continue
+    }
     issues.push(
       readinessIssue(
         `source:class:${readinessClassKey(entry)}`,

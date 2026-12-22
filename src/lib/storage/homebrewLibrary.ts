@@ -5,6 +5,7 @@ import {
   MAX_HOMEBREW_PACK_SOURCES,
   MAX_HOMEBREW_PACKS,
 } from '@/types/homebrew'
+import { MAX_PLAYTEST_DOCUMENT_BYTES, PLAYTEST_RELEASES } from '@/types/playtest'
 
 export const HOMEBREW_LIBRARY_KEY = 'tb:homebrew-library'
 
@@ -69,5 +70,26 @@ export function readHomebrewLibrary(value: unknown): HomebrewLibrary | null {
       sourceIds.add(key)
     }
   }
-  return { revision: row.revision, packs: row.packs }
+  const playtest = row.playtest
+  if (playtest !== undefined) {
+    if (
+      !playtest ||
+      typeof playtest.folder !== 'string' ||
+      !playtest.folder ||
+      playtest.folder.length > 32768 ||
+      (playtest.fingerprint !== undefined && !/^[a-f0-9]{64}$/.test(playtest.fingerprint)) ||
+      !playtest.documents ||
+      Object.keys(playtest.documents).length !== PLAYTEST_RELEASES.length ||
+      !PLAYTEST_RELEASES.every((id) => {
+        const text = playtest.documents[id]
+        return (
+          typeof text === 'string' &&
+          text.length <= MAX_PLAYTEST_DOCUMENT_BYTES &&
+          new TextEncoder().encode(text).length <= MAX_PLAYTEST_DOCUMENT_BYTES
+        )
+      })
+    )
+      return null
+  }
+  return { revision: row.revision, packs: row.packs, ...(playtest && { playtest }) }
 }

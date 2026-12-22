@@ -1,4 +1,4 @@
-import { BookOpen, Books } from '@phosphor-icons/react'
+import { BookOpen, Books, Flask } from '@phosphor-icons/react'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
 import { useSearchParams } from 'react-router-dom'
 import { Tabs } from '@/components/ui/tabs'
@@ -8,13 +8,16 @@ import { SourcesPanel } from '@/pages/rules/SourcesPanel'
 
 const SOURCE_TABS = [
   { value: 'sources', label: 'Official Sources', icon: Books },
+  { value: 'playtest', label: 'Playtest', icon: Flask },
   { value: 'homebrew', label: 'Homebrew', icon: BookOpen },
 ] as const
 
 export function SourcesPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const focus = getReadinessFocus(searchParams)
-  const view = !focus && searchParams.get('view') === 'homebrew' ? 'homebrew' : 'sources'
+  const requestedView = searchParams.get('view')
+  const view =
+    requestedView === 'playtest' || requestedView === 'homebrew' ? requestedView : 'sources'
 
   return (
     <WorkspacePage>
@@ -23,11 +26,10 @@ export function SourcesPage() {
           value={view}
           onValueChange={(value) => {
             const next = new URLSearchParams(searchParams)
-            if (value === 'homebrew') setSearchParams({ view: value }, { replace: true })
-            else {
-              next.delete('view')
-              setSearchParams(next, { replace: true })
-            }
+            next.delete('attention')
+            if (value === 'sources') next.delete('view')
+            else next.set('view', value)
+            setSearchParams(next, { replace: true })
           }}
           className="min-h-0 flex-1 gap-0"
         >

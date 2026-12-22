@@ -56,5 +56,16 @@ export default defineConfig({
   build: {
     ...renderer.build,
     outDir: 'dist-tauri',
+    rollupOptions: {
+      ...renderer.build.rollupOptions,
+      output: {
+        ...renderer.build.rollupOptions.output,
+        manualChunks(id) {
+          if (/\/src\/lib\/5etools\/[^/]+\.generated\.(?:ts|json)$/.test(id))
+            return 'catalog-rule-tables'
+          return renderer.build.rollupOptions.output.manualChunks(id)
+        },
+      },
+    },
   },
 })

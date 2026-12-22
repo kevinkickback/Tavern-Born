@@ -6,7 +6,7 @@ import {
   DATA_REQUEST_TIMEOUT_MS,
   FiveEToolsDataLoader,
 } from '@/lib/5etools/dataLoader'
-import type { JsonResourceReader } from '@/lib/5etools/resourceReader'
+import { type JsonResourceReader, ResourceHttpError } from '@/lib/5etools/resourceReader'
 
 function makeJsonResponse(jsonData: unknown, ok = true) {
   return new Response(JSON.stringify(jsonData), {
@@ -17,6 +17,48 @@ function makeJsonResponse(jsonData: unknown, ok = true) {
 
 describe('5etools/dataLoader', () => {
   const originalFetch = globalThis.fetch
+
+  test('lists a source declared only by a playable prerelease subclass', async () => {
+    const source = 'XUA2025HorrorSubclasses'
+    const payload: Record<string, unknown> = {
+      'books.json': {
+        book: [{ id: source, source, name: 'Horror Subclasses', group: 'prerelease' }],
+      },
+      'class/index.json': { artificer: 'class-artificer.json' },
+      'class/class-artificer.json': {
+        class: [{ name: 'Artificer', source: 'XUA2025EberronUpdates' }],
+        subclass: [
+          {
+            name: 'Reanimator',
+            shortName: 'Reanimator',
+            className: 'Artificer',
+            classSource: 'XUA2025EberronUpdates',
+            source,
+          },
+        ],
+      },
+    }
+    const reader: JsonResourceReader = {
+      type: 'local',
+      async readJson(path) {
+        if (!(path in payload)) throw new ResourceHttpError(404, path)
+        return payload[path]
+      },
+    }
+    const loader = new FiveEToolsDataLoader(
+      { type: 'local', path: 'unused', isValid: true },
+      reader,
+    )
+    const data = await loader.loadAllData({ strictCandidate: true })
+    expect(data.sources).toContainEqual(
+      expect.objectContaining({
+        abbreviation: source.toUpperCase(),
+        group: 'playtest',
+        hasCharacterOptions: true,
+        minimumRuleset: '2024',
+      }),
+    )
+  })
 
   test.each([
     'indexed dependency',

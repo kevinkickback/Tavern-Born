@@ -42,6 +42,7 @@ export interface CharacterWizardData {
   portrait: string
   portraitTransform: PortraitTransform
   allowedSources: string[]
+  playtestSourceApprovals?: string[]
   raceAsiChoices: string[][]
   raceAsiBlockIndex: 0 | 1
   backgroundAsi?: { blockIndex: number; choices: string[] }

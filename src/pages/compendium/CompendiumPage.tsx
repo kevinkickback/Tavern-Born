@@ -62,6 +62,7 @@ export function CompendiumPage() {
   const gameData = useGameDataStore((state) => state.gameData)
   const [searchQuery, setSearchQuery] = useState('')
   const [activeSources, setActiveSources] = useState<Set<string>>(new Set())
+  const [includePlaytest, setIncludePlaytest] = useState(false)
   const [sourceSearch, setSourceSearch] = useState('')
   const [sourceTrigger, setSourceTrigger] = useState<HTMLButtonElement | null>(null)
   const [editionFilter, setEditionFilter] = useState<CompendiumEditionFilter>('both')
@@ -89,6 +90,15 @@ export function CompendiumPage() {
   }, [gameData?.sources, gameData?.homebrewReferences])
 
   const allEntries = getCachedCompendiumEntries(gameData)
+  const playtestSources = useMemo(
+    () =>
+      new Set(
+        gameData?.sources
+          .filter(({ group }) => group === 'playtest')
+          .map(({ abbreviation }) => abbreviation),
+      ),
+    [gameData],
+  )
   const selectedEntry = useMemo(
     () => (selectedEntryId ? allEntries.find(({ id }) => id === selectedEntryId) : undefined),
     [allEntries, selectedEntryId],
@@ -106,7 +116,7 @@ export function CompendiumPage() {
     [allEntries, sourceNameMap],
   )
 
-  const activeFilterCount = activeSources.size
+  const activeFilterCount = activeSources.size + Number(includePlaytest)
   const sourceQuery = sourceSearch.trim().toLowerCase()
   const matchingSources = allSources.filter((source) =>
     `${sourceNameMap.get(source) ?? ''} ${source}`.toLowerCase().includes(sourceQuery),
@@ -123,12 +133,29 @@ export function CompendiumPage() {
 
   const clearFilters = () => {
     setActiveSources(new Set())
+    setIncludePlaytest(false)
   }
 
   const filteredEntries = useMemo(
     () =>
-      filterCompendiumEntries(allEntries, searchQuery, activeTypes, activeSources, editionFilter),
-    [allEntries, searchQuery, activeTypes, activeSources, editionFilter],
+      filterCompendiumEntries(
+        includePlaytest || activeSources.size
+          ? allEntries
+          : allEntries.filter((entry) => !playtestSources.has(entry.source.toUpperCase())),
+        searchQuery,
+        activeTypes,
+        activeSources,
+        editionFilter,
+      ),
+    [
+      allEntries,
+      searchQuery,
+      activeTypes,
+      activeSources,
+      editionFilter,
+      includePlaytest,
+      playtestSources,
+    ],
   )
 
   const displayedEntries = filteredEntries.slice(0, MAX_DISPLAY)
@@ -236,6 +263,19 @@ export function CompendiumPage() {
                   className="z-50 flex max-h-[var(--radix-popover-content-available-height)] w-72 max-w-[var(--radix-popover-content-available-width)] flex-col overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md"
                 >
                   <div className="shrink-0 border-b p-2">
+                    {playtestSources.size > 0 && (
+                      <label
+                        htmlFor={`${sourceFilterId}-playtest`}
+                        className="mb-2 flex items-center gap-2 text-sm"
+                      >
+                        <Checkbox
+                          id={`${sourceFilterId}-playtest`}
+                          checked={includePlaytest}
+                          onCheckedChange={(checked) => setIncludePlaytest(checked === true)}
+                        />
+                        Include Playtest
+                      </label>
+                    )}
                     <Input
                       aria-label="Search sources"
                       placeholder="Search sources…"
@@ -334,7 +374,9 @@ export function CompendiumPage() {
                                 {entry.type}
                               </span>
                               <span className="text-[10px] text-muted-foreground">
-                                {entry.source}
+                                {playtestSources.has(entry.source.toUpperCase())
+                                  ? 'Playtest'
+                                  : entry.source}
                               </span>
                             </div>
                           </button>
@@ -353,8 +395,15 @@ export function CompendiumPage() {
                   <div className="ml-auto flex min-w-0 items-center gap-2">
                     <span className="truncate text-sm font-semibold">{selectedEntry.name}</span>
                     <Badge variant="outline" className="shrink-0 text-xs">
-                      {selectedEntry.source}
+                      {playtestSources.has(selectedEntry.source.toUpperCase())
+                        ? 'Playtest'
+                        : selectedEntry.source}
                     </Badge>
+                    {playtestSources.has(selectedEntry.source.toUpperCase()) && (
+                      <span className="truncate text-xs text-muted-foreground">
+                        {sourceNameMap.get(selectedEntry.source.toUpperCase())}
+                      </span>
+                    )}
                   </div>
                 )}
               </WorkspacePaneHeader>

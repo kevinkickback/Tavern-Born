@@ -4,6 +4,28 @@ export interface LocalFolderSelection {
   rootId?: string
 }
 
+type ReadPlaytestText = (path: string, limit: number) => Promise<string>
+type PlaytestFolderReader = <T>(
+  selection: LocalFolderSelection,
+  read: (getText: ReadPlaytestText) => Promise<T>,
+) => Promise<T>
+
+let readPlaytestFolder: PlaytestFolderReader | undefined
+
+export function registerPlaytestFolderReader(reader: PlaytestFolderReader) {
+  readPlaytestFolder = reader
+}
+
+export const hasPlaytestFolderReader = () => Boolean(readPlaytestFolder)
+
+export async function readSelectedPlaytestFolder<T>(
+  selection: LocalFolderSelection,
+  read: (getText: ReadPlaytestText) => Promise<T>,
+) {
+  if (!readPlaytestFolder) throw new Error('Playtest folder import requires the desktop app.')
+  return readPlaytestFolder(selection, read)
+}
+
 interface LocalCatalogAccess {
   pick(): Promise<LocalFolderSelection | null>
   discard(grant: string): void

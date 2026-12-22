@@ -286,6 +286,7 @@ export interface Character {
   pdfPortraitTransform?: PortraitTransform
 
   allowedSources?: string[]
+  playtestSourceApprovals?: string[]
   variantRules?: VariantRules
   /** Per-block ability score increase choices for races with choosable bonuses (Tasha's variant). */
   raceAsiChoices?: string[][]
