@@ -56,6 +56,148 @@ function makeCatalog() {
 }
 
 describe('standalone homebrew packs', () => {
+  it('restores an approved native species copy only with its exact unambiguous parent', () => {
+    const parent = {
+      name: 'Valley Gnome',
+      source: 'XPHB',
+      edition: 'one',
+      size: ['S'],
+      speed: 30,
+      darkvision: 60,
+      entries: [{ type: 'entries', name: 'Lineage', entries: ['Original lineage.'] }],
+      presentationEntries: ['Original presentation.'],
+      soundClip: { type: 'internal', path: 'races/valley-gnome.opus' },
+      subraces: [
+        { name: 'Valley Lineage', source: 'XPHB', _isVersion: true },
+        { name: 'Old Lineage', source: 'XPHB', raceName: 'valley gnome' },
+      ],
+    }
+    const native = { ...makeCatalog(), races: [parent] }
+    const document = JSON.stringify({
+      _meta: pack._meta,
+      race: [
+        {
+          name: 'Observatory Gnome',
+          source,
+          _copy: {
+            name: 'valley gnome',
+            source: 'xphb',
+            _mod: {
+              entries: {
+                mode: 'replaceArr',
+                replace: 'Lineage',
+                items: {
+                  type: 'entries',
+                  name: 'Starcraft',
+                  entries: ['You can build a telescope.'],
+                },
+              },
+            },
+          },
+        },
+        {
+          name: 'Unapproved Gnome',
+          source,
+          _copy: { name: 'Valley Gnome', source: 'XPHB' },
+          entries: ['An alternate edition of the rules.'],
+        },
+      ],
+      background: [{ name: 'Field Observer', source, entries: ['Reference text.'] }],
+    })
+    const approved = { spell: [], item: [], race: [0] }
+    const installed = {
+      id: 'copied-species',
+      filename: 'observatory.json',
+      document,
+      sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+    }
+    const project = (races: typeof native.races, selection = approved) =>
+      projectInstalledHomebrew({ ...native, races }, [{ ...installed, selection }])
+    const initial = project(native.races)
+    const copied = initial.data.races.filter((row) => row.source === source)
+    expect(copied).toHaveLength(1)
+    expect(copied[0]).toMatchObject({
+      name: 'Observatory Gnome',
+      speed: 30,
+      darkvision: 60,
+      presentationEntries: [{ name: 'Starcraft', entries: ['You can build a telescope.'] }],
+    })
+    expect(copied[0].subraces).toBeUndefined()
+    for (const replacements of [[{ ...parent, source: 'PHB' }], [parent, { ...parent }]]) {
+      const unavailable = project(replacements)
+      expect(unavailable.data.races.some((row) => row.source === source)).toBe(false)
+      expect(unavailable.blocked[installed.id]).toEqual([
+        expect.objectContaining({ path: 'race.0' }),
+      ])
+    }
+    expect(project(native.races).data.races[1]).toEqual(copied[0])
+    expect(project(native.races, { spell: [], item: [], race: [] }).data.races).toEqual(
+      native.races,
+    )
+  })
+
+  it('materializes a same-source background chain with native edits and removal', () => {
+    const content = {
+      _meta: { ...pack._meta, edition: 'classic', internalCopies: ['background'] },
+      background: [
+        {
+          name: 'Lookout',
+          source,
+          skillProficiencies: [{ perception: true }],
+          languageProficiencies: [{ dwarvish: true }],
+          entries: [{ type: 'entries', name: 'Post', entries: ['You watch the docks.'] }],
+          fluff: { entries: ['This description belongs to the original.'] },
+        },
+        {
+          name: 'Tower Lookout',
+          source,
+          _copy: { name: 'Lookout', source },
+          languageProficiencies: null,
+        },
+        {
+          name: 'Harbor Watch',
+          source,
+          _copy: {
+            name: 'Tower Lookout',
+            source,
+            _mod: {
+              entries: { mode: 'insertArr', index: 0, items: 'You signal incoming ships.' },
+            },
+          },
+        },
+        {
+          name: 'Missing Lookout',
+          source,
+          _copy: { name: 'Tower Lookout', source: 'PHB' },
+          entries: ['You watch the harbor.'],
+        },
+      ],
+    }
+    const preview = prepareHomebrewPack(JSON.stringify(content), makeCatalog(), [], undefined, true)
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    expect(preview.partial?.selection.background).toEqual([0, 1, 2])
+    expect(preview.partial?.skipped).toBe(1)
+    const copy = preview.data.backgrounds[2]
+    expect(copy).toMatchObject({
+      name: 'Harbor Watch',
+      source,
+      entries: ['You signal incoming ships.', { name: 'Post', entries: ['You watch the docks.'] }],
+    })
+    expect(copy.fluffEntries).toBeUndefined()
+    const character = makeCharacterFixture()
+    const applied = applyBackgroundSelectionCommand(
+      character,
+      character.provenance,
+      copy,
+      [],
+      new Map(),
+    )
+    expect(applied.characterPatch.proficiencies).toMatchObject({
+      skills: ['perception'],
+      languages: [],
+    })
+  })
+
   it('applies direct species and a same-source subspecies through the normal character grants', () => {
     const content = {
       _meta: { ...pack._meta, edition: 'classic', internalCopies: ['race'] },

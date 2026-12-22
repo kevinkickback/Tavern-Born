@@ -20,6 +20,7 @@ import {
 } from './classFeatureIdentity'
 import { SP_SCHOOL_ABV_TO_FULL } from './constants'
 import { getEntityLookupKey } from './entityIdentity'
+import { prepareHomebrewOriginCopies } from './homebrewOriginCopies'
 import {
   createHomebrewBackgroundValidator,
   homebrewBackgroundFields,
@@ -893,7 +894,7 @@ const directOptionMetadataKeys = new Set([
   'optionalFeatureTypes',
   'unlisted',
 ])
-// Direct origins cannot inherit rows, and supported equipment amounts are already in copper.
+// Supported origins resolve only exact dependencies, and equipment amounts are already in copper.
 const directOriginMetadataKeys = new Set([
   ...directOptionMetadataKeys,
   'dependencies',
@@ -973,11 +974,16 @@ function projectDirectOptions(
   saved: HomebrewSelection | undefined,
 ) {
   const sources = new Map(metadata.sources.map(({ json }) => [sourceKey(json), json]))
-  const canUseRows = Object.keys(asObject(content._meta)).every((key) =>
-    directOptionMetadataKeys.has(key),
-  )
-  const canUseOrigins = Object.keys(asObject(content._meta)).every((key) =>
-    directOriginMetadataKeys.has(key),
+  const meta = asObject(content._meta)
+  const metaKeys = Object.keys(meta)
+  const includes = asObject(meta.includes)
+  const canUseRows = metaKeys.every((key) => directOptionMetadataKeys.has(key))
+  const canUseOrigins = metaKeys.every(
+    (key) =>
+      directOriginMetadataKeys.has(key) ||
+      (key === 'includes' &&
+        Array.isArray(includes.optionalfeature) &&
+        Object.keys(includes).length === 1),
   )
   const canonicalSource = (sourceId: string) => {
     const declared = sources.get(sourceKey(sourceId))
@@ -992,12 +998,18 @@ function projectDirectOptions(
   ) => {
     const records = content[family]
     if (!canUseOrigins || !Array.isArray(records)) return []
+    const selected = saved ? (saved[family] ?? []) : undefined
+    const bodies = records.map(originBody)
     return selectPlayableRows(
       schema,
-      records.map(originBody),
-      saved ? (saved[family] ?? []) : undefined,
+      family === 'subrace'
+        ? bodies
+        : prepareHomebrewOriginCopies(bodies, selected, family, base, metadata.edition),
+      selected,
       keyFor,
     ).flatMap(({ index, row }) => {
+      if (meta.includes && family !== 'subrace' && asObject(records[index])._copy === undefined)
+        return []
       const source = canonicalSource(row.source)
       if (!source || (row.edition && row.edition !== metadata.edition)) return []
       return [{ index, row: { ...row, source, edition: metadata.edition } }]
