@@ -1,8 +1,13 @@
 import { readFile } from 'node:fs/promises'
 import { afterEach, expect, test, vi } from 'vitest'
+import {
+  getClassCastingGainAuthority,
+  getCurrentClassCastingParent,
+} from '@/lib/5etools/classCastingSource'
 import { loadDataFromSource } from '@/lib/5etools/dataLoader'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { composeIncludedPlaytestCatalog } from '@/lib/5etools/playtestCatalog'
+import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { findWithdrawnPlaytestOptions } from '@/lib/playtestSources'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -27,6 +32,38 @@ test('the shipped index projects SRD-compatible options and retains exact source
   )
   const { data, report, warning } = await composeIncludedPlaytestCatalog(srd)
   expect(fetch).toHaveBeenCalledTimes(1)
+  const withPlaytest = buildClassChoiceFeatureCatalogs(data)
+  const cantrips = (catalog: typeof withPlaytest) =>
+    getClassCastingGainAuthority(
+      catalog,
+      ['class', 'sorcerer', 'phb'],
+      'class-feature|spellcasting|sorcerer|phb|1|phb',
+      1,
+      'class-cantrip',
+      1,
+    )
+  for (const name of ['Ranger', 'Sorcerer', 'Warlock']) {
+    const exactClass = ['class', name.toLowerCase(), 'phb'] as const
+    expect(getCurrentClassCastingParent(withPlaytest, exactClass)).toMatchObject({
+      name,
+      source: 'PHB',
+    })
+  }
+  expect(cantrips(withPlaytest)?.gain).toEqual({ level: 1, count: 4 })
+  const sorcererSpellcasting = srd.classFeatures.find(
+    ({ name, className, classSource, source }) =>
+      name === 'Spellcasting' &&
+      className === 'Sorcerer' &&
+      classSource === 'PHB' &&
+      source === 'PHB',
+  )
+  if (!sorcererSpellcasting)
+    throw new Error('Missing the archived PHB Sorcerer Spellcasting declaration')
+  const ambiguous = await composeIncludedPlaytestCatalog({
+    ...srd,
+    classFeatures: [...srd.classFeatures, { ...sorcererSpellcasting }],
+  })
+  expect(cantrips(buildClassChoiceFeatureCatalogs(ambiguous.data))).toBeUndefined()
   expect(report).toHaveLength(107)
   expect(report.find(({ id }) => id === 'UADowntime')).toMatchObject({
     playable: 0,

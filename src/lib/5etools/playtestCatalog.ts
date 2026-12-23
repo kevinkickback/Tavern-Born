@@ -1,12 +1,14 @@
 import type { Class5e, GameData, Subclass5e } from '@/types/5etools'
 import includedPackUrl from '../../../resources/playtest/prerelease.pack?url'
 import { type CatalogDependencyOwner, describeCatalogReference } from './catalogCheckError'
+import { mergeClassCastingSources } from './classCastingSource'
 import { getClassFeatureIdentity } from './classFeatureIdentity'
 import { composeGameDataLayers, findLayerDependencyIssues } from './contentLayers'
 import { getLoadedRaceData, setLoadedRaceData } from './dataLoader'
 import { createEmptyGameData } from './emptyGameData'
 import { collectHomebrewReferences } from './homebrewReferences'
 import { magicVariantIdentity, parseMagicVariantTemplates } from './magicVariants'
+import { mergeOptionalClassFeatureSources } from './optionalClassFeatureSource'
 import {
   parseBackgrounds,
   parseCreatures,
@@ -249,6 +251,30 @@ function projectClassDocuments(
   }
 }
 
+function retainBaseProofs<T extends { kind: string; target: string }>(
+  base: readonly T[] = [],
+  composed: readonly T[] = [],
+): T[] {
+  const key = ({ kind, target }: T) => JSON.stringify([kind, target])
+  const inherited = new Set(base.map(key))
+  return [...base, ...composed.filter((proof) => !inherited.has(key(proof)))]
+}
+
+function composePlaytestLayers(base: GameData, part: GameData) {
+  const data = composeGameDataLayers([base, part])
+  // The UA layer copies existing class rows to attach subclasses. It never replaces
+  // their original definitions, so keep the proofs from the catalog that supplied them.
+  data.classCastingSources = retainBaseProofs(
+    mergeClassCastingSources([base]),
+    data.classCastingSources,
+  )
+  data.optionalClassFeatureSources = retainBaseProofs(
+    mergeOptionalClassFeatureSources([base]),
+    data.optionalClassFeatureSources,
+  )
+  return data
+}
+
 function admitClasses(
   base: GameData,
   part: GameData,
@@ -260,7 +286,7 @@ function admitClasses(
       (owner.subclasses ?? []).map((subclass) => subclassKey(owner, subclass)),
     ),
   )
-  let composed = composeGameDataLayers([base, part])
+  let composed = composePlaytestLayers(base, part)
   while (part.classes.length) {
     const blocked = new Set<string>()
     const report = ({ parent, subclass }: CatalogDependencyOwner, reference: string) => {
@@ -289,7 +315,7 @@ function admitClasses(
         return []
       return [{ ...owner, subclasses }]
     })
-    composed = composeGameDataLayers([base, part])
+    composed = composePlaytestLayers(base, part)
   }
   return composed
 }
@@ -367,6 +393,7 @@ export async function composeIncludedPlaytestCatalog(base: GameData) {
     if (entry && !entry.issues.includes(issue)) entry.issues.push(issue)
   }
   const part = createEmptyGameData()
+  part.classCastingSources = []
   const catalogKeys = (rows: readonly { name: string; source: string }[]) =>
     new Set(rows.map(ownerKey))
   const existing = {
