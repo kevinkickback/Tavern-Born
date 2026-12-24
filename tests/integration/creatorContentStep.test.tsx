@@ -39,7 +39,7 @@ test('offers the UA preset with Included SRD and saves the explicit opt-in on th
       hasCharacterOptions: false,
     },
   ]
-  function Harness() {
+  function Harness({ bundled }: { bundled: boolean }) {
     const [data, setData] = useState<CharacterWizardData>({
       ...INITIAL_CHARACTER_DATA,
       originSystem: '2024',
@@ -47,8 +47,16 @@ test('offers the UA preset with Included SRD and saves the explicit opt-in on th
     return (
       <ContentStep
         data={data}
-        sources={catalog}
-        isBundledSrd
+        sources={
+          bundled
+            ? catalog
+            : [
+                ...catalog,
+                sources[1],
+                { abbreviation: 'EFA', name: 'Official setting', group: 'setting' },
+              ]
+        }
+        isBundledSrd={bundled}
         onChange={(updates) => {
           onChange(updates)
           setData((previous) => ({ ...previous, ...updates }))
@@ -56,7 +64,7 @@ test('offers the UA preset with Included SRD and saves the explicit opt-in on th
       />
     )
   }
-  render(<Harness />)
+  const { rerender } = render(<Harness bundled />)
   expect(screen.queryByRole('button', { name: /^Expanded$/ })).toBeNull()
   const preset = screen.getByRole('button', { name: 'Expanded + Unearthed Arcana' })
   const user = userEvent.setup()
@@ -79,6 +87,26 @@ test('offers the UA preset with Included SRD and saves the explicit opt-in on th
     playtestSourceApprovals: ['XUA2024ARTIFICER'],
   })
   expect(preset.getAttribute('aria-pressed')).toBe('true')
+
+  rerender(<Harness bundled={false} />)
+  const standard = screen.getByRole('button', { name: /^Standard$/ })
+  const expanded = screen.getByRole('button', { name: /^Expanded$/ })
+  await user.click(standard)
+  expect(onChange).toHaveBeenLastCalledWith({
+    allowedSources: ['XGE'],
+    playtestSourceApprovals: [],
+  })
+  expect(standard.getAttribute('aria-pressed')).toBe('true')
+  await user.click(preset)
+  await user.click(expanded)
+  expect(onChange).toHaveBeenLastCalledWith({
+    allowedSources: ['XGE', 'EFA'],
+    playtestSourceApprovals: [],
+  })
+  expect(expanded.getAttribute('aria-pressed')).toBe('true')
+  await user.click(preset)
+  await user.click(screen.getByRole('button', { name: /^None$/ }))
+  expect(onChange).toHaveBeenLastCalledWith({ allowedSources: [], playtestSourceApprovals: [] })
 })
 
 test('source search is a view filter and hidden selections, presets and None use the full catalog', async () => {

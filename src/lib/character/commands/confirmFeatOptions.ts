@@ -93,7 +93,11 @@ import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import { type FeatOptionTarget, getFeatSelectionKey } from './featCommandIdentity'
 import { applyCharacterCommandResult } from './featCommandSupport'
-import { commitFeatOptionsCommand, getSavedFeatOptions } from './featCommands'
+import {
+  commitFeatOptionsCommand,
+  getSavedFeatOptions,
+  retractFeatOptionsCommand,
+} from './featCommands'
 import { storeFeatOptionSelections } from './featOptionState'
 import { projectProficiencyCommandResult } from './proficiencyProjection'
 
@@ -492,14 +496,21 @@ export function confirmFeatOptionsCommand(
     const data = resolveFeatSetupOwner(character, feats, target)?.data
     if (data && hasExpertiseChoice(data)) selections = { ...selections, expertiseSkill: null }
   }
-  const result = homebrew
+  const previousGrants =
+    homebrew && current && !current.deriveAbilityFromHomebrew
+      ? retractFeatOptionsCommand(character, character.provenance, target, current)
+      : undefined
+  const stored = homebrew
     ? storeFeatOptionSelections(
-        character,
-        character.provenance,
+        previousGrants ? applyCharacterCommandResult(character, previousGrants) : character,
+        previousGrants?.provenanceUpdate ?? character.provenance,
         target,
         selections.abilityScore ? { ...selections, deriveAbilityFromHomebrew: true } : selections,
       )
     : commitFeatOptionsCommand(character, character.provenance, target, selections, spells)
+  const result = previousGrants
+    ? { ...stored, characterPatch: { ...previousGrants.characterPatch, ...stored.characterPatch } }
+    : stored
   if (
     !Object.keys(result.characterPatch).length &&
     result.provenanceUpdate === character.provenance

@@ -36,7 +36,11 @@ import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/comm
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
-import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
+import {
+  commitFeatOptionsCommand,
+  replaceBonusFeatSelectionsCommand,
+  replaceFeatSelectionsCommand,
+} from '@/lib/character/commands/featCommands'
 import {
   applyRaceAsiChoicesCommand,
   applyRaceAsiDistributionCommand,
@@ -1085,7 +1089,7 @@ describe('standalone homebrew packs', () => {
               type: 'section',
               name: 'Arrival',
               entries: [
-                'The village lies beyond {@link {@b the ridge}|https://example.test/ridge}.',
+                'The village lies beyond {@link {@subclassFeature Guide|Wizard|PHB|Scout|PHB|3|PHB|the ridge}|https://example.test/ridge}.',
               ],
             },
             { type: 'table', caption: 'Market Days', colLabels: ['Day'], rows: [['Solstice']] },
@@ -1673,6 +1677,62 @@ describe('standalone homebrew packs', () => {
     ])
     expect(restored.data.items.map(({ name }) => name)).toEqual(['Canvas Wrap'])
     expect(restored.data.feats).toEqual([])
+  })
+
+  it('replaces or clears a legacy ability grant without removing a separately owned feat increase', () => {
+    const name = 'Workshop Aptitude'
+    const base = makeCatalog()
+    const raw = JSON.stringify({
+      _meta: pack._meta,
+      feat: [
+        {
+          name,
+          source,
+          ability: [{ choose: { from: ['int', 'wis'], amount: 2 } }],
+          entries: ['Increase Intelligence or Wisdom by 2.'],
+        },
+      ],
+    })
+    const preview = prepareHomebrewPack(raw, base, [], undefined, true)
+    if (!preview.ok) throw new Error('Expected the installed feat printing')
+    const sameNamedBonus = { name, source: 'XPHB' }
+    const ordinaryTarget = { name, source, selectionKind: 'ordinary' as const }
+    const bonusTarget = { ...sameNamedBonus, selectionKind: 'bonus' as const }
+    const initial = makeCharacterFixture({ originSystem: '2024', allowedSources: [source] })
+    const selected = applyCharacterCommandResult(
+      initial,
+      replaceFeatSelectionsCommand(initial, initial.provenance, [ordinaryTarget]),
+    )
+    const withBonus = applyCharacterCommandResult(
+      selected,
+      replaceBonusFeatSelectionsCommand(selected, selected.provenance, [sameNamedBonus]),
+    )
+    const previous = { abilityScore: 'int' }
+    const configured = applyCharacterCommandResult(
+      withBonus,
+      commitFeatOptionsCommand(withBonus, withBonus.provenance, bonusTarget, previous),
+    )
+    const legacy = applyCharacterCommandResult(
+      configured,
+      commitFeatOptionsCommand(configured, configured.provenance, ordinaryTarget, previous),
+    )
+    expect(parseCharacterData(JSON.parse(JSON.stringify(legacy))).data).toBeDefined()
+    expect(legacy.provenance.abilityBonuses).toHaveLength(2)
+
+    for (const options of [{ abilityScore: 'wis' }, {}]) {
+      const next = applyCharacterCommandResult(
+        legacy,
+        confirmFeatOptionsCommand(legacy, ordinaryTarget, previous, options, {
+          effectiveCharacter: legacy,
+          feats: preview.data.feats,
+        }),
+      )
+      const reopened = parseCharacterData(JSON.parse(JSON.stringify(next))).data
+      expect(reopened?.feats[0].options).toEqual(
+        options.abilityScore ? { ...options, deriveAbilityFromHomebrew: true } : {},
+      )
+      expect(reopened?.provenance.abilityBonuses).toEqual(configured.provenance.abilityBonuses)
+    }
   })
 
   it('reserves the same source IDs used by character filters and storage', () => {

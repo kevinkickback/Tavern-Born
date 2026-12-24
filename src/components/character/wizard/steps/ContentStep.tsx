@@ -58,10 +58,6 @@ export function ContentStep({
     data.originSystem,
     sources,
   )
-  const availableSourceSet = new Set(selectableSources.map((source) => source.abbreviation))
-  const selectedPlaytest = allowedSources.filter((source) =>
-    displaySources.some((book) => book.group === 'playtest' && book.abbreviation === source),
-  )
   const officialSources = new Set(
     selectableSources
       .filter(({ group }) => group !== 'playtest' && group !== 'homebrew')
@@ -97,9 +93,7 @@ export function ContentStep({
 
   const getPresetSources = (preset: SourcePreset) =>
     normalizeSelectableAllowedSources(
-      preset.abbreviations.filter((abbreviation) =>
-        (preset.includePlaytest ? officialSources : availableSourceSet).has(abbreviation),
-      ),
+      preset.abbreviations.filter((abbreviation) => officialSources.has(abbreviation)),
       data.originSystem,
       sources,
     )
@@ -161,20 +155,14 @@ export function ContentStep({
           aria-pressed={activePreset === preset.id}
           title={preset.description}
           onClick={() => {
-            const playtest = preset.includePlaytest ? playtestPresetSources : []
+            const official = getPresetSources(preset)
             onChange({
-              allowedSources: [
-                ...new Set([
-                  ...getPresetSources(preset),
-                  ...(preset.includePlaytest ? retainedSources : selectedPlaytest),
-                  ...playtest,
-                ]),
-              ],
-              ...(preset.includePlaytest && {
-                playtestSourceApprovals: [
-                  ...new Set([...(data.playtestSourceApprovals ?? []), ...playtest]),
-                ],
-              }),
+              allowedSources: preset.includePlaytest
+                ? [...new Set([...official, ...retainedSources, ...playtestPresetSources])]
+                : official,
+              playtestSourceApprovals: preset.includePlaytest
+                ? [...new Set([...(data.playtestSourceApprovals ?? []), ...playtestPresetSources])]
+                : [],
             })
           }}
         >
@@ -187,7 +175,7 @@ export function ContentStep({
           size="sm"
           variant={activePreset === 'none' ? 'default' : 'outline'}
           aria-pressed={activePreset === 'none'}
-          onClick={() => onChange({ allowedSources: selectedPlaytest })}
+          onClick={() => onChange({ allowedSources: [], playtestSourceApprovals: [] })}
         >
           None
         </Button>
