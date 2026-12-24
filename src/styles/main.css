@@ -48,7 +48,6 @@
   --radius: 0.625rem;
   --workspace-titlebar-height: 2rem;
   --workspace-master-width: clamp(24rem, 34%, 42rem);
-  --workspace-form-max-width: 80rem;
   --workspace-collection-max-width: 90rem;
   --workspace-pane-header-height: 2.75rem;
   --control-height-sm: 2rem;
@@ -109,6 +108,18 @@
   --ring: var(--color-focus-ring);
   --sidebar: var(--app-shell);
   --sidebar-accent: var(--color-accent-11);
+}
+
+@utility workspace-pane-tab {
+  @apply relative flex h-full cursor-pointer items-center gap-2 border-b-2 px-1 text-xs font-semibold transition-colors;
+
+  &[aria-selected="true"] {
+    @apply border-primary text-foreground;
+  }
+
+  &[aria-selected="false"] {
+    @apply border-transparent text-muted-foreground hover:border-border hover:text-foreground;
+  }
 }
 
 /*

@@ -74,19 +74,17 @@
 
   .overview-resource-groups {
     @apply grid gap-3;
-
-    > :nth-child(2) {
-      @apply border-t border-border pt-3;
-    }
   }
 
   .overview-inventory-layout,
   .overview-action-groups {
     @apply grid gap-y-3;
+  }
 
-    > section + section {
-      @apply border-t border-border pt-3;
-    }
+  .overview-resource-groups > :nth-child(2),
+  .overview-inventory-layout > section + section,
+  .overview-action-groups > section + section {
+    @apply border-t border-border pt-3;
   }
 
   .overview-proficiency-marker {
@@ -300,25 +298,26 @@
 
       .overview-trait-groups {
         @apply grid grid-cols-2 divide-y-0;
+        background: linear-gradient(var(--border), var(--border)) center / 1px 100% no-repeat;
 
         > section {
-          @apply relative border-border py-3 odd:pe-5 even:ps-5;
-        }
-
-        > :nth-child(even)::before {
-          @apply pointer-events-none absolute inset-y-3 start-0 border-s border-border content-[''];
-        }
-
-        > :nth-child(2)::before {
-          @apply top-0;
+          @apply relative py-3 odd:pe-5 even:ps-5;
         }
 
         > :nth-child(-n + 2) {
           @apply pt-0;
         }
 
-        > :nth-child(n + 3) {
-          @apply border-t;
+        > :nth-child(n + 3)::before {
+          @apply pointer-events-none absolute inset-x-0 top-0 border-t border-border content-[''];
+        }
+
+        > :nth-child(odd)::before {
+          @apply end-5;
+        }
+
+        > :nth-child(even)::before {
+          @apply start-5;
         }
       }
 

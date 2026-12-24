@@ -23,7 +23,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { type CompactPane, SplitPane } from '@/components/ui/SplitPane'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Select,
   SelectContent,
@@ -37,6 +36,7 @@ import {
   AnchoredHint,
   WorkspaceBody,
   WorkspaceDetailContent,
+  WorkspaceDetailScrollArea,
   WorkspacePage,
   WorkspacePaneHeader,
 } from '@/components/workspace'
@@ -445,7 +445,7 @@ export function EquipmentPage() {
                       <SelectTrigger
                         aria-label="Inventory category"
                         size="sm"
-                        className="bg-background dark:bg-background"
+                        className="bg-surface-raised hover:bg-surface-hover dark:bg-surface-raised dark:hover:bg-surface-hover"
                       >
                         <SelectValue />
                       </SelectTrigger>
@@ -453,7 +453,11 @@ export function EquipmentPage() {
                         {ITEM_CATEGORIES.map((category) => {
                           const CategoryIcon = getItemCategoryIcon(category)
                           return (
-                            <SelectItem key={category} value={category}>
+                            <SelectItem
+                              key={category}
+                              value={category}
+                              className="focus:bg-surface-hover focus:text-foreground data-[state=checked]:bg-surface-selected data-[state=checked]:focus:bg-surface-selected-hover"
+                            >
                               <CategoryIcon weight="duotone" aria-hidden />
                               {category === 'All' ? 'All categories' : category}
                             </SelectItem>
@@ -672,7 +676,7 @@ export function EquipmentPage() {
           right={
             <>
               <WorkspacePaneHeader title="Item details" className="pr-20" />
-              <ScrollArea className="flex-1 overflow-hidden">
+              <WorkspaceDetailScrollArea artwork="equipment">
                 <WorkspaceDetailContent className="space-y-5">
                   {selectedItem ? (
                     <>
@@ -767,7 +771,7 @@ export function EquipmentPage() {
                     </div>
                   )}
                 </WorkspaceDetailContent>
-              </ScrollArea>
+              </WorkspaceDetailScrollArea>
             </>
           }
         />
