@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PDFDict, PDFDocument, PDFName, TextAlignment } from '@cantoo/pdf-lib'
 import { describe, expect, test, vi } from 'vitest'
+import { prepareHomebrewPack } from '@/lib/5etools/homebrewPack'
 import {
   buildBackgroundLookup,
   buildClassLookup,
@@ -49,6 +50,7 @@ import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { selectBonusSpellFixture } from '../fixtures/bonusSpellSelection'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { homebrewPackFixture, homebrewSource } from '../fixtures/homebrewPackFixture'
 import {
   authorManagedClassSpellFixture,
   makeManagedClassSpellFixtures,
@@ -1467,6 +1469,63 @@ describe('characterSheetPdf', () => {
       spellsByKey: buildSpellLookup(fixture.spells.filter((spell) => spell.source !== source)),
     })
     expect(mapCharacterSheetViewModel(removed, '2024-official').textFields.Text_61).toBe('')
+  })
+
+  test('an imported triggered cantrip stays on the 2024 spell list without an automatic attack row', () => {
+    const fixture = makeManagedClassSpellFixtures()
+    const cantrip = {
+      ...homebrewPackFixture.spell[0],
+      level: 0,
+      damageInflict: ['fire'],
+      savingThrow: ['dexterity'],
+      duration: [{ type: 'timed', duration: { type: 'round', amount: 1 } }],
+      entries: [
+        'If the target moves before the end of its next turn, it must make a Dexterity saving throw. It takes 1d6 fire damage on a failed save.',
+      ],
+      scalingLevelDice: {
+        label: 'fire damage',
+        scaling: { 1: '1d6', 5: '2d6', 11: '3d6', 17: '4d6' },
+      },
+    }
+    const preview = prepareHomebrewPack(
+      JSON.stringify({ _meta: homebrewPackFixture._meta, spell: [cantrip] }),
+      { ...fixture.data, spells: fixture.spells },
+    )
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    const spellsByKey = buildSpellLookup(preview.data.spells)
+    const wizard = { name: 'Wizard', source: 'XPHB', levels: 5 }
+    const character = authorManagedClassSpellFixture(
+      makeCharacterFixture({
+        originSystem: '2024',
+        allowedSources: [homebrewSource],
+        classProgression: [wizard],
+        abilityScores: {
+          strength: 10,
+          dexterity: 10,
+          constitution: 10,
+          intelligence: 18,
+          wisdom: 10,
+          charisma: 10,
+        },
+      }),
+      { ...fixture, context: { ...fixture.context, spellsByKey } },
+      [
+        {
+          owner: wizard,
+          domain: 'class-cantrip',
+          gain: 1,
+          targets: [{ name: cantrip.name, source: cantrip.source }],
+        },
+      ],
+    )
+    const vm = createCurrentCharacterSheetViewModel(character, { ...fixture.lookups, spellsByKey })
+    const plan = planSheetContent(vm, '2024-official', {})
+    expect(mapCharacterSheetViewModel(plan.viewModel, '2024-official').textFields).toMatchObject({
+      Text_61: '',
+      Text_67: '',
+      Text_73: '',
+      Text_122: cantrip.name,
+    })
   })
 
   test('2014 Spell save DC empty for non-spellcasting class', () => {

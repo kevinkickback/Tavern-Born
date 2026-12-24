@@ -911,6 +911,7 @@ function reconcileActiveRuleState() {
   })
   if (refreshed === activeCharacter) return
   const saved = reconcileCharacter(activeCharacter.id, {
+    raceAsiBlockIndex: refreshed.raceAsiBlockIndex,
     raceAsiChoices: refreshed.raceAsiChoices,
     provenance: refreshed.provenance,
     spells: refreshed.spells,

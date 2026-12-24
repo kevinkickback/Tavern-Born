@@ -18,6 +18,7 @@ export function getFeatOptionalFeatureOptions(
 ) {
   const rows = (catalogs?.optionalFeatures ?? []).flatMap((feature) =>
     feature.source &&
+    !feature.homebrewChoice &&
     getFeatureTypes(feature).includes(featureType) &&
     permitsClassRuleSource(character, feature.source) &&
     (feature.prerequisite === undefined ||

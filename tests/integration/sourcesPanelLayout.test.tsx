@@ -3,15 +3,25 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { NotificationCenter } from '@/components/layout/NotificationCenter'
+import { Tabs } from '@/components/ui/tabs'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { SourcesPage } from '@/pages/rules/SourcesPage'
-import { SourcesPanel } from '@/pages/rules/SourcesPanel'
+import { SourcesPanel as Panel } from '@/pages/rules/SourcesPanel'
 import { useCharacterStore } from '@/store/characterStore'
 import { useNotificationStore } from '@/store/notificationStore'
 import { characterPersistenceSchema } from '@/types/characterSchema'
+import { selectBonusSpellFixture } from '../fixtures/bonusSpellSelection'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeNonracialSourceCharacter } from '../fixtures/nonracialSourceCharacter'
 import { makeRacialSourceCharacter } from '../fixtures/racialSourceCharacter'
+
+function SourcesPanel() {
+  return (
+    <Tabs value="sources">
+      <Panel view="sources" navigation={null} />
+    </Tabs>
+  )
+}
 
 vi.mock('@/hooks/ui/useAnchoredHintPosition', () => ({
   useAnchoredHintPosition: () => null,
@@ -22,6 +32,7 @@ const dataSourceFixture = vi.hoisted(() => ({
   hasReprints: true,
   sessionSrd: false,
   catalogDraftDirty: false,
+  hasPlaytest: false,
 }))
 
 vi.mock('@/store/gameDataStore', () => {
@@ -31,6 +42,17 @@ vi.mock('@/store/gameDataStore', () => {
     catalogDraftDirty: dataSourceFixture.catalogDraftDirty,
     gameData: {
       sources: [
+        ...(dataSourceFixture.hasPlaytest
+          ? [
+              {
+                name: 'Unearthed Arcana 2024: The Artificer',
+                abbreviation: 'XUA2024ARTIFICER',
+                group: 'playtest',
+                minimumRuleset: '2024',
+                hasCharacterOptions: true,
+              },
+            ]
+          : []),
         { name: "Player's Handbook", abbreviation: 'PHB', group: 'core' },
         {
           name: "Dungeon Master's Guide",
@@ -47,6 +69,7 @@ vi.mock('@/store/gameDataStore', () => {
         },
         { name: "Xanathar's Guide to Everything", abbreviation: 'XGE', group: 'supplement' },
         { name: "Tasha's Cauldron of Everything", abbreviation: 'TCE', group: 'supplement' },
+        { name: 'Example homebrew pack', abbreviation: 'MYBREW', group: 'homebrew' },
         { name: "Sword Coast Adventurer's Guide", abbreviation: 'SCAG', group: 'setting' },
         {
           name: 'Eberron: Forge of the Artificer',
@@ -96,6 +119,7 @@ describe('Rules Additional Content panel layout', () => {
     dataSourceFixture.type = 'local'
     dataSourceFixture.hasReprints = true
     dataSourceFixture.sessionSrd = false
+    dataSourceFixture.hasPlaytest = false
     const character = makeCharacterFixture({ allowedSources: ['PHB', 'XGE'] })
     useCharacterStore.setState({
       characters: [character],
@@ -124,6 +148,51 @@ describe('Rules Additional Content panel layout', () => {
     expect(useCharacterStore.getState().activeCharacter?.allowedSources).toEqual(['PHB', 'DMG'])
   })
 
+  test('switching from the UA preset clears enablement and approvals while retaining homebrew and saved spell choices', async () => {
+    dataSourceFixture.hasPlaytest = true
+    const initial = makeCharacterFixture({ originSystem: '2024', allowedSources: ['MYBREW'] })
+    const bonus = selectBonusSpellFixture(initial, 'Arcane Burst|XUA2024ARTIFICER', 'cantrip')
+    const character = { ...initial, ...bonus.characterPatch, provenance: bonus.provenanceUpdate }
+    useCharacterStore.setState({
+      characters: [character],
+      activeCharacter: character,
+      activeCharacterId: character.id,
+    })
+    render(<SourcesPanel />)
+    const user = userEvent.setup()
+    const expanded = screen.getByRole('button', { name: /^Expanded$/ })
+    const expandedUa = screen.getByRole('button', { name: 'Expanded + Unearthed Arcana' })
+    const artificer = within(screen.getByRole('region', { name: 'Unearthed Arcana' })).getByRole(
+      'button',
+      { name: /The Artificer/ },
+    )
+    await user.click(expanded)
+    expect(useCharacterStore.getState().activeCharacter?.allowedSources).toEqual([
+      'MYBREW',
+      'XGE',
+      'TCE',
+      'EFA',
+      'WOW',
+    ])
+    await user.click(expandedUa)
+    expect(useCharacterStore.getState().activeCharacter).toMatchObject({
+      allowedSources: ['MYBREW', 'XGE', 'TCE', 'EFA', 'WOW', 'XUA2024ARTIFICER'],
+      playtestSourceApprovals: ['XUA2024ARTIFICER'],
+    })
+    expect(expandedUa.getAttribute('aria-pressed')).toBe('true')
+    expect(artificer.getAttribute('aria-pressed')).toBe('true')
+    await user.click(expanded)
+    expect(expanded.getAttribute('aria-pressed')).toBe('true')
+    expect(expandedUa.getAttribute('aria-pressed')).toBe('false')
+    expect(artificer.getAttribute('aria-pressed')).toBe('false')
+    expect(useCharacterStore.getState().activeCharacter).toMatchObject({
+      allowedSources: ['MYBREW', 'XGE', 'TCE', 'EFA', 'WOW'],
+      playtestSourceApprovals: [],
+      spells: character.spells,
+      provenance: character.provenance,
+    })
+  })
+
   test('search and filters affect only the visible books while presets use the full catalog', async () => {
     const character = makeCharacterFixture({ originSystem: '2024', allowedSources: ['XGE'] })
     useCharacterStore.setState({ activeCharacter: character, activeCharacterId: character.id })
@@ -150,6 +219,35 @@ describe('Rules Additional Content panel layout', () => {
     await user.click(screen.getByRole('button', { name: 'Standard' }))
     expect(selectedBooks()).toEqual(['XGE', 'TCE'])
     expect(screen.queryByRole('button', { name: /World of Warcraft/ })).toBeNull()
+  })
+
+  test('clearing official sources removes unavailable UA while preserving other unavailable packs', async () => {
+    const initial = makeCharacterFixture({
+      allowedSources: ['XGE', 'AbsentPack', 'UAARTIFICER'],
+      playtestSourceApprovals: ['UAARTIFICER'],
+    })
+    const known = selectBonusSpellFixture(initial, 'Arcane Burst|UAARTIFICER', 'cantrip')
+    const withKnown = { ...initial, ...known.characterPatch, provenance: known.provenanceUpdate }
+    const external = selectBonusSpellFixture(withKnown, 'Mage Spark|PASTPLAYTEST', 'cantrip')
+    const character = {
+      ...withKnown,
+      ...external.characterPatch,
+      provenance: external.provenanceUpdate,
+    }
+    useCharacterStore.setState({ activeCharacter: character, activeCharacterId: character.id })
+    render(<SourcesPanel />)
+
+    const user = userEvent.setup()
+    const none = screen.getByRole('button', { name: 'None' })
+    await user.click(none)
+    await user.click(none)
+
+    expect(useCharacterStore.getState().activeCharacter).toMatchObject({
+      allowedSources: ['ABSENTPACK'],
+      playtestSourceApprovals: [],
+      spells: character.spells,
+      provenance: character.provenance,
+    })
   })
 
   test.each([
@@ -322,6 +420,10 @@ describe('Rules Additional Content panel layout', () => {
 
     expect(container.querySelector('[data-slot="workspace-body"]')).toBeTruthy()
     expect(screen.getByText('Additional Content')).toBeTruthy()
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Official Sources',
+      'Homebrew',
+    ])
     expect(screen.queryByRole('tablist', { name: 'Rules category' })).toBeNull()
   })
 
@@ -331,23 +433,51 @@ describe('Rules Additional Content panel layout', () => {
     expect(screen.queryByRole('button', { name: /Monster Manual MM/ })).toBeNull()
   })
 
-  test('explains bundled SRD source limits and links to Game Data settings', () => {
+  test('offers Unearthed Arcana with Included SRD and links to Game Data for published books', async () => {
     dataSourceFixture.type = 'bundled'
+    dataSourceFixture.hasPlaytest = true
+    const character = makeCharacterFixture({ originSystem: '2024', allowedSources: ['XGE'] })
+    useCharacterStore.setState({
+      characters: [character],
+      activeCharacter: character,
+      activeCharacterId: character.id,
+    })
 
     render(
-      <MemoryRouter>
-        <SourcesPanel />
+      <MemoryRouter
+        initialEntries={['/sources?view=playtest&attention=source:playtest:XUA2024ARTIFICER']}
+      >
+        <SourcesPage />
       </MemoryRouter>,
     )
 
     expect(screen.getByText('Using the included SRD')).toBeTruthy()
-    expect(screen.getByText(/does not provide additional sourcebooks/)).toBeTruthy()
+    expect(screen.getByText(/To add published sourcebooks/)).toBeTruthy()
+    const arcana = within(screen.getByRole('region', { name: 'Unearthed Arcana' }))
+    expect(arcana.getByRole('heading', { name: 'Unearthed Arcana' }).textContent).toContain('1')
+    expect(arcana.getByRole('status').textContent).toContain(
+      'This character needs Unearthed Arcana',
+    )
+    const artificer = arcana.getByRole('button', { name: /The Artificer/ })
+    expect(artificer.getAttribute('aria-pressed')).toBe('false')
+    await userEvent.setup().click(artificer)
+    expect(artificer.getAttribute('aria-pressed')).toBe('true')
+    expect(useCharacterStore.getState().activeCharacter?.playtestSourceApprovals).toEqual([
+      'XUA2024ARTIFICER',
+    ])
     expect(screen.getByText(/add compatible 5etools data/)).toBeTruthy()
     expect(document.querySelector('[data-allowed-sources-count]')).toBeNull()
     expect(screen.getByRole('link', { name: 'Settings → Game Data' }).getAttribute('href')).toBe(
       '/settings?section=data',
     )
     expect(screen.queryByRole('button', { name: 'Standard' })).toBeNull()
+    const none = screen.getByRole('button', { name: 'None' })
+    const ua = screen.getByRole('button', { name: 'Expanded + Unearthed Arcana' })
+    expect(ua.getAttribute('aria-pressed')).toBe('true')
+    await userEvent.setup().click(none)
+    expect(none.getAttribute('aria-pressed')).toBe('true')
+    expect(artificer.getAttribute('aria-pressed')).toBe('false')
+    expect(useCharacterStore.getState().activeCharacter?.allowedSources).toEqual(['XGE'])
   })
 
   test('hides provenance-only sources without changing the saved selection', () => {

@@ -23,6 +23,26 @@ describe('renderEntry', () => {
     expect(result).not.toContain('example.com')
   })
 
+  test('preserves section and inset headings around their nested prose', () => {
+    expect(
+      renderEntriesToText([
+        {
+          type: 'section',
+          name: 'Storm signs',
+          entries: [
+            {
+              type: 'inset',
+              name: 'Warning',
+              entries: [
+                { type: 'insetReadaloud', name: 'Read aloud', entries: ['The sky darkens.'] },
+              ],
+            },
+          ],
+        },
+      ]),
+    ).toBe('Storm signs Warning Read aloud The sky darkens.')
+  })
+
   test('renders an entries object with name and nested text', () => {
     const result = renderEntry({
       type: 'entries',

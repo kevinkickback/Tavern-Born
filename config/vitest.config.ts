@@ -5,6 +5,7 @@ const domTests = [
   'tests/{hooks,store,integration}/**/*.{test,spec}.{ts,tsx}',
   'tests/**/*.{test,spec}.tsx',
 ]
+const includedPlaytestTest = 'tests/lib/5etools/includedPlaytest.test.ts'
 
 export default defineConfig({
   ...createRendererConfig(),
@@ -18,7 +19,18 @@ export default defineConfig({
           name: 'node',
           environment: 'node',
           include: ['tests/**/*.{test,spec}.{ts,tsx}'],
-          exclude: domTests,
+          exclude: [...domTests, includedPlaytestTest],
+          sequence: { groupOrder: 1 },
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'included-playtest',
+          environment: 'node',
+          include: [includedPlaytestTest],
+          // Run the full archive projection without competing coverage workers.
+          sequence: { groupOrder: 0 },
         },
       },
       {
@@ -28,6 +40,7 @@ export default defineConfig({
           environment: 'jsdom',
           include: domTests,
           exclude: ['tests/corpus/standardClassJourneys.test.tsx'],
+          sequence: { groupOrder: 1 },
         },
       },
     ],

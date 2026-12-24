@@ -367,6 +367,7 @@ function resolveSlot(
   return {
     entry,
     authority,
+    gainLevel,
     fixedAtGain,
     expandedAtGain,
     privileged,
@@ -413,7 +414,7 @@ function hasDefaultManagedSpellRoute(
       requestedTarget: slot[2],
       expandedAtGain: state.expandedAtGain,
       castingFeature: state.authority.declaration.feature.name,
-      acquisitionLevel: slot[3],
+      acquisitionLevel: state.gainLevel,
     }) ||
     (state.secrets === 'xphb' && hasBardMagicalSecretsRoute(character, spell, state.secrets))
   )
@@ -481,7 +482,11 @@ function targetError(
         grant.mode !== 'expanded' &&
         grant.mode !== 'cast-only' &&
         !(saved && grant.namedChoice) &&
-        getSpellNameKey(grant.spellName) === getSpellNameKey(spell.name),
+        (grant.installedHomebrew
+          ? getSpellReferenceKey(grant.spellName) ===
+              getSpellReferenceKey(spell.name, spell.source) &&
+            grant.expectedSpellLevel === spell.level
+          : getSpellNameKey(grant.spellName) === getSpellNameKey(spell.name)),
     )
   )
     return 'Choose another spell; this class already grants that spell at this level.'

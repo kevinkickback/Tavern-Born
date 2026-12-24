@@ -162,7 +162,9 @@ export function readFixedInvocationSpell(feature: OptionalFeatureLike | undefine
     return undefined
 
   const rules = feature.entries.join(' ')
-  const casts = [...rules.matchAll(/\byou can (?:also )?cast (?:the )?\{@spell ([^}]+)\}/gi)]
+  const casts = [
+    ...rules.matchAll(/\byou can (?:also )?cast (?:the (?:spell )?)?\{@spell ([^}]+)\}/gi),
+  ]
   const reference = parseSpellToken(tokens[0]).name
   if (
     casts.length !== 1 ||
@@ -177,9 +179,31 @@ export function readFixedInvocationSpell(feature: OptionalFeatureLike | undefine
 const slotFreeCastClause =
   /\byou can (?:also )?cast (?:the )?\{@spell [^}]+\}(?: at will,?| once(?: on yourself)?| spell, targeting a creature whose name is on the page,)? without (?:expending|using) a spell slot(?: and without using material components)?\./i
 
+// The schedule supplies the exact spell. Verify that the printed cast terms fit the
+// existing granted-cast display before projecting the spell and its original rules.
+export function readHomebrewInvocationCast(feature: OptionalFeatureLike) {
+  const cast = readFixedInvocationSpell(feature)
+  if (!cast) return undefined
+  const clause =
+    /\byou can (?:also )?cast (?:the (?:spell )?)?\{@spell [^}]+\}(?: spell)?(?: on yourself)?( once)?( at will)?[,]? (using a warlock spell slot|without (?:expending|using) a spell slot)( and without using material components| or (?:using )?material components)?\./i.exec(
+      cast.rules,
+    )
+  if (!clause) return undefined
+  const [, once, atWill, slots, material] = clause
+  const restores =
+    /\b(?:can['’]t (?:do so again|cast (?:the spell |it )?(?:again(?: in this way)?|in this way again))|regain the ability to do so) (?:until|when) you finish a long rest\b/i
+  const usesWarlockSlot = /^using /i.test(slots)
+  if (
+    (material && usesWarlockSlot) ||
+    (cast.limited ? atWill || !restores.test(cast.rules) : !atWill || once || usesWarlockSlot)
+  )
+    return undefined
+  return { reference: cast.reference, ignoresMaterial: !!material }
+}
 /** Either catalog field can identify a fixed grant while the other is unavailable. */
 export function hasSupplementalInvocationSpellDeclaration(feature: OptionalFeatureLike) {
   if (
+    feature.homebrewChoice ||
     !feature.source ||
     norm(feature.source) === 'xphb' ||
     !Array.isArray(feature.featureType) ||
@@ -202,7 +226,13 @@ export function hasSupplementalInvocationSpellDeclaration(feature: OptionalFeatu
 
 /** Extending a revised pool does not revive an invocation with a declared newer printing. */
 export function readSupplementalInvocationCast(feature: OptionalFeatureLike | undefined) {
-  if (!feature || !feature.source || norm(feature.source) === 'xphb' || 'reprintedAs' in feature)
+  if (
+    !feature ||
+    feature.homebrewChoice ||
+    !feature.source ||
+    norm(feature.source) === 'xphb' ||
+    'reprintedAs' in feature
+  )
     return undefined
   const cast = readFixedInvocationSpell(feature)
   const clause = cast?.rules.match(slotFreeCastClause)?.[0]

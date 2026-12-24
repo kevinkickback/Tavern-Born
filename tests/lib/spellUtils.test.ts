@@ -1,11 +1,35 @@
 import { describe, expect, test } from 'vitest'
 import {
+  formatCastingTime,
+  formatComponents,
   formatSpellDisplayName,
   formatSpellLevel,
   getOrdinalForm,
   isRitualSpell,
   ordinalSuffix,
 } from '@/lib/calculations/spellUtils'
+
+test('flattens nested display labels in reaction triggers and material descriptions', () => {
+  const timing = [
+    {
+      number: 1,
+      unit: 'reaction',
+      condition:
+        'when {@b {@classFeature Spellcasting|Wizard|PHB|1|PHB|your magic}} targets {@filter divination|spells|school=D}',
+    },
+  ]
+  expect(formatCastingTime(timing)).toBe('Reaction')
+  expect(formatCastingTime(timing, { showCondition: true })).toBe(
+    'Reaction, when your magic targets divination',
+  )
+  expect(
+    formatComponents({
+      m: {
+        text: '{@i {@dice 1d4|a handful of|roll name} {@creature ancient gold dragon|MM|dragon} scales}',
+      },
+    }),
+  ).toBe('M (a handful of dragon scales)')
+})
 
 describe('isRitualSpell', () => {
   test('reads the canonical 5etools meta.ritual flag', () => {

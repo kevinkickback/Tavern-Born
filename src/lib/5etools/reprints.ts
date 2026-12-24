@@ -1,4 +1,4 @@
-import type { GameData, Subclass5e } from '@/types/5etools'
+import type { GameData, SourceBook, Subclass5e } from '@/types/5etools'
 import {
   decodeClassFeatureReference,
   decodeSubclassFeatureReference,
@@ -331,9 +331,22 @@ export function hasAvailableReprintPair(
 export function buildSuppressedKeys(
   entities: ReprintableEntity[],
   allowedSources: Set<string>,
+  sourceCatalog: readonly SourceBook[] = [],
 ): Set<string> {
-  const allowed = new Set([...allowedSources].map(upper))
-  const graph = resolveGraph(entities)
+  const independentSources = new Set(
+    sourceCatalog
+      .filter(({ group }) => group === 'playtest')
+      .map(({ abbreviation }) => upper(abbreviation)),
+  )
+  const allowed = new Set(
+    [...allowedSources].map(upper).filter((source) => !independentSources.has(source)),
+  )
+  const graph = resolveGraph(
+    entities.filter((entity) => {
+      const target = entityTarget(entity)
+      return !target || !independentSources.has(target.source)
+    }),
+  )
   return new Set(
     [...graph.nodes]
       .filter(([key]) => usableReprint(key, graph, allowed))

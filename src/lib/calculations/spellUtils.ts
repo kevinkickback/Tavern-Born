@@ -1,4 +1,5 @@
 import { SP_SCHOOL_ABV_TO_FULL } from '@/lib/5etools/constants'
+import { flattenInlineTags } from '@/lib/5etools/inlineTagSegments'
 import { parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { capitalizeLabel } from '@/lib/displayLabels'
 import type {
@@ -8,6 +9,7 @@ import type {
   SpellDuration,
   SpellRange,
 } from '@/types/5etools'
+import { formatCopperValue } from './currency'
 
 export const SPELL_SCHOOL_NAMES: Readonly<Record<string, string>> = SP_SCHOOL_ABV_TO_FULL
 
@@ -34,19 +36,32 @@ export function getSchoolName(abbreviation: string | undefined): string {
   return SPELL_SCHOOL_NAMES[abbreviation.toUpperCase()] ?? capitalizeLabel(abbreviation)
 }
 
+export function formatSpellSchool({ school, subschools }: Pick<Spell5e, 'school' | 'subschools'>) {
+  const label = getSchoolName(school)
+  const descriptors = Array.isArray(subschools)
+    ? subschools.filter((value) => typeof value === 'string' && value.trim()).map(capitalizeLabel)
+    : []
+  return descriptors.length ? `${label} (${descriptors.join(', ')})` : label
+}
+
 const SP_TIME_SINGLETONS = new Set(['action', 'bonus', 'reaction', 'round'])
 
-export function formatCastingTime(time: CastingTime[] | undefined): string {
+export function formatCastingTime(
+  time: CastingTime[] | undefined,
+  { showCondition = false }: { showCondition?: boolean } = {},
+): string {
   if (!time || time.length === 0) return 'N/A'
   const t = time[0]
   const unitKey = t.unit.toLowerCase()
   const unitDisplay = unitKey === 'bonus' ? 'Bonus Action' : capitalizeLabel(unitKey)
+  const trigger = showCondition && t.condition && flattenInlineTags(t.condition)
+  const condition = trigger ? `, ${trigger}` : ''
   if (t.number === 1 && SP_TIME_SINGLETONS.has(unitKey)) {
-    return unitDisplay
+    return unitDisplay + condition
   }
   const rawUnit = unitKey === 'bonus' ? 'bonus action' : unitKey
   const plural = t.number > 1 ? 's' : ''
-  return `${t.number} ${rawUnit}${plural}`
+  return `${t.number} ${rawUnit}${plural}${condition}`
 }
 
 const RANGE_DIST_TYPE_TO_FULL: Record<string, string> = {
@@ -110,16 +125,30 @@ export function formatRange(
   return range.type ?? 'N/A'
 }
 
+const DURATION_END_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  dispel: 'dispelled',
+  trigger: 'triggered',
+  discharge: 'discharged',
+})
+
 export function formatDuration(duration: SpellDuration[] | undefined): string {
   if (!duration || duration.length === 0) return 'N/A'
   const d = duration[0]
   if (d.type === 'instant') return 'Instantaneous'
-  if (d.type === 'permanent') return 'Permanent'
+  if (d.type === 'permanent') {
+    const endings = Array.isArray(d.ends)
+      ? d.ends.flatMap((end) => {
+          const label = typeof end === 'string' ? DURATION_END_LABELS[end] : undefined
+          return typeof label === 'string' ? [label] : []
+        })
+      : []
+    return endings.length ? `Until ${endings.join(' or ')}` : 'Permanent'
+  }
   if (d.type === 'special') return 'Special'
   if (d.type === 'timed' && d.duration) {
-    const conc = d.concentration ? 'Concentration, up to ' : ''
+    const prefix = d.concentration ? 'Concentration, up to ' : d.duration.upTo ? 'Up to ' : ''
     const unit = d.duration.amount === 1 ? d.duration.type : `${d.duration.type}s`
-    return `${conc}${d.duration.amount} ${unit}`
+    return `${prefix}${d.duration.amount} ${unit}`
   }
   if (d.type === 'until_dispelled') return 'Until dispelled'
   return d.type ?? 'N/A'
@@ -131,11 +160,22 @@ export function formatComponents(components: SpellComponents | undefined): strin
   if (components.v) parts.push('V')
   if (components.s) parts.push('S')
   if (components.m) {
-    const mat =
-      typeof components.m === 'string'
-        ? components.m
-        : ((components.m as { text?: string }).text ?? '')
-    parts.push(mat ? `M (${mat})` : 'M')
+    const material = components.m
+    const details =
+      typeof material === 'string'
+        ? [material]
+        : [
+            material.text,
+            material.cost && `Cost: ${formatCopperValue(material.cost)}`,
+            material.consume === 'optional'
+              ? 'Optionally consumed'
+              : material.consume === true && 'Consumed',
+          ]
+    const description = details
+      .filter((detail): detail is string => Boolean(detail))
+      .map((detail) => flattenInlineTags(detail))
+      .join(', ')
+    parts.push(description ? `M (${description})` : 'M')
   }
   return parts.length ? parts.join(', ') : 'N/A'
 }

@@ -48,7 +48,7 @@ export function getNativeRacialProfileId(
   ])
 }
 
-function blockKey(block: ParsedRaceSpellBlock): string {
+export function getNativeRacialSpellSuiteKey(block: ParsedRaceSpellBlock): string {
   return JSON.stringify([
     normalizeOwnerIdentity(block.name),
     normalizeOwnerIdentity(block.ability),
@@ -116,7 +116,7 @@ export function getNativeRacialSpellOwners(
     if (!blocks.length) return []
     const id = getNativeRacialProfileId(context, ownerType)
     const suites = parseRaceSpellBlocks(blocks).map((block) => ({
-      id: encodeRaceSpellIdentity('racial-suite', [id, blockKey(block)]),
+      id: encodeRaceSpellIdentity('racial-suite', [id, getNativeRacialSpellSuiteKey(block)]),
       block,
     }))
     if (new Set(suites.map((suite) => suite.id)).size !== suites.length)
@@ -162,7 +162,11 @@ export function rebaseParentRacialSpellProfile(
   if (!profile?.racial?.suite) return next
   const suite = oldOwner.suites.find((row) => row.id === profile.racial?.suite?.id)
   const retained =
-    suite && newOwner.suites.find((row) => blockKey(row.block) === blockKey(suite.block))
+    suite &&
+    newOwner.suites.find(
+      (row) =>
+        getNativeRacialSpellSuiteKey(row.block) === getNativeRacialSpellSuiteKey(suite.block),
+    )
   if (!retained) return next
   return {
     ...next,

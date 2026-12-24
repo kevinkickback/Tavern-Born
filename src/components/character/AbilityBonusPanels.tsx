@@ -14,13 +14,17 @@ import {
   ABILITY_ABBREVIATIONS,
   type AbilityName,
   type BackgroundAbilityData,
+  formatModifier,
   hasUnresolvedRaceAbilityChoices,
   isBackgroundAbilitySelectionComplete,
   type RaceAbilityData,
-  type RaceLineageAsiBlockIndex,
 } from '@/lib/calculations/abilityScores'
-import { updateRaceAsiChoices } from '@/lib/calculations/originAbilityChoices'
+import {
+  type getRaceAbilityDistributions,
+  updateRaceAsiChoices,
+} from '@/lib/calculations/originAbilityChoices'
 import { cn } from '@/lib/utils'
+import type { RaceAbilityDistributionIndex } from '@/types/character'
 import { AbilityBonusRow, AbilityBonusSection } from './AbilityBonusSection'
 import { RaceChoiceRow } from './RaceChoiceRow'
 
@@ -97,6 +101,7 @@ function BonusSelect({
   abilities,
   taken,
   disabled,
+  clearable,
   onChange,
 }: {
   label: string
@@ -105,6 +110,7 @@ function BonusSelect({
   abilities: AbilityName[]
   taken: Set<string>
   disabled?: boolean
+  clearable?: boolean
   onChange: (ability: string) => void
 }) {
   return (
@@ -115,7 +121,11 @@ function BonusSelect({
       )}
     >
       <span className="shrink-0 text-xs font-semibold text-muted-foreground">+{amount}</span>
-      <Select value={selected} disabled={disabled} onValueChange={onChange}>
+      <Select
+        value={selected}
+        disabled={disabled}
+        onValueChange={(value) => onChange(value === 'clear' ? '' : value)}
+      >
         <SelectTrigger
           className="h-8 min-w-0 flex-1 gap-1 border-0 bg-transparent px-1 text-xs shadow-none focus:ring-0 *:data-[slot=select-value]:grow *:data-[slot=select-value]:justify-center"
           aria-label={label}
@@ -123,6 +133,7 @@ function BonusSelect({
           <SelectValue placeholder="Ability" />
         </SelectTrigger>
         <SelectContent>
+          {clearable && selected && <SelectItem value="clear">Clear selection</SelectItem>}
           {abilities.map((ability) => (
             <SelectItem
               key={ability}
@@ -139,11 +150,6 @@ function BonusSelect({
   )
 }
 
-const RACIAL_DISTRIBUTIONS = [
-  { value: 0, label: '+2 / +1' },
-  { value: 1, label: '+1 / +1 / +1' },
-] as const
-
 export function RacialAbilityBonusPanel({
   data: { fixed, choices },
   layout,
@@ -157,9 +163,9 @@ export function RacialAbilityBonusPanel({
   layout?: 'inline'
   selections: string[][]
   distribution?: {
-    active: RaceLineageAsiBlockIndex
-    otherChoices: RaceAbilityData['choices']
-    onChange: (value: RaceLineageAsiBlockIndex) => void
+    active: RaceAbilityDistributionIndex
+    options: NonNullable<ReturnType<typeof getRaceAbilityDistributions>>
+    onChange: (value: RaceAbilityDistributionIndex) => void
   }
   onChoicesChange: (next: string[][]) => void
   onlyIndex?: number
@@ -188,6 +194,7 @@ export function RacialAbilityBonusPanel({
                 abilities={block.from}
                 taken={taken}
                 disabled={disabled}
+                clearable
                 onChange={(ability) =>
                   onChoicesChange(updateRaceAsiChoices(selections, blockIndex, slotIndex, ability))
                 }
@@ -195,16 +202,45 @@ export function RacialAbilityBonusPanel({
             )
           }),
     )
+  const renderFixed = (bonuses: RaceAbilityData['fixed']) =>
+    bonuses.map((bonus) => (
+      <Badge key={`${bonus.source}|${bonus.ability}|${bonus.value}`} variant="outline">
+        {formatAbilityBonus(bonus.ability, bonus.value)}
+      </Badge>
+    ))
+  const fixedLabels = (bonuses: RaceAbilityData['fixed']) =>
+    bonuses.map(({ ability, value }) => formatAbilityBonus(ability, value))
+  const sharedFixed = distribution?.options.every(
+    (option) => fixedLabels(option.fixed).join() === fixedLabels(fixed).join(),
+  )
+  const labels = distribution?.options.map((option) =>
+    [
+      ...(sharedFixed ? [] : fixedLabels(option.fixed)),
+      ...option.choices.flatMap(({ amount, count }) =>
+        Array<string>(count).fill(formatModifier(amount)),
+      ),
+    ].join(' / '),
+  )
   const choiceControls = distribution ? (
     <DistributionChoices
       label="Racial bonus distribution"
-      options={RACIAL_DISTRIBUTIONS.map((option) => ({
-        ...option,
-        controls:
-          option.value === distribution.active
-            ? renderChoices(choices, selections)
-            : renderChoices(distribution.otherChoices, [], true),
-      }))}
+      options={distribution.options.map(({ value, fixed, choices }, index) => {
+        const label = labels?.[index]
+        const selected = value === distribution.active
+        return {
+          value,
+          label:
+            label && labels?.indexOf(label) === labels?.lastIndexOf(label)
+              ? label
+              : `Option ${value + 1}`,
+          controls: (
+            <>
+              {!sharedFixed && renderFixed(fixed)}
+              {renderChoices(choices, selected ? selections : [], !selected)}
+            </>
+          ),
+        }
+      })}
       active={distribution.active}
       onChange={distribution.onChange}
     />
@@ -233,14 +269,8 @@ export function RacialAbilityBonusPanel({
       ref={focus.sectionRef}
       className={focus.highlighted ? 'animate-route-focus' : undefined}
     >
-      {fixed.length > 0 && (
-        <AbilityBonusRow label="Fixed bonuses">
-          {fixed.map((bonus) => (
-            <Badge key={`${bonus.source}|${bonus.ability}|${bonus.value}`} variant="outline">
-              {formatAbilityBonus(bonus.ability, bonus.value)}
-            </Badge>
-          ))}
-        </AbilityBonusRow>
+      {(!distribution || sharedFixed) && fixed.length > 0 && (
+        <AbilityBonusRow label="Fixed bonuses">{renderFixed(fixed)}</AbilityBonusRow>
       )}
       {(distribution || choices.length > 0) && (
         <AbilityBonusRow label="Choose abilities" wideControls={!!distribution}>

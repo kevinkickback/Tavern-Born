@@ -151,6 +151,7 @@ export function deriveStructuredItemEffects(
   equipment: readonly Equipment[],
   itemLookup: ReadonlyMap<string, Item5e> | undefined,
   fallbackItemLookup?: ReadonlyMap<string, Item5e>,
+  allowedHomebrewSources: readonly string[] = [],
 ): CharacterEffect[] {
   const effects: CharacterEffect[] = []
   const primary = resolveItemReferences(equipment, itemLookup)
@@ -160,7 +161,15 @@ export function deriveStructuredItemEffects(
   let fallbackIndex = 0
   for (const [index, item] of equipment.entries()) {
     const data = primary[index] ?? fallback[fallbackIndex++]
-    if (!data) continue
+    if (
+      !data ||
+      (data.installedHomebrew &&
+        (!primary[index] ||
+          !allowedHomebrewSources.some(
+            (source) => source.trim().toUpperCase() === data.source.trim().toUpperCase(),
+          )))
+    )
+      continue
     const source = {
       kind: 'item' as const,
       name: data.name,

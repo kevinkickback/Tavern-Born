@@ -1,4 +1,5 @@
 import type { Race5e } from '@/types/5etools'
+import type { RaceAbilityDistributionIndex } from '@/types/character'
 import {
   ABILITY_ABBREVIATIONS,
   ABILITY_NAMES,
@@ -47,7 +48,7 @@ export function formatBackgroundAbilityPatterns(data: BackgroundAbilityData): st
  */
 export function getAsiDisplay(
   race: Race5e | undefined,
-  raceAsiBlockIndex: 0 | 1 = 0,
+  raceAsiBlockIndex: RaceAbilityDistributionIndex = 0,
   raceAsiChoices?: string[][],
   subrace?: Race5e,
 ): string[] {

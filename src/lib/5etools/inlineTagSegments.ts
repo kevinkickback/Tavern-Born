@@ -18,11 +18,16 @@ export function splitInlineTagFields(text: string): string[] {
   return fields
 }
 
+interface InlineTag {
+  name: string
+  fields: string[]
+}
+
 interface InlineSegment {
   text: string
   start: number
   end: number
-  tag?: { name: string; fields: string[] }
+  tag?: InlineTag
   malformed?: boolean
 }
 export function splitInlineTagSegments(text: string): InlineSegment[] {
@@ -50,4 +55,39 @@ export function splitInlineTagSegments(text: string): InlineSegment[] {
   }
   append(text.length, depth > 0, depth > 0)
   return result
+}
+
+// Display fields follow 5etools Renderer.stripTags and the UID layouts in js/render.js.
+const displayFields = new Map([
+  ['filter', 0],
+  ['classfeature', 5],
+  ['subclassfeature', 7],
+  ['subclass', 4],
+  ['dice', 1],
+  ['autodice', 1],
+  ['damage', 1],
+  ['d20', 1],
+  ['initiative', 1],
+])
+
+/** Follow only the displayed label of each inline tag, with bounded nesting. */
+export function flattenInlineTags(
+  text: string,
+  {
+    formatTag,
+    discardMalformed = false,
+  }: { formatTag?: (tag: InlineTag) => string | undefined; discardMalformed?: boolean } = {},
+): string {
+  const flatten = (value: string, depth: number): string => {
+    if (!value.includes('{@') && !value.includes('{=')) return value
+    if (depth >= 8) return ''
+    return splitInlineTagSegments(value)
+      .map(({ text: segment, tag, malformed }) => {
+        if (!tag) return discardMalformed && malformed ? '' : segment
+        const display = tag.fields[displayFields.get(tag.name.toLowerCase()) ?? 2]
+        return flatten(formatTag?.(tag) ?? (display || tag.fields[0] || ''), depth + 1)
+      })
+      .join('')
+  }
+  return flatten(text, 0)
 }

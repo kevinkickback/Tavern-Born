@@ -11,7 +11,7 @@ import {
 } from '@/lib/5etools/startingEquipmentIdentity'
 import { isStormAuraChoiceId } from '@/lib/5etools/stormAuraIdentity'
 import { isEarnedWeaponInscription } from '@/lib/5etools/weaponInscriptionIdentity'
-import { ABILITY_NAMES } from '@/lib/calculations/abilityScores'
+import { ABILITY_NAMES, normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import {
   ABILITY_SCORE_EXTENDED_MAX,
   ABILITY_SCORE_MIN,
@@ -45,6 +45,7 @@ import {
 } from '@/lib/character/optionalClassFeatureIdentity'
 import { raceHistoryAddress } from '@/lib/character/originChoiceHistory'
 import { IMAGE_FRAMING_LIMITS } from '@/lib/imageFraming'
+import { admitSavedPlaytestSources } from '@/lib/playtestSources'
 import { isReservedProficiencyCheckNoteId } from '@/lib/provenance/conditionalProficiencyIdentity'
 import {
   getEarnedMagicInitiateId,
@@ -750,9 +751,10 @@ const originSizeHistoryEntry = playerHistoryBase
 const originAbilitySlots = z
   .array(z.enum(ABILITY_NAMES).nullable())
   .refine((slots) => !slots.length || slots[slots.length - 1] !== null)
+const raceAbilityDistributionIndex = z.union([z.literal(0), z.literal(1), z.literal(2)])
 const originRacialAbilityHistoryValue = z
   .object({
-    distribution: z.union([z.literal(0), z.literal(1)]),
+    distribution: raceAbilityDistributionIndex,
     choices: z
       .array(originAbilitySlots)
       .refine((choices) => !choices.length || !!choices[choices.length - 1].length),
@@ -1632,7 +1634,7 @@ const replacementGainUnique = (
     ),
   ).size === rows.length
 
-const featOptionSelectionsSchema = z.object({
+const featOptionSelectionsShape = {
   spellcastingClass: z.string().optional(),
   spellListOwner: z.string().min(1).optional(),
   spellcastingAbility: featSpellcastingAbilitySchema.optional(),
@@ -1691,6 +1693,7 @@ const featOptionSelectionsSchema = z.object({
     .refine((value) => !!exactStartingItemUid(value))
     .optional(),
   abilityScore: z.string().optional(),
+  deriveAbilityFromHomebrew: z.literal(true).optional(),
   optionalFeature: z.string().optional(),
   optionalFeatures: z.array(exactOptionReferenceSchema).optional(),
   optionalFeatureFollowUps: z
@@ -1732,7 +1735,15 @@ const featOptionSelectionsSchema = z.object({
     .refine((value) => ALL_SKILLS.includes(value))
     .nullable()
     .optional(),
-})
+}
+
+const featOptionSelectionsSchema = z
+  .object(featOptionSelectionsShape)
+  .refine(
+    ({ deriveAbilityFromHomebrew, abilityScore }) =>
+      !deriveAbilityFromHomebrew || !!normalizeAbilityName(abilityScore ?? ''),
+    { path: ['abilityScore'], message: 'A homebrew ability choice requires an ability score.' },
+  )
 
 const featSchema = z.object({
   id: z.string().min(1),
@@ -2284,9 +2295,10 @@ export const characterSchema = z
     features: z.array(featureSchema),
     feats: z.array(featSchema),
     allowedSources: z.array(sourceSchema).default([]),
+    playtestSourceApprovals: z.array(sourceSchema).optional(),
     variantRules: variantRulesSchema.optional(),
     raceAsiChoices: z.array(z.array(z.string())).optional(),
-    raceAsiBlockIndex: z.union([z.literal(0), z.literal(1)]).optional(),
+    raceAsiBlockIndex: raceAbilityDistributionIndex.optional(),
     backgroundAsiBlockIndex: finiteInteger().nonnegative().optional(),
     backgroundEquipmentChoices: z.array(z.string()).optional(),
     backgroundEquipmentItemChoices: startingItemChoicesSchema.optional(),
@@ -2796,7 +2808,9 @@ export const characterSchema = z
       }
     }
   })
-  .transform(({ movementHoverOverride: _retiredHoverOverride, ...character }) => character)
+  .transform(({ movementHoverOverride: _retiredHoverOverride, ...character }) =>
+    admitSavedPlaytestSources(character),
+  )
 
 export const characterPersistenceSchema = characterSchema
 

@@ -49,7 +49,14 @@ export function parseBackgroundFluff(
 export function parseFeats(data: unknown): Feat5e[] {
   const obj = asObject(data)
   const feats = obj.feat ? asArray(obj.feat) : asArray(data)
-  return auditFixedLayerMultiplicity(feats as Feat5e[], 'named')
+  return auditFixedLayerMultiplicity(
+    (feats as Feat5e[]).map((row) => {
+      if (!row || !Object.getOwnPropertyDescriptor(row, 'installedHomebrew')) return row
+      const { installedHomebrew, ...native } = row
+      return native
+    }),
+    'named',
+  )
 }
 
 export function parseCreatures(data: unknown): Creature5e[] {
@@ -67,10 +74,12 @@ export function parseItems(data: unknown): unknown[] {
   // Every input owns its category so copies cannot inherit Basic from an unrelated base record.
   const append = (values: unknown[], category: 'Basic' | 'Other') => {
     items.push(
-      ...values.map((item) => ({
-        ...stripMagicVariantLineage(asObject(item)),
-        startingEquipmentCategory: category,
-      })),
+      ...values.map((item) => {
+        const { installedHomebrew: _rawHomebrew, ...fields } = stripMagicVariantLineage(
+          asObject(item),
+        )
+        return { ...fields, startingEquipmentCategory: category }
+      }),
     )
   }
   if (obj.item) append(asArray(obj.item), 'Other')
@@ -143,7 +152,15 @@ export function parseOptionalFeatures(data: unknown, sourceId?: string): unknown
   const obj = asObject(data)
   const rows = obj.optionalfeature ? asArray(obj.optionalfeature) : Array.isArray(data) ? data : []
   return auditConditionalOptionalFeatures(
-    auditFixedLayerMultiplicity(rows as object[], 'optionalFeatures'),
+    auditFixedLayerMultiplicity(
+      rows.map((row) => {
+        const value = asObject(row)
+        if (!Object.getOwnPropertyDescriptor(value, 'homebrewChoice')) return row as object
+        const { homebrewChoice: _rawHomebrewChoice, ...fields } = value
+        return fields
+      }),
+      'optionalFeatures',
+    ),
     sourceId ?? `optional-feature-document:${subclassProficiencyDigest(data)}`,
   )
 }
@@ -212,6 +229,7 @@ export function buildSourcesList(
   booksData: unknown,
   adventuresData?: unknown,
   revisedSources: ReadonlySet<string> = new Set(),
+  playablePlaytestSources: ReadonlySet<string> = new Set(),
 ): Array<{
   abbreviation: string
   name: string
@@ -270,13 +288,17 @@ export function buildSourcesList(
       const rawGroup = typeof bookObj.group === 'string' ? bookObj.group : 'other'
       // Normalize 5etools internal group variants to standard display groups
       const group =
-        rawGroup === 'supplement-alt'
-          ? 'supplement'
-          : rawGroup === 'setting-alt'
-            ? 'setting'
-            : rawGroup
+        rawGroup === 'prerelease'
+          ? 'playtest'
+          : rawGroup === 'supplement-alt'
+            ? 'supplement'
+            : rawGroup === 'setting-alt'
+              ? 'setting'
+              : rawGroup
 
-      const hasCharacterOptions = characterRelevantGroups.includes(rawGroup)
+      const hasCharacterOptions =
+        (group === 'playtest' && playablePlaytestSources.has(abbr)) ||
+        characterRelevantGroups.includes(rawGroup)
       const published = typeof bookObj.published === 'string' ? bookObj.published : undefined
 
       const abbreviation = abbr.toUpperCase()

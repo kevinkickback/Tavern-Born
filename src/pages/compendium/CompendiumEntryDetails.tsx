@@ -8,7 +8,7 @@ import {
   formatCastingTime,
   formatDuration,
   formatRange,
-  getSchoolName,
+  formatSpellSchool,
 } from '@/lib/calculations/spellUtils'
 import type { CompendiumEntry } from '@/lib/compendiumEntries'
 import type { Class5e, Item5e } from '@/types/5etools'
@@ -170,9 +170,23 @@ function getClassRenderableEntries(data: Class5e): unknown[] {
 }
 
 function getRenderableEntries(selectedEntry: CompendiumEntry): unknown[] {
+  if (
+    selectedEntry.type === 'Homebrew Reference' ||
+    selectedEntry.type === 'Unearthed Arcana Reference'
+  )
+    return selectedEntry.data.entries
   if (selectedEntry.type === 'Item')
     return getItemRulesEntries(selectedEntry.data as unknown as Item5e)
   const entryList = asArray(selectedEntry.data.entries as unknown)
+  if (selectedEntry.type === 'Spell') {
+    const flavor = asArray(selectedEntry.data.fluff?.entries)
+    const spellEntries = [
+      ...entryList,
+      ...asArray(selectedEntry.data.entriesHigherLevel),
+      ...(flavor.length ? [{ type: 'entries', name: 'Flavor text', entries: flavor }] : []),
+    ]
+    if (spellEntries.length) return spellEntries
+  }
   if (entryList.length) return entryList
 
   const additionalEntries = asArray(selectedEntry.data.additionalEntries as unknown)
@@ -218,6 +232,13 @@ export function CompendiumEntryDetails({ selectedEntry }: CompendiumEntryDetails
         {selectedEntry.context && (
           <p className="text-sm text-muted-foreground">{selectedEntry.context}</p>
         )}
+        {(selectedEntry.type === 'Homebrew Reference' ||
+          selectedEntry.type === 'Unearthed Arcana Reference') && (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Rules text for reference. Some details may be omitted. This entry is unavailable for
+            character selection.
+          </p>
+        )}
       </div>
 
       <Separator />
@@ -233,12 +254,14 @@ export function CompendiumEntryDetails({ selectedEntry }: CompendiumEntryDetails
             </div>
             <div>
               <span className="text-muted-foreground">School: </span>
-              <span className="font-medium">{getSchoolName(spell.school)}</span>
+              <span className="font-medium">{formatSpellSchool(spell)}</span>
             </div>
             {!!spell.time?.length && (
               <div>
                 <span className="text-muted-foreground">Casting Time: </span>
-                <span className="font-medium">{formatCastingTime(spell.time)}</span>
+                <span className="font-medium">
+                  {formatCastingTime(spell.time, { showCondition: true })}
+                </span>
               </div>
             )}
             {spell.range && (
@@ -273,7 +296,12 @@ export function CompendiumEntryDetails({ selectedEntry }: CompendiumEntryDetails
               <GameContent
                 key={`${selectedEntry.name}|${selectedEntry.source}|${entryKey}`}
                 entry={entry}
-                recursiveLookup={recursiveLookup}
+                recursiveLookup={
+                  selectedEntry.type === 'Homebrew Reference' ||
+                  selectedEntry.type === 'Unearthed Arcana Reference'
+                    ? undefined
+                    : recursiveLookup
+                }
                 className="text-sm leading-relaxed [&_ul]:list-disc [&_ul]:ml-4 [&_li]:my-1 [&_p]:my-2 [&_strong]:font-semibold [&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-border [&_th]:p-2 [&_th]:bg-muted [&_td]:border [&_td]:border-border [&_td]:p-2"
               />
             )

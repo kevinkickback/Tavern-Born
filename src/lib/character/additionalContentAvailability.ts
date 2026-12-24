@@ -28,6 +28,7 @@ import { getCompanionSelectionStates } from './companionSelections'
 import { getFeatureOptionSelectionStates } from './featureOptionSelections'
 import { getMysticDisciplineState } from './mysticDisciplineReplacement'
 import { createOptionalClassFeatureActivity } from './optionalClassFeatureActivity'
+import { getSavedSpellReferences } from './savedSpellReferences'
 import { getWildCompanionReferences } from './wildCompanion'
 
 export interface GameDataAvailabilityIndex {
@@ -149,20 +150,6 @@ function choiceIsMissing(
 export interface UnavailableCharacterContent {
   name: string
   source?: string
-}
-
-export function getSavedSpellReferences(character: Character) {
-  return [
-    ...character.spells.spellProfiles.flatMap((profile) => [
-      ...profile.cantrips,
-      ...profile.spellsKnown,
-      ...profile.preparedSpells,
-      ...(profile.fixedSpells ?? []),
-      ...(profile.alwaysPreparedSpells ?? []),
-      ...(profile.choices ?? []).flatMap((choice) => choice.selected),
-    ]),
-    ...Object.values(character.fixedFeatOptions ?? {}).flatMap((options) => options.spells ?? []),
-  ]
 }
 
 /** Exact saved targets. An empty character filter leaves the full loaded catalog authoritative. */

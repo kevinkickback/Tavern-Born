@@ -96,6 +96,7 @@ function retainImportReport({ imported, failures }: CharacterImportReport): Reta
     imported: imported.slice(0, MAX_IMPORT_ROWS_PER_OUTCOME).map((entry) => ({
       ...entry,
       name: limitText(entry.name),
+      ...(entry.homebrew && { homebrew: limitText(entry.homebrew) }),
     })),
     failures: failures.slice(0, MAX_IMPORT_ROWS_PER_OUTCOME).map((entry) => ({
       ...entry,

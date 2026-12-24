@@ -149,7 +149,7 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
         const ability = normalizeAbilityName(feat.options.abilityScore)
         if (!ability) invalid.push([...path, 'options', 'abilityScore'])
         else {
-          add('abilityBonuses', `${ability}:1`)
+          if (!feat.options.deriveAbilityFromHomebrew) add('abilityBonuses', `${ability}:1`)
           if (
             isResilientFeat(feat) &&
             character.provenance.proficiencies.savingThrows[ability]?.some((tag) =>

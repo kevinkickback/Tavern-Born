@@ -20,6 +20,8 @@ import {
   withCharacterLibraryRevision,
 } from '@/lib/storage/characterLibrarySnapshot'
 import type { DataSourceConfig, GameData, GameDataSourceStack } from '@/types/5etools'
+import type { HomebrewLibrary } from '@/types/homebrew'
+import { HOMEBREW_LIBRARY_KEY, readHomebrewLibrary } from './homebrewLibrary'
 
 const RETIRED_RESTORE_KEYS = ['tb:game-data-previous-cache', 'tb:game-data-previous-info']
 
@@ -155,9 +157,13 @@ export function computeGameDataFingerprint(
   data: GameData,
   compareFields: (a: string, b: string) => number = (a, b) => a.localeCompare(b),
 ): string {
-  // Exclude runtime-only lookups from fingerprint. Sort top-level keys before
+  // Exclude runtime lookups and Compendium-only homebrew excerpts. Sort top-level keys before
   // serializing to guard against insertion-order differences across parser versions.
-  const { lookups: _lookups, ...fingerprintData } = data as GameData & {
+  const {
+    lookups: _lookups,
+    homebrewReferences: _references,
+    ...fingerprintData
+  } = data as GameData & {
     lookups?: unknown
   }
   const sorted = Object.fromEntries(
@@ -181,6 +187,10 @@ export async function readGameDataCache(): Promise<GameDataCacheEntry | null> {
   } catch {
     return null
   }
+}
+
+export async function readStoredHomebrewLibrary() {
+  return readHomebrewLibrary(await get(HOMEBREW_LIBRARY_KEY))
 }
 
 export async function readCatalogExpectation(): Promise<GameDataCacheMetadata | null> {
@@ -268,12 +278,13 @@ function catalogExpectation(value?: GameDataCacheEntry, stamp?: string | LegacyC
 }
 
 export async function readGameDataCachePair() {
-  const [value, persisted, stamp, refreshCheck, migratedRemote] = await getMany([
+  const [value, persisted, stamp, refreshCheck, migratedRemote, homebrew] = await getMany([
     CACHE_KEY,
     GAME_DATA_SETTINGS_KEY,
     CACHE_GENERATION_KEY,
     REFRESH_CHECK_KEY,
     MIGRATED_REMOTE_CATALOG_KEY,
+    HOMEBREW_LIBRARY_KEY,
   ])
   const cache = usableCache(value)
   const expectedCache = catalogExpectation(value, stamp)
@@ -290,6 +301,7 @@ export async function readGameDataCachePair() {
     settings,
     refreshCheck: refreshCheck as CatalogRefreshCheck | undefined,
     expectedCache,
+    homebrew: readHomebrewLibrary(homebrew),
     restoreMigratedRemote:
       !value &&
       persisted &&
@@ -437,6 +449,50 @@ function withExpectedCatalog(
   else inspect()
 }
 
+function withHomebrewRevision(store: IDBObjectStore, expected: string | null, apply: () => void) {
+  const request = store.get(HOMEBREW_LIBRARY_KEY)
+  request.onsuccess = () => {
+    const library = readHomebrewLibrary(request.result)
+    if (library?.revision === expected) apply()
+  }
+}
+
+export async function writeHomebrewLibrary(
+  library: HomebrewLibrary,
+  expectedRevision: string | null,
+  base: GameDataCacheMetadata,
+  signal: AbortSignal,
+  characterLibrary?: CatalogCharacterLibraryUpdate,
+) {
+  const payload = { version: 1, ...library }
+  if (!readHomebrewLibrary(payload)) throw new Error('Cannot save an invalid homebrew library.')
+  const written = await writeBeforeAbort(signal, (store, done) => {
+    withExpectedCatalog(store, base, () => {
+      withHomebrewRevision(store, expectedRevision, () => {
+        const commit = () => {
+          store.put(payload, HOMEBREW_LIBRARY_KEY)
+          if (characterLibrary?.write)
+            putCharacterLibrary(
+              store,
+              characterLibrary.write.snapshot,
+              characterLibrary.write.revision,
+            )
+          done(true)
+        }
+        if (characterLibrary)
+          withCharacterLibraryRevision(store, characterLibrary.expected, (matches) => {
+            if (matches) commit()
+          })
+        else commit()
+      })
+    })
+  })
+  if (!written)
+    throw new Error(
+      'Game data or saved characters changed. Reload and review the homebrew change again.',
+    )
+}
+
 export async function markCatalogChecked(
   entry: GameDataCacheMetadata,
   config: DataSourceConfig,
@@ -491,6 +547,7 @@ export async function writeGameDataCache(
     expectedCache?: GameDataCacheMetadata | null
     expectedLibraryRevision?: CharacterLibraryRevision
     characterLibrary?: CatalogCharacterLibraryUpdate
+    expectedHomebrewRevision?: string | null
   },
 ): Promise<GameDataCacheEntry> {
   options?.signal?.throwIfAborted()
@@ -576,9 +633,14 @@ export async function writeGameDataCache(
             else done(false)
           })
       }
+      const comparePacks = () => {
+        if (options?.expectedHomebrewRevision !== undefined)
+          withHomebrewRevision(store, options.expectedHomebrewRevision, compareLibrary)
+        else compareLibrary()
+      }
       if (config && options.expectedCache !== undefined)
-        withExpectedCatalog(store, options.expectedCache, compareLibrary)
-      else compareLibrary()
+        withExpectedCatalog(store, options.expectedCache, comparePacks)
+      else comparePacks()
     },
   )
   if (libraryChanged) throw new CatalogRestoreLibraryChanged()

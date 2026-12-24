@@ -1,0 +1,58 @@
+import { toAbilityName } from '@/lib/calculations/abilityNames'
+import { getFeatOptionOwnerKey } from '@/lib/character/commands/featCommandIdentity'
+import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
+import { SELECTED_FEAT_ABILITY_BONUS } from '@/lib/featGrants'
+import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import type { Feat5e } from '@/types/5etools'
+import type { AbilityName, Character } from '@/types/character'
+
+export function isHomebrewFeatEnabled(character: Character, source: string) {
+  const key = normalizeOwnerIdentity(source)
+  return (
+    character.allowedSources?.some((allowed) => normalizeOwnerIdentity(allowed) === key) ?? false
+  )
+}
+
+export function getHomebrewFeatAbilityChoice(feat: Feat5e, selection: string | undefined) {
+  const ability = selection ? toAbilityName(selection) : null
+  const choice = feat.ability?.[0]?.choose
+  return ability && choice?.from.some((option) => toAbilityName(option) === ability)
+    ? { ability, value: choice.amount ?? SELECTED_FEAT_ABILITY_BONUS }
+    : undefined
+}
+
+export function getHomebrewFeatAbilityBonuses(
+  character: Character,
+  currentFeats: readonly Feat5e[],
+) {
+  if (!currentFeats.some((feat) => feat.installedHomebrew && feat.ability?.length)) return []
+  const bonuses: { ability: AbilityName; value: number; maximum?: number }[] = []
+  const seen = new Set<string>()
+  for (const { data, target, options } of getFeatSetupOwners(character, currentFeats)) {
+    const block = data?.ability?.[0]
+    if (
+      !data?.installedHomebrew ||
+      !block ||
+      data.sourceIdentityConflict ||
+      !isHomebrewFeatEnabled(character, data.source)
+    )
+      continue
+    const owner = JSON.stringify([getFeatSelectionKey(target), getFeatOptionOwnerKey(target)])
+    if (seen.has(owner)) continue
+    seen.add(owner)
+    if (block.choose) {
+      const choice = options?.deriveAbilityFromHomebrew
+        ? getHomebrewFeatAbilityChoice(data, options.abilityScore)
+        : undefined
+      if (choice) bonuses.push({ ...choice, maximum: block.max })
+    } else {
+      for (const [key, value] of Object.entries(block)) {
+        const ability = toAbilityName(key)
+        if (ability && typeof value === 'number')
+          bonuses.push({ ability, value, maximum: block.max })
+      }
+    }
+  }
+  return bonuses
+}

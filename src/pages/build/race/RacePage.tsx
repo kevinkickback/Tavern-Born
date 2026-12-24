@@ -54,7 +54,7 @@ import { featCategoryToFull } from '@/lib/5etools/classData'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { getAsiDisplay } from '@/lib/calculations/abilityScoreDisplay'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
-import { getOtherRaceAbilityChoices } from '@/lib/calculations/originAbilityChoices'
+import { getRaceAbilityDistributions } from '@/lib/calculations/originAbilityChoices'
 import { normalizeRaceSelectionForOriginSystem } from '@/lib/calculations/originSystem'
 import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
 import { getSubraceDisplayName } from '@/lib/calculations/raceDisplay'
@@ -179,16 +179,15 @@ export function BuildRacePage() {
   const sizeOptions = getRaceSizeOptions(displayRace)
   const canChooseSize = Boolean(catalogRace) && hasResolvedRaceSelection && sizeOptions.length > 1
   const raceAsiData = calculationContext?.abilityScores.raceAsiData
-  const raceAsiBlockIndex = character?.raceAsiBlockIndex === 1 ? 1 : 0
-  const otherRaceAbilityChoices = getOtherRaceAbilityChoices(
+  const raceAsiBlockIndex = calculationContext?.character.raceAsiBlockIndex ?? 0
+  const raceDistributions = getRaceAbilityDistributions(
     calculationContext?.abilityScores.normalizedRaceSelection.race,
     calculationContext?.abilityScores.normalizedRaceSelection.subrace,
-    raceAsiBlockIndex,
   )
   const canChooseAsi =
     hasResolvedRaceSelection &&
     character?.originSystem === '2014' &&
-    Boolean(raceAsiData?.choices.length)
+    Boolean(raceAsiData?.choices.length || raceDistributions)
   const supportingChoices = useMemo(() => {
     if (!calculationContext) return undefined
     const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'race', {
@@ -206,7 +205,7 @@ export function BuildRacePage() {
       return undefined
     return { ...groups, choices, fixedFeatOwners }
   }, [calculationContext, rules, retainedToolPools, selectedRace, selectedSubrace])
-  const abilityOffers = (otherRaceAbilityChoices ? ([0, 1] as const) : ([0] as const))
+  const abilityOffers = (raceDistributions?.map(({ value }) => value) ?? ([0] as const))
     .map((index) =>
       getAsiDisplay(normalizedSelection.race, index, undefined, normalizedSelection.subrace).join(
         ' · ',
@@ -597,10 +596,10 @@ export function BuildRacePage() {
                       data={raceAsiData}
                       selections={calculationContext?.character.raceAsiChoices ?? []}
                       distribution={
-                        otherRaceAbilityChoices && selectedRace
+                        raceDistributions && selectedRace
                           ? {
                               active: raceAsiBlockIndex,
-                              otherChoices: otherRaceAbilityChoices,
+                              options: raceDistributions,
                               onChange: (value) =>
                                 applyRaceAsiDistribution(selectedRace, selectedSubrace, value),
                             }

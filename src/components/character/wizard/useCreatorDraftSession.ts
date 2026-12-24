@@ -148,6 +148,7 @@ export function useCreatorDraftSession({
             name: data.name,
             originSystem: data.originSystem,
             allowedSources: data.allowedSources,
+            playtestSourceApprovals: data.playtestSourceApprovals,
             abilityScores: data.abilityScores,
             variantRules: data.variantRules,
           },

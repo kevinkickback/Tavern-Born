@@ -1,8 +1,10 @@
 import { Info, Warning } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
+import { usePlaytestSourceReview } from '@/components/PlaytestSourceReview'
 import { SourcebookBrowser } from '@/components/SourcebookBrowser'
 import { Button } from '@/components/ui/button'
 import {
+  getPlayablePlaytestPresetSources,
   getSourceCompatibility,
   normalizeAllowedSources,
   normalizeSelectableAllowedSources,
@@ -28,6 +30,7 @@ export function ContentStep({
   isBundledSrd?: boolean
   renderIntro?: (titleAccessory?: ReactNode, actions?: ReactNode) => ReactNode
 }) {
+  const playtestReview = usePlaytestSourceReview()
   const selectableSources = sources.filter((source) => source.hasCharacterOptions !== false)
   const displaySources = sources.filter(
     (source) => source.hasCharacterOptions !== false || IMPLICIT_SOURCES.has(source.abbreviation),
@@ -55,13 +58,33 @@ export function ContentStep({
     data.originSystem,
     sources,
   )
-  const availableSourceSet = new Set(selectableSources.map((source) => source.abbreviation))
+  const officialSources = new Set(
+    selectableSources
+      .filter(({ group }) => group !== 'playtest' && group !== 'homebrew')
+      .map(({ abbreviation }) => abbreviation),
+  )
+  const retainedSources = allowedSources.filter((source) => !officialSources.has(source))
+  const playtestPresetSources = getPlayablePlaytestPresetSources(data.originSystem, sources)
 
   const toggleSource = (sourceAbbr: string) => {
     if (IMPLICIT_SOURCES.has(sourceAbbr)) return
     const source =
       selectableSources.find((candidate) => candidate.abbreviation === sourceAbbr) ?? sourceAbbr
     if (!getSourceCompatibility(source, data.originSystem).compatible) return
+    if (typeof source === 'object' && source.group === 'playtest') {
+      playtestReview.request(
+        source,
+        selectableSources,
+        allowedSources,
+        data.playtestSourceApprovals ?? [],
+        (next, approvals) =>
+          onChange({
+            allowedSources: normalizeAllowedSources(next, data.originSystem, sources),
+            playtestSourceApprovals: approvals,
+          }),
+      )
+      return
+    }
     const nextSources = allowedSources.includes(sourceAbbr)
       ? allowedSources.filter((source) => source !== sourceAbbr)
       : [...allowedSources, sourceAbbr]
@@ -70,24 +93,39 @@ export function ContentStep({
 
   const getPresetSources = (preset: SourcePreset) =>
     normalizeSelectableAllowedSources(
-      preset.abbreviations.filter((abbreviation) => availableSourceSet.has(abbreviation)),
+      preset.abbreviations.filter((abbreviation) => officialSources.has(abbreviation)),
       data.originSystem,
       sources,
     )
 
   const isPresetActive = (preset: SourcePreset) => {
-    const presetSources = getPresetSources(preset)
-    if (presetSources.length === 0 || presetSources.length !== allowedSources.length) {
+    const presetSources = [
+      ...getPresetSources(preset),
+      ...(preset.includePlaytest ? playtestPresetSources : []),
+    ]
+    if (
+      preset.includePlaytest &&
+      (!playtestPresetSources.length ||
+        !playtestPresetSources.every((source) => data.playtestSourceApprovals?.includes(source)))
+    )
+      return false
+    const selected = preset.includePlaytest
+      ? allowedSources.filter(
+          (source) => officialSources.has(source) || playtestPresetSources.includes(source),
+        )
+      : allowedSources
+    if (presetSources.length === 0 || presetSources.length !== selected.length) {
       return false
     }
-    return presetSources.every((abbreviation) => allowedSources.includes(abbreviation))
+    return presetSources.every((abbreviation) => selected.includes(abbreviation))
   }
 
   const activePreset =
     allowedSources.length === 0 ? 'none' : (SOURCE_PRESETS.find(isPresetActive)?.id ?? 'custom')
-  const presetSourceAbbreviations = new Set(
-    SOURCE_PRESETS.flatMap((preset) => preset.abbreviations),
-  )
+  const presetSourceAbbreviations = new Set([
+    ...SOURCE_PRESETS.flatMap((preset) => preset.abbreviations),
+    ...playtestPresetSources,
+  ])
   const hasNonPresetSourcesSelected = allowedSources.some(
     (abbreviation) => !presetSourceAbbreviations.has(abbreviation),
   )
@@ -100,13 +138,15 @@ export function ContentStep({
       <span data-allowed-sources-count>{allowedSources.length}</span> selected
     </span>
   )
-  const presets = !isBundledSrd && hasAdditionalSources && (
+  const presets = ((!isBundledSrd && hasAdditionalSources) || playtestPresetSources.length > 0) && (
     <fieldset
       className="ml-auto flex flex-wrap items-center justify-end gap-1.5"
       aria-label="Sourcebook presets"
     >
       <span className="mr-1 text-xs text-muted-foreground">Presets</span>
-      {SOURCE_PRESETS.map((preset) => (
+      {SOURCE_PRESETS.filter((preset) =>
+        preset.includePlaytest ? playtestPresetSources.length > 0 : !isBundledSrd,
+      ).map((preset) => (
         <Button
           key={preset.id}
           type="button"
@@ -114,27 +154,40 @@ export function ContentStep({
           variant={activePreset === preset.id ? 'default' : 'outline'}
           aria-pressed={activePreset === preset.id}
           title={preset.description}
-          onClick={() => onChange({ allowedSources: getPresetSources(preset) })}
+          onClick={() => {
+            const official = getPresetSources(preset)
+            onChange({
+              allowedSources: preset.includePlaytest
+                ? [...new Set([...official, ...retainedSources, ...playtestPresetSources])]
+                : official,
+              playtestSourceApprovals: preset.includePlaytest
+                ? [...new Set([...(data.playtestSourceApprovals ?? []), ...playtestPresetSources])]
+                : [],
+            })
+          }}
         >
           {preset.label}
         </Button>
       ))}
-      <Button
-        type="button"
-        size="sm"
-        variant={activePreset === 'none' ? 'default' : 'outline'}
-        aria-pressed={activePreset === 'none'}
-        onClick={() => onChange({ allowedSources: [] })}
-      >
-        None
-      </Button>
+      {!isBundledSrd && (
+        <Button
+          type="button"
+          size="sm"
+          variant={activePreset === 'none' ? 'default' : 'outline'}
+          aria-pressed={activePreset === 'none'}
+          onClick={() => onChange({ allowedSources: [], playtestSourceApprovals: [] })}
+        >
+          None
+        </Button>
+      )}
     </fieldset>
   )
 
   return (
     <section className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-2 max-lg:gap-1.5">
+      {playtestReview.dialog}
       {renderIntro ? renderIntro(count, presets) : presets}
-      {isBundledSrd || displaySources.length === 0 ? (
+      {(isBundledSrd && !hasAdditionalSources) || displaySources.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-4 text-center">
           <div className="my-auto">
             {isBundledSrd && <p className="mb-1 text-sm font-semibold">Using the included SRD</p>}

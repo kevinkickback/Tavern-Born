@@ -10,7 +10,6 @@ import { formatSpellReference } from '@/lib/calculations/spellIdentity'
 import {
   characterUsesContentOutsideCatalog,
   createGameDataAvailabilityIndex,
-  getSavedSpellReferences,
 } from '@/lib/character/additionalContentAvailability'
 import { getClassChoiceOptionKey, getFeatureOwnerKey } from '@/lib/character/classChoiceIdentity'
 import {
@@ -32,6 +31,7 @@ import type { GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { readSavedCharacter } from '@/types/characterSchema'
 import { resolveCompanionCreature } from './companionBestiary'
+import { getSavedSpellReferences } from './savedSpellReferences'
 import { getWildCompanionReferences } from './wildCompanion'
 
 function selectedItemEligibility(

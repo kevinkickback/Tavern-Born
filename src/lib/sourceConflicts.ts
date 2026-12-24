@@ -150,12 +150,13 @@ export function getRemovedSpellSelections(character: Character, newProfiles: Spe
 export function pruneSpellsForDisabledSources(
   character: Character,
   effectiveSources: string[],
+  previouslyEnabled?: ReadonlySet<string>,
 ): Pick<Character, 'spells' | 'provenance'> | null {
   const effectiveSet = new Set(effectiveSources.map((s) => s.toUpperCase()))
 
   const isSpellAllowed = (reference: string): boolean => {
-    const { source } = parseSpellReference(reference)
-    return !source || effectiveSet.has(source.toUpperCase())
+    const source = parseSpellReference(reference).source?.toUpperCase()
+    return !source || effectiveSet.has(source) || previouslyEnabled?.has(source) === false
   }
 
   let changed = false

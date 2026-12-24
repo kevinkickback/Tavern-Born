@@ -30,9 +30,8 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
 
 const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
-  // The character-builder stack adds editor artwork and source-aware previews.
-  // Node 24 measured 8099.4 KiB for the full stack, up from 8092.2 KiB on the base.
-  rendererCode: 8100 * KIB,
+  // Workspace polish and homebrew validation measure 8169.8 KiB on Node 24.
+  rendererCode: 8170 * KIB,
   largestLazyScript: 900 * KIB,
 })
 

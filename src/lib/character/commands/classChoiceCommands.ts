@@ -78,6 +78,7 @@ import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import {
   getCurrentRevisedAtWillInvocation,
   isInvocationPool,
+  isInvocationPoolId,
   isRevisedAtWillInvocationOption,
 } from '@/lib/character/atWillInvocationRules'
 import {
@@ -225,6 +226,7 @@ function currentLiteralChoice(
   choice: NormalizedCharacterChoice,
   selected: readonly NormalizedChoiceOptionReference[],
   authority: ClassChoiceAuthority | undefined,
+  verifiedInvocationCantrips: boolean,
 ): NormalizedCharacterChoice {
   if (choice.id === ARMOR_REPLICATION_CHOICE_ID && selected.length) {
     const catalogs = authority?.catalogs
@@ -530,7 +532,36 @@ function currentLiteralChoice(
         throw new RangeError('This class choice changed. Review its current alternatives.')
       return current
     }
-    if (optionalPool) {
+    const battleMasterPool = ['PHB', 'XPHB'].some(
+      (source) =>
+        choice.id ===
+        getNormalizedClassChoiceId(
+          {
+            type: 'subclass',
+            name: 'Fighter',
+            source,
+            subclassName: 'Battle Master',
+            subclassSource: source,
+          },
+          'Maneuvers',
+          3,
+        ),
+    )
+    const choosesHomebrew = selected.some(
+      (option) =>
+        option.entityType === 'optionalFeature' &&
+        authority?.catalogs?.optionalFeatures?.some(
+          (row) =>
+            row.homebrewChoice &&
+            normalizeKey(row.name) === normalizeKey(option.name) &&
+            normalizeKey(row.source) === normalizeKey(option.source ?? ''),
+        ),
+    )
+    if (
+      optionalPool ||
+      choosesHomebrew ||
+      (selected.length && (isInvocationPoolId(choice.id) || battleMasterPool))
+    ) {
       const owner = findOwner(character, choice)
       const cls = authority && findClassReference(choice.owner, authority.classes)
       const current =
@@ -568,7 +599,19 @@ function currentLiteralChoice(
       if (
         selected.some(
           (row) =>
-            !eligible.has(getClassChoiceOptionKey(row)) && !prior.has(getClassChoiceOptionKey(row)),
+            !eligible.has(getClassChoiceOptionKey(row)) &&
+            !prior.has(getClassChoiceOptionKey(row)) &&
+            // The native Blade commands validate simultaneous pact and dependent selections.
+            !(
+              getBladeInvocationSource(current.id) &&
+              (isBladeDependentInvocation(current.id, row) ||
+                isDeclaredRevisedInvocationOption(current.id, row, authority.catalogs))
+            ) &&
+            !(
+              isRevisedInvocationPoolId(current.id) &&
+              normalizeOwnerIdentity(row.name) === normalizeOwnerIdentity(PACT_BLADE_NAME)
+            ) &&
+            !(verifiedInvocationCantrips && isRevisedTargetedInvocation(row)),
         )
       )
         throw new RangeError(
@@ -1343,7 +1386,7 @@ export function applyClassChoiceSelectionCommand(
       throw new RangeError('The saved allocation changed. Review it before confirming.')
   }
   if (!gain || choice.kind !== 'psionic') {
-    choice = currentLiteralChoice(character, choice, selected, authority)
+    choice = currentLiteralChoice(character, choice, selected, authority, editsInvocationCantrips)
   }
   const owner = findOwner(character, choice)
   const classLevel = owner?.levels ?? 0

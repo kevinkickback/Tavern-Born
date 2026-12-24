@@ -18,6 +18,8 @@ export interface Race5e {
         burrow?: number | boolean
       }
   ability?: AbilityBonus[]
+  /** Only the homebrew origin adapter opts authored ability arrays into alternative semantics. */
+  homebrewAbilityDistributions?: true
   entries?: unknown[]
   /** Entry sections left after ingestion marks sections represented by structured race fields. */
   presentationEntries?: unknown[]
@@ -176,7 +178,18 @@ export interface Subclass5e {
   preparedSpellsChange?: string
   edition?: string
   additionalSpells?: SubclassAdditionalSpells[]
+  /** Exact numeric grants or ranked list entries verified by standalone homebrew import. */
+  homebrewSubclassSpells?: HomebrewSubclassSpell[]
+  /** Exact playtest prerequisites of a verified homebrew subclass copy. */
+  homebrewSubclassCopySources?: string[]
   [key: string]: unknown
+}
+
+export interface HomebrewSubclassSpell {
+  reference: string
+  classLevel: number
+  spellLevel: number
+  mode: 'prepared' | 'known' | 'expanded'
 }
 
 export type RaceSpellSchedule = AdditionalSpellSchedule
@@ -276,6 +289,8 @@ export interface OptionalFeatureLike {
   additionalSpells?: AdditionalSpellBlock[]
   prerequisite?: Raw5ePrereq[]
   sourceIdentityConflict?: boolean
+  /** Approved homebrew-only extension of one native choice pool. */
+  homebrewChoice?: { id: string; minimumLevel: number; spell?: string; ignoresMaterial?: true }
   conditionalProficiencySourceAudit?: {
     version: 1
     certificate: string
@@ -351,6 +366,7 @@ export interface Spell5e {
   page?: number
   level: number
   school: string
+  subschools?: string[]
   time: CastingTime[]
   range: SpellRange
   components?: SpellComponents
@@ -361,6 +377,7 @@ export interface Spell5e {
   }
   entries?: unknown[]
   entriesHigherLevel?: unknown[]
+  fluff?: { entries?: unknown[] }
   classes?: {
     fromClassList?: import('./spellRoutes').SpellClassAssociation[]
     fromClassListVariant?: import('./spellRoutes').SpellClassAssociation[]
@@ -374,6 +391,8 @@ export interface Spell5e {
 
 export interface Feat5e {
   sourceIdentityConflict?: true
+  /** Catalog-only ownership assigned by the standalone homebrew importer. */
+  installedHomebrew?: true
   optionalfeatureProgression?: unknown
   name: string
   source: string
@@ -418,6 +437,8 @@ export type ItemPropertyReference = string | { uid: string; note?: string }
 export interface Item5e {
   name: string
   source: string
+  /** Derived from a validated installed pack. */
+  installedHomebrew?: true
   /** Catalog-only own input collection, adapted from upstream Renderer.item Basic classification. */
   startingEquipmentCategory?: 'Basic' | 'Other'
   /** Canonical template target behind a reference-only projection; never saved inventory. */
@@ -567,14 +588,16 @@ export interface SpellRange {
 export interface SpellComponents {
   v?: boolean
   s?: boolean
-  m?: string | { text: string; cost?: number; consume?: boolean }
+  m?: string | { text: string; cost?: number; consume?: boolean | 'optional' }
 }
 
 export interface SpellDuration {
   type: string
+  ends?: string[]
   duration?: {
     type: string
     amount?: number
+    upTo?: boolean
   }
   concentration?: boolean
 }
@@ -664,6 +687,8 @@ export interface GameDataSourceStack {
 }
 
 export interface GameData {
+  /** Compendium text excerpts kept outside every playable catalog collection and lookup. */
+  homebrewReferences?: import('./homebrew').HomebrewReference[]
   /** Derived filtered Class-only dependencies; never ordinary source availability. */
   legacySubclassChoices?: readonly import('./classRules').LegacySubclassChoiceCatalog[]
   psionics?: Psionic5e[]

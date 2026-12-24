@@ -23,7 +23,10 @@ import {
 import { getBarbarianRitualGrants } from './barbarianRitualSpells'
 import { getBardCollegeSpellGrants } from './bardCollegeFeatures'
 import { getChosenLandTerrain, isCircleOfTheLand, landTerrainSpellToken } from './circleOfTheLand'
-import { getClassFeatureReferenceLevel, getSubclassFeatureIdentity } from './classFeatureIdentity'
+import {
+  getDeclaredSubclassSelectionLevel,
+  getSubclassFeatureIdentity,
+} from './classFeatureIdentity'
 import {
   hasInheritedGraveCantrip,
   hasRevisedGravePreparedCantrip,
@@ -100,6 +103,7 @@ export interface SubclassSpellGrant {
   spellName: string
   level: number
   isCantrip: boolean
+  installedHomebrew?: true
   expandedRank?: number
   expectedSpellLevel?: number
   requiresClassicReprint?: true
@@ -192,13 +196,8 @@ export function getEarnedSubclassSpellGrants(
     norm(classData.source) !== norm(entry.source)
   )
     return unavailable
-  const boundaries = (classData.classFeatureRefs ?? []).filter(
-    (ref) => ref.gainSubclassFeature === true,
-  )
-  const levels = boundaries.map(getClassFeatureReferenceLevel)
-  if (!levels.length || levels.some((level) => level === undefined)) return unavailable
-  const first = Math.min(...(levels as number[]))
-  if (levels.filter((level) => level === first).length !== 1) return unavailable
+  const first = getDeclaredSubclassSelectionLevel(classData.classFeatureRefs)
+  if (first === undefined) return unavailable
   if (classLevel < first) return []
   const subclasses = (classData.subclasses ?? []).filter(
     (row) =>
@@ -209,6 +208,35 @@ export function getEarnedSubclassSpellGrants(
   )
   // Ranger's ordinary class spellcasting is independent of its subclass grants.
   if (subclasses.length !== 1) return norm(entry.name) === 'ranger' ? [] : unavailable
+  const subclass = subclasses[0]
+  if (subclass.homebrewSubclassSpells) {
+    const character = landContext?.character
+    if (
+      classData.sourceIdentityConflict ||
+      subclass.sourceIdentityConflict ||
+      (subclass.homebrewSubclassCopySources &&
+        (!character ||
+          subclass.homebrewSubclassCopySources.some(
+            (source) =>
+              !character.allowedSources?.some((allowed) => norm(allowed) === norm(source)),
+          ))) ||
+      (character &&
+        (!permitsClassRuleSource(character, classData.source) ||
+          !character.allowedSources?.some((source) => norm(source) === norm(subclass.source))))
+    )
+      return []
+    return subclass.homebrewSubclassSpells
+      .filter(({ classLevel: gain }) => gain <= classLevel)
+      .map(({ reference, classLevel: gain, spellLevel, mode }) => ({
+        spellName: reference,
+        level: gain,
+        isCantrip: spellLevel === 0,
+        expectedSpellLevel: spellLevel,
+        installedHomebrew: true as const,
+        ...(mode === 'expanded' && { expandedRank: spellLevel }),
+        mode,
+      }))
+  }
   if (!land) {
     const thralls =
       landContext?.character &&

@@ -15,7 +15,7 @@ import type { ProvenanceLedger } from '@/lib/provenance/types'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { emptyProvenance } from '@/store/characterStore'
 import type { Race5e } from '@/types/5etools'
-import type { Character } from '@/types/character'
+import type { Character, RaceAbilityDistributionIndex } from '@/types/character'
 
 function getSpellSelectionContext(
   race: Race5e,
@@ -68,7 +68,7 @@ export function useRaceProvenanceMutations() {
     [items, itemsBase],
   )
   const applyRaceSelection = useCallback(
-    (race: Race5e, subrace?: Race5e, raceAsiBlockIndex: 0 | 1 = 0) => {
+    (race: Race5e, subrace?: Race5e, raceAsiBlockIndex: RaceAbilityDistributionIndex = 0) => {
       if (!character) return
       const result = applyRaceSelectionCommand(
         character,
@@ -139,7 +139,7 @@ export function useRaceProvenanceMutations() {
     [character, ledger, updateCharacter, racesByKey],
   )
   const applyRaceAsiDistribution = useCallback(
-    (race: Race5e, subrace: Race5e | undefined, mode: 0 | 1) => {
+    (race: Race5e, subrace: Race5e | undefined, mode: RaceAbilityDistributionIndex) => {
       if (!character) return
       const result = applyRaceAsiDistributionCommand(character, ledger, race, subrace, mode)
       if (result.provenanceUpdate === ledger && Object.keys(result.characterPatch).length === 0)

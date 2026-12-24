@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  decodeCharacterImport,
   duplicateCharacter,
   getDuplicateCharacterName,
   getImportedCharacterName,
@@ -7,6 +8,7 @@ import {
   prepareLibraryDownload,
   prepareUnsupportedCharacterDownload,
 } from '@/lib/character/characterTransfer'
+import { createHomebrewTransferNotice } from '@/lib/character/homebrewTransfer'
 import { validateCharacterData } from '@/store/characterStore'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
@@ -88,6 +90,104 @@ describe('character transfer', () => {
     expect(parsed.characters.map((entry) => entry.character)).toEqual([first, second])
     expect(parsed.characters[0]?.character.portrait).toBe(first.portrait)
     expect(parsed.characters[0]?.character.raceSource).toBe('TEST')
+  })
+
+  test('exports only used homebrew pack identities and detects another file with the same version', () => {
+    const pack = {
+      id: 'profile-local-id',
+      filename: 'unsafe-metadata-not-transferred.json',
+      document: '{"_meta":{"source":"TEST"}}',
+      sources: [{ id: 'Voyagé_2', name: 'Test Races', version: '1.2.3' }],
+    }
+    const first = { ...makeUsedCharacter(), raceSource: 'Voyagé_2' }
+    const other = makeCharacterFixture({ allowedSources: ['Voyagé_2'] })
+    const single = prepareCharacterDownload(first, [pack])
+    const decoded = decodeCharacterImport(single.text, single.filename)
+    expect(decoded).toMatchObject({
+      isLibraryBackup: false,
+      failures: [],
+      characters: [{ character: first }],
+    })
+    const manifest = decoded.characters[0].homebrew
+    expect(manifest).toEqual([
+      {
+        sources: [{ id: 'Voyagé_2', version: '1.2.3' }],
+        digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+      },
+    ])
+    expect(single.text).not.toContain(pack.id)
+    expect(single.text).not.toContain(pack.filename)
+    expect(single.text).not.toContain(pack.document)
+    expect(createHomebrewTransferNotice([])(manifest)).toContain('Missing Voyagé_2 (1.2.3)')
+    expect(
+      createHomebrewTransferNotice([{ ...pack, document: pack.document + ' ' }])(manifest),
+    ).toContain('Different file installed for Voyagé_2 (1.2.3)')
+    expect(
+      createHomebrewTransferNotice([{ ...pack, id: 'destination-id' }])(manifest),
+    ).toBeUndefined()
+    const backup = prepareLibraryDownload([other, first], '2026-09-28T10:00:00.000Z', [pack])
+    const entries = decodeCharacterImport(backup.text, backup.filename).characters
+    expect(entries.map(({ homebrew }) => homebrew)).toEqual([undefined, manifest])
+    const malformed = JSON.parse(single.text)
+    malformed.homebrew = [Array(17).fill(manifest?.[0])]
+    expect(decodeCharacterImport(JSON.stringify(malformed), single.filename)).toMatchObject({
+      failures: [],
+      characters: [{ character: first, homebrew: undefined }],
+    })
+    expect(JSON.parse(prepareCharacterDownload(other, [pack]).text)).toEqual(other)
+  })
+
+  test('exports separate pack dependencies for chosen and fixed origin feat printings', () => {
+    const selected = makeCharacterFixture({
+      id: 'selected',
+      originSystem: '2024',
+      raceSource: 'XPHB',
+    })
+    selected.provenance.choices.push({
+      id: 'human-origin-feat',
+      domain: 'feats',
+      sourceTag: {
+        sourceType: 'race',
+        sourceName: 'Human',
+        sourceRef: 'XPHB',
+        grantType: 'choice',
+        label: 'Human',
+      },
+      chooseCount: 1,
+      optionPool: [],
+      selected: ['Trail Guide'],
+      selectedRefs: [{ name: 'Trail Guide', source: 'ChoicePack' }],
+      status: 'resolved',
+    })
+    const fixed = makeCharacterFixture({
+      id: 'fixed',
+      originSystem: '2024',
+      backgroundSource: 'XPHB',
+    })
+    fixed.provenance.feats['trail guide'] = [
+      {
+        sourceType: 'background',
+        sourceName: 'Soldier',
+        sourceRef: 'XPHB',
+        grantType: 'fixed',
+        grantSource: 'GrantPack',
+        label: 'Soldier',
+      },
+    ]
+    const packs = ['ChoicePack', 'GrantPack'].map((id) => ({
+      id,
+      filename: `${id}.json`,
+      document: JSON.stringify({ feat: [{ name: 'Trail Guide', source: id }] }),
+      sources: [{ id, name: id, version: '1.0.0' }],
+    }))
+    const backup = prepareLibraryDownload([selected, fixed], '2026-09-28T10:00:00.000Z', packs)
+    const { characters } = decodeCharacterImport(backup.text, backup.filename)
+    expect(characters.map(({ homebrew }) => homebrew?.flatMap(({ sources }) => sources))).toEqual([
+      [{ id: 'ChoicePack', version: '1.0.0' }],
+      [{ id: 'GrantPack', version: '1.0.0' }],
+    ])
+    expect(createHomebrewTransferNotice([])(characters[0].homebrew)).toContain('Missing ChoicePack')
+    expect(createHomebrewTransferNotice([])(characters[1].homebrew)).toContain('Missing GrantPack')
   })
 
   test('keeps valid backup entries when another entry fails validation', () => {

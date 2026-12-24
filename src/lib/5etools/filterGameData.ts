@@ -15,6 +15,7 @@ import {
   XPHB_LEGACY_RACE_KEYS,
   XPHB_LEGACY_SUBCLASS_KEYS,
 } from '@/lib/5etools/rulesetMetadata'
+import { filterPlaytestSourceDependencies } from '@/lib/playtestSources'
 import { getEffectiveSources, normalizeAllowedSources } from '@/lib/sourceCompatibility'
 import type { Creature5e, GameData, ItemMastery5e } from '@/types/5etools'
 
@@ -94,7 +95,10 @@ export function filterGameData(
   const sources = gameData.sources ?? []
   const compatibleAllowedSources =
     allowedSources && originSystem
-      ? normalizeAllowedSources(allowedSources, originSystem, sources)
+      ? filterPlaytestSourceDependencies(
+          normalizeAllowedSources(allowedSources, originSystem, sources),
+          sources,
+        )
       : allowedSources
 
   if (!compatibleAllowedSources || compatibleAllowedSources.length === 0) {
@@ -119,7 +123,11 @@ export function filterGameData(
 
   const suppressedKeys =
     preferNewerPrintings || originSystem === '2024'
-      ? buildSuppressedKeys(collectReprintableEntities(gameData), new Set(compatibleAllowedSources))
+      ? buildSuppressedKeys(
+          collectReprintableEntities(gameData),
+          new Set(compatibleAllowedSources),
+          sources,
+        )
       : undefined
   const legacyRaceKeys = originSystem === '2024' ? XPHB_LEGACY_RACE_KEYS : undefined
   const legacyFeatKeys = originSystem === '2024' ? XPHB_LEGACY_FEAT_KEYS : undefined

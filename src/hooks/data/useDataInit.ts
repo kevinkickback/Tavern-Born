@@ -9,7 +9,6 @@ export function useDataInit() {
   const loadFromCache = useGameDataStore((s) => s.loadFromCache)
   const checkCatalogIfDue = useGameDataStore((s) => s.checkCatalogIfDue)
   const autoRefreshGameData = useAppPreferencesStore((s) => s.autoRefreshGameData)
-
   const preferencesReady = useAppPreferencesHydrated()
   const initialized = useRef(false)
 

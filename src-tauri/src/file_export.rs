@@ -18,6 +18,7 @@ use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
 const MAX_EXPORT_BYTES: usize = 250 * 1024 * 1024;
+const MAX_HOMEBREW_EXPORT_BYTES: usize = 5 * 1024 * 1024;
 const MAX_CHUNK_BYTES: usize = 1024 * 1024;
 const INVALID_EXPORT: &str = "The export file is invalid.";
 const SAVE_FAILED: &str = "Could not save the export. Try again or choose a different location.";
@@ -78,6 +79,7 @@ fn export_filter(filename: &str) -> Option<(&'static str, &'static str)> {
         "tbc" => Some(("Tavern Born Character", "tbc")),
         "tbclib" => Some(("Tavern Born Library Backup", "tbclib")),
         "pdf" => Some(("PDF", "pdf")),
+        "json" => Some(("Homebrew JSON", "json")),
         _ => None,
     }
 }
@@ -145,7 +147,12 @@ pub async fn begin_export(
     size: usize,
 ) -> Result<Option<String>, &'static str> {
     let (filter, extension) = export_filter(&filename).ok_or(INVALID_EXPORT)?;
-    if !(1..=MAX_EXPORT_BYTES).contains(&size) {
+    let max_size = if extension == "json" {
+        MAX_HOMEBREW_EXPORT_BYTES
+    } else {
+        MAX_EXPORT_BYTES
+    };
+    if !(1..=max_size).contains(&size) {
         return Err(INVALID_EXPORT);
     }
     let epoch = state.0.epoch.load(Ordering::Acquire);

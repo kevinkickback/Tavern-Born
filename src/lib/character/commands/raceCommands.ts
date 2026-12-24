@@ -1,5 +1,9 @@
 import { extractProficiencyBlockNames } from '@/lib/5etools/proficiencyBlockNames'
 import {
+  getRaceAbilityDistributionIndices,
+  retainRaceAbilityDistribution,
+} from '@/lib/calculations/abilityScores'
+import {
   deriveEffectiveRaceLanguageBlocks,
   deriveEffectiveSubraceLanguageBlocks,
   ensureOriginLanguageBaseline,
@@ -37,7 +41,7 @@ import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normaliza
 import { getSelectedRaceAbilityChoices } from '@/lib/provenance/raceOwnership'
 import type { ProvenanceLedger } from '@/lib/provenance/types'
 import type { Race5e } from '@/types/5etools'
-import type { Character } from '@/types/character'
+import type { Character, RaceAbilityDistributionIndex } from '@/types/character'
 import type { CharacterCommandResult } from './commandResult'
 import { reconcileRaceSpellProfileCommand } from './raceSpellProfileCommand'
 
@@ -156,12 +160,18 @@ export function applyRaceSelectionCommand(
   ledger: ProvenanceLedger,
   race: Race5e,
   subrace: Race5e | undefined,
-  raceAsiBlockIndex: 0 | 1,
+  raceAsiBlockIndex: RaceAbilityDistributionIndex,
   resolveRaceChoiceOptions: ResolveRaceChoiceOptions,
   options?: RaceSelectionCommandOptions,
 ): CharacterCommandResult {
   const normalized = normalizeRaceSelectionForOriginSystem(race, subrace, character.originSystem)
   if (!normalized.race) return { characterPatch: {}, provenanceUpdate: ledger }
+  if (
+    !getRaceAbilityDistributionIndices(normalized.race, normalized.subrace).includes(
+      raceAsiBlockIndex,
+    )
+  )
+    raceAsiBlockIndex = 0
 
   const oldRaceName = character.race || undefined
   const oldSubraceName = character.subrace || undefined
@@ -243,19 +253,20 @@ export function applySubraceSelectionCommand(
       normalizeOwnerIdentity(candidate.name) === normalizeOwnerIdentity(character.subrace) &&
       normalizeOwnerIdentity(candidate.source) === normalizeOwnerIdentity(character.subraceSource),
   )
+  const missingPrevious = !!character.subrace && !previous
+  const mode =
+    missingPrevious && race.homebrewAbilityDistributions
+      ? 0
+      : retainRaceAbilityDistribution(race, previous, subrace, character.raceAsiBlockIndex ?? 0)
   // An unavailable previous child may have replaced all parent mechanics. Rebuild the
   // complete selection rather than assume that parent ownership can be retained.
-  if (
-    subrace?._isVersion === true ||
-    previous?._isVersion === true ||
-    (character.subrace && !previous)
-  ) {
+  if (subrace?._isVersion === true || previous?._isVersion === true || missingPrevious) {
     return applyRaceSelectionCommand(
       character,
       ledger,
       race,
       subrace,
-      (character.raceAsiBlockIndex ?? 0) as 0 | 1,
+      mode,
       resolveRaceChoiceOptions,
       options,
     )
@@ -318,7 +329,7 @@ export function applySubraceSelectionCommand(
       normalized.subrace,
       provenanceUpdate,
       resolveRaceChoiceOptions,
-      (character.raceAsiBlockIndex ?? 0) as 0 | 1,
+      mode,
       {
         suppressLanguageGrants: character.originSystem === '2024',
         suppressAbilityGrants: true,
@@ -329,7 +340,7 @@ export function applySubraceSelectionCommand(
     provenanceUpdate,
     normalized.race,
     normalized.subrace,
-    (character.raceAsiBlockIndex ?? 0) as 0 | 1,
+    mode,
   )
   provenanceUpdate = ensureOriginLanguageBaseline(provenanceUpdate, character.originSystem)
   ensureRaceOriginInvariants(provenanceUpdate, character.originSystem)
@@ -350,6 +361,7 @@ export function applySubraceSelectionCommand(
     characterPatch: {
       subrace: subrace?.name,
       subraceSource: subrace?.source || undefined,
+      ...(mode !== (character.raceAsiBlockIndex ?? 0) && { raceAsiBlockIndex: mode }),
       raceSize:
         (character.subrace === subrace?.name && character.subraceSource === subrace?.source) ||
         (!previous?.size && !subrace?.size)
@@ -378,7 +390,7 @@ export function applyRaceAsiDistributionCommand(
   ledger: ProvenanceLedger,
   race: Race5e,
   subrace: Race5e | undefined,
-  mode: 0 | 1,
+  mode: RaceAbilityDistributionIndex,
 ): CharacterCommandResult {
   if (
     character.originSystem === '2024' ||
@@ -390,7 +402,11 @@ export function applyRaceAsiDistributionCommand(
   )
     return { characterPatch: {}, provenanceUpdate: ledger }
   const normalized = normalizeRaceSelectionForOriginSystem(race, subrace, character.originSystem)
-  if (!normalized.race) return { characterPatch: {}, provenanceUpdate: ledger }
+  if (
+    !normalized.race ||
+    !getRaceAbilityDistributionIndices(normalized.race, normalized.subrace).includes(mode)
+  )
+    return { characterPatch: {}, provenanceUpdate: ledger }
   return {
     characterPatch: { raceAsiBlockIndex: mode, raceAsiChoices: [] },
     provenanceUpdate: rebuildRaceAbilityGrants(ledger, normalized.race, normalized.subrace, mode),
@@ -409,7 +425,14 @@ export function applyRaceAsiChoicesCommand(
       return { characterPatch: {}, provenanceUpdate: ledger }
     const working = { ...character, provenance: ledger }
     character = refreshRaceAbilityState(working, resolution.parentRace, resolution.subraceData)
-    if (character !== working) refreshPatch = { raceAsiChoices: character.raceAsiChoices }
+    if (character !== working) {
+      refreshPatch = {
+        raceAsiBlockIndex: character.raceAsiBlockIndex,
+        raceAsiChoices: character.raceAsiChoices,
+      }
+      if (refreshPatch.raceAsiBlockIndex !== working.raceAsiBlockIndex)
+        return { characterPatch: refreshPatch, provenanceUpdate: character.provenance }
+    }
     ledger = character.provenance ?? ledger
   }
   if (

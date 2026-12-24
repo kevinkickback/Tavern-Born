@@ -133,6 +133,7 @@ import type { CharacterAction } from '@/types/actions'
 import type { AbilityScores, Character, Equipment, Feat } from '@/types/character'
 import type { NormalizedChoiceOptionReference } from '@/types/classRules'
 import type { CharacterEffect } from '@/types/effects'
+import { HOMEBREW_SPELL_ORIGIN_PREFIX } from '@/types/homebrew'
 import { getClassicInvocationDescriptions } from './classicInvocationSheetRules'
 import {
   type ClassStaticFeatureSummary,
@@ -745,6 +746,9 @@ function buildDamageCantripRows(
     for (const reference of profile.cantrips) {
       const spell = resolveSpellReference(reference, spellsByKey)
       if (!spell || spell.level !== 0 || spell.sourceIdentityConflict) continue
+      // Imported dice can describe triggered or repeated effects rather than a single attack.
+      const origin = spell.classSpellRouteSource?.input?.origin
+      if (typeof origin === 'string' && origin.startsWith(HOMEBREW_SPELL_ORIGIN_PREFIX)) continue
       const types = spell.damageInflict
       const type = Array.isArray(types) && types.length === 1 ? types[0] : undefined
       if (typeof type !== 'string') continue

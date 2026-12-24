@@ -98,6 +98,7 @@ import {
 } from '@/lib/character/epicBoonSlots'
 import { createFeatSpellListExpansionLookup } from '@/lib/character/featSpellListExpansion'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
+import { getHomebrewFeatAbilityBonuses } from '@/lib/character/homebrewFeatAbility'
 import {
   applySpellbookSpecialtyPreparation,
   type ManagedClassSpellContext,
@@ -402,7 +403,10 @@ export function deriveEffectiveAbilityScores(
     amount: number
     maximum: number
   }[] = [],
-  resolveAbilityFeat?: (name: string, source: string) => Feat5e | undefined,
+  featAbility?: {
+    resolve?: (name: string, source: string) => Feat5e | undefined
+    current?: readonly Feat5e[]
+  },
 ): EffectiveAbilityScoreData {
   if (character) character = refreshRaceAbilityState(character, race, subrace)
   const base = character ? { ...character.abilityScores } : makeDefaultAbilityScores(8)
@@ -413,7 +417,7 @@ export function deriveEffectiveAbilityScores(
     ? getRaceAbilityData(
         normalizedRaceSelection.race,
         normalizedRaceSelection.subrace,
-        (character?.raceAsiBlockIndex ?? 0) as 0 | 1,
+        character?.raceAsiBlockIndex ?? 0,
       )
     : { fixed: [], choices: [] }
   const hasDataDrivenRacialBonuses = raceAsiData.fixed.length > 0 || raceAsiData.choices.length > 0
@@ -436,6 +440,12 @@ export function deriveEffectiveAbilityScores(
     }
   }
   const featBonuses = getProvenanceFeatBonuses(character)
+  const homebrewBonuses =
+    character && featAbility?.current
+      ? getHomebrewFeatAbilityBonuses(character, featAbility.current)
+      : []
+  for (const { ability, value } of homebrewBonuses)
+    featBonuses[ability] = (featBonuses[ability] ?? 0) + value
 
   const total = getIntrinsicAbilityScores({
     base,
@@ -450,15 +460,26 @@ export function deriveEffectiveAbilityScores(
     ? cap
     : CORE_RULES_METADATA[originSystem].abilityScoreAbsoluteMaximum
   // A feat with its own higher limit follows that limit after applying ordinary increases.
-  const higherCapFeatIncreases = getFeatIncreasesWithHigherCap(
+  const cappedFeatIncreases = getFeatIncreasesWithHigherCap(
     character,
-    resolveAbilityFeat,
+    featAbility?.resolve,
     maximumScore,
   )
-  for (const { ability, value } of higherCapFeatIncreases) total[ability] -= value
-  for (const ability of ABILITY_NAMES) total[ability] = Math.min(total[ability], cap)
-  for (const { ability, value, maximum } of higherCapFeatIncreases) {
-    total[ability] = Math.max(total[ability], Math.min(total[ability] + value, maximum))
+  const cappedHomebrew = homebrewBonuses.flatMap(({ ability, value, maximum }) =>
+    maximum !== undefined && maximum !== cap
+      ? [{ ability, value, maximum: Math.min(maximum, maximumScore) }]
+      : [],
+  )
+  cappedFeatIncreases.push(...cappedHomebrew)
+  const mixedCapAbilities = new Set(cappedHomebrew.map(({ ability }) => ability))
+  for (const { ability, value } of cappedFeatIncreases) total[ability] -= value
+  for (const ability of ABILITY_NAMES) {
+    total[ability] = Math.min(total[ability], cap)
+    const increases = cappedFeatIncreases.filter((increase) => increase.ability === ability)
+    if (mixedCapAbilities.has(ability)) increases.sort((a, b) => a.maximum - b.maximum)
+    for (const { value, maximum } of increases) {
+      total[ability] = Math.max(total[ability], Math.min(total[ability] + value, maximum))
+    }
   }
   const intrinsic = { ...total }
   // Earned capstones change intrinsic scores. Item effects still resolve afterwards.
@@ -661,6 +682,7 @@ export function createCharacterCalculationContext(
   })
   const resolveAbilityFeat = (name: string, source: string) =>
     resolveFeatReference({ name, source }, primaryLookups, rawLookups)
+  const featAbility = { resolve: resolveAbilityFeat, current: currentFeats }
   const choiceClasses =
     primaryLookups.classChoiceClasses ?? Object.values(primaryLookups.classesByKey ?? {})
   const choiceCatalogs = primaryLookups.classChoiceFeatureCatalogs
@@ -683,6 +705,7 @@ export function createCharacterCalculationContext(
       presentEquipment,
       primaryLookups.itemLookup,
       rawLookups.itemLookup,
+      character.allowedSources,
     ),
   ]
   // Recheck the cap against current intrinsic scores before applying the slot's own bonus.
@@ -696,7 +719,7 @@ export function createCharacterCalculationContext(
       background,
       [],
       [],
-      resolveAbilityFeat,
+      featAbility,
     ).intrinsic
     if (
       isEpicBoonIncreaseWithinCap(
@@ -733,7 +756,7 @@ export function createCharacterCalculationContext(
         : []),
       ...(monkIncrease ? [monkIncrease] : []),
     ],
-    resolveAbilityFeat,
+    featAbility,
   )
   const managedSpells = projectManagedClassSpellState(
     character,

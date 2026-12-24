@@ -19,6 +19,9 @@ export function CharacterImportReportDetails({ report }: { report: CharacterImpo
                   <bdi>{entry.name}</bdi>
                   {entry.renamed && ' (renamed to avoid a name collision)'}
                   {entry.idChanged && ' · assigned a new ID'}
+                  {entry.homebrew && (
+                    <span className="block text-muted-foreground">{entry.homebrew}</span>
+                  )}
                 </span>
               </li>
             ))}

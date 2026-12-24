@@ -35,7 +35,7 @@ import { applyRaceAsiChoicesCommand, applyRaceAsiDistributionCommand } from './r
 export function applyCreatorRaceAsi(
   character: Character,
   { parentRace, subraceData }: ResolvedRaceReference,
-  distribution: 0 | 1,
+  distribution: NonNullable<Character['raceAsiBlockIndex']>,
   choices: string[][],
 ): Character {
   if (

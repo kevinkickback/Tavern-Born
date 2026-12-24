@@ -4,7 +4,6 @@ import {
   ArrowsLeftRight,
   BookOpen,
   CheckCircle,
-  CloudArrowDown,
   Database,
   FolderOpen,
   Warning,
@@ -23,12 +22,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { TabsContent } from '@/components/ui/tabs'
 import { Section } from '@/components/workspace'
 import type { BundledSrdManifestSummary } from '@/lib/5etools/bundledManifest'
 import { getBundledManifestReader, resolveDefaultBundledSource } from '@/lib/5etools/bundledSource'
@@ -49,6 +46,12 @@ import { useCharacterStore } from '@/store/characterStore'
 import { INTERACTIVE_CATALOG_TIMEOUT_MS, useGameDataStore } from '@/store/gameDataStore'
 import { toast } from '@/store/notificationToast'
 import { CatalogCharacterImpact } from './CatalogCharacterImpact'
+import {
+  CatalogAutoCheck,
+  CatalogSourceSummary,
+  CatalogSourceTabs,
+  formatCatalogDate,
+} from './CatalogSourceControls'
 
 type ValidationStatus = 'idle' | 'validating' | 'valid' | 'invalid'
 
@@ -464,11 +467,6 @@ export function DataSourceConfigurator({
     />
   )
 
-  const formatDateTime = (iso: string | null) => {
-    if (!iso) return 'Not yet'
-    return new Date(iso).toLocaleString()
-  }
-
   const getValidationBorderClass = () => {
     if (checking) return 'border-muted-foreground/50'
     if (isValidSource) return 'border-success'
@@ -534,30 +532,18 @@ export function DataSourceConfigurator({
       >
         <div className="space-y-4">
           {!selectorOnly && hasActiveDataSource && !isSelectingDataSource ? (
-            <div className="relative space-y-3 rounded-md border border-border bg-workspace-pane p-4">
-              <Badge variant="default" className="absolute right-3 top-3 gap-1">
-                <CheckCircle className="size-3.5" />
-                {usingSessionSrd ? 'Configured' : 'Active'}
-              </Badge>
-              <div className="flex items-center gap-2">
-                {dataSourceConfig.type === 'bundled' ? (
-                  <Database className="size-[1.125rem] text-muted-foreground" />
-                ) : dataSourceConfig.type === 'remote' ? (
-                  <CloudArrowDown className="size-[1.125rem] text-muted-foreground" />
-                ) : (
-                  <FolderOpen className="size-[1.125rem] text-muted-foreground" />
-                )}
-                <span className="text-sm font-medium capitalize">
-                  {dataSourceConfig.type === 'bundled'
-                    ? 'Included SRD Rules'
-                    : dataSourceConfig.type === 'remote'
-                      ? 'Online Additional Content'
-                      : 'Additional Content on This Computer'}
-                </span>
-              </div>
-
-              <dl>
-                {(dataSourceConfig.type === 'bundled'
+            <CatalogSourceSummary
+              type={dataSourceConfig.type}
+              status={usingSessionSrd ? 'Configured' : 'Active'}
+              title={
+                dataSourceConfig.type === 'bundled'
+                  ? 'Included SRD Rules'
+                  : dataSourceConfig.type === 'remote'
+                    ? 'Online Additional Content'
+                    : 'Additional Content on This Computer'
+              }
+              rows={
+                dataSourceConfig.type === 'bundled'
                   ? [
                       ['SRD versions', bundledSrdVersions],
                       ['Character rules', '2014 and 2024'],
@@ -565,38 +551,14 @@ export function DataSourceConfigurator({
                     ]
                   : [
                       ['Location', dataSourceConfig.path],
-                      ['Last Updated', formatDateTime(lastDataChangedAt)],
-                      ['Last Checked', formatDateTime(lastUpdateCheckAt)],
+                      ['Last Updated', formatCatalogDate(lastDataChangedAt)],
+                      ['Last Checked', formatCatalogDate(lastUpdateCheckAt)],
                     ]
-                ).map(
-                  ([label, value]) =>
-                    value && (
-                      <div key={label} className="flex gap-2 break-all text-xs">
-                        <dt className="min-w-24 text-muted-foreground">{label}</dt>
-                        <dd>{value}</dd>
-                      </div>
-                    ),
-                )}
-              </dl>
-            </div>
+              }
+            />
           ) : (
             <>
-              <Tabs
-                value={sourceType}
-                onValueChange={(v) => handleSourceTypeChange(v as 'local' | 'remote')}
-              >
-                <div className="mx-auto w-full max-w-xl">
-                  <TabsList className="grid w-full grid-cols-2">
-                    <TabsTrigger value="remote" className="gap-2">
-                      <CloudArrowDown className="size-[1.125rem]" />
-                      Online
-                    </TabsTrigger>
-                    <TabsTrigger value="local" className="gap-2">
-                      <FolderOpen className="size-[1.125rem]" />
-                      This Computer
-                    </TabsTrigger>
-                  </TabsList>
-                </div>
+              <CatalogSourceTabs value={sourceType} onChange={handleSourceTypeChange}>
                 <TabsContent value="remote" className="space-y-4 mt-4">
                   {remoteField}
                 </TabsContent>
@@ -636,7 +598,7 @@ export function DataSourceConfigurator({
                     </div>
                   </div>
                 </TabsContent>
-              </Tabs>
+              </CatalogSourceTabs>
               <div aria-live="polite">
                 {checking && <p>Checking compatibility...</p>}
                 {isValidSource && (
@@ -692,7 +654,7 @@ export function DataSourceConfigurator({
             </>
           )}
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {selectorOnly && onCancel && (
               <Button onClick={onCancel} disabled={isLoading} variant="outline" className="gap-2">
                 <ArrowLeft className="size-4" />
@@ -711,7 +673,17 @@ export function DataSourceConfigurator({
                   Remove additional content
                 </Button>
               )}
-            <div className="flex gap-2 ml-auto">
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              {!selectorOnly &&
+                hasActiveDataSource &&
+                !isSelectingDataSource &&
+                dataSourceConfig.type !== 'bundled' && (
+                  <CatalogAutoCheck
+                    label="Check automatically for Game Data updates"
+                    checked={autoRefreshGameData}
+                    onCheckedChange={setAutoRefreshGameData}
+                  />
+                )}
               {!selectorOnly && hasActiveDataSource && !isSelectingDataSource && (
                 <Button
                   onClick={() => {
@@ -844,6 +816,15 @@ export function DataSourceConfigurator({
                 lines={catalogWarningsForDisplay(pending.candidate)}
                 title="Content warnings"
               />
+              {!!pending.homebrewWithdrawals?.length && (
+                <p className="text-sm">
+                  Homebrew content that will become unavailable:{' '}
+                  {pending.homebrewWithdrawals.join(', ')}. Their files will stay installed.
+                </p>
+              )}
+              {pending.playtestWithdrawal && (
+                <p className="text-sm">{pending.playtestWithdrawal}</p>
+              )}
               <div className="flex flex-wrap items-start gap-2">
                 {pending.restoreWhenIdle ? (
                   <p role="status" className="text-sm text-muted-foreground">
@@ -879,18 +860,6 @@ export function DataSourceConfigurator({
         </Section>
       )}
 
-      {!selectorOnly && !isSelectingDataSource && dataSourceConfig?.type !== 'bundled' && (
-        <Section
-          title="Automatic update checks"
-          description="Tavern Born checks about once a day when you open or return to the app. If a check fails, it waits before trying again."
-        >
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-sm font-medium">Check automatically</p>
-            <Switch checked={autoRefreshGameData} onCheckedChange={setAutoRefreshGameData} />
-          </div>
-        </Section>
-      )}
-
       {!pending && (
         <CheckDetails lines={catalogWarnings} title="Some extra content couldn’t be loaded" />
       )}
@@ -914,7 +883,8 @@ export function DataSourceConfigurator({
             <AlertDialogDescription>
               This removes the saved connection to your additional content. The Included SRD and
               your characters will remain, but choices that depend on the removed content may be
-              unavailable until you add it again.
+              unavailable until you add it again. Homebrew packs that depend on it will stay
+              installed and become unavailable until their requirements are restored.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

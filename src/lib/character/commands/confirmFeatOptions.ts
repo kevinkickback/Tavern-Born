@@ -74,6 +74,10 @@ import {
 } from '@/lib/character/featSkillSelections'
 import { getCurrentFightingInitiates } from '@/lib/character/fightingInitiate'
 import {
+  getHomebrewFeatAbilityChoice,
+  isHomebrewFeatEnabled,
+} from '@/lib/character/homebrewFeatAbility'
+import {
   getInheritedSpellAbility,
   hasCompleteInheritedFeatOptions,
 } from '@/lib/character/inheritedFeatCasting'
@@ -89,7 +93,11 @@ import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import { type FeatOptionTarget, getFeatSelectionKey } from './featCommandIdentity'
 import { applyCharacterCommandResult } from './featCommandSupport'
-import { commitFeatOptionsCommand, getSavedFeatOptions } from './featCommands'
+import {
+  commitFeatOptionsCommand,
+  getSavedFeatOptions,
+  retractFeatOptionsCommand,
+} from './featCommands'
 import { storeFeatOptionSelections } from './featOptionState'
 import { projectProficiencyCommandResult } from './proficiencyProjection'
 
@@ -133,6 +141,12 @@ export function confirmFeatOptionsCommand(
   const printings = feats.filter((feat) => getFeatSelectionKey(feat) === printingKey)
   const printing =
     printings.length === 1 && !printings[0].sourceIdentityConflict ? printings[0] : undefined
+  const homebrew = printing?.installedHomebrew === true
+  if (selections.abilityScore && !printing) {
+    const raw = rawLookups && resolveFeatReference(requested, rawLookups)
+    if (!raw || raw.installedHomebrew)
+      throw new RangeError('Restore the current feat printing to save its ability choice.')
+  }
   const coreSpellSetup = isCoreFeatSpellSetupTarget(character, requested, printing)
   const proficiencyFeat = hasAuditedFeatProficiencyTarget(requested)
   const weaponMastery = isRevisedWeaponMaster(requested)
@@ -142,6 +156,7 @@ export function confirmFeatOptionsCommand(
   )
   const needsOwner =
     fixed ||
+    homebrew ||
     runeShaper ||
     inherited ||
     arcana ||
@@ -170,6 +185,14 @@ export function confirmFeatOptionsCommand(
     throw new RangeError(
       'This feat changed while setup was open. Reopen it to use the current choices.',
     )
+  if (
+    homebrew &&
+    Object.keys(selections).length &&
+    (!isHomebrewFeatEnabled(character, printing.source) ||
+      Object.keys(selections).some((key) => key !== 'abilityScore') ||
+      !getHomebrewFeatAbilityChoice(printing, selections.abilityScore))
+  )
+    throw new RangeError('Choose an ability from the current homebrew feat.')
   const classicSpellSetup =
     fixedBackgroundSpells ||
     runeShaper ||
@@ -473,13 +496,21 @@ export function confirmFeatOptionsCommand(
     const data = resolveFeatSetupOwner(character, feats, target)?.data
     if (data && hasExpertiseChoice(data)) selections = { ...selections, expertiseSkill: null }
   }
-  const result = commitFeatOptionsCommand(
-    character,
-    character.provenance,
-    target,
-    selections,
-    spells,
-  )
+  const previousGrants =
+    homebrew && current && !current.deriveAbilityFromHomebrew
+      ? retractFeatOptionsCommand(character, character.provenance, target, current)
+      : undefined
+  const stored = homebrew
+    ? storeFeatOptionSelections(
+        previousGrants ? applyCharacterCommandResult(character, previousGrants) : character,
+        previousGrants?.provenanceUpdate ?? character.provenance,
+        target,
+        selections.abilityScore ? { ...selections, deriveAbilityFromHomebrew: true } : selections,
+      )
+    : commitFeatOptionsCommand(character, character.provenance, target, selections, spells)
+  const result = previousGrants
+    ? { ...stored, characterPatch: { ...previousGrants.characterPatch, ...stored.characterPatch } }
+    : stored
   if (
     !Object.keys(result.characterPatch).length &&
     result.provenanceUpdate === character.provenance

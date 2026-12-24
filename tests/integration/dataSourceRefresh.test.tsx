@@ -173,19 +173,21 @@ describe('data source refresh feedback', () => {
     expect(screen.getByRole('button', { name: 'Restore additional content' })).toBeTruthy()
   })
 
-  test('keeps the startup update preference on the main Game Data view', async () => {
+  test('keeps the startup update preference beside the Game Data source actions', async () => {
     const user = userEvent.setup()
     render(<DataSourceConfigurator />)
+    const name = 'Check automatically for Game Data updates'
+    const change = screen.getByRole('button', { name: 'Change additional content' })
 
-    expect(screen.getByText('Automatic update checks')).toBeTruthy()
+    expect(change.parentElement?.contains(screen.getByRole('switch', { name }))).toBe(true)
 
-    await user.click(screen.getByRole('button', { name: 'Change additional content' }))
+    await user.click(change)
 
-    expect(screen.queryByText('Automatic update checks')).toBeNull()
+    expect(screen.queryByRole('switch', { name })).toBeNull()
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
 
-    expect(screen.getByText('Automatic update checks')).toBeTruthy()
+    expect(screen.getByRole('switch', { name })).toBeTruthy()
   })
 
   test('removes additional content without clearing the current source first', async () => {
@@ -285,7 +287,9 @@ describe('data source refresh feedback', () => {
     expect(screen.getByRole('button', { name: 'Add additional content' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Use Included SRD' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull()
-    expect(screen.queryByText('Automatic update checks')).toBeNull()
+    expect(
+      screen.queryByRole('switch', { name: 'Check automatically for Game Data updates' }),
+    ).toBeNull()
   })
 
   test('recovery shows source selection without an SRD choice prompt', () => {

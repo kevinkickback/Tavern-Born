@@ -9,6 +9,7 @@ export default defineConfig({
   ...renderer,
   define: {
     'import.meta.env.TAURI_DESKTOP': 'true',
+    'import.meta.env.BUNDLED_PLAYTEST': 'true',
     'import.meta.env.TAVERN_BORN_WINDOWS_BRIDGE': 'false',
   },
   plugins: [
@@ -56,5 +57,16 @@ export default defineConfig({
   build: {
     ...renderer.build,
     outDir: 'dist-tauri',
+    rollupOptions: {
+      ...renderer.build.rollupOptions,
+      output: {
+        ...renderer.build.rollupOptions.output,
+        manualChunks(id) {
+          if (/\/src\/lib\/5etools\/[^/]+\.generated\.(?:ts|json)$/.test(id))
+            return 'catalog-rule-tables'
+          return renderer.build.rollupOptions.output.manualChunks(id)
+        },
+      },
+    },
   },
 })

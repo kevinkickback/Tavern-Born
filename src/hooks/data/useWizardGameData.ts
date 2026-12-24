@@ -55,7 +55,7 @@ export function useWizardGameData({
     const entities = filteredData.races.flatMap((race) => [race, ...(race.subraces ?? [])])
     const suppressed =
       preferNewerPrintings || originSystem === '2024'
-        ? buildSuppressedKeys(entities, new Set(effectiveSources))
+        ? buildSuppressedKeys(entities, new Set(effectiveSources), filteredData.sources)
         : undefined
     return filteredData.races.map((race) => ({
       ...race,
@@ -69,7 +69,13 @@ export function useWizardGameData({
         )
       }),
     }))
-  }, [effectiveSources, filteredData.races, originSystem, preferNewerPrintings])
+  }, [
+    effectiveSources,
+    filteredData.races,
+    filteredData.sources,
+    originSystem,
+    preferNewerPrintings,
+  ])
   const classes = useMemo(
     () => filteredData.classes.filter((classEntity) => !classEntity.isSidekick),
     [filteredData.classes],

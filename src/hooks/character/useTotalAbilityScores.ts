@@ -5,7 +5,7 @@ import {
   type EffectiveAbilityScoreData,
 } from '@/lib/calculations/characterCalculationContext'
 import type { Race5e } from '@/types/5etools'
-import type { Character } from '@/types/character'
+import type { Character, RaceAbilityDistributionIndex } from '@/types/character'
 
 export interface TotalAbilityScoresData
   extends Omit<
@@ -14,7 +14,7 @@ export interface TotalAbilityScoresData
   > {
   selectedRace: Race5e | undefined
   subraceData: Race5e | undefined
-  raceAsiBlockIndex: 0 | 1
+  raceAsiBlockIndex: RaceAbilityDistributionIndex
   raceAsiChoices: string[][] | undefined
   normalizedBackground: { ability?: unknown[] } | undefined
   bgAsiData: EffectiveAbilityScoreData['backgroundAbilityData']
@@ -32,7 +32,7 @@ export function useTotalAbilityScores(
     total: data.total,
     selectedRace: context?.raceResolution.parentRace,
     subraceData: context?.raceResolution.subraceData,
-    raceAsiBlockIndex: (character?.raceAsiBlockIndex ?? 0) as 0 | 1,
+    raceAsiBlockIndex: context?.character.raceAsiBlockIndex ?? character?.raceAsiBlockIndex ?? 0,
     raceAsiChoices: context?.character.raceAsiChoices ?? character?.raceAsiChoices,
     normalizedRaceSelection: data.normalizedRaceSelection,
     raceAsiData: data.raceAsiData,

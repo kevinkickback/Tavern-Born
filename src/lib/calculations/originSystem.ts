@@ -61,7 +61,12 @@ function stripRevisedRaceOriginFeats<T extends Race5e | undefined>(race: T): T {
 
 function stripRaceOriginBenefits<T extends Race5e | undefined>(race: T): T {
   if (!race) return race
-  const { ability: _ability, feats: _feats, ...rest } = race
+  const {
+    ability: _ability,
+    homebrewAbilityDistributions: _distributions,
+    feats: _feats,
+    ...rest
+  } = race
   return rest as T
 }
 
