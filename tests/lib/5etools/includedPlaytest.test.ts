@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import {
   getClassCastingGainAuthority,
   getCurrentClassCastingParent,
@@ -9,14 +9,17 @@ import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { composeIncludedPlaytestCatalog } from '@/lib/5etools/playtestCatalog'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { findWithdrawnPlaytestOptions } from '@/lib/playtestSources'
+import type { GameData } from '@/types/5etools'
 
 afterEach(() => vi.unstubAllGlobals())
 
-test('the shipped index projects SRD-compatible options and retains exact source opt-in', async () => {
-  const pack = await readFile('resources/playtest/prerelease.pack')
-  const fetch = vi.fn(async () => new Response(new Uint8Array(pack)))
-  vi.stubGlobal('fetch', fetch)
-  const srd = await loadDataFromSource(
+let srd: GameData
+let pack: Uint8Array<ArrayBuffer>
+
+// Loading the base fixture has its own bound. The test still times the real archive projection.
+beforeAll(async () => {
+  pack = new Uint8Array(await readFile('resources/playtest/prerelease.pack'))
+  srd = await loadDataFromSource(
     {
       type: 'bundled',
       path: 'srd/core',
@@ -30,6 +33,11 @@ test('the shipped index projects SRD-compatible options and retains exact source
       readJson: async (file) => JSON.parse(await readFile(`resources/srd/data/${file}`, 'utf8')),
     },
   )
+}, 5000)
+
+test('the shipped index projects SRD-compatible options and retains exact source opt-in', async () => {
+  const fetch = vi.fn(async () => new Response(pack))
+  vi.stubGlobal('fetch', fetch)
   const cantrips = (
     catalog: ReturnType<typeof buildClassChoiceFeatureCatalogs>,
     source: 'phb' | 'xphb',
