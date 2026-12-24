@@ -126,11 +126,7 @@ export function filterGameData(
       ? buildSuppressedKeys(
           collectReprintableEntities(gameData),
           new Set(compatibleAllowedSources),
-          new Set(
-            sources
-              .filter(({ group }) => group === 'playtest')
-              .map(({ abbreviation }) => abbreviation),
-          ),
+          sources,
         )
       : undefined
   const legacyRaceKeys = originSystem === '2024' ? XPHB_LEGACY_RACE_KEYS : undefined

@@ -204,6 +204,40 @@ describe('useWizardGameData', () => {
     ])
   })
 
+  test('preserves an enabled playtest subspecies alongside its published reprint', () => {
+    const playtest = {
+      name: 'Playtest Elf',
+      source: 'UAELFSUBRACES',
+      reprintedAs: ['Sea Elf|MPMM'],
+    }
+    const published = { name: 'Sea Elf', source: 'MPMM' }
+    const gameData = makeGameDataFixture({
+      sources: [{ name: 'Elf Subraces', abbreviation: playtest.source, group: 'playtest' }],
+      races: [
+        {
+          name: 'Elf',
+          source: 'PHB',
+          subraces: [
+            playtest,
+            { name: 'Earlier Sea Elf', source: 'MTF', reprintedAs: ['Sea Elf|MPMM'] },
+            published,
+          ],
+        },
+      ],
+    })
+    useGameDataStore.setState({ gameData })
+
+    const { result, rerender } = renderHook(
+      ({ allowedSources }) =>
+        useWizardGameData({ allowedSources, originSystem: '2014', preferNewerPrintings: true }),
+      { initialProps: { allowedSources: ['MTF', 'MPMM', playtest.source] } },
+    )
+
+    expect(result.current.races[0]?.subraces).toEqual([playtest, published])
+    rerender({ allowedSources: ['MTF', 'MPMM'] })
+    expect(result.current.races[0]?.subraces).toEqual([published])
+  })
+
   test('includes the ruleset source and resolves filtered-primary with raw fallback', () => {
     const { result } = renderHook(() =>
       useWizardGameData({
