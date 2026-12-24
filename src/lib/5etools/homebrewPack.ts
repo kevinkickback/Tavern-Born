@@ -5,6 +5,7 @@ import {
 } from '@/lib/calculations/abilityScores'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { isBladeDependentInvocation } from '@/lib/character/warlockInvocationSource'
+import { normalizeKey } from '@/lib/provenance/normalization'
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { Background5e, Class5e, GameData, Race5e, Subclass5e } from '@/types/5etools'
 import type { AdditionalSpellBlock } from '@/types/additionalSpells'
@@ -66,6 +67,10 @@ const identity = z
   .min(1)
   .max(128)
   .regex(/^[^|\s](?:[^|\r\n]*[^|\s])?$/)
+const playableName = identity.refine(
+  (name) => !(normalizeKey(name) in Object.prototype),
+  'This name is reserved by character grants.',
+)
 const prose = z
   .string()
   .min(1)
@@ -210,7 +215,7 @@ const featAbility = z.union([
 ])
 const feat = z
   .strictObject({
-    name: identity,
+    name: playableName,
     source: identity,
     page,
     entries,
@@ -285,6 +290,7 @@ const subclassFeature = z.strictObject({
 })
 const exactReference = z.strictObject({ name: identity, source: identity })
 const optionalFeature = exactReference.extend({
+  name: playableName,
   page,
   entries,
   featureType: z.tuple([z.enum(['EI', 'MV:B'])]),
@@ -363,6 +369,7 @@ const spellDamageTags = tags([
 const spellConditionTags = z.array(identity).max(32).optional()
 const spell = z.strictObject({
   ...exactReference.shape,
+  name: playableName,
   page,
   level: z.number().int().min(0).max(9),
   school: z.enum(Object.keys(SP_SCHOOL_ABV_TO_FULL)),
@@ -547,6 +554,7 @@ const weaponRange = z
 const item = z
   .strictObject({
     ...exactReference.shape,
+    name: playableName,
     page,
     type: z
       .enum([

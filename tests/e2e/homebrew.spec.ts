@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
+import { applyFeatGrant } from '../../src/lib/provenance/applyFeatAndOptionalFeatureGrants'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import {
   makeClassFixture,
@@ -10,12 +11,7 @@ import {
 import { homebrewPackFixture, homebrewSource } from '../fixtures/homebrewPackFixture'
 import { openCharacterFromHome, seedAppState } from './helpers/startup'
 
-test('manages one persistent homebrew library from Settings and Rules', async ({
-  browser,
-  page,
-}) => {
-  await page.setViewportSize({ width: 960, height: 700 })
-  await page.goto('/')
+function homebrewCharacterFixture() {
   const character = makeCharacterFixture({
     originSystem: '2024',
     raceSource: 'XPHB',
@@ -44,6 +40,63 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
     itemTypes: [{ abbreviation: 'G', source: 'XPHB', name: 'Adventuring Gear' }],
     sources: [{ abbreviation: 'XPHB', group: 'core', name: 'Player’s Handbook' }],
   })
+  return { character, gameData }
+}
+
+const optionsPack = {
+  ...homebrewPackFixture,
+  feat: [
+    {
+      name: 'Workshop Lore',
+      source: homebrewSource,
+      category: 'G',
+      ability: [{ choose: { from: ['int', 'wis'], amount: 2 } }],
+      entries: ['Increase Intelligence or Wisdom by 2.'],
+    },
+  ],
+  subclass: [
+    {
+      name: 'Gallery of Mirrors',
+      shortName: 'Mirrors',
+      source: homebrewSource,
+      className: 'Wizard',
+      classSource: 'XPHB',
+      subclassFeatures: [`Mirror Gate|Wizard|XPHB|Mirrors|${homebrewSource}|3`],
+    },
+  ],
+  subclassFeature: [
+    {
+      name: 'Mirror Gate',
+      source: homebrewSource,
+      className: 'Wizard',
+      classSource: 'XPHB',
+      subclassShortName: 'Mirrors',
+      subclassSource: homebrewSource,
+      level: 3,
+      entries: ['You may open a portal through a mirror.'],
+    },
+  ],
+}
+
+async function chooseJson(
+  page: Page,
+  button: Locator,
+  document: string,
+  filename = 'oakfield.json',
+) {
+  const picked = page.waitForEvent('filechooser')
+  await button.click()
+  await (await picked).setFiles({
+    name: filename,
+    mimeType: 'application/json',
+    buffer: Buffer.from(document),
+  })
+}
+
+test('manages one persistent homebrew library from Settings and Rules', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 700 })
+  await page.goto('/')
+  const { character, gameData } = homebrewCharacterFixture()
   await seedAppState(page, {
     sourcePath: 'homebrew-settings-test',
     characters: [character],
@@ -56,49 +109,8 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   const importButton = panel.getByRole('button', { name: 'Import JSON pack' })
   const preview = page.getByRole('dialog', { name: 'Preview homebrew pack' })
   const list = panel.getByRole('list', { name: 'Installed homebrew packs' })
-  const optionsPack = {
-    ...homebrewPackFixture,
-    feat: [
-      {
-        name: 'Workshop Lore',
-        source: homebrewSource,
-        category: 'G',
-        ability: [{ choose: { from: ['int', 'wis'], amount: 2 } }],
-        entries: ['Increase Intelligence or Wisdom by 2.'],
-      },
-    ],
-    subclass: [
-      {
-        name: 'Gallery of Mirrors',
-        shortName: 'Mirrors',
-        source: homebrewSource,
-        className: 'Wizard',
-        classSource: 'XPHB',
-        subclassFeatures: [`Mirror Gate|Wizard|XPHB|Mirrors|${homebrewSource}|3`],
-      },
-    ],
-    subclassFeature: [
-      {
-        name: 'Mirror Gate',
-        source: homebrewSource,
-        className: 'Wizard',
-        classSource: 'XPHB',
-        subclassShortName: 'Mirrors',
-        subclassSource: homebrewSource,
-        level: 3,
-        entries: ['You may open a portal through a mirror.'],
-      },
-    ],
-  }
-
   async function choose(document: string, button = importButton, filename = 'oakfield.json') {
-    const picked = page.waitForEvent('filechooser')
-    await button.click()
-    await (await picked).setFiles({
-      name: filename,
-      mimeType: 'application/json',
-      buffer: Buffer.from(document),
-    })
+    await chooseJson(page, button, document, filename)
   }
 
   await choose('{ invalid')
@@ -202,58 +214,6 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await saveCharacter.click()
   await expect(saveCharacter).toBeDisabled()
 
-  await page.goto('/#/')
-  const characterDownloaded = page.waitForEvent('download')
-  await page
-    .getByRole('button', { name: `Export ${character.name}`, exact: true })
-    .click({ force: true })
-  const characterPath = await (await characterDownloaded).path()
-  const destination = await browser.newPage()
-  try {
-    await destination.goto('/')
-    await seedAppState(destination, {
-      sourcePath: 'homebrew-transfer-test',
-      gameData,
-      characters: [],
-    })
-    await destination.reload()
-    const characterChooser = destination.waitForEvent('filechooser')
-    await destination.getByRole('button', { name: 'Import', exact: true }).click()
-    await (await characterChooser).setFiles({
-      name: 'homebrew-hero.tbc',
-      mimeType: 'application/json',
-      buffer: await readFile(characterPath),
-    })
-    const report = destination.getByRole('dialog')
-    await expect(report).toContainText('Missing OakfieldWorkshop')
-    await report.getByRole('button', { name: 'Done', exact: true }).click()
-    await destination.goto('/#/settings?section=data')
-    const destinationPanel = destination.getByRole('region', { name: 'Homebrew', exact: true })
-    await expect(destinationPanel).toContainText('No homebrew packs installed.')
-    const packChooser = destination.waitForEvent('filechooser')
-    await destinationPanel.getByRole('button', { name: 'Import JSON pack' }).click()
-    await (await packChooser).setFiles({
-      name: exported.suggestedFilename(),
-      mimeType: 'application/json',
-      buffer: await readFile(downloadedPath),
-    })
-    await destination
-      .getByRole('button', { name: 'Install available content', exact: true })
-      .click()
-    await expect(
-      destinationPanel.getByRole('list', { name: 'Installed homebrew packs' }),
-    ).toContainText('Oakfield Workshop')
-    await destination.goto('/#/')
-    await openCharacterFromHome(destination, character.name)
-    await destination.goto('/#/build/ability-scores')
-    await expect(
-      destination
-        .getByRole('button', { name: 'Show intelligence details' })
-        .getByText('Total 12', { exact: true }),
-    ).toBeVisible()
-  } finally {
-    await destination.close()
-  }
   await page.goto('/#/settings?section=data')
   const update = panel.getByRole('button', { name: 'Update Oakfield Workshop' })
   const revised = structuredClone(optionsPack)
@@ -312,4 +272,91 @@ test('manages one persistent homebrew library from Settings and Rules', async ({
   await expect(list.getByText('Character options', { exact: true })).toBeVisible()
   await openCharacter()
   await expectIntelligence(12)
+})
+
+test('restores a transferred homebrew feat after installing its exact pack in a fresh profile', async ({
+  browser,
+  page,
+}) => {
+  const { character, gameData } = homebrewCharacterFixture()
+  const feat = optionsPack.feat[0]
+  const selected = {
+    ...character,
+    allowedSources: [homebrewSource],
+    specialFeats: [
+      {
+        id: 'bonus:workshop-lore',
+        name: feat.name,
+        source: feat.source,
+        description: '',
+        options: { abilityScore: 'int', deriveAbilityFromHomebrew: true as const },
+      },
+    ],
+    provenance: applyFeatGrant(character.provenance, feat.name, feat.source, true, 'bonus'),
+  }
+  const document = JSON.stringify(optionsPack)
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'homebrew-transfer-source',
+    gameData,
+    characters: [selected],
+  })
+  await page.evaluate(() => history.replaceState(null, '', '#/settings?section=data'))
+  await page.reload()
+  const panel = page.getByRole('region', { name: 'Homebrew', exact: true })
+  await chooseJson(page, panel.getByRole('button', { name: 'Import JSON pack' }), document)
+  await page.getByRole('button', { name: 'Install available content', exact: true }).click()
+  const downloaded = page.waitForEvent('download')
+  await panel.getByRole('button', { name: 'Export Oakfield Workshop' }).click()
+  const packPath = await (await downloaded).path()
+
+  await page.goto('/#/')
+  const characterDownloaded = page.waitForEvent('download')
+  await page
+    .getByRole('button', { name: `Export ${character.name}`, exact: true })
+    .click({ force: true })
+  const characterPath = await (await characterDownloaded).path()
+  const destination = await browser.newPage()
+  try {
+    await destination.goto('/')
+    await seedAppState(destination, {
+      sourcePath: 'homebrew-transfer-target',
+      gameData,
+      characters: [],
+    })
+    await destination.reload()
+    await chooseJson(
+      destination,
+      destination.getByRole('button', { name: 'Import', exact: true }),
+      await readFile(characterPath, 'utf8'),
+      'homebrew-hero.tbc',
+    )
+    const report = destination.getByRole('dialog')
+    await expect(report).toContainText('Missing OakfieldWorkshop')
+    await report.getByRole('button', { name: 'Done', exact: true }).click()
+    await destination.goto('/#/settings?section=data')
+    const destinationPanel = destination.getByRole('region', { name: 'Homebrew', exact: true })
+    await expect(destinationPanel).toContainText('No homebrew packs installed.')
+    await chooseJson(
+      destination,
+      destinationPanel.getByRole('button', { name: 'Import JSON pack' }),
+      await readFile(packPath, 'utf8'),
+    )
+    await destination
+      .getByRole('button', { name: 'Install available content', exact: true })
+      .click()
+    await expect(
+      destinationPanel.getByRole('list', { name: 'Installed homebrew packs' }),
+    ).toContainText('Oakfield Workshop')
+    await destination.goto('/#/')
+    await openCharacterFromHome(destination, character.name)
+    await destination.goto('/#/build/ability-scores')
+    await expect(
+      destination
+        .getByRole('button', { name: 'Show intelligence details' })
+        .getByText('Total 12', { exact: true }),
+    ).toBeVisible()
+  } finally {
+    await destination.close()
+  }
 })

@@ -18,11 +18,16 @@ export function splitInlineTagFields(text: string): string[] {
   return fields
 }
 
+interface InlineTag {
+  name: string
+  fields: string[]
+}
+
 interface InlineSegment {
   text: string
   start: number
   end: number
-  tag?: { name: string; fields: string[] }
+  tag?: InlineTag
   malformed?: boolean
 }
 export function splitInlineTagSegments(text: string): InlineSegment[] {
@@ -50,4 +55,25 @@ export function splitInlineTagSegments(text: string): InlineSegment[] {
   }
   append(text.length, depth > 0, depth > 0)
   return result
+}
+
+/** Follow only the displayed label of each inline tag, with bounded nesting. */
+export function flattenInlineTags(
+  text: string,
+  {
+    formatTag,
+    discardMalformed = false,
+  }: { formatTag?: (tag: InlineTag) => string | undefined; discardMalformed?: boolean } = {},
+): string {
+  const flatten = (value: string, depth: number): string => {
+    if (!value.includes('{@') && !value.includes('{=')) return value
+    if (depth >= 8) return ''
+    return splitInlineTagSegments(value)
+      .map(({ text: segment, tag, malformed }) => {
+        if (!tag) return discardMalformed && malformed ? '' : segment
+        return flatten(formatTag?.(tag) ?? (tag.fields[2] || tag.fields[0] || ''), depth + 1)
+      })
+      .join('')
+  }
+  return flatten(text, 0)
 }

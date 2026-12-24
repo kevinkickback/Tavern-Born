@@ -470,11 +470,16 @@ export function deriveEffectiveAbilityScores(
       ? [{ ability, value, maximum: Math.min(maximum, maximumScore) }]
       : [],
   )
-  cappedFeatIncreases.push(...cappedHomebrew.sort((a, b) => a.maximum - b.maximum))
+  cappedFeatIncreases.push(...cappedHomebrew)
+  const mixedCapAbilities = new Set(cappedHomebrew.map(({ ability }) => ability))
   for (const { ability, value } of cappedFeatIncreases) total[ability] -= value
-  for (const ability of ABILITY_NAMES) total[ability] = Math.min(total[ability], cap)
-  for (const { ability, value, maximum } of cappedFeatIncreases) {
-    total[ability] = Math.max(total[ability], Math.min(total[ability] + value, maximum))
+  for (const ability of ABILITY_NAMES) {
+    total[ability] = Math.min(total[ability], cap)
+    const increases = cappedFeatIncreases.filter((increase) => increase.ability === ability)
+    if (mixedCapAbilities.has(ability)) increases.sort((a, b) => a.maximum - b.maximum)
+    for (const { value, maximum } of increases) {
+      total[ability] = Math.max(total[ability], Math.min(total[ability] + value, maximum))
+    }
   }
   const intrinsic = { ...total }
   // Earned capstones change intrinsic scores. Item effects still resolve afterwards.

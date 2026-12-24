@@ -1,5 +1,5 @@
 import type { HomebrewReference } from '@/types/homebrew'
-import { splitInlineTagSegments } from './inlineTagSegments'
+import { flattenInlineTags } from './inlineTagSegments'
 import { asObject } from './parsers/shared'
 
 const categories = new Map(
@@ -54,18 +54,15 @@ function referenceText(value: string) {
     .slice(0, 8192)
     .replace(/<[^<>]*>/g, '')
     .replace(/\{#[^}]*}/g, '')
-  const plain = splitInlineTagSegments(text)
-    .map(({ text: segment, tag, malformed }) => {
-      if (malformed) return ''
-      if (!tag) return segment
-      if (tag.name === 'dc') return `DC ${tag.fields[0] ?? ''}`
-      if (tag.name === 'hit') return `+${tag.fields[0] ?? ''}`
-      if (tag.name === 'chance') return `${tag.fields[0] ?? ''}%`
-      if (tag.name === 'recharge') return `(Recharge ${tag.fields[0] || '5–6'})`
-      return tag.fields[2] || tag.fields[0] || ''
-    })
-    .join('')
-    .trim()
+  const plain = flattenInlineTags(text, {
+    discardMalformed: true,
+    formatTag: ({ name, fields }) => {
+      if (name === 'dc') return `DC ${fields[0] ?? ''}`
+      if (name === 'hit') return `+${fields[0] ?? ''}`
+      if (name === 'chance') return `${fields[0] ?? ''}%`
+      if (name === 'recharge') return `(Recharge ${fields[0] || '5–6'})`
+    },
+  }).trim()
   return plain.replace(/[{}<>]/g, '')
 }
 

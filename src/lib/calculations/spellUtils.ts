@@ -1,5 +1,5 @@
 import { SP_SCHOOL_ABV_TO_FULL } from '@/lib/5etools/constants'
-import { splitInlineTagSegments } from '@/lib/5etools/inlineTagSegments'
+import { flattenInlineTags } from '@/lib/5etools/inlineTagSegments'
 import { parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { capitalizeLabel } from '@/lib/displayLabels'
 import type {
@@ -46,15 +46,6 @@ export function formatSpellSchool({ school, subschools }: Pick<Spell5e, 'school'
 
 const SP_TIME_SINGLETONS = new Set(['action', 'bonus', 'reaction', 'round'])
 
-function formatSpellProse(text: string): string {
-  if (!text.includes('{@')) return text
-  return splitInlineTagSegments(text)
-    .map((segment) =>
-      segment.tag ? segment.tag.fields[2] || segment.tag.fields[0] || '' : segment.text,
-    )
-    .join('')
-}
-
 export function formatCastingTime(
   time: CastingTime[] | undefined,
   { showCondition = false }: { showCondition?: boolean } = {},
@@ -63,7 +54,7 @@ export function formatCastingTime(
   const t = time[0]
   const unitKey = t.unit.toLowerCase()
   const unitDisplay = unitKey === 'bonus' ? 'Bonus Action' : capitalizeLabel(unitKey)
-  const trigger = showCondition && t.condition && formatSpellProse(t.condition)
+  const trigger = showCondition && t.condition && flattenInlineTags(t.condition)
   const condition = trigger ? `, ${trigger}` : ''
   if (t.number === 1 && SP_TIME_SINGLETONS.has(unitKey)) {
     return unitDisplay + condition
@@ -182,7 +173,7 @@ export function formatComponents(components: SpellComponents | undefined): strin
           ]
     const description = details
       .filter((detail): detail is string => Boolean(detail))
-      .map(formatSpellProse)
+      .map((detail) => flattenInlineTags(detail))
       .join(', ')
     parts.push(description ? `M (${description})` : 'M')
   }

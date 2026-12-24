@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   formatCastingTime,
+  formatComponents,
   formatSpellDisplayName,
   formatSpellLevel,
   getOrdinalForm,
@@ -8,18 +9,23 @@ import {
   ordinalSuffix,
 } from '@/lib/calculations/spellUtils'
 
-test('shows the display name of linked rules in a reaction trigger', () => {
+test('flattens nested display labels in reaction triggers and material descriptions', () => {
   const timing = [
     {
       number: 1,
       unit: 'reaction',
-      condition: 'when you are targeted by {@spell magic missile}',
+      condition: 'when you take {@b damage from {@spell magic missile|PHB|Magic Missile}}',
     },
   ]
   expect(formatCastingTime(timing)).toBe('Reaction')
   expect(formatCastingTime(timing, { showCondition: true })).toBe(
-    'Reaction, when you are targeted by magic missile',
+    'Reaction, when you take damage from Magic Missile',
   )
+  expect(
+    formatComponents({
+      m: { text: '{@i a scale from {@creature ancient gold dragon|MM|a dragon}}' },
+    }),
+  ).toBe('M (a scale from a dragon)')
 })
 
 describe('isRitualSpell', () => {

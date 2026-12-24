@@ -1081,7 +1081,13 @@ describe('standalone homebrew packs', () => {
           id: 'townguide',
           source,
           data: [
-            { type: 'section', name: 'Arrival', entries: ['The village lies beyond the ridge.'] },
+            {
+              type: 'section',
+              name: 'Arrival',
+              entries: [
+                'The village lies beyond {@link {@b the ridge}|https://example.test/ridge}.',
+              ],
+            },
             { type: 'table', caption: 'Market Days', colLabels: ['Day'], rows: [['Solstice']] },
             {
               type: 'section',
@@ -1444,6 +1450,34 @@ describe('standalone homebrew packs', () => {
     const savedChoice = { abilityScore: 'int', deriveAbilityFromHomebrew: true as const }
     expect(selected.specialFeats?.[0].options).toEqual(savedChoice)
     expect(current(selected).scores).toMatchObject({ intelligence: 21, constitution: 11 })
+    const official = {
+      name: 'Advanced Study',
+      source: 'XPHB',
+      ability: [{ int: 1, max: 30 }],
+    }
+    const mixed = {
+      ...selected,
+      abilityScores: { ...selected.abilityScores, intelligence: 20 },
+      provenance: {
+        ...selected.provenance,
+        abilityBonuses: [
+          {
+            ability: 'intelligence',
+            value: 1,
+            sourceTag: {
+              sourceType: 'feat' as const,
+              sourceName: official.name,
+              sourceRef: official.source,
+              grantType: 'fixed' as const,
+              label: official.name,
+            },
+          },
+        ],
+      },
+    }
+    const mixedCatalog = { ...catalog, feats: [...catalog.feats, official] }
+    expect(current(mixed, mixedCatalog).scores.intelligence).toBe(23)
+    expect(current({ ...mixed, allowedSources: [] }, mixedCatalog).scores.intelligence).toBe(21)
     const disabled = { ...selected, allowedSources: [] }
     expect(current(disabled).scores).toMatchObject({ intelligence: 19, constitution: 10 })
     expect(() =>
@@ -1608,6 +1642,37 @@ describe('standalone homebrew packs', () => {
     expect(
       prepareHomebrewPack(JSON.stringify(input), makeCatalog(), [], undefined, true),
     ).toMatchObject({ ok: false, issues: [{ kind: 'conflict', path: '_meta.sources.0.json' }] })
+  })
+
+  it('keeps names that collide with provenance keys out of playable previews and saved approvals', () => {
+    const title = '{@b __proto__}'
+    const raw = JSON.stringify({
+      ...pack,
+      item: [{ ...pack.item[0], name: 'Constructor' }, pack.item[0]],
+      feat: [{ name: title, source, entries: ['A reference description.'] }],
+    })
+    const base = makeCatalog()
+    expect(prepareHomebrewPack(raw, base)).toMatchObject({
+      ok: false,
+      issues: expect.arrayContaining([expect.objectContaining({ path: 'item.0.name' })]),
+    })
+    const preview = prepareHomebrewPack(raw, base, [], undefined, true)
+    if (!preview.ok || !preview.partial) throw new Error('Expected the mixed pack preview')
+    expect(preview.data.items.map(({ name }) => name)).toEqual(['Canvas Wrap'])
+    expect(preview.data.feats).toEqual([])
+    expect(preview.partial.references).toHaveLength(2)
+
+    const restored = projectInstalledHomebrew(base, [
+      {
+        id: 'previously-approved',
+        filename: 'older-pack.json',
+        document: raw,
+        selection: { ...preview.partial.selection, item: [0, 1], feat: [0] },
+        sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+      },
+    ])
+    expect(restored.data.items.map(({ name }) => name)).toEqual(['Canvas Wrap'])
+    expect(restored.data.feats).toEqual([])
   })
 
   it('reserves the same source IDs used by character filters and storage', () => {
