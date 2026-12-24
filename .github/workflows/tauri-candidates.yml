@@ -1,6 +1,7 @@
 name: Tauri candidate packages
 
 on:
+  # Dispatch explicitly to rehearse release assembly before the protected release.
   workflow_dispatch:
   workflow_call:
     outputs:
@@ -24,7 +25,6 @@ on:
       - 'migration/**'
       - package.json
       - package-lock.json
-      - scripts/check-bundle-budget.mjs
       - scripts/embed-tauri-srd.mjs
       - scripts/embed-windows-snapshot-reader.mjs
       - scripts/package-tauri-candidate.mjs
@@ -64,7 +64,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tauri-candidates-${{ inputs.source_sha && 'protected-release' || github.event.pull_request.head.sha || github.sha }}
+  group: tauri-candidates-${{ inputs.source_sha && 'protected-release' || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)) || format('dispatch-{0}', github.sha) }}
   cancel-in-progress: true
 
 env:
@@ -162,13 +162,13 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           include-hidden-files: true
-      - if: runner.os == 'Windows' && !inputs.source_sha
+      - if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && !inputs.source_sha
         name: Assemble the package and feed consumed by the released Windows updater
         shell: pwsh
         run: |
           npm run package:windows-migration-candidate
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - if: runner.os == 'Windows' && !inputs.source_sha
+      - if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && !inputs.source_sha
         name: Retain the paired Windows migration package before the portable checks
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -553,7 +553,7 @@ jobs:
 
   stage-cutover:
     name: Stage release assets from the tested packages
-    if: ${{ !inputs.source_sha }}
+    if: github.event_name == 'workflow_dispatch' && !inputs.source_sha
     needs: package
     runs-on: ubuntu-26.04
     steps:
