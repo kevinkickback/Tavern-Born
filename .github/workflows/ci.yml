@@ -156,6 +156,9 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run end-to-end tests
+        env:
+          # Shard 1 has more data-guarded skips and room for more browser work before its native smoke.
+          PWTEST_SHARD_WEIGHTS: '58:42'
         run: npm run test:e2e -- --shard=${{ matrix.part }}/2
       - name: Install native desktop build dependencies
         if: matrix.part == 1
