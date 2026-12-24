@@ -794,13 +794,18 @@ export function buildCompendiumEntries(
     })
   }
 
-  const revisedHomebrew = new Set(
+  const revisedAdditionalSources = new Set(
     (gameData.sources ?? [])
-      .filter(({ group, minimumRuleset }) => group === 'homebrew' && minimumRuleset === '2024')
+      .filter(
+        ({ group, minimumRuleset }) =>
+          (group === 'homebrew' || group === 'playtest') && minimumRuleset === '2024',
+      )
       .map(({ abbreviation }) => abbreviation.toUpperCase()),
   )
   return deduplicateEntries(entries).map((entry) =>
-    revisedHomebrew.has(entry.source.toUpperCase()) ? { ...entry, edition: '5.5e' } : entry,
+    revisedAdditionalSources.has(entry.source.toUpperCase())
+      ? { ...entry, edition: '5.5e' }
+      : entry,
   )
 }
 

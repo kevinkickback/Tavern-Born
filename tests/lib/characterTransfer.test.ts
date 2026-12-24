@@ -136,6 +136,60 @@ describe('character transfer', () => {
     })
     expect(JSON.parse(prepareCharacterDownload(other, [pack]).text)).toEqual(other)
   })
+
+  test('exports separate pack dependencies for chosen and fixed origin feat printings', () => {
+    const selected = makeCharacterFixture({
+      id: 'selected',
+      originSystem: '2024',
+      raceSource: 'XPHB',
+    })
+    selected.provenance.choices.push({
+      id: 'human-origin-feat',
+      domain: 'feats',
+      sourceTag: {
+        sourceType: 'race',
+        sourceName: 'Human',
+        sourceRef: 'XPHB',
+        grantType: 'choice',
+        label: 'Human',
+      },
+      chooseCount: 1,
+      optionPool: [],
+      selected: ['Trail Guide'],
+      selectedRefs: [{ name: 'Trail Guide', source: 'ChoicePack' }],
+      status: 'resolved',
+    })
+    const fixed = makeCharacterFixture({
+      id: 'fixed',
+      originSystem: '2024',
+      backgroundSource: 'XPHB',
+    })
+    fixed.provenance.feats['trail guide'] = [
+      {
+        sourceType: 'background',
+        sourceName: 'Soldier',
+        sourceRef: 'XPHB',
+        grantType: 'fixed',
+        grantSource: 'GrantPack',
+        label: 'Soldier',
+      },
+    ]
+    const packs = ['ChoicePack', 'GrantPack'].map((id) => ({
+      id,
+      filename: `${id}.json`,
+      document: JSON.stringify({ feat: [{ name: 'Trail Guide', source: id }] }),
+      sources: [{ id, name: id, version: '1.0.0' }],
+    }))
+    const backup = prepareLibraryDownload([selected, fixed], '2026-09-28T10:00:00.000Z', packs)
+    const { characters } = decodeCharacterImport(backup.text, backup.filename)
+    expect(characters.map(({ homebrew }) => homebrew?.flatMap(({ sources }) => sources))).toEqual([
+      [{ id: 'ChoicePack', version: '1.0.0' }],
+      [{ id: 'GrantPack', version: '1.0.0' }],
+    ])
+    expect(createHomebrewTransferNotice([])(characters[0].homebrew)).toContain('Missing ChoicePack')
+    expect(createHomebrewTransferNotice([])(characters[1].homebrew)).toContain('Missing GrantPack')
+  })
+
   test('keeps valid backup entries when another entry fails validation', () => {
     const valid = makeUsedCharacter()
     const backup = JSON.stringify({

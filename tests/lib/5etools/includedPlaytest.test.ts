@@ -30,18 +30,36 @@ test('the shipped index projects SRD-compatible options and retains exact source
       readJson: async (file) => JSON.parse(await readFile(`resources/srd/data/${file}`, 'utf8')),
     },
   )
-  const { data, report, warning } = await composeIncludedPlaytestCatalog(srd)
-  expect(fetch).toHaveBeenCalledTimes(1)
-  const withPlaytest = buildClassChoiceFeatureCatalogs(data)
-  const cantrips = (catalog: typeof withPlaytest) =>
+  const cantrips = (
+    catalog: ReturnType<typeof buildClassChoiceFeatureCatalogs>,
+    source: 'phb' | 'xphb',
+  ) =>
     getClassCastingGainAuthority(
       catalog,
-      ['class', 'sorcerer', 'phb'],
-      'class-feature|spellcasting|sorcerer|phb|1|phb',
+      ['class', 'sorcerer', source],
+      `class-feature|spellcasting|sorcerer|${source}|1|${source}`,
       1,
       'class-cantrip',
       1,
     )
+  const revisedSpellcasting = srd.classFeatures.find(
+    ({ name, className, classSource, source }) =>
+      name === 'Spellcasting' &&
+      className === 'Sorcerer' &&
+      classSource === 'XPHB' &&
+      source === 'XPHB',
+  )
+  if (!revisedSpellcasting)
+    throw new Error('Missing the archived XPHB Sorcerer Spellcasting declaration')
+  expect(cantrips(buildClassChoiceFeatureCatalogs(srd), 'xphb')?.gain).toEqual({
+    level: 1,
+    count: 4,
+  })
+  // Exercise both an intact and an ambiguous base printing with one full archive projection.
+  srd.classFeatures.push({ ...revisedSpellcasting })
+  const { data, report, warning } = await composeIncludedPlaytestCatalog(srd)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  const withPlaytest = buildClassChoiceFeatureCatalogs(data)
   for (const name of ['Ranger', 'Sorcerer', 'Warlock']) {
     const exactClass = ['class', name.toLowerCase(), 'phb'] as const
     expect(getCurrentClassCastingParent(withPlaytest, exactClass)).toMatchObject({
@@ -49,21 +67,14 @@ test('the shipped index projects SRD-compatible options and retains exact source
       source: 'PHB',
     })
   }
-  expect(cantrips(withPlaytest)?.gain).toEqual({ level: 1, count: 4 })
-  const sorcererSpellcasting = srd.classFeatures.find(
-    ({ name, className, classSource, source }) =>
-      name === 'Spellcasting' &&
-      className === 'Sorcerer' &&
-      classSource === 'PHB' &&
-      source === 'PHB',
+  expect(cantrips(withPlaytest, 'phb')?.gain).toEqual({ level: 1, count: 4 })
+  expect(cantrips(withPlaytest, 'xphb')).toBeUndefined()
+  const revisedSorcerer = data.classes.find(
+    ({ name, source }) => name === 'Sorcerer' && source === 'XPHB',
   )
-  if (!sorcererSpellcasting)
-    throw new Error('Missing the archived PHB Sorcerer Spellcasting declaration')
-  const ambiguous = await composeIncludedPlaytestCatalog({
-    ...srd,
-    classFeatures: [...srd.classFeatures, { ...sorcererSpellcasting }],
-  })
-  expect(cantrips(buildClassChoiceFeatureCatalogs(ambiguous.data))).toBeUndefined()
+  expect(revisedSorcerer?.subclasses?.map(({ source }) => source)).toContain(
+    'XUA2025ApocalypticSubclasses',
+  )
   expect(report).toHaveLength(107)
   expect(report.find(({ id }) => id === 'UADowntime')).toMatchObject({
     playable: 0,

@@ -410,6 +410,26 @@ describe('compendiumEntries', () => {
     ).toEqual(['Revised Condition', 'Revised Item'])
   })
 
+  test('uses playtest source ruleset metadata for entries without an edition', () => {
+    const entries = buildCompendiumEntries({
+      spells: [
+        { name: 'Homunculus Servant', source: 'XUA2024Artificer' },
+        { name: 'Arcane Weapon', source: 'UAArtificerRevisited' },
+      ] as Spell5e[],
+      sources: [
+        { abbreviation: 'XUA2024ARTIFICER', group: 'playtest', minimumRuleset: '2024' },
+        { abbreviation: 'UAARTIFICERREVISITED', group: 'playtest' },
+      ],
+    })
+
+    expect(
+      filterCompendiumEntries(entries, '', new Set(), new Set(), '5.5e').map(({ name }) => name),
+    ).toEqual(['Homunculus Servant'])
+    expect(
+      filterCompendiumEntries(entries, '', new Set(), new Set(), '5e').map(({ name }) => name),
+    ).toEqual(['Arcane Weapon'])
+  })
+
   test('edition filtering composes with type, source, and text filters', () => {
     const entries = [
       {

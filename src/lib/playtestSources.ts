@@ -1,4 +1,4 @@
-import sourceIds from '@/lib/5etools/playtestSourceIds.json'
+import sourceIds from '@/lib/5etools/playtestSourceIds.json' with { type: 'json' }
 import type { GameData, SourceBook } from '@/types/5etools'
 import type { Character } from '@/types/character'
 

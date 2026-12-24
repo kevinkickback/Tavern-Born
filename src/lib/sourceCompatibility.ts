@@ -1,4 +1,4 @@
-import playtestSourceIds from '@/lib/5etools/playtestSourceIds.json'
+import playtestSourceIds from '@/lib/5etools/playtestSourceIds.json' with { type: 'json' }
 import { filterPlaytestSourceDependencies } from '@/lib/playtestSources'
 import type { GameData, SourceBook } from '@/types/5etools'
 import type { OriginSystem } from '@/types/character'

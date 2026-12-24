@@ -58,6 +58,12 @@ export function collectHomebrewDependencies(
           Object.values(choices).flat(),
         ),
       ].map(({ source }) => source),
+      ...character.provenance.choices.flatMap(({ domain, selectedRefs }) =>
+        domain === 'feats' ? (selectedRefs ?? []).map(({ source }) => source) : [],
+      ),
+      ...Object.values(character.provenance.feats).flatMap((tags) =>
+        tags.map(({ grantType, grantSource }) => (grantType === 'fixed' ? grantSource : undefined)),
+      ),
       ...(character.classChoiceSelections ?? []).flatMap(({ selected }) =>
         selected.flatMap(({ source, invocationCantrip }) => [source, invocationCantrip?.source]),
       ),
