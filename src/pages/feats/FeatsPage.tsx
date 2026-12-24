@@ -244,12 +244,7 @@ export function FeatsPage() {
                           role="tab"
                           aria-selected={active}
                           onClick={() => setFeatView(value)}
-                          className={cn(
-                            'relative flex h-full cursor-pointer items-center gap-2 border-b-2 px-1 text-xs font-semibold transition-colors',
-                            active
-                              ? 'border-primary text-foreground'
-                              : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
-                          )}
+                          className="workspace-pane-tab"
                         >
                           <span>{label}</span>
                           <span

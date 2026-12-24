@@ -70,7 +70,7 @@ function CatalogHistoryTag({
     <Badge
       asChild
       variant="outline"
-      className="max-w-full whitespace-normal wrap-anywhere text-left"
+      className={cn('max-w-full whitespace-normal wrap-anywhere text-left', linkable && 'border-0')}
     >
       <div>
         {linkable ? (
