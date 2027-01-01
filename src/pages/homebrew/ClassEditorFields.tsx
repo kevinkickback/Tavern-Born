@@ -15,10 +15,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { readHomebrewCastingDraft } from '@/lib/5etools/homebrewClassCastingSchema'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { classDraftFeatures } from '@/lib/homebrew/classDraftModel'
 import type { GameData } from '@/types/5etools'
-import type { HomebrewClassCasting } from '@/types/classCasting'
 import { MAX_HOMEBREW_CLASS_FEATURES } from '@/types/homebrew'
 import { ClassCastingFields } from './ClassCastingFields'
 import {
@@ -43,6 +43,14 @@ const abilities = [
 const dieOptions = ['6', '8', '10', '12'].map((faces) => [faces, `d${faces}`] as const)
 const levels = Array.from({ length: 20 }, (_, index) => String(index + 1))
 const text = (row: Row) => `${str(row.name)} · Level ${String(row.level)}`
+
+function CastingDraftNotice() {
+  return (
+    <p role="status" className="text-muted-foreground">
+      Review this casting progression in JSON. Your draft is kept unchanged.
+    </p>
+  )
+}
 
 export function ClassEditorFields({
   row,
@@ -71,7 +79,8 @@ export function ClassEditorFields({
   const dialogTitle = useRef<HTMLHeadingElement>(null)
   const [nameInput, setNameInput] = useState<string>()
   const feature = features[selected]
-  const casting = row.homebrewCasting as HomebrewClassCasting | undefined
+  const casting = readHomebrewCastingDraft(row.homebrewCasting)
+  const invalidCasting = row.homebrewCasting !== undefined && !casting
   const opener = useRef<HTMLButtonElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const saves = Array.isArray(row.proficiency) ? row.proficiency : []
@@ -234,36 +243,43 @@ export function ClassEditorFields({
           </FieldGroup>
         </>
       )}
-      <ClassCastingFields
-        value={casting}
-        catalog={catalog}
-        edition={edition}
-        source={str(row.source)}
-        locked={locked}
-        missingFeature={
-          !!casting &&
-          features.length < MAX_HOMEBREW_CLASS_FEATURES &&
-          !features.some(
-            (feature) =>
-              str(feature.name).toLowerCase() === 'spellcasting' && feature.level === casting.level,
-          )
-        }
-        addFeature={() => {
-          if (!casting || features.length >= MAX_HOMEBREW_CLASS_FEATURES) return
-          patch(row, [
-            ...features,
-            {
-              name: 'Spellcasting',
-              level: casting.level,
-              entries: [
-                'You can cast spells using the progression and spell list described for this class.',
-              ],
-            },
-          ])
-          setSelected(features.length)
-        }}
-        onChange={(homebrewCasting) => patch({ ...row, homebrewCasting })}
-      />
+      {invalidCasting ? (
+        <FieldGroup label="Spellcasting">
+          <CastingDraftNotice />
+        </FieldGroup>
+      ) : (
+        <ClassCastingFields
+          value={casting}
+          catalog={catalog}
+          edition={edition}
+          source={str(row.source)}
+          locked={locked}
+          missingFeature={
+            !!casting &&
+            features.length < MAX_HOMEBREW_CLASS_FEATURES &&
+            !features.some(
+              (feature) =>
+                str(feature.name).toLowerCase() === 'spellcasting' &&
+                feature.level === casting.level,
+            )
+          }
+          addFeature={() => {
+            if (!casting || features.length >= MAX_HOMEBREW_CLASS_FEATURES) return
+            patch(row, [
+              ...features,
+              {
+                name: 'Spellcasting',
+                level: casting.level,
+                entries: [
+                  'You can cast spells using the progression and spell list described for this class.',
+                ],
+              },
+            ])
+            setSelected(features.length)
+          }}
+          onChange={(homebrewCasting) => patch({ ...row, homebrewCasting })}
+        />
+      )}
       <FieldGroup label="Class features">
         <div className="flex flex-wrap gap-2">
           {!locked && (
@@ -418,7 +434,8 @@ export function DraftClassPreview({ row, document }: { row: Row; document: Row }
   const features = classDraftFeatures(document, row)
     .map(({ row }) => row)
     .sort((left, right) => Number(left.level) - Number(right.level))
-  const casting = row.homebrewCasting as HomebrewClassCasting | undefined
+  const casting = readHomebrewCastingDraft(row.homebrewCasting)
+  const invalidCasting = row.homebrewCasting !== undefined && !casting
   return (
     <div className={rulesPreviewCardClass}>
       <GenericRulesPreviewContent
@@ -427,6 +444,7 @@ export function DraftClassPreview({ row, document }: { row: Row; document: Row }
         scrollable={false}
       >
         <div className="space-y-3">
+          {invalidCasting && <CastingDraftNotice />}
           {casting && (
             <section className={rulesPreviewProseClass}>
               <h3 className="font-semibold">Casting progression</h3>

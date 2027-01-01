@@ -16,6 +16,86 @@ import {
 import { chooseSelectOption } from './helpers/select'
 import { openCharacterFromHome, readPersistedCharacters, seedAppState } from './helpers/startup'
 
+test('incomplete casting JSON survives draft save and reopen and can be corrected without replacement', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1500, height: 950 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'casting-draft-recovery',
+    currentCache: true,
+    characters: [],
+    gameData: makeGameDataFixture(),
+  })
+  await page.reload()
+  await page
+    .getByRole('navigation', { name: 'Primary workspaces' })
+    .getByRole('button', { name: 'Homebrew', exact: true })
+    .click()
+  await page.getByRole('link', { name: 'Classes', exact: true }).click()
+  await newHomebrewEntry(page, 'New class')
+  const workspace = page.getByRole('region', { name: 'Homebrew editor' })
+  const editor = workspace.locator('[data-slot=split-pane-left]')
+  const preview = workspace.locator('[data-slot=split-pane-right]')
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Recovery Adept')
+  await editor.getByRole('button', { name: 'Create casting progression', exact: true }).click()
+  await expect(editor.getByLabel('Total cantrips')).toHaveValue('0')
+  const usable = () =>
+    page.evaluate(async () => {
+      const path = '/src/store/gameDataStore.ts'
+      const { useGameDataStore } = await import(path)
+      const state = useGameDataStore.getState()
+      return {
+        documents: state.homebrewLibrary?.packs.map((pack: { document: string }) => pack.document),
+        classes: state.gameData?.classes.map((row: { name: string }) => row.name),
+      }
+    })
+  const before = await usable()
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const input = preview.getByRole('textbox', { name: 'Entry JSON text', exact: true })
+  const document = JSON.parse(await input.inputValue())
+  const safe = document.class[0].homebrewCasting
+  document.class[0].homebrewCasting = {
+    level: {},
+    listBase: { name: {}, source: 'PHB' },
+    extra: { retained: ['opaque'] },
+  }
+  const raw = JSON.stringify(document, null, 2)
+  await input.fill(raw)
+  const notice = 'Review this casting progression in JSON. Your draft is kept unchanged.'
+  await expect(editor.getByText(notice, { exact: true })).toBeVisible()
+  await expect(
+    editor.getByRole('button', { name: 'Create casting progression', exact: true }),
+  ).toHaveCount(0)
+  await expect(
+    editor.getByRole('button', { name: 'Use casting template', exact: true }),
+  ).toHaveCount(0)
+  await saveHomebrewDraft(page)
+  await expect(input).toHaveValue(raw)
+  expect(await usable()).toEqual(before)
+  await page.reload()
+  await expect(editor.getByText(notice, { exact: true })).toBeVisible()
+  await preview.getByRole('tab', { name: 'Preview', exact: true }).click()
+  await expect(preview.getByText(notice, { exact: true })).toBeVisible()
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  await expect(input).toHaveValue(raw)
+  expect(await usable()).toEqual(before)
+  document.class[0].homebrewCasting = { ...safe, extra: document.class[0].homebrewCasting.extra }
+  await input.fill(JSON.stringify(document, null, 2))
+  await expect(editor.getByLabel('Total cantrips')).toHaveValue('0')
+  await expect(editor.getByText(notice, { exact: true })).toHaveCount(0)
+  await editor.getByRole('button', { name: 'Remove spellcasting progression', exact: true }).click()
+  await expect(
+    editor.getByRole('button', { name: 'Create casting progression', exact: true }),
+  ).toBeVisible()
+  await expect
+    .poll(async () => JSON.parse(await input.inputValue()).class[0].homebrewCasting ?? null)
+    .toBeNull()
+  expect(await usable()).toEqual(before)
+  await waitForHomebrewWork(page)
+})
+
 test('reopens and exports an authored class with its same-pack subclass', async ({
   page,
 }, testInfo) => {

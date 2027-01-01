@@ -3,6 +3,7 @@ import {
   getSpellReferenceKey,
   isSourceQualifiedSpellReference,
 } from '@/lib/calculations/spellIdentity'
+import type { HomebrewClassCasting } from '@/types/classCasting'
 
 const count = z.number().int().min(0).max(40)
 const totals = z.array(count).length(20)
@@ -80,3 +81,23 @@ export const homebrewCastingSchema = z
       }
     }
   })
+
+const draftTotals = z.array(z.number()).length(20)
+const draftCastingShape = z.object({
+  ability: homebrewCastingSchema.shape.ability,
+  mode: homebrewCastingSchema.shape.mode,
+  progression: homebrewCastingSchema.shape.progression,
+  level: z.number(),
+  slots: z.array(z.array(z.number()).length(9)).length(20),
+  cantrips: draftTotals,
+  spells: draftTotals,
+  preparation: draftTotals.optional(),
+  preparationFormula: homebrewCastingSchema.shape.preparationFormula,
+  listBase: z.object({ name: z.string(), source: z.string() }).optional(),
+  spellList: z.array(z.string()).optional(),
+})
+
+/** Rendering accepts intermediate rules; admission still uses the complete strict schema. */
+export function readHomebrewCastingDraft(value: unknown): HomebrewClassCasting | undefined {
+  return draftCastingShape.safeParse(value).success ? (value as HomebrewClassCasting) : undefined
+}
