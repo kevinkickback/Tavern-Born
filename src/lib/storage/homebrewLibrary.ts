@@ -29,6 +29,8 @@ function validSelection(value: unknown) {
         'background',
         'optionalfeature',
         'magicvariant',
+        'monster',
+        'psionic',
       ] as const
     )
       .filter((key) => key in value)
@@ -123,6 +125,8 @@ const entrySchema = z.strictObject({
     'subrace',
     'background',
     'optionalfeature',
+    'monster',
+    'psionic',
   ]),
   row: z.unknown(),
   features: z.array(z.unknown()).max(MAX_HOMEBREW_OWNED_FEATURE_ROWS).optional(),
@@ -144,7 +148,7 @@ const entrySchema = z.strictObject({
 // byte-derived document bound; reference-only records remain bounded by source document bytes.
 const maxEntries = MAX_HOMEBREW_PACKS * Math.ceil(MAX_HOMEBREW_PACK_BYTES / 2)
 const collectionSchema = z.strictObject({
-  version: z.union([z.literal(3), z.literal(4), z.literal(5)]),
+  version: z.union([z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7)]),
   revision: z.string().min(1),
   retiredEntries: z
     .array(
@@ -171,6 +175,7 @@ const collectionSchema = z.strictObject({
         z.literal(8),
         z.literal(9),
         z.literal(10),
+        z.literal(11),
       ]),
       basis: z.string().regex(/^[a-f0-9]{64}$/),
     })
@@ -211,9 +216,15 @@ export function readHomebrewLibrary(value: unknown): HomebrewLibrary | null {
     !value ||
     typeof value !== 'object' ||
     !('version' in value) ||
-    (value.version !== 3 && value.version !== 4 && value.version !== 5)
-  )
-    return readLegacyHomebrewLibrary(value)
+    (value.version !== 3 &&
+      value.version !== 4 &&
+      value.version !== 5 &&
+      value.version !== 6 &&
+      value.version !== 7)
+  ) {
+    const legacy = readLegacyHomebrewLibrary(value)
+    return legacy && value !== undefined ? { ...legacy, pendingCollectionMigration: true } : legacy
+  }
   const parsed = collectionSchema.safeParse(value)
   if (!parsed.success) return null
   if (
@@ -234,6 +245,10 @@ export function readHomebrewLibrary(value: unknown): HomebrewLibrary | null {
   const entryIds = new Set(entries.map(({ id }) => id))
   const all = [...entries, ...deletedEntries]
   if (
+    (version < 6 &&
+      [...all, ...(parsed.data.retiredEntries ?? [])].some(({ family }) => family === 'monster')) ||
+    (version < 7 &&
+      [...all, ...(parsed.data.retiredEntries ?? [])].some(({ family }) => family === 'psionic')) ||
     entries.some((entry) => entry.recovery || entry.generatedNames) ||
     new Set(all.map(({ id }) => id)).size !== all.length ||
     new Set(bundles.map(({ id }) => id)).size !== bundles.length ||
@@ -291,7 +306,7 @@ export function readHomebrewLibrary(value: unknown): HomebrewLibrary | null {
         return null
   const collection = finalizeHomebrewCollection(
     homebrewCollection({
-      ...(version >= 4 && { schemaVersion: version as 4 | 5 }),
+      ...(version >= 4 && { schemaVersion: version as 4 | 5 | 6 | 7 }),
       legacySourceBundles: parsed.data.legacySourceBundles,
       spellValidation: parsed.data.spellValidation,
       supportValidation: parsed.data.supportValidation,
@@ -325,7 +340,7 @@ export function serializeHomebrewLibrary(library: HomebrewLibrary) {
     supportValidation,
   } = finalizeHomebrewCollection(library)
   return {
-    version: 5,
+    version: 7,
     spellValidation,
     supportValidation,
     revision,

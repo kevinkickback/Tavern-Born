@@ -10,6 +10,7 @@ import {
   PrerequisiteFields,
 } from '@/pages/homebrew/CharacterOptionFields'
 import { ClassEditorFields } from '@/pages/homebrew/ClassEditorFields'
+import { CreatureEditorFields } from '@/pages/homebrew/CreatureEditorFields'
 import { EditorFields, RulesText } from '@/pages/homebrew/EditorFields'
 import { MagicVariantFields } from '@/pages/homebrew/MagicVariantFields'
 import { OptionalFeatureEditor } from '@/pages/homebrew/OptionalFeatureEditor'
@@ -369,6 +370,8 @@ function Form({
     changed(next)
     setRow(next)
   }
+  if (family === 'monster')
+    return <CreatureEditorFields row={row} edition={edition} locked={false} patch={patch} />
   if (family === 'class')
     return (
       <ClassEditorFields
@@ -398,6 +401,84 @@ function Form({
     </>
   )
 }
+
+test('opaque creature containers and rule forms stay in JSON while scalar neighbors remain editable', () => {
+  const initial = {
+    name: 'Careful beast',
+    source: 'ReviewHB',
+    type: { type: 'beast', tags: ['retained'] },
+    cr: { cr: '1/2' },
+    size: ['M', { retained: true }],
+    hp: ['opaque hit points'],
+    speed: 30,
+    ac: [{ ac: 12, from: ['hide', { retained: true }] }],
+    save: ['opaque saves'],
+    action: [{ type: 'list', name: 'Unrepresented rules', entries: ['Retain this form.'] }],
+  }
+  let latest: Row = initial
+  render(
+    <Form
+      family="monster"
+      initial={initial}
+      changed={(next) => {
+        latest = next
+      }}
+    />,
+  )
+  for (const label of [
+    'Creature type',
+    'Challenge rating',
+    'Hit point average',
+    'Hit point formula',
+    'walk speed',
+    'Armor sources',
+  ])
+    expect((screen.getByLabelText(label) as HTMLInputElement).disabled, label).toBe(true)
+  expect((screen.getByRole('checkbox', { name: 'Medium' }) as HTMLInputElement).disabled).toBe(true)
+  expect(screen.queryByRole('checkbox', { name: 'Add saving throws' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Add action' })).toBeNull()
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed beast' } })
+  fireEvent.change(screen.getByLabelText('Armor class'), { target: { value: '14' } })
+  expect(latest).toEqual({ ...initial, name: 'Renamed beast', ac: [{ ...initial.ac[0], ac: 14 }] })
+})
+
+test('creature numeric clear and refill preserves nested metadata and conditional movement', () => {
+  const initial = {
+    name: 'Careful beast',
+    source: 'ReviewHB',
+    ac: [{ ac: 12, from: ['hide'], retained: { value: true } }],
+    hp: { average: 15, formula: '2d8 + 6', retained: { value: true } },
+    speed: { walk: 30, fly: { number: 20, condition: 'while transformed' } },
+    save: { str: '+1', retained: { value: true } },
+  }
+  let latest: Row = initial
+  render(
+    <Form
+      family="monster"
+      initial={initial}
+      changed={(next) => {
+        latest = next
+      }}
+    />,
+  )
+  for (const [label, value] of [
+    ['Armor class', '14'],
+    ['Hit point average', '20'],
+    ['walk speed', '35'],
+  ]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value: '' } })
+    expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe('')
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  }
+  fireEvent.change(screen.getByLabelText('Strength save bonus'), { target: { value: '+2' } })
+  expect(latest).toEqual({
+    ...initial,
+    ac: [{ ...initial.ac[0], ac: 14 }],
+    hp: { ...initial.hp, average: 20 },
+    speed: { ...initial.speed, walk: 35 },
+    save: { ...initial.save, str: '+2' },
+  })
+})
 
 test('multiple fixed feat grant blocks remain in JSON while another grant field is edited', () => {
   const skills = [{ arcana: true }, { history: true, retained: { text: 'unchanged' } }]

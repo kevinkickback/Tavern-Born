@@ -655,9 +655,10 @@ export const useGameDataStore = create<GameDataState>()(
           if (
             homebrew &&
             ((homebrew.entries?.length &&
-              (homebrew.supportValidation?.version !== 10 ||
+              (homebrew.supportValidation?.version !== 11 ||
                 homebrew.supportValidation.basis !== supportFingerprint)) ||
-              homebrew.pendingDeletionCleanup)
+              homebrew.pendingDeletionCleanup ||
+              homebrew.pendingCollectionMigration)
           ) {
             await get().changeHomebrew(projection.data, {
               kind: 'revalidate-support',
@@ -1331,9 +1332,11 @@ export const useGameDataStore = create<GameDataState>()(
           let reviewedHomebrew: HomebrewLibrary | undefined
           if (
             !request?.session &&
-            homebrew?.entries?.length &&
-            (homebrew.supportValidation?.version !== 10 ||
-              homebrew.supportValidation.basis !== computeGameDataFingerprint(effective.base))
+            homebrew &&
+            (homebrew.pendingCollectionMigration ||
+              (homebrew.entries?.length &&
+                (homebrew.supportValidation?.version !== 11 ||
+                  homebrew.supportValidation.basis !== computeGameDataFingerprint(effective.base))))
           ) {
             reviewedHomebrew = {
               ...(await reviewHomebrewSupport(homebrew, effective.base, undefined, signal)),

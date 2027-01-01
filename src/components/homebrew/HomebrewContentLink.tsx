@@ -5,8 +5,11 @@ import type { RulesPreviewDescriptor } from '@/components/editor/rulesPreviewSta
 import type { PreviewSpell } from '@/components/editor/SpellPreviewContent'
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { hasHomebrewPreviewShape } from '@/lib/5etools/homebrewPack'
+import { parseCreatures } from '@/lib/5etools/parsers/basic'
+import { parsePsionics } from '@/lib/5etools/parsers/psionics'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { associatePrimaryItemTypes } from '@/lib/5etools/primaryItemTypes'
+import { getPsionicEntries } from '@/lib/5etools/psionicEntries'
 import type { HomebrewEntry } from '@/lib/homebrew/libraryEntries'
 import { homebrewPackFamilies } from '@/lib/homebrewPackPresentation'
 import { getEntryWithHoverTitles, getItemPreviewEntries } from '@/lib/renderer/recursiveTooltip'
@@ -49,6 +52,16 @@ export function HomebrewContentLink({
         key: `homebrew-entry:${entry.id}`,
       }
     }
+    if (entry.family === 'monster') {
+      return {
+        kind: 'generic',
+        key: `homebrew-entry:${entry.id}`,
+        title: entry.name,
+        subtitle: entry.source,
+        creature: parseCreatures({ monster: [row] })[0],
+        recursiveLookup: lookup,
+      }
+    }
     const item =
       entry.family === 'item' && hasHomebrewPreviewShape('item', row)
         ? (row as unknown as Item5e)
@@ -58,9 +71,11 @@ export function HomebrewContentLink({
           itemTypes ? associatePrimaryItemTypes([item], itemTypes, itemEntries ?? [])[0] : item,
           lookup,
         )
-      : Array.isArray(row.entries)
-        ? row.entries
-        : asObject(row.inherits).entries
+      : entry.family === 'psionic' && hasHomebrewPreviewShape('psionic', row)
+        ? getPsionicEntries(parsePsionics({ psionic: [row] })[0])
+        : Array.isArray(row.entries)
+          ? row.entries
+          : asObject(row.inherits).entries
     const fallback = [
       ...(Array.isArray(body) ? body : []),
       ...(Array.isArray(row.entriesHigherLevel) ? row.entriesHigherLevel : []),

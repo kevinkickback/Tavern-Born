@@ -24,7 +24,12 @@ import {
   makeGameDataFixture,
   makeSpellFixture,
 } from '../fixtures/gameDataFixtures'
-import { homebrewPackFixture, homebrewSource } from '../fixtures/homebrewPackFixture'
+import {
+  homebrewCreatureFixture,
+  homebrewPackFixture,
+  homebrewPsionicFixture,
+  homebrewSource,
+} from '../fixtures/homebrewPackFixture'
 
 const pack: InstalledHomebrewPack = {
   id: 'original',
@@ -941,7 +946,7 @@ test('v3 libraries migrate named reference-only entries into membership without 
       referenceOriginIds: [pack.id],
     })),
   })!
-  expect(migrated.schemaVersion).toBe(5)
+  expect(migrated.schemaVersion).toBe(7)
   expect(migrated.bundles?.[0].entryIds).toEqual([approved.id, reference.id])
   expect(migrated.packs[0].selection?.feat).toEqual([0])
   expect(migrated.packs[0].document).toBe(JSON.stringify(document))
@@ -1088,7 +1093,7 @@ test('v2 content packs retain activation identity, exact roots and reference own
         ...pack,
         document: JSON.stringify({
           ...homebrewPackFixture,
-          monster: [{ name: 'Reference', source: homebrewSource, entries: ['Body.'] }],
+          vehicle: [{ name: 'Reference', source: homebrewSource, entries: ['Body.'] }],
         }),
       },
     ],
@@ -1157,7 +1162,7 @@ test('v2 content packs retain activation identity, exact roots and reference own
 test('last reference-pack deletion releases ownerless content and permanent entry deletion frees origin capacity', () => {
   const raw = {
     ...homebrewPackFixture,
-    monster: [{ name: 'Reference Sentinel', source: homebrewSource, entries: ['Reference body.'] }],
+    vehicle: [{ name: 'Reference Sentinel', source: homebrewSource, entries: ['Reference body.'] }],
   }
   const initial = homebrewCollection({
     revision: 'reference-owner',
@@ -1168,12 +1173,12 @@ test('last reference-pack deletion releases ownerless content and permanent entr
     id: 'original',
   })
   const first = applyHomebrewCollectionChange(copied, { kind: 'delete-bundle', id: 'original' })
-  expect(JSON.parse(first.packs[0].document).monster).toHaveLength(1)
+  expect(JSON.parse(first.packs[0].document).vehicle).toHaveLength(1)
   const last = applyHomebrewCollectionChange(first, {
     kind: 'delete-bundle',
     id: first.bundles[0].id,
   })
-  expect(JSON.parse(last.packs[0].document).monster).toBeUndefined()
+  expect(JSON.parse(last.packs[0].document).vehicle).toBeUndefined()
   let removed = last
   for (const entry of last.entries)
     removed = applyHomebrewCollectionChange(removed, { kind: 'delete-entry', id: entry.id })
@@ -1252,4 +1257,137 @@ test('permanent deletion removes original exports and legacy bodies while stale 
   expect(saved.deletedEntries).toEqual([])
   expect(saved.origins[0].originalDocument).toBeUndefined()
   expect(JSON.stringify(saved)).not.toContain('A shower of harmless')
+})
+
+test('v5 creature references become unapproved managed members once, preserving archived ownership and unsafe originals', () => {
+  const text = JSON.stringify({
+    _meta: homebrewPackFixture._meta,
+    monster: [homebrewCreatureFixture],
+  })
+  const origin = { ...pack, document: text }
+  const bundle = {
+    id: 'creatures',
+    name: 'Creatures',
+    description: '',
+    entryIds: [],
+    referenceOriginIds: [origin.id],
+  }
+  const previous: HomebrewLibrary = {
+    schemaVersion: 5,
+    revision: 'old',
+    packs: [origin],
+    origins: [origin],
+    entries: [],
+    deletedEntries: [],
+    bundles: [bundle, { ...bundle, id: 'archived', archived: true }],
+  }
+  const migrated = homebrewCollection(previous)
+  expect(migrated.schemaVersion).toBe(7)
+  expect(migrated.pendingCollectionMigration).toBe(true)
+  expect(migrated.entries).toEqual([
+    {
+      id: expect.any(String),
+      originId: origin.id,
+      family: 'monster',
+      row: homebrewCreatureFixture,
+      approved: false,
+    },
+  ])
+  expect(homebrewCollection(previous).entries[0].id).toBe(migrated.entries[0].id)
+  expect(migrated.bundles.map(({ entryIds, archived }) => ({ entryIds, archived }))).toEqual([
+    { entryIds: [migrated.entries[0].id], archived: undefined },
+    { entryIds: [migrated.entries[0].id], archived: true },
+  ])
+  const serialized = serializeHomebrewLibrary(migrated)
+  expect(readHomebrewLibrary({ ...serialized, version: 5 })).toBeNull()
+  const removed = applyHomebrewCollectionChange(migrated, {
+    kind: 'delete-entry',
+    id: migrated.entries[0].id,
+  })
+  const reopened = readHomebrewLibrary(serializeHomebrewLibrary(removed))!
+  expect(reopened.entries).toEqual([])
+  expect(homebrewCollection(reopened).entries).toEqual([])
+  expect(reopened.origins).toEqual([])
+  expect(reopened.retiredEntries?.[0]).toMatchObject({
+    family: 'monster',
+    name: homebrewCreatureFixture.name,
+  })
+  expect(reopened.retiredEntries?.[0]).not.toHaveProperty('row')
+
+  const unsafe = text.replace('"str":18', '"str":9007199254740993')
+  const raw = { ...origin, document: unsafe, originalDocument: unsafe }
+  const preserved = finalizeHomebrewCollection(
+    homebrewCollection({ ...previous, packs: [raw], origins: [raw] }),
+  )
+  expect(preserved.entries).toEqual([])
+  expect(preserved.origins[0].document).toBe(unsafe)
+  expect(preserved.bundles.map(({ referenceOriginIds }) => referenceOriginIds)).toEqual([
+    [raw.id],
+    [raw.id],
+  ])
+  expect(readHomebrewLibrary(serializeHomebrewLibrary(preserved))?.origins?.[0].document).toBe(
+    unsafe,
+  )
+  const noOwner = applyHomebrewCollectionChange(
+    applyHomebrewCollectionChange(preserved, { kind: 'delete-bundle', id: bundle.id }),
+    { kind: 'delete-bundle', id: 'archived' },
+  )
+  expect(noOwner.origins).toEqual([])
+})
+
+test('v6 upgrades only current psionic references without rescanning creatures or original deleted bodies', () => {
+  const existing = {
+    id: 'existing-creature',
+    originId: pack.id,
+    family: 'monster' as const,
+    row: homebrewCreatureFixture,
+    approved: true,
+  }
+  const document = {
+    _meta: homebrewPackFixture._meta,
+    monster: [homebrewCreatureFixture],
+    psionic: [homebrewPsionicFixture],
+  }
+  const origin = {
+    ...pack,
+    document: JSON.stringify(document),
+    originalDocument: JSON.stringify({
+      ...document,
+      psionic: [homebrewPsionicFixture, { ...homebrewPsionicFixture, name: 'Deleted talent' }],
+    }),
+  }
+  const bundle = {
+    id: 'native',
+    name: 'Native',
+    description: '',
+    entryIds: [existing.id],
+    referenceOriginIds: [pack.id],
+  }
+  const previous: HomebrewLibrary = {
+    schemaVersion: 6,
+    revision: 'old-psionics',
+    packs: [origin],
+    origins: [origin],
+    entries: [existing],
+    bundles: [bundle, { ...bundle, id: 'archived', archived: true }],
+    deletedEntries: [],
+  }
+  const migrated = homebrewCollection(previous)
+  expect(migrated.schemaVersion).toBe(7)
+  expect(migrated.entries).toEqual([
+    existing,
+    expect.objectContaining({ family: 'psionic', row: homebrewPsionicFixture, approved: false }),
+  ])
+  const talent = migrated.entries[1]
+  expect(homebrewCollection(previous).entries[1].id).toBe(talent.id)
+  expect(migrated.bundles.map(({ entryIds }) => entryIds)).toEqual([
+    [existing.id, talent.id],
+    [existing.id, talent.id],
+  ])
+  expect(readHomebrewLibrary({ ...serializeHomebrewLibrary(migrated), version: 6 })).toBeNull()
+  const removed = applyHomebrewCollectionChange(migrated, { kind: 'delete-entry', id: talent.id })
+  const reopened = readHomebrewLibrary(serializeHomebrewLibrary(removed))!
+  expect(homebrewCollection(reopened).entries).toEqual([existing])
+  expect(reopened.bundles?.map(({ entryIds }) => entryIds)).toEqual([[existing.id], [existing.id]])
+  expect(JSON.stringify(reopened.origins)).not.toContain('Deleted talent')
 })

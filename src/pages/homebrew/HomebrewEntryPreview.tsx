@@ -5,12 +5,14 @@ import { resolveSubclassDraftParent } from '@/lib/homebrew/subclassDraftModel'
 import type { GameData } from '@/types/5etools'
 import { DraftClassPreview } from './ClassEditorFields'
 import { DraftBackgroundPreview } from './DraftBackgroundPreview'
+import { DraftCreaturePreview } from './DraftCreaturePreview'
 import { DraftFeatPreview } from './DraftFeatPreview'
 import { DraftItemPreview } from './DraftItemPreview'
 import { DraftSpeciesPreview } from './DraftSpeciesPreview'
 import { DraftSpellPreview } from './DraftSpellPreview'
 import { DraftMagicVariantPreview } from './MagicVariantFields'
 import { DraftOptionalFeaturePreview } from './OptionalFeatureEditor'
+import { DraftPsionicPreview } from './PsionicEditorFields'
 import { DraftSubclassPreview } from './SubclassEditorFields'
 
 export function HomebrewEntryPreview({
@@ -27,6 +29,10 @@ export function HomebrewEntryPreview({
   catalog: GameData | null | undefined
 }) {
   switch (family) {
+    case 'psionic':
+      return <DraftPsionicPreview row={row} />
+    case 'monster':
+      return <DraftCreaturePreview row={row} />
     case 'spell':
       return <DraftSpellPreview row={row} />
     case 'feat':

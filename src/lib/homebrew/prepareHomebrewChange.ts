@@ -93,11 +93,16 @@ export async function reviewHomebrewSupport(
     if (pendingOrigins.has(pack.id))
       reviewed[index] = { ...pack, selection: reviewStoredHomebrewOptions(pack, base, reviewed) }
   }
-  const { spellValidation: _legacy, ...reconciled } = reconcileHomebrewEntries(canonical, reviewed)
+  const {
+    spellValidation: _legacy,
+    pendingCollectionMigration: _migration,
+    pendingDeletionCleanup: _cleanup,
+    ...reconciled
+  } = reconcileHomebrewEntries(canonical, reviewed)
   return {
     ...reconciled,
     supportValidation: {
-      version: 10 as const,
+      version: 11 as const,
       basis:
         basis ??
         (await (signal
@@ -334,15 +339,20 @@ export async function prepareHomebrewChange(
   const validationBasis =
     baseFingerprint ?? (await settleOnAbort(computeGameDataFingerprintAsync(homebrewBase), signal))
   if (
-    !(change.kind === 'collection' && change.change.kind === 'source-credits') &&
-    (reconciled.supportValidation?.version !== 10 ||
-      reconciled.supportValidation.basis !== validationBasis ||
-      change.kind !== 'collection' ||
-      change.change.kind.startsWith('restore-'))
+    reconciled.pendingCollectionMigration ||
+    (!(change.kind === 'collection' && change.change.kind === 'source-credits') &&
+      (reconciled.supportValidation?.version !== 11 ||
+        reconciled.supportValidation.basis !== validationBasis ||
+        change.kind !== 'collection' ||
+        change.change.kind.startsWith('restore-')))
   ) {
     reconciled = await reviewHomebrewSupport(reconciled, homebrewBase, validationBasis)
   }
-  const { pendingDeletionCleanup: _cleanup, ...cleaned } = reconciled
+  const {
+    pendingDeletionCleanup: _cleanup,
+    pendingCollectionMigration: _migration,
+    ...cleaned
+  } = reconciled
   const library = finalizeHomebrewCollection({
     ...cleaned,
     revision: crypto.randomUUID(),

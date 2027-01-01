@@ -11,6 +11,7 @@ import {
   MAX_HOMEBREW_PACK_SOURCES,
   MAX_HOMEBREW_PACKS,
 } from '@/types/homebrew'
+import { getCustomCompanionCreatureReferences } from './companionBestiary'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { getSavedSpellReferences } from './savedSpellReferences'
 
@@ -72,6 +73,18 @@ function usesUnavailableEntry(
       const spell = parseSpellReference(value)
       return matches(spell.name, spell.source)
     })
+  if (entry.family === 'psionic')
+    return (character.classChoiceSelections ?? []).some(
+      (selection) =>
+        selection.kind === 'psionic' &&
+        selection.selected.some(
+          (target) => target.entityType === 'psionic' && matches(target.name, target.source),
+        ),
+    )
+  if (entry.family === 'monster')
+    return getCustomCompanionCreatureReferences(character.customCompanions).some(
+      ({ name, source }) => matches(name, source),
+    )
   const visit = (value: unknown): boolean => {
     if (Array.isArray(value)) return value.some(visit)
     if (!value || typeof value !== 'object') return false
@@ -98,6 +111,9 @@ export function collectHomebrewDependencies(
       character.raceSource,
       character.subraceSource,
       character.backgroundSource,
+      ...getCustomCompanionCreatureReferences(character.customCompanions).map(
+        ({ source }) => source,
+      ),
       ...character.classProgression.flatMap(({ source, subclassSource }) => [
         source,
         subclassSource,

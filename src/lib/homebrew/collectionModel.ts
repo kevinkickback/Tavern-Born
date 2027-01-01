@@ -31,7 +31,7 @@ import { hasUnsafeJsonNumber } from './jsonNumbers'
 import { directSubclassDraftFeatures } from './subclassDraftModel'
 
 export interface HomebrewCollection extends HomebrewLibrary {
-  schemaVersion: 4 | 5
+  schemaVersion: 4 | 5 | 6 | 7
   origins: InstalledHomebrewPack[]
   entries: HomebrewLibraryEntry[]
   bundles: HomebrewBundle[]
@@ -56,7 +56,12 @@ export function isNamedHomebrewEntry(entry: HomebrewLibraryEntry) {
 /** A source document owns metadata/approval; bundles only own membership. */
 function legacyCollection(library: HomebrewLibrary): HomebrewCollection {
   if (library.origins && library.entries && library.bundles && library.deletedEntries) {
-    if (library.schemaVersion === 4 || library.schemaVersion === 5)
+    if (
+      library.schemaVersion === 4 ||
+      library.schemaVersion === 5 ||
+      library.schemaVersion === 6 ||
+      library.schemaVersion === 7
+    )
       return library as HomebrewCollection
     const canonicalEntries = library.entries
     return {
@@ -86,24 +91,27 @@ function legacyCollection(library: HomebrewLibrary): HomebrewCollection {
   const entries = library.packs.flatMap((origin) => {
     const document = objectDocument(origin)
     if (hasUnsafeJsonNumber(origin.document)) return []
-    return homebrewPackFamilies.flatMap(([family]) =>
-      rows(document, family).map((row, index) => ({
-        id: `${origin.id}:${family}:${index}`,
-        originId: origin.id,
-        family,
-        row,
-        ...((family === 'class' || family === 'subclass') && {
-          features: (family === 'class'
-            ? classDraftFeatures(document, asObject(row))
-            : directSubclassDraftFeatures(document, asObject(row))
-          )?.map(({ row }) => row),
-        }),
-        approved:
-          typeof asObject(row).name === 'string' &&
-          typeof (asObject(row).source ?? asObject(asObject(row).inherits).source) === 'string' &&
-          (!origin.selection || !!origin.selection[family]?.includes(index)),
-      })),
-    )
+    // Explicit introduced-family transitions own their original reference-row promotion.
+    return homebrewPackFamilies
+      .filter(([family]) => family !== 'monster' && family !== 'psionic')
+      .flatMap(([family]) =>
+        rows(document, family).map((row, index) => ({
+          id: `${origin.id}:${family}:${index}`,
+          originId: origin.id,
+          family,
+          row,
+          ...((family === 'class' || family === 'subclass') && {
+            features: (family === 'class'
+              ? classDraftFeatures(document, asObject(row))
+              : directSubclassDraftFeatures(document, asObject(row))
+            )?.map(({ row }) => row),
+          }),
+          approved:
+            typeof asObject(row).name === 'string' &&
+            typeof (asObject(row).source ?? asObject(asObject(row).inherits).source) === 'string' &&
+            (!origin.selection || !!origin.selection[family]?.includes(index)),
+        })),
+      )
   })
   const bundles = library.packs.flatMap((origin) => {
     const document = objectDocument(origin)
@@ -139,54 +147,102 @@ function legacyCollection(library: HomebrewLibrary): HomebrewCollection {
   }
 }
 
-/** Freeze prior source approvals into explicit bundles once. Original printing IDs stay intact. */
-export function homebrewCollection(library: HomebrewLibrary): HomebrewCollection {
-  const current = legacyCollection(library)
-  if (current.schemaVersion === 5) return current
-  const bundles = [...current.bundles]
-  const legacySourceBundles: Record<string, string> = {}
+function promoteReferencedFamily(
+  current: HomebrewCollection,
+  family: 'monster' | 'psionic',
+  targetVersion: 6 | 7,
+): HomebrewCollection {
+  // This cutoff promotes formerly unmanaged references once; later deletion never rescans sources.
+  const ownedOrigins = new Set(
+    current.bundles.flatMap(({ referenceOriginIds }) => referenceOriginIds),
+  )
+  const occupied = new Set(current.entries.map(({ id }) => id))
+  const additions: HomebrewLibraryEntry[] = []
   for (const origin of current.origins) {
-    if (origin.installed === false) continue
-    for (const source of origin.sources) {
-      const ids = current.entries
-        .filter((entry) => {
-          const row = asObject(entry.row)
-          return (
-            entry.approved &&
-            entry.originId === origin.id &&
-            isNamedHomebrewEntry(entry) &&
-            String(row.source ?? asObject(row.inherits).source).toUpperCase() ===
-              source.id.toUpperCase()
-          )
-        })
-        .map(({ id }) => id)
-      if (!ids.length) continue
-      const selected = new Set(ids)
-      const approved = new Set(
-        current.entries.filter((entry) => entry.approved).map(({ id }) => id),
-      )
-      const existing = bundles.find((bundle) => {
-        const members = bundle.entryIds.filter((id) => approved.has(id))
-        return (
-          !bundle.archived &&
-          members.length === ids.length &&
-          members.every((id) => selected.has(id))
+    if (!ownedOrigins.has(origin.id) || hasUnsafeJsonNumber(origin.document)) continue
+    for (const [index, row] of rows(objectDocument(origin), family).entries()) {
+      const id = `entry:${family}:${bytesToHex(sha256(utf8ToBytes(JSON.stringify([origin.id, index]))))}`
+      if (occupied.has(id))
+        throw new Error(
+          'An entry migration has a conflicting entry identity. Your library was kept.',
         )
-      })
-      const id = existing?.id ?? `legacy:${origin.id}:${source.id.toUpperCase()}`
-      if (!existing)
-        bundles.push({
-          id,
-          name: `${source.name.slice(0, 110)} (existing entries)`,
-          description:
-            'Preserves entries available to characters before bundle activation was introduced.',
-          entryIds: ids,
-          referenceOriginIds: [],
-        })
-      legacySourceBundles[source.id.toUpperCase()] = id
+      occupied.add(id)
+      additions.push({ id, originId: origin.id, family, row, approved: false })
     }
   }
-  return { ...current, schemaVersion: 5, bundles, legacySourceBundles }
+  return {
+    ...current,
+    schemaVersion: targetVersion,
+    pendingCollectionMigration: true,
+    entries: [...current.entries, ...additions],
+    bundles: current.bundles.map((bundle) => ({
+      ...bundle,
+      entryIds: [
+        ...bundle.entryIds,
+        ...additions
+          .filter(
+            (entry) =>
+              bundle.referenceOriginIds.includes(entry.originId) && isNamedHomebrewEntry(entry),
+          )
+          .map(({ id }) => id),
+      ],
+    })),
+  }
+}
+
+/** Freeze prior source approvals into explicit bundles once. Original printing IDs stay intact. */
+export function homebrewCollection(library: HomebrewLibrary): HomebrewCollection {
+  let current = legacyCollection(library)
+  if (current.schemaVersion === 7) return current
+  if (current.schemaVersion === 4) {
+    const bundles = [...current.bundles]
+    const legacySourceBundles: Record<string, string> = {}
+    for (const origin of current.origins) {
+      if (origin.installed === false) continue
+      for (const source of origin.sources) {
+        const ids = current.entries
+          .filter((entry) => {
+            const row = asObject(entry.row)
+            return (
+              entry.approved &&
+              entry.originId === origin.id &&
+              isNamedHomebrewEntry(entry) &&
+              String(row.source ?? asObject(row.inherits).source).toUpperCase() ===
+                source.id.toUpperCase()
+            )
+          })
+          .map(({ id }) => id)
+        if (!ids.length) continue
+        const selected = new Set(ids)
+        const approved = new Set(
+          current.entries.filter((entry) => entry.approved).map(({ id }) => id),
+        )
+        const existing = bundles.find((bundle) => {
+          const members = bundle.entryIds.filter((id) => approved.has(id))
+          return (
+            !bundle.archived &&
+            members.length === ids.length &&
+            members.every((id) => selected.has(id))
+          )
+        })
+        const id = existing?.id ?? `legacy:${origin.id}:${source.id.toUpperCase()}`
+        if (!existing)
+          bundles.push({
+            id,
+            name: `${source.name.slice(0, 110)} (existing entries)`,
+            description:
+              'Preserves entries available to characters before bundle activation was introduced.',
+            entryIds: ids,
+            referenceOriginIds: [],
+          })
+        legacySourceBundles[source.id.toUpperCase()] = id
+      }
+    }
+    current = { ...current, schemaVersion: 5, bundles, legacySourceBundles }
+  }
+  if (current.schemaVersion === 5) current = promoteReferencedFamily(current, 'monster', 6)
+  if (current.schemaVersion === 6) current = promoteReferencedFamily(current, 'psionic', 7)
+  return current
 }
 
 export function entryFeatures(document: Record<string, unknown>, entry: HomebrewLibraryEntry) {
@@ -779,6 +835,11 @@ interface EntryReference {
   raceSource?: string
 }
 const referenceFamilies: Record<string, HomebrewEntryFamily> = {
+  psionic: 'psionic',
+  psionics: 'psionic',
+  monster: 'monster',
+  creature: 'monster',
+  bestiary: 'monster',
   spell: 'spell',
   spells: 'spell',
   additionalspells: 'spell',

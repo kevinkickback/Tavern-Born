@@ -37,6 +37,16 @@ export function getSelectableManualCompanionType(
   return type
 }
 export const MAX_CUSTOM_COMPANIONS = 20
+const referenceNameMaxLength = 160
+const referenceSourceMaxLength = 128
+export const COMPANION_SPELL_PROFILE_ID_MAX_LENGTH = 250
+export const COMPANION_SUMMON_FORM_MAX_LENGTH = 160
+// Form keys nest two normalized reference tuples inside JSON, plus profile/form text.
+// A code unit needs at most seven characters after both JSON escapes (six for plain text).
+const formKeyMaxLength =
+  7 * 2 * (referenceNameMaxLength + referenceSourceMaxLength) +
+  6 * (COMPANION_SPELL_PROFILE_ID_MAX_LENGTH + COMPANION_SUMMON_FORM_MAX_LENGTH) +
+  128
 export const MAX_COMPANION_RULES_PER_SECTION = 20
 export const COMPANION_RULE_NAME_MAX_LENGTH = 100
 export const COMPANION_RULE_DESCRIPTION_MAX_LENGTH = 2000
@@ -195,19 +205,19 @@ export type EarnedCompanionOverrides = z.infer<typeof earnedCompanionOverridesSc
 export type EarnedCompanionRuleEdit = z.infer<typeof earnedCompanionRuleChange>
 
 export const companionCreatureReferenceSchema = z.strictObject({
-  name: z.string().trim().min(1).max(160),
-  source: z.string().trim().min(1).max(80),
+  name: z.string().trim().min(1).max(referenceNameMaxLength),
+  source: z.string().trim().min(1).max(referenceSourceMaxLength),
 })
 export type CompanionCreatureReference = z.infer<typeof companionCreatureReferenceSchema>
 export const COMPANION_SPIRIT_TYPES = ['celestial', 'fey', 'fiend'] as const
 export const BATTLE_FAMILIAR_FORMS = ['Brute', 'Flyer', 'Stalker'] as const
 export const companionSpellSetupSchema = z.strictObject({
   spell: companionCreatureReferenceSchema,
-  profileId: z.string().trim().min(1).max(250),
+  profileId: z.string().trim().min(1).max(COMPANION_SPELL_PROFILE_ID_MAX_LENGTH),
   level: z.number().int().min(1).max(9),
   castMode: z.enum(['feature', 'shared', 'pact']).optional(),
   battleForm: z.enum(BATTLE_FAMILIAR_FORMS).optional(),
-  summonForm: z.string().trim().min(1).max(160).optional(),
+  summonForm: z.string().trim().min(1).max(COMPANION_SUMMON_FORM_MAX_LENGTH).optional(),
   summonVariant: z.literal(true).optional(),
   summonResistance: z.string().trim().min(1).max(30).optional(),
   spirit: z.enum([...COMPANION_SPIRIT_TYPES, 'undead']).optional(),
@@ -348,7 +358,7 @@ export const customCompanionSchema = z
     snapshot: companionSnapshotSchema.optional(),
     snapshotCharacterId: z.string().min(1).max(180).optional(),
     rulesBasis: z.enum(['2014', '2024']).optional(),
-    formEdits: z.record(z.string().min(1).max(500), manualCompanionSheet).optional(),
+    formEdits: z.record(z.string().min(1).max(formKeyMaxLength), manualCompanionSheet).optional(),
     ...manualCompanionSheet.shape,
   })
   .refine(

@@ -1,9 +1,11 @@
 import {
   Backpack,
   type Books,
+  Brain,
   ListChecks,
   MagicWand,
   Medal,
+  PawPrint,
   Person,
   Scroll,
   Shield,
@@ -14,6 +16,8 @@ import {
 import type { EditorFamily } from '@/lib/homebrew/editorDraft'
 
 const icons = {
+  monster: PawPrint,
+  psionic: Brain,
   spell: Sparkle,
   item: Backpack,
   feat: Medal,

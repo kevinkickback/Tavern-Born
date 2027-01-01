@@ -43,6 +43,8 @@ export interface HomebrewSelection {
   subrace?: number[]
   background?: number[]
   optionalfeature?: number[]
+  monster?: number[]
+  psionic?: number[]
 }
 
 export const MAX_HOMEBREW_CLASS_FEATURES = 32
@@ -88,12 +90,14 @@ export function homebrewPackName(pack: InstalledHomebrewPack) {
 }
 
 export interface HomebrewLibrary {
-  schemaVersion?: 4 | 5
+  schemaVersion?: 4 | 5 | 6 | 7
   revision: string | null
   /** Legacy spell-only review stamp, read for migration. */
   spellValidation?: { version: 1; basis: string }
   /** Ordered importer support review; repeated after base/provider changes. */
-  supportValidation?: { version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10; basis: string }
+  supportValidation?: { version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11; basis: string }
+  /** Runtime-only marker to durably retain the upgraded collection on its next accepted write. */
+  pendingCollectionMigration?: true
   /** Runtime-only marker to durably discard legacy deleted-entry recovery copies. */
   pendingDeletionCleanup?: true
   /** Frozen pre-bundle approvals; never extended when new entries are authored. */

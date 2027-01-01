@@ -44,6 +44,8 @@ import {
 } from './subclassDraftModel'
 
 const editorFamilies = [
+  'monster',
+  'psionic',
   'spell',
   'item',
   'feat',
@@ -62,6 +64,8 @@ function isEditorFamily(family: keyof HomebrewSelection): family is EditorFamily
 }
 const draftKey = 'tb:homebrew-editor-drafts'
 const families = [
+  'monster',
+  'psionic',
   'spell',
   'item',
   'feat',
@@ -99,6 +103,8 @@ const draftSchema = z.object({
   baseDocument: z.record(z.string(), z.unknown()).optional(),
   baseSelection: z.record(z.string(), rowIndices).nullable().optional(),
   changed: z.object({
+    monster: rowIndices.default(() => []),
+    psionic: rowIndices.default(() => []),
     spell: rowIndices,
     item: rowIndices,
     feat: rowIndices.default(() => []),
@@ -158,6 +164,8 @@ export function newEditorDraft(
   return {
     id,
     changed: {
+      monster: [],
+      psionic: [],
       spell: [],
       item: [],
       feat: [],
@@ -344,6 +352,8 @@ export function editInstalledPack(pack: InstalledHomebrewPack): EditorDraft {
     baseSelection: pack.selection ? { ...pack.selection } : null,
     target: { id: pack.id, fingerprint: fingerprint(pack) },
     changed: {
+      monster: [],
+      psionic: [],
       spell: [],
       item: [],
       feat: [],
