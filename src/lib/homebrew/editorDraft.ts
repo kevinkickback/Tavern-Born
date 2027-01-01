@@ -30,6 +30,7 @@ import {
   classDraftFeatures,
   replaceClassDraftFeatures,
 } from './classDraftModel'
+import { isFormRecord } from './formProjection'
 import { hasUnsafeJsonNumber } from './jsonNumbers'
 import { getHomebrewSourceCredits, isHomebrewCreditsOnlyChange } from './sourceCredits'
 
@@ -192,20 +193,22 @@ function rebaseReference(previous: string, source: string) {
 function rebaseEquipment(blocks: unknown, rewriteUid: (uid: string) => string) {
   if (!Array.isArray(blocks)) return blocks
   return blocks.map((block) =>
-    Object.fromEntries(
-      Object.entries(asObject(block)).map(([key, equipment]) => [
-        key,
-        Array.isArray(equipment)
-          ? equipment.map((entry) => {
-              if (typeof entry === 'string') return rewriteUid(entry)
-              const item = asObject(entry)
-              return typeof item.item === 'string'
-                ? { ...item, item: rewriteUid(item.item) }
-                : entry
-            })
-          : equipment,
-      ]),
-    ),
+    !isFormRecord(block)
+      ? block
+      : Object.fromEntries(
+          Object.entries(block).map(([key, equipment]) => [
+            key,
+            Array.isArray(equipment) && /^(?:_|[a-zA-Z])$/.test(key)
+              ? equipment.map((entry) => {
+                  if (typeof entry === 'string') return rewriteUid(entry)
+                  const item = asObject(entry)
+                  return typeof item.item === 'string'
+                    ? { ...item, item: rewriteUid(item.item) }
+                    : entry
+                })
+              : equipment,
+          ]),
+        ),
   )
 }
 
@@ -216,11 +219,20 @@ function rebaseBackgroundReferences(
 ) {
   const rewriteUid = rebaseReference(previous, source)
   const feats = Array.isArray(row.feats)
-    ? row.feats.map((block) =>
-        Object.fromEntries(
-          Object.entries(asObject(block)).map(([key, value]) => [rewriteUid(key), value]),
-        ),
-      )
+    ? row.feats.map((block) => {
+        if (!isFormRecord(block)) return block
+        const keys = new Set<string>()
+        const entries = Object.entries(block).map(([key, value]) => {
+          const rewritten = value === true ? rewriteUid(key) : key
+          if (keys.has(rewritten))
+            throw new Error(
+              'Review conflicting background feat references in JSON before moving this source.',
+            )
+          keys.add(rewritten)
+          return [rewritten, value]
+        })
+        return Object.fromEntries(entries)
+      })
     : row.feats
   const startingEquipment = rebaseEquipment(row.startingEquipment, rewriteUid)
   return { ...row, feats, startingEquipment }

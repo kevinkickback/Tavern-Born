@@ -1,10 +1,81 @@
 import { expect, test } from 'vitest'
 import {
   readBackgroundAbilityPool,
+  readBackgroundFeat,
   readClassEquipment,
+  readFeatBonus,
+  readFirstRecord,
   readFlatEquipment,
+  readFormArray,
+  readInvocationSpell,
   readPrimaryAbility,
+  readSavingThrows,
+  readSingleRecord,
+  readStringList,
+  readSubclassSchedule,
+  readVariantPrintings,
 } from '@/lib/homebrew/formProjection'
+
+test('collection readers distinguish complete flat projections from retained opaque members', () => {
+  const raw = ['fire', { resist: ['cold'], note: 'retained' }]
+  expect(readFormArray(raw)).toBe(raw)
+  expect(readStringList(raw)).toBeUndefined()
+  expect(readStringList(['fire', 'unfinished spelling'])).toEqual(['fire', 'unfinished spelling'])
+  expect(readStringList(undefined)).toEqual([])
+  expect(readStringList('opaque')).toBeUndefined()
+  expect(readFormArray({ retained: true })).toBeUndefined()
+  const first = { retained: true }
+  expect(readFirstRecord([first, 'opaque tail'])).toBe(first)
+  expect(readFirstRecord(['opaque first', first])).toBeUndefined()
+  expect(readSingleRecord([first, {}])).toBeUndefined()
+  expect(readSingleRecord([])).toEqual({})
+})
+
+test('singleton feat and origin controls retain invalid numeric intermediates without accepting hidden alternatives', () => {
+  expect(readFeatBonus(undefined)).toEqual({})
+  expect(readFeatBonus([{}])).toEqual({})
+  expect(readFeatBonus([{ str: -1, max: 0 }])).toEqual({ str: -1, max: 0 })
+  expect(readFeatBonus([{ choose: { from: [], amount: 0, count: 1 } }])).toBeDefined()
+  expect(readFeatBonus([{ str: 1 }, { dex: 1 }])).toBeUndefined()
+  expect(readFeatBonus([{ str: 1, choose: { from: ['dex'] } }])).toBeUndefined()
+  expect(readFeatBonus([{ choose: { from: ['str'], retained: true } }])).toBeUndefined()
+  expect(readBackgroundFeat([{ anyFromCategory: { category: ['O'], count: 1 } }])).toBeDefined()
+  expect(readBackgroundFeat([{ 'Unavailable|OtherHB': true }])).toBeDefined()
+  expect(readBackgroundFeat([{ 'Alert|PHB': true }, { 'Other|PHB': true }])).toBeUndefined()
+  expect(readBackgroundFeat([{ anyFromCategory: { category: ['O'], count: 2 } }])).toBeUndefined()
+  expect(readSavingThrows(['', 'wis'])).toEqual(['', 'wis'])
+  expect(readSavingThrows(['str', 'dex', 'con'])).toBeUndefined()
+})
+
+test('spell schedule readers require the entire owned collection rather than a first-block match', () => {
+  const schedule = { prepared: { 3: ['Alarm|PHB'] }, known: { 4: ['Unfinished|'] } }
+  expect(readSubclassSchedule([schedule])).toBe(schedule)
+  expect(readSubclassSchedule([])).toEqual({})
+  expect(readSubclassSchedule([schedule, { known: { 4: ['Shield|PHB'] } }])).toBeUndefined()
+  expect(readSubclassSchedule([{ prepared: { 3: ['Alarm|PHB', 'Alarm|PHB'] } }])).toBeUndefined()
+  expect(
+    readSubclassSchedule([{ prepared: { 3: ['Alarm|PHB', { retained: true }] } }]),
+  ).toBeUndefined()
+  expect(readInvocationSpell([{ innate: { _: ['Alarm|PHB'] } }])).toEqual({
+    reference: 'Alarm|PHB',
+  })
+  expect(readInvocationSpell(undefined)).toEqual({ reference: '' })
+  expect(
+    readInvocationSpell([{ innate: { _: ['Alarm|PHB'] } }, { innate: { _: ['Shield|PHB'] } }]),
+  ).toBeUndefined()
+  expect(
+    readInvocationSpell([{ innate: { _: ['Alarm|PHB'], daily: { 1: ['Shield|PHB'] } } }]),
+  ).toBeUndefined()
+})
+
+test('variant base controls cannot reconstruct filters or metadata as bare printings', () => {
+  const exact = [{ name: 'Rope', source: 'PHB' }]
+  expect(readVariantPrintings(exact)).toEqual(exact)
+  expect(readVariantPrintings([])).toEqual([])
+  expect(readVariantPrintings([...exact, { weapon: true }])).toBeUndefined()
+  expect(readVariantPrintings([{ ...exact[0], retained: true }])).toBeUndefined()
+  expect(readVariantPrintings([...exact, { name: ' rope ', source: ' phb ' }])).toBeUndefined()
+})
 
 test('flat equipment keeps incomplete item text and numeric edits representable without rewriting input', () => {
   const blocks = [{ _: ['Partial', { value: -1 }] }]

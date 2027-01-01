@@ -113,6 +113,159 @@ const base = makeGameDataFixture({
   sources: [{ abbreviation: 'XPHB', group: 'core', name: 'Player’s Handbook' }],
   itemTypes: [{ abbreviation: 'G', source: 'XPHB', name: 'Adventuring Gear' }],
 })
+
+test('source moves rebase recognized background references while preserving opaque blocks and metadata', () => {
+  let draft: EditorDraft = startHomebrewEntry(
+    'background',
+    { name: 'Opaque origin', entries: ['Rules'] },
+    'one',
+    { revision: null, packs: [] },
+    [],
+  )
+  const document = JSON.parse(serializeHomebrewEntry(draft, 'background', 0))
+  const source = document.background[0].source
+  const feats = [
+    'opaque feat',
+    null,
+    { [`Alert|${source}`]: true, 'Lucky|XPHB': true, [`Metadata|${source}`]: { custom: true } },
+  ]
+  const equipment = [
+    false,
+    'opaque equipment',
+    {
+      _: [`Rope|${source}`, 'Torch|XPHB', { item: `Token|${source}`, quantity: 2 }],
+      metadata: [`Unknown|${source}`],
+    },
+  ]
+  Object.assign(document.background[0], { feats, startingEquipment: equipment })
+  const raw = JSON.stringify(document)
+  draft = writeHomebrewEntryJson(draft, 'background', 0, raw)
+  expect(editorEntryWork(draft, 'background', 0)?.json).toEqual({ text: raw, unapplied: false })
+  const moved = updateDraftSource(draft, 'Moved', 'M', 'MovedOrigin', '1', 'one')
+  const expectedFeats = [
+    'opaque feat',
+    null,
+    { 'Alert|MovedOrigin': true, 'Lucky|XPHB': true, [`Metadata|${source}`]: { custom: true } },
+  ]
+  const expectedEquipment = [
+    false,
+    'opaque equipment',
+    {
+      _: ['Rope|MovedOrigin', 'Torch|XPHB', { item: 'Token|MovedOrigin', quantity: 2 }],
+      metadata: [`Unknown|${source}`],
+    },
+  ]
+  expect(editorRows(moved.document, 'background')[0]).toMatchObject({
+    feats: expectedFeats,
+    startingEquipment: expectedEquipment,
+  })
+  const destination = updateDraftSource(
+    startHomebrewEntry(
+      'background',
+      { name: 'Destination' },
+      'one',
+      { revision: null, packs: [] },
+      [],
+    ),
+    'Moved',
+    'M',
+    'MovedOrigin',
+    '1',
+    'one',
+  )
+  const relocated = relocateUnaddedEntry(draft, 'background', 0, destination)
+  expect(editorRows(relocated.document, 'background')[0]).toMatchObject({
+    feats: expectedFeats,
+    startingEquipment: expectedEquipment,
+  })
+  expect(editorRows(draft.document, 'background')[0]).toMatchObject({
+    feats,
+    startingEquipment: equipment,
+  })
+})
+
+test('applied incomplete collection JSON survives form edits and draft persistence before explicit repair', async () => {
+  let draft: EditorDraft = startHomebrewEntry(
+    'feat',
+    { name: 'Alternative focus', entries: ['Rules'] },
+    'classic',
+    { revision: null, packs: [] },
+    [],
+  )
+  const document = JSON.parse(serializeHomebrewEntry(draft, 'feat', 0))
+  document.feat[0].ability = [{ str: 1 }, { dex: 1 }]
+  const raw = JSON.stringify(document)
+  draft = writeHomebrewEntryJson(draft, 'feat', 0, raw)
+  expect(editorEntryWork(draft, 'feat', 0)?.json).toEqual({ text: raw, unapplied: false })
+  draft = writeEditorRow(draft, 'feat', 0, {
+    ...asObject(editorRows(draft.document, 'feat')[0]),
+    name: 'Renamed focus',
+  })
+  expect(editorEntryWork(draft, 'feat', 0)?.json).toBeUndefined()
+  try {
+    await saveEditorDraft(draft)
+    const reopened = (await readEditorDrafts()).find(({ id }) => id === draft.id)!
+    expect(reopened.document).toEqual(draft.document)
+    const repaired = JSON.parse(serializeHomebrewEntry(reopened, 'feat', 0))
+    expect(repaired.feat[0].ability).toEqual([{ str: 1 }, { dex: 1 }])
+    repaired.feat[0].ability = [{ str: 1 }]
+    const exact = writeHomebrewEntryJson(reopened, 'feat', 0, JSON.stringify(repaired))
+    const edited = writeEditorRow(exact, 'feat', 0, {
+      ...asObject(editorRows(exact.document, 'feat')[0]),
+      ability: [{ str: 1, max: 22 }],
+    })
+    expect(editorRows(edited.document, 'feat')[0]).toMatchObject({
+      name: 'Renamed focus',
+      ability: [{ str: 1, max: 22 }],
+    })
+  } finally {
+    await discardEditorDraft(draft.id)
+  }
+})
+
+test('source and edition moves refuse background feat key collisions without changing retained work', () => {
+  let draft: EditorDraft = startHomebrewEntry(
+    'background',
+    { name: 'Conflicting origin' },
+    'one',
+    { revision: null, packs: [] },
+    [],
+  )
+  const document = JSON.parse(serializeHomebrewEntry(draft, 'background', 0))
+  const source = document.background[0].source
+  document.background[0].feats = [
+    {
+      [`Alert|${source}`]: true,
+      'Alert|DestinationHB': { custom: 'independent retained declaration' },
+    },
+  ]
+  const raw = JSON.stringify(document)
+  draft = writeHomebrewEntryJson(draft, 'background', 0, raw)
+  expect(editorEntryWork(draft, 'background', 0)?.json).toEqual({ text: raw, unapplied: false })
+  const original = structuredClone(draft)
+  expect(() => updateDraftSource(draft, 'Destination', 'D', 'DestinationHB', '1', 'one')).toThrow(
+    /conflicting background feat references in JSON/,
+  )
+  const destination = updateDraftSource(
+    startHomebrewEntry(
+      'background',
+      { name: 'Destination' },
+      'classic',
+      { revision: null, packs: [] },
+      [],
+    ),
+    'Destination',
+    'D',
+    'DestinationHB',
+    '1',
+    'classic',
+  )
+  expect(() => relocateUnaddedEntry(draft, 'background', 0, destination)).toThrow(
+    /conflicting background feat references in JSON/,
+  )
+  expect(draft).toEqual(original)
+  expect(editorEntryWork(draft, 'background', 0)?.json?.text).toBe(raw)
+})
 const pack = (document = homebrewPackFixture): InstalledHomebrewPack => ({
   id: 'workshop',
   filename: 'workshop.json',

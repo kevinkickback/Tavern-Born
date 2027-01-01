@@ -18,11 +18,25 @@ import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { readHomebrewCastingDraft } from '@/lib/5etools/homebrewClassCastingSchema'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { canRewriteClassDraftFeatures, classDraftFeatures } from '@/lib/homebrew/classDraftModel'
-import { readClassEquipment, readPrimaryAbility } from '@/lib/homebrew/formProjection'
+import {
+  isFormRecord,
+  readClassEquipment,
+  readFormArray,
+  readPrimaryAbility,
+  readSavingThrows,
+} from '@/lib/homebrew/formProjection'
 import type { GameData } from '@/types/5etools'
 import { MAX_HOMEBREW_CLASS_FEATURES } from '@/types/homebrew'
 import { ClassCastingFields } from './ClassCastingFields'
-import { ChoiceField, FieldGroup, LinesField, RulesText, str, TextField } from './EditorFields'
+import {
+  ChoiceField,
+  FieldGroup,
+  JsonFieldNotice,
+  LinesField,
+  RulesText,
+  str,
+  TextField,
+} from './EditorFields'
 
 type Row = Record<string, unknown>
 const abilities = [
@@ -78,9 +92,12 @@ export function ClassEditorFields({
   const opener = useRef<HTMLButtonElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const editButton = useRef<HTMLButtonElement>(null)
-  const saves = Array.isArray(row.proficiency) ? row.proficiency : []
+  const saveProjection = readSavingThrows(row.proficiency)
+  const saves = saveProjection ?? []
   const primary = readPrimaryAbility(row.primaryAbility)
   const proficiencies = asObject(row.startingProficiencies)
+  const startingEditable =
+    row.startingProficiencies === undefined || isFormRecord(row.startingProficiencies)
   const kit = readClassEquipment(row.startingEquipment)
   const gear = kit?.items ?? []
   const updateKit = (items: string[], copper: unknown) => {
@@ -155,69 +172,79 @@ export function ClassEditorFields({
               Primary ability groups are kept in JSON. Edit them there.
             </p>
           )}
-          {[0, 1].map((index) => (
-            <ChoiceField
-              key={index}
-              label={index === 0 ? 'First saving throw' : 'Second saving throw'}
-              value={str(saves[index])}
-              options={[['', 'Choose an ability'], ...abilities]}
-              disabled={locked}
-              onChange={(ability) => {
-                const proficiency = [str(saves[0]), str(saves[1])]
-                proficiency[index] = ability
-                patch({ ...row, proficiency })
-              }}
-            />
-          ))}
+          {saveProjection ? (
+            [0, 1].map((index) => (
+              <ChoiceField
+                key={index}
+                label={index === 0 ? 'First saving throw' : 'Second saving throw'}
+                value={str(saves[index])}
+                options={[['', 'Choose an ability'], ...abilities]}
+                disabled={locked}
+                onChange={(ability) => {
+                  const proficiency = [str(saves[0]), str(saves[1])]
+                  proficiency[index] = ability
+                  patch({ ...row, proficiency })
+                }}
+              />
+            ))
+          ) : (
+            <JsonFieldNotice label="Saving throws" />
+          )}
         </div>
       </FieldGroup>
       {!locked && (
         <>
           <FieldGroup label="Starting proficiencies">
-            {(
-              [
+            {!startingEditable ? (
+              <JsonFieldNotice label="Starting proficiencies" />
+            ) : (
+              (
                 [
-                  'armor',
                   [
-                    ['light', 'Light armor'],
-                    ['medium', 'Medium armor'],
-                    ['heavy', 'Heavy armor'],
-                    ['shield', 'Shields'],
+                    'armor',
+                    [
+                      ['light', 'Light armor'],
+                      ['medium', 'Medium armor'],
+                      ['heavy', 'Heavy armor'],
+                      ['shield', 'Shields'],
+                    ],
                   ],
-                ],
-                [
-                  'weapons',
                   [
-                    ['simple', 'Simple weapons'],
-                    ['martial', 'Martial weapons'],
+                    'weapons',
+                    [
+                      ['simple', 'Simple weapons'],
+                      ['martial', 'Martial weapons'],
+                    ],
                   ],
-                ],
-              ] as const
-            ).map(([group, options]) => (
-              <div key={group} className="flex flex-wrap gap-3">
-                {options.map(([value, label]) => {
-                  const current = Array.isArray(proficiencies[group]) ? proficiencies[group] : []
-                  return (
-                    <label key={value} className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={current.includes(value)}
-                        onChange={(event) => {
-                          const next = event.target.checked
-                            ? [...current, value]
-                            : current.filter((item) => item !== value)
-                          patch({
-                            ...row,
-                            startingProficiencies: { ...proficiencies, [group]: next },
-                          })
-                        }}
-                      />
-                      {label}
-                    </label>
-                  )
-                })}
-              </div>
-            ))}
+                ] as const
+              ).map(([group, options]) => {
+                const current = readFormArray(proficiencies[group])
+                if (!current)
+                  return <JsonFieldNotice key={group} label={`Starting ${group} proficiencies`} />
+                return (
+                  <div key={group} className="flex flex-wrap gap-3">
+                    {options.map(([value, label]) => (
+                      <label key={value} className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={current.includes(value)}
+                          onChange={(event) => {
+                            const next = event.target.checked
+                              ? [...current, value]
+                              : current.filter((item) => item !== value)
+                            patch({
+                              ...row,
+                              startingProficiencies: { ...proficiencies, [group]: next },
+                            })
+                          }}
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                )
+              })
+            )}
           </FieldGroup>
           <FieldGroup label="Starting equipment">
             {kit ? (

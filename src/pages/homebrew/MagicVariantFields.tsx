@@ -10,8 +10,17 @@ import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { getHomebrewVariantBases } from '@/lib/5etools/fixedBonusEquipment'
 import { getHomebrewVariantDraftBases } from '@/lib/5etools/homebrewPack'
 import { asObject } from '@/lib/5etools/parsers/shared'
+import { readVariantPrintings } from '@/lib/homebrew/formProjection'
 import type { GameData } from '@/types/5etools'
-import { ChoiceField, FieldGroup, num, RulesText, str, TextField } from './EditorFields'
+import {
+  ChoiceField,
+  FieldGroup,
+  JsonFieldNotice,
+  num,
+  RulesText,
+  str,
+  TextField,
+} from './EditorFields'
 
 type Row = Record<string, unknown>
 type Printing = { name: string; source: string }
@@ -104,7 +113,8 @@ export function MagicVariantFields({
 }) {
   const [templateKey, setTemplateKey] = useState('')
   const [baseKey, setBaseKey] = useState('')
-  const requires = printings(row.requires)
+  const requiredProjection = readVariantPrintings(row.requires)
+  const requires = requiredProjection ?? []
   const inherits = asObject(row.inherits)
   const ownerSource = str(row.source ?? inherits.source)
   const onInherits = (change: Row) =>
@@ -176,55 +186,64 @@ export function MagicVariantFields({
         </FieldGroup>
       )}
       <FieldGroup label="Eligible base equipment">
-        {!locked && (
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-44 flex-1">
-              <ChoiceField
-                label="Base item printing"
-                value={baseKey}
-                options={[
-                  ['', 'Select base equipment'],
-                  ...bases
-                    .filter((item) => !requires.some((base) => key(base) === key(item)))
-                    .map((item) => [key(item), label(item)] as const),
-                ]}
-                onChange={setBaseKey}
-              />
+        {!requiredProjection && <JsonFieldNotice label="Base equipment requirements" />}
+        <fieldset disabled={!requiredProjection} className="min-w-0 space-y-3">
+          {!locked && (
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-44 flex-1">
+                <ChoiceField
+                  label="Base item printing"
+                  value={baseKey}
+                  options={[
+                    ['', 'Select base equipment'],
+                    ...bases
+                      .filter((item) => !requires.some((base) => key(base) === key(item)))
+                      .map((item) => [key(item), label(item)] as const),
+                  ]}
+                  onChange={setBaseKey}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!base || requires.length >= 64}
+                onClick={() => {
+                  if (
+                    !requiredProjection ||
+                    !base ||
+                    requires.some((entry) => key(entry) === key(base))
+                  )
+                    return
+                  patch({ requires: [...requires, { name: base.name, source: base.source }] })
+                  setBaseKey('')
+                }}
+              >
+                Add base item
+              </Button>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!base || requires.length >= 64}
-              onClick={() => {
-                if (!base || requires.some((entry) => key(entry) === key(base))) return
-                patch({ requires: [...requires, { name: base.name, source: base.source }] })
-                setBaseKey('')
-              }}
-            >
-              Add base item
-            </Button>
-          </div>
-        )}
-        <ul className="space-y-1">
-          {requires.map((item, index) => (
-            <li key={key(item)} className="flex items-center justify-between gap-2">
-              <span>{label(item)}</span>
-              {!locked && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`Remove ${label(item)}`}
-                  onClick={() =>
-                    patch({ requires: requires.filter((_, position) => position !== index) })
-                  }
-                >
-                  Remove
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+          )}
+          <ul className="space-y-1">
+            {requires.map((item, index) => (
+              <li key={key(item)} className="flex items-center justify-between gap-2">
+                <span>{label(item)}</span>
+                {!locked && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Remove ${label(item)}`}
+                    onClick={() =>
+                      requiredProjection &&
+                      patch({ requires: requires.filter((_, position) => position !== index) })
+                    }
+                  >
+                    Remove
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </fieldset>
       </FieldGroup>
       {!locked && (
         <FieldGroup label="Generated item properties">

@@ -23,6 +23,7 @@ import {
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { parseSpellToken } from '@/lib/5etools/spellTokens'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
+import { readSubclassSchedule } from '@/lib/homebrew/formProjection'
 import {
   directSubclassDraftFeatures,
   resolveSubclassDraftParent,
@@ -34,7 +35,15 @@ import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import { cn } from '@/lib/utils'
 import { toast } from '@/store/notificationToast'
 import type { Class5e, GameData } from '@/types/5etools'
-import { ChoiceField, FieldGroup, first, RulesText, str, TextField } from './EditorFields'
+import {
+  ChoiceField,
+  FieldGroup,
+  first,
+  JsonFieldNotice,
+  RulesText,
+  str,
+  TextField,
+} from './EditorFields'
 import {
   focusHomebrewControl,
   HOME_BREW_FEATURE_ISSUE,
@@ -125,7 +134,8 @@ function SubclassSpellFields({
   const [reference, setReference] = useState('')
   const [issue, setIssue] = useState('')
   const selectionLevel = subclassLevels(parent)[0]
-  const schedule = spellSchedule(row, selectionLevel)
+  const scheduleEditable = readSubclassSchedule(row.additionalSpells) !== undefined
+  const schedule = scheduleEditable ? spellSchedule(row, selectionLevel) : []
   const parser = useMemo(
     () => base && createHomebrewSubclassSpellParser(base, edition),
     [base, edition],
@@ -154,6 +164,7 @@ function SubclassSpellFields({
     .map(({ name, source }) => ({ value: `${name}|${source}`, label: `${name} (${source})` }))
 
   function addSpell() {
+    if (!scheduleEditable) return
     const exact = spells.filter((spell) => `${spell.name}|${spell.source}`.toLowerCase() === query)
     const [spell] = exact
     if (exact.length !== 1) {
@@ -204,99 +215,103 @@ function SubclassSpellFields({
 
   return (
     <FieldGroup label="Subclass spells">
-      {schedule.length > 0 && (
-        <ul className="space-y-1">
-          {schedule.map((spell) => (
-            <li key={spell.id} className="flex flex-wrap items-center justify-between gap-2">
-              <span>
-                {spell.name} ({spell.source}) · {spellModes[spell.mode]} · {spell.displayLevel}
-              </span>
-              {!locked && (
+      {!scheduleEditable && <JsonFieldNotice label="Subclass spell declarations" />}
+      <fieldset disabled={!scheduleEditable} className="min-w-0 space-y-3">
+        {schedule.length > 0 && (
+          <ul className="space-y-1">
+            {schedule.map((spell) => (
+              <li key={spell.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {spell.name} ({spell.source}) · {spellModes[spell.mode]} · {spell.displayLevel}
+                </span>
+                {!locked && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Remove ${spell.name} (${spell.source})`}
+                    onClick={() =>
+                      scheduleEditable &&
+                      patch({
+                        additionalSpells: changeSpellSchedule(
+                          row,
+                          spell.mode,
+                          spell.level,
+                          spell.token,
+                          true,
+                        ),
+                      })
+                    }
+                  >
+                    Remove
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {!locked && parent?.spellcastingAbility && (
+          <>
+            <div className="grid gap-3">
+              <ChoiceField
+                label="Spell grant"
+                value={mode}
+                options={spellModesList}
+                onChange={(value) => {
+                  setMode(value as SpellMode)
+                  setIssue('')
+                }}
+              />
+              {mode !== 'expanded' && (
+                <TextField
+                  label="Spell class level"
+                  value={classLevel ?? selectionLevel ?? ''}
+                  numeric
+                  min={selectionLevel}
+                  max={20}
+                  onChange={setClassLevel}
+                />
+              )}
+            </div>
+            <div className="grid gap-1">
+              <label htmlFor={id} className="font-medium">
+                Spell printing
+              </label>
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <AutocompleteInput
+                    id={id}
+                    options={options}
+                    value={reference}
+                    suggestionsLabel="Spell printings"
+                    onValueChange={setReference}
+                    placeholder="Search by name or source"
+                  />
+                </div>
                 <Button
                   type="button"
                   size="sm"
-                  variant="ghost"
-                  aria-label={`Remove ${spell.name} (${spell.source})`}
-                  onClick={() =>
-                    patch({
-                      additionalSpells: changeSpellSchedule(
-                        row,
-                        spell.mode,
-                        spell.level,
-                        spell.token,
-                        true,
-                      ),
-                    })
-                  }
+                  variant="outline"
+                  disabled={!reference.trim()}
+                  onClick={addSpell}
                 >
-                  Remove
+                  Add spell
                 </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {!locked && parent?.spellcastingAbility && (
-        <>
-          <div className="grid gap-3">
-            <ChoiceField
-              label="Spell grant"
-              value={mode}
-              options={spellModesList}
-              onChange={(value) => {
-                setMode(value as SpellMode)
-                setIssue('')
-              }}
-            />
-            {mode !== 'expanded' && (
-              <TextField
-                label="Spell class level"
-                value={classLevel ?? selectionLevel ?? ''}
-                numeric
-                min={selectionLevel}
-                max={20}
-                onChange={setClassLevel}
-              />
-            )}
-          </div>
-          <div className="grid gap-1">
-            <label htmlFor={id} className="font-medium">
-              Spell printing
-            </label>
-            <div className="flex items-center gap-2">
-              <div className="min-w-0 flex-1">
-                <AutocompleteInput
-                  id={id}
-                  options={options}
-                  value={reference}
-                  suggestionsLabel="Spell printings"
-                  onValueChange={setReference}
-                  placeholder="Search by name or source"
-                />
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!reference.trim()}
-                onClick={addSpell}
-              >
-                Add spell
-              </Button>
             </div>
-          </div>
-          {issue && (
-            <p role="alert" className="text-sm text-destructive">
-              {issue}
-            </p>
-          )}
-        </>
-      )}
-      {!locked && parent && !parent.spellcastingAbility && (
-        <p className="text-sm text-muted-foreground">
-          Spell schedules are available for supported spellcasting parent classes.
-        </p>
-      )}
+            {issue && (
+              <p role="alert" className="text-sm text-destructive">
+                {issue}
+              </p>
+            )}
+          </>
+        )}
+        {!locked && parent && !parent.spellcastingAbility && (
+          <p className="text-sm text-muted-foreground">
+            Spell schedules are available for supported spellcasting parent classes.
+          </p>
+        )}
+      </fieldset>
     </FieldGroup>
   )
 }

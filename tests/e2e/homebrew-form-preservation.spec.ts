@@ -1,6 +1,11 @@
 import { expect, type Page, test } from '@playwright/test'
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
-import { applyHomebrewEntry, newHomebrewEntry, openHomebrewSections } from './helpers/homebrew'
+import {
+  applyHomebrewEntry,
+  newHomebrewEntry,
+  openHomebrewSections,
+  saveHomebrewDraft,
+} from './helpers/homebrew'
 import { chooseSelectOption } from './helpers/select'
 import { seedAppState } from './helpers/startup'
 
@@ -32,6 +37,85 @@ async function openEditor(
     preview: workspace.locator('[data-slot=split-pane-right]'),
   }
 }
+
+test('incomplete feat bonus alternatives survive draft reopen and reversible JSON repair', async ({
+  page,
+}) => {
+  const { editor, preview } = await openEditor(page, 'Feats', 'New feat')
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Alternative focus')
+  await editor.getByRole('textbox', { name: 'Rules text', exact: true }).fill('Careful choices.')
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const input = preview.getByRole('textbox', { name: 'Entry JSON text', exact: true })
+  const document = JSON.parse(await input.inputValue())
+  const alternatives = [{ str: 1 }, { dex: 1 }]
+  document.feat[0].ability = alternatives
+  await input.fill(JSON.stringify(document, null, 2))
+  const maximum = editor.getByLabel('Maximum score (optional)', { exact: true })
+  await expect(editor.getByText(/Ability score increases is kept in JSON/)).toBeVisible()
+  await expect(maximum).toHaveCount(0)
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Renamed alternative focus')
+  await expect
+    .poll(async () => JSON.parse(await input.inputValue()).feat[0].ability)
+    .toEqual(alternatives)
+  await saveHomebrewDraft(page)
+  await page.reload()
+  await expect(editor.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(
+    'Renamed alternative focus',
+  )
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const saved = JSON.parse(await input.inputValue())
+  expect(saved.feat[0].ability).toEqual(alternatives)
+  saved.feat[0].ability = [{ str: 1 }]
+  await input.fill(JSON.stringify(saved, null, 2))
+  await maximum.fill('22')
+  await expect
+    .poll(async () => JSON.parse(await input.inputValue()).feat[0].ability)
+    .toEqual([{ str: 1, max: 22 }])
+  saved.feat[0].ability = alternatives
+  await input.fill(JSON.stringify(saved, null, 2))
+  await expect(maximum).toHaveCount(0)
+  await expect(editor.getByText(/Ability score increases is kept in JSON/)).toBeVisible()
+})
+
+test('incomplete subclass spell blocks survive draft reopen before explicit schedule repair', async ({
+  page,
+}) => {
+  const { editor, preview } = await openEditor(page, 'Subclasses', 'New subclass')
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Alternative domain')
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const input = preview.getByRole('textbox', { name: 'Entry JSON text', exact: true })
+  const document = JSON.parse(await input.inputValue())
+  const blocks = [{ prepared: { 3: ['Light|XPHB'] } }, { known: { 5: ['Shield|XPHB'] } }]
+  document.subclass[0].additionalSpells = blocks
+  await input.fill(JSON.stringify(document, null, 2))
+  await expect(editor.getByText(/Subclass spell declarations is kept in JSON/)).toBeVisible()
+  const remove = editor.getByRole('button', { name: 'Remove Light (XPHB)', exact: true })
+  await expect(remove).toHaveCount(0)
+  await editor
+    .getByRole('textbox', { name: 'Name', exact: true })
+    .fill('Renamed alternative domain')
+  await expect
+    .poll(async () => JSON.parse(await input.inputValue()).subclass[0].additionalSpells)
+    .toEqual(blocks)
+  await saveHomebrewDraft(page)
+  await page.reload()
+  await expect(editor.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(
+    'Renamed alternative domain',
+  )
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const saved = JSON.parse(await input.inputValue())
+  expect(saved.subclass[0].additionalSpells).toEqual(blocks)
+  saved.subclass[0].additionalSpells = [blocks[0]]
+  await input.fill(JSON.stringify(saved, null, 2))
+  await remove.click()
+  await expect
+    .poll(async () => JSON.parse(await input.inputValue()).subclass[0].additionalSpells)
+    .toBeUndefined()
+  saved.subclass[0].additionalSpells = blocks
+  await input.fill(JSON.stringify(saved, null, 2))
+  await expect(remove).toHaveCount(0)
+  await expect(editor.getByText(/Subclass spell declarations is kept in JSON/)).toBeVisible()
+})
 
 test('form edits retain JSON rules and feat prerequisite alternatives through save and reopen', async ({
   page,

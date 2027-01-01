@@ -7,8 +7,23 @@ import { rulesPreviewCardClass } from '@/components/editor/RulesPreviewShell'
 import { Button } from '@/components/ui/button'
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { asObject } from '@/lib/5etools/parsers/shared'
+import {
+  isFormRecord,
+  readFirstRecord,
+  readFormArray,
+  readInvocationSpell,
+  readStringList,
+} from '@/lib/homebrew/formProjection'
 import type { GameData } from '@/types/5etools'
-import { ChoiceField, FieldGroup, first, RulesText, str, TextField } from './EditorFields'
+import {
+  ChoiceField,
+  FieldGroup,
+  first,
+  JsonFieldNotice,
+  RulesText,
+  str,
+  TextField,
+} from './EditorFields'
 import { HomebrewSpellPicker } from './HomebrewSpellPicker'
 
 type Row = Record<string, unknown>
@@ -39,16 +54,44 @@ export function OptionalFeatureEditor({
   locked: boolean
 }) {
   const type = typeOf(row)
-  const schedule = asObject(first(row.additionalSpells).innate)._
-  const reference = Array.isArray(schedule) && schedule.length === 1 ? str(schedule[0]) : ''
-  const entries = Array.isArray(row.entries) ? row.entries : []
-  const written = reference && entries.includes(clause(reference))
+  const featureTypes = readStringList(row.featureType)
+  const typeEditable =
+    featureTypes !== undefined &&
+    featureTypes.length <= 1 &&
+    featureTypes.every((value) => types.some(([key]) => key === value))
+  const prerequisite = readFirstRecord(row.prerequisite)
+  const level = prerequisite?.level
+  const minimumEditable =
+    prerequisite !== undefined &&
+    (level === undefined ||
+      typeof level === 'number' ||
+      (isFormRecord(level) && (level.level === undefined || typeof level.level === 'number')))
+  const invocation = readInvocationSpell(row.additionalSpells)
+  const reference = invocation?.reference ?? ''
+  const entryProjection = readFormArray(row.entries)
+  const entries = entryProjection ?? []
+  const written = !!reference && entries.filter((entry) => entry === clause(reference)).length === 1
+  const spellEditable =
+    invocation !== undefined && entryProjection !== undefined && (!reference || written)
   const prose = written ? entries.filter((entry) => entry !== clause(reference)) : entries
-  const setSpell = (next: string) =>
+  const setSpell = (next: string) => {
+    if (!spellEditable) return
     patch({
       additionalSpells: next ? [{ innate: { _: [next] } }] : undefined,
       entries: next ? [...prose, clause(next)] : prose,
     })
+  }
+  const setMinimum = (value: string) => {
+    if (!minimumEditable || !prerequisite) return
+    const next = { ...prerequisite }
+    if (!value) delete next.level
+    else next.level = isFormRecord(level) ? { ...level, level: Number(value) } : Number(value)
+    const requirements = [
+      ...(Object.keys(next).length ? [next] : []),
+      ...(Array.isArray(row.prerequisite) ? row.prerequisite.slice(1) : []),
+    ]
+    patch({ prerequisite: requirements.length ? requirements : undefined })
+  }
 
   return (
     <div className="space-y-4">
@@ -64,31 +107,31 @@ export function OptionalFeatureEditor({
           label="Option type"
           value={type}
           options={types}
-          disabled={locked}
+          disabled={locked || !typeEditable}
           onChange={(next) =>
             patch({
               featureType: [next],
               additionalSpells: undefined,
-              entries: prose,
+              entries: written ? prose : row.entries,
               consumes: undefined,
             })
           }
         />
+        {!typeEditable && <JsonFieldNotice label="Option types" />}
         <TextField
           label="Minimum class level"
           value={minimum(row) || ''}
           numeric
           min={1}
           max={20}
-          disabled={locked}
-          onChange={(level) =>
-            patch({ prerequisite: level ? [{ level: Number(level) }] : undefined })
-          }
+          disabled={locked || !minimumEditable}
+          onChange={setMinimum}
         />
+        {!minimumEditable && <JsonFieldNotice label="Class level prerequisites" />}
       </FieldGroup>
       {type === 'EI' && (!locked || row.additionalSpells !== undefined) && (
         <FieldGroup label="At-will spell">
-          {written && (
+          {spellEditable && written && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>{reference.replace('|', ' · ')}</span>
               {!locked && (
@@ -98,7 +141,7 @@ export function OptionalFeatureEditor({
               )}
             </div>
           )}
-          {!locked && (row.additionalSpells === undefined || written) && (
+          {!locked && spellEditable && (
             <HomebrewSpellPicker
               catalog={catalog}
               edition={edition}
@@ -107,19 +150,20 @@ export function OptionalFeatureEditor({
               onChoose={({ name, source }) => setSpell(`${name}|${source}`)}
             />
           )}
-          {row.additionalSpells !== undefined && !written && (
+          {!spellEditable && (
             <p className="text-muted-foreground">
               This imported spell grant keeps its original schedule and rules text.
             </p>
           )}
         </FieldGroup>
       )}
-      {(row.additionalSpells === undefined || written) && (
+      {(row.additionalSpells === undefined || spellEditable) && (
         <FieldGroup label="Description">
           <RulesText
             row={{ ...row, entries: prose }}
             edition={edition}
             patch={(change) => {
+              if (!spellEditable) return
               const next = Array.isArray(change.entries) ? change.entries : []
               patch({ entries: written ? [...next, clause(reference)] : next })
             }}
