@@ -4,7 +4,7 @@ import {
   rulesPreviewProseClass,
 } from '@/components/editor/GenericRulesPreviewContent'
 import { rulesPreviewCardClass } from '@/components/editor/RulesPreviewShell'
-import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { featCategoryToFull } from '@/lib/5etools/classData'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { ABILITY_ABBREV_ORDER, ABILITY_ABBREV_TO_TITLE } from '@/lib/calculations/abilityNames'
@@ -46,7 +46,7 @@ function prerequisiteText(value: unknown) {
 }
 
 export function DraftFeatPreview({ row }: { row: Row }) {
-  const lookup = useRecursiveLookup()
+  const lookup = useRawRecursiveLookup()
   const ability = first(row.ability)
   const choice = asObject(ability.choose)
   const from = choice.from

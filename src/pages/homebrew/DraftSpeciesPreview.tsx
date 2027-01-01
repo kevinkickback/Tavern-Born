@@ -4,7 +4,7 @@ import {
   rulesPreviewProseClass,
 } from '@/components/editor/GenericRulesPreviewContent'
 import { rulesPreviewCardClass } from '@/components/editor/RulesPreviewShell'
-import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { homebrewSpeciesFields } from '@/lib/5etools/homebrewOrigins'
 import { formatAbilityBonus, formatAbilityChoice } from '@/lib/calculations/abilityScoreDisplay'
 import {
@@ -31,7 +31,7 @@ export function DraftSpeciesPreview({
   row: Record<string, unknown>
   edition: '2014' | '2024'
 }) {
-  const lookup = useRecursiveLookup()
+  const lookup = useRawRecursiveLookup()
   const name = str(row.name) || 'Untitled species'
   const source = str(row.source)
   const speed = homebrewSpeciesFields.speed.safeParse(row.speed).data

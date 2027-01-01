@@ -9,6 +9,58 @@ import { EditorFields, RulesText } from '@/pages/homebrew/EditorFields'
 
 afterEach(cleanup)
 
+test('partial class feature projections remain JSON-only until their references are repaired', () => {
+  const feature = {
+    name: 'Watch',
+    className: 'Harbor',
+    classSource: 'PHB',
+    source: 'PHB',
+    level: 1,
+    entries: ['Watch carefully.'],
+  }
+  const known = 'Watch|Harbor||1'
+  const row = { name: 'Harbor', source: 'PHB', classFeatures: [known, 'Missing|Harbor||2'] }
+  const patch = () => {
+    throw new Error('Disabled feature controls must not write a partial projection.')
+  }
+  const props = {
+    row,
+    document: { class: [row], classFeature: [feature] },
+    edition: '2014' as const,
+    locked: false,
+    patch,
+  }
+  const view = render(<ClassEditorFields {...props} />)
+  expect(screen.getByRole('status').textContent).toContain('Review these class features in JSON')
+  expect(screen.getByRole('textbox', { name: /^Name$/ }).matches(':disabled')).toBe(true)
+  for (const name of ['Add feature', 'Edit feature', 'Remove feature'])
+    expect(screen.getByRole('button', { name: new RegExp(`^${name}$`) }).matches(':disabled')).toBe(
+      true,
+    )
+  expect(
+    screen
+      .getByRole('checkbox', { name: 'Grants a subclass feature at this level' })
+      .matches(':disabled'),
+  ).toBe(true)
+  expect(screen.getByRole('textbox', { name: 'Feature rules text' }).matches(':disabled')).toBe(
+    true,
+  )
+  const repaired = { ...row, classFeatures: [known] }
+  view.rerender(
+    <ClassEditorFields
+      {...props}
+      row={repaired}
+      document={{ class: [repaired], classFeature: [feature] }}
+    />,
+  )
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(screen.getByRole('textbox', { name: /^Name$/ }).matches(':disabled')).toBe(false)
+  expect(screen.getByRole('button', { name: /^Edit feature$/ }).matches(':disabled')).toBe(false)
+  expect(screen.getByRole('textbox', { name: 'Feature rules text' }).matches(':disabled')).toBe(
+    false,
+  )
+})
+
 type Row = Record<string, unknown>
 function Form({
   family,

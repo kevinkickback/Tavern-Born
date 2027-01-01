@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { prepareHomebrewPack, projectInstalledHomebrew } from '@/lib/5etools/homebrewPack'
 import { asObject } from '@/lib/5etools/parsers/shared'
+import { canRewriteClassDraftFeatures } from '@/lib/homebrew/classDraftModel'
 import {
   editInstalledPack,
   editorRows,
@@ -21,6 +22,61 @@ import { DraftBackgroundPreview } from '@/pages/homebrew/DraftBackgroundPreview'
 import type { InstalledHomebrewPack } from '@/types/homebrew'
 import { makeClassFixture, makeGameDataFixture } from '../../fixtures/gameDataFixtures'
 import { homebrewPackFixture, homebrewSource } from '../../fixtures/homebrewPackFixture'
+
+it('requires a complete owned class-feature projection while retaining valid UID defaults', () => {
+  const feature = {
+    name: 'Watch',
+    className: 'Harbor',
+    classSource: 'PHB',
+    source: 'PHB',
+    level: 1,
+    entries: ['Watch.'],
+  }
+  const reference = 'Watch|Harbor||1'
+  const owner = { name: 'Harbor', source: 'PHB', classFeatures: [reference] }
+  const document = { classFeature: [feature] }
+  expect(canRewriteClassDraftFeatures({}, {})).toBe(true)
+  expect(canRewriteClassDraftFeatures(document, owner)).toBe(true)
+  expect(
+    canRewriteClassDraftFeatures(document, {
+      ...owner,
+      classFeatures: [{ classFeature: reference, gainSubclassFeature: true }],
+    }),
+  ).toBe(true)
+  const boundaries = [
+    ['unresolved', document, { ...owner, classFeatures: [reference, 'Missing|Harbor||2'] }],
+    [
+      'reference metadata',
+      document,
+      {
+        ...owner,
+        classFeatures: [
+          { classFeature: reference, gainSubclassFeature: true, retained: { custom: true } },
+        ],
+      },
+    ],
+    ['duplicate reference', document, { ...owner, classFeatures: [reference, reference] }],
+    ['ambiguous record', { classFeature: [feature, { ...feature }] }, owner],
+    [
+      'synthetic marker collision',
+      { classFeature: [{ ...feature, gainSubclassFeature: { retained: true } }] },
+      owner,
+    ],
+    ['foreign owner', document, { ...owner, name: 'Other' }],
+    [
+      'conflicting feature source',
+      { classFeature: [{ ...feature, source: 'DMG' }] },
+      { ...owner, classFeatures: ['Watch|Harbor|PHB|1|DMG'] },
+    ],
+    [
+      'opaque feature storage',
+      { classFeature: { retained: true } },
+      { ...owner, classFeatures: [] },
+    ],
+  ] as const
+  for (const [boundary, candidate, row] of boundaries)
+    expect(canRewriteClassDraftFeatures(candidate, row), boundary).toBe(false)
+})
 
 const base = makeGameDataFixture({
   classes: [

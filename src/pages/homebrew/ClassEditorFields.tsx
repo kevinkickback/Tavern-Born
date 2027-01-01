@@ -17,7 +17,7 @@ import {
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { readHomebrewCastingDraft } from '@/lib/5etools/homebrewClassCastingSchema'
 import { asObject } from '@/lib/5etools/parsers/shared'
-import { classDraftFeatures } from '@/lib/homebrew/classDraftModel'
+import { canRewriteClassDraftFeatures, classDraftFeatures } from '@/lib/homebrew/classDraftModel'
 import { readClassEquipment, readPrimaryAbility } from '@/lib/homebrew/formProjection'
 import type { GameData } from '@/types/5etools'
 import { MAX_HOMEBREW_CLASS_FEATURES } from '@/types/homebrew'
@@ -67,6 +67,7 @@ export function ClassEditorFields({
     }),
   )
   const [selected, setSelected] = useState(0)
+  const structural = canRewriteClassDraftFeatures(document, row)
   const [form, setForm] = useState<{ index: number; name: string; level: string }>()
   const [error, setError] = useState('')
   const dialogTitle = useRef<HTMLHeadingElement>(null)
@@ -92,7 +93,7 @@ export function ClassEditorFields({
 
   function saveFeature(event: FormEvent) {
     event.preventDefault()
-    if (!form) return
+    if (!form || !structural) return
     const name = form.name.trim()
     const level = Number(form.level)
     if (!name || name.includes('|') || !levels.includes(form.level)) {
@@ -123,7 +124,7 @@ export function ClassEditorFields({
         label="Name"
         value={nameInput ?? str(row.name)}
         maxLength={128}
-        disabled={locked}
+        disabled={locked || !structural}
         onChange={(name) => {
           setNameInput(name)
           if (name.trim() && !name.includes('|')) patch({ ...row, name: name.trim() })
@@ -256,6 +257,7 @@ export function ClassEditorFields({
           source={str(row.source)}
           locked={locked}
           missingFeature={
+            structural &&
             !!casting &&
             features.length < MAX_HOMEBREW_CLASS_FEATURES &&
             !features.some(
@@ -265,7 +267,7 @@ export function ClassEditorFields({
             )
           }
           addFeature={() => {
-            if (!casting || features.length >= MAX_HOMEBREW_CLASS_FEATURES) return
+            if (!structural || !casting || features.length >= MAX_HOMEBREW_CLASS_FEATURES) return
             patch(row, [
               ...features,
               {
@@ -282,6 +284,12 @@ export function ClassEditorFields({
         />
       )}
       <FieldGroup label="Class features">
+        {!structural && (
+          <p role="status" className="text-muted-foreground">
+            Review these class features in JSON. Their references cannot be safely edited in the
+            form. Your references are kept unchanged.
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
           {!locked && (
             <Button
@@ -289,6 +297,7 @@ export function ClassEditorFields({
               size="sm"
               variant="outline"
               disabled={
+                !structural ||
                 !str(row.name).trim() ||
                 str(row.name).includes('|') ||
                 features.length >= MAX_HOMEBREW_CLASS_FEATURES
@@ -306,6 +315,7 @@ export function ClassEditorFields({
             <>
               <Button
                 ref={editButton}
+                disabled={!structural}
                 size="sm"
                 variant="outline"
                 onClick={(event) => {
@@ -323,6 +333,7 @@ export function ClassEditorFields({
               <Button
                 size="sm"
                 variant="ghost"
+                disabled={!structural}
                 onClick={() => {
                   patch(
                     row,
@@ -343,6 +354,7 @@ export function ClassEditorFields({
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
+                  disabled={!structural}
                   checked={feature.gainSubclassFeature}
                   onChange={(event) =>
                     patch(
@@ -364,20 +376,22 @@ export function ClassEditorFields({
               options={features.map((entry, index) => [String(index), text(entry)] as const)}
               onChange={(value) => setSelected(Number(value))}
             />
-            <RulesText
-              key={text(feature)}
-              label="Feature rules text"
-              row={feature}
-              edition={edition}
-              patch={(change) =>
-                patch(
-                  row,
-                  features.map((entry, index) =>
-                    index === selected ? { ...entry, ...change } : entry,
-                  ),
-                )
-              }
-            />
+            <fieldset disabled={!structural}>
+              <RulesText
+                key={text(feature)}
+                label="Feature rules text"
+                row={feature}
+                edition={edition}
+                patch={(change) =>
+                  patch(
+                    row,
+                    features.map((entry, index) =>
+                      index === selected ? { ...entry, ...change } : entry,
+                    ),
+                  )
+                }
+              />
+            </fieldset>
           </>
         )}
       </FieldGroup>

@@ -4,7 +4,7 @@ import {
   rulesPreviewProseClass,
 } from '@/components/editor/GenericRulesPreviewContent'
 import { rulesPreviewCardClass } from '@/components/editor/RulesPreviewShell'
-import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { associatePrimaryItemTypes } from '@/lib/5etools/primaryItemTypes'
 import { getItemPreviewEntries, getItemPreviewSubtitle } from '@/lib/renderer/recursiveTooltip'
 import { cn } from '@/lib/utils'
@@ -18,7 +18,7 @@ export function DraftItemPreview({
   row: Record<string, unknown>
   catalog: GameData | null
 }) {
-  const lookup = useRecursiveLookup()
+  const lookup = useRawRecursiveLookup()
   const draft: Item5e = {
     name: str(row.name) || 'Untitled item',
     source: str(row.source),

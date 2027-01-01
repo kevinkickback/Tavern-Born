@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -258,25 +258,22 @@ test('existing subclass JSON cannot change its parent and remains recoverable th
   })
 })
 
-test('authors a subclass and restores its exact features and prepared spells after a full reload', async ({
-  page,
-}) => {
-  const character = makeCharacterFixture({
-    name: 'Harbor Curate',
-    originSystem: '2024',
-    raceSource: 'XPHB',
-    backgroundSource: 'XPHB',
-    classProgression: [{ name: 'Cleric', source: 'XPHB', levels: 6 }],
-  })
+async function openSubclassAuthoring(
+  page: Page,
+  sourcePath: string,
+  character?: ReturnType<typeof makeCharacterFixture>,
+) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await seedAppState(page, {
-    sourcePath: 'authored-subclasses',
-    characters: [character],
+    sourcePath,
+    characters: character ? [character] : [],
     gameData: {
       ...makeBundledClassCastingLayer('class/class-cleric.json'),
       races: [makeRaceFixture({ source: 'XPHB', size: ['M'], speed: 30 })],
-      backgrounds: [{ name: character.background, source: 'XPHB', edition: 'one' }],
+      backgrounds: character
+        ? [{ name: character.background, source: 'XPHB', edition: 'one' }]
+        : [],
       spells: [
         makeSpellFixture({
           name: 'Magic Missile',
@@ -303,15 +300,6 @@ test('authors a subclass and restores its exact features and prepared spells aft
   const editor = workspace.locator('[data-slot=split-pane-left]')
   const preview = workspace.locator('[data-slot=split-pane-right]')
   await newHomebrewEntry(page, 'New subclass')
-  await saveHomebrewDraft(page)
-  await expect(preview.getByRole('alert')).toContainText('Enter a name for this entry.')
-  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Prismatic Domain')
-  await editor.getByLabel('Short name').fill('Prismatic')
-  await chooseSelectOption(
-    editor.getByRole('combobox', { name: 'Parent class printing' }),
-    'Cleric (XPHB)',
-  )
-
   const addFeature = async (name: string, level: string, rules: string) => {
     await editor.getByRole('button', { name: 'Add feature', exact: true }).click()
     const feature = page.getByRole('dialog', { name: 'Add subclass feature', exact: true })
@@ -324,6 +312,25 @@ test('authors a subclass and restores its exact features and prepared spells aft
     await feature.getByRole('button', { name: 'Save feature', exact: true }).click()
     await editor.getByLabel('Feature rules text').fill(rules)
   }
+  return { nav, workspace, editor, preview, addFeature }
+}
+
+test('subclass validation links restore exact feature focus and repair compact JSON through reload', async ({
+  page,
+}) => {
+  const { workspace, editor, preview, addFeature } = await openSubclassAuthoring(
+    page,
+    'subclass-validation-recovery',
+  )
+  await saveHomebrewDraft(page)
+  await expect(preview.getByRole('alert')).toContainText('Enter a name for this entry.')
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Prismatic Domain')
+  await editor.getByLabel('Short name').fill('Prismatic')
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Parent class printing' }),
+    'Cleric (XPHB)',
+  )
+
   const addFeatureButton = editor.getByRole('button', { name: 'Add feature', exact: true })
   await addFeatureButton.focus()
   await page.keyboard.press('Enter')
@@ -402,6 +409,44 @@ test('authors a subclass and restores its exact features and prepared spells aft
   await featureJson.fill(JSON.stringify(opaqueFeature, null, 2))
   await page.setViewportSize({ width: 1280, height: 720 })
   await preview.getByRole('tab', { name: 'Preview', exact: true }).click()
+  await applyHomebrewEntry(page, 'Add subclass')
+  await page.reload()
+  await expect(preview.getByRole('heading', { name: 'Luminous Beacon · Level 6' })).toBeVisible()
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const recovered = JSON.parse(
+    await preview.getByRole('textbox', { name: 'Entry JSON text', exact: true }).inputValue(),
+  )
+  expect(recovered.subclassFeature[1]).toMatchObject({
+    name: 'Luminous Beacon',
+    level: 6,
+    entries: ['Your beacon marks a way home.'],
+  })
+})
+
+test('authors a subclass and restores its exact features and prepared spells after a full reload', async ({
+  page,
+}) => {
+  const character = makeCharacterFixture({
+    name: 'Harbor Curate',
+    originSystem: '2024',
+    raceSource: 'XPHB',
+    backgroundSource: 'XPHB',
+    classProgression: [{ name: 'Cleric', source: 'XPHB', levels: 6 }],
+  })
+  const { nav, editor, preview, addFeature } = await openSubclassAuthoring(
+    page,
+    'authored-subclasses',
+    character,
+  )
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Prismatic Domain')
+  await editor.getByLabel('Short name').fill('Prismatic')
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Parent class printing' }),
+    'Cleric (XPHB)',
+  )
+
+  await addFeature('Prism Ward', '3', 'You bend {@b light} into a protective veil.')
+  await addFeature('Luminous Beacon', '6', 'Your beacon marks a way home.')
   const spellInput = editor.getByRole('combobox', { name: 'Spell printing' })
   await spellInput.fill('Magic Missile')
   await page.getByRole('option', { name: 'Magic Missile (XPHB)', exact: true }).click()

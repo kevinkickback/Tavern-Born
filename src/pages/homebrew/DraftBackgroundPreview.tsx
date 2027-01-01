@@ -4,7 +4,7 @@ import {
   rulesPreviewProseClass,
 } from '@/components/editor/GenericRulesPreviewContent'
 import { rulesPreviewCardClass } from '@/components/editor/RulesPreviewShell'
-import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { homebrewBackgroundFields } from '@/lib/5etools/homebrewOrigins'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
@@ -49,7 +49,7 @@ export function DraftBackgroundPreview({
   row: Record<string, unknown>
   edition: '2014' | '2024'
 }) {
-  const lookup = useRecursiveLookup()
+  const lookup = useRawRecursiveLookup()
   const feat = first(row.feats)
   const [featName, featSource] = (Object.keys(feat)[0] ?? '').split('|')
   const parsedAbility = homebrewBackgroundFields.ability.safeParse(row.ability)

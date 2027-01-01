@@ -25,7 +25,11 @@ import {
   isHomebrewDocumentWithinLimit,
   MAX_HOMEBREW_DOCUMENT_ROWS,
 } from '@/types/homebrew'
-import { classDraftFeatures, replaceClassDraftFeatures } from './classDraftModel'
+import {
+  canRewriteClassDraftFeatures,
+  classDraftFeatures,
+  replaceClassDraftFeatures,
+} from './classDraftModel'
 import { hasUnsafeJsonNumber } from './jsonNumbers'
 import { getHomebrewSourceCredits, isHomebrewCreditsOnlyChange } from './sourceCredits'
 
@@ -231,6 +235,15 @@ export function updateDraftSource(
   edition: 'classic' | 'one',
 ): EditorDraft {
   const previous = draftSource(draft).json
+  if (
+    previous !== source &&
+    editorRows(draft.document, 'class').some(
+      (value) => !canRewriteClassDraftFeatures(draft.document, asObject(value)),
+    )
+  )
+    throw new Error(
+      'Review class feature references in JSON before changing the rules edition or source.',
+    )
   const previousSource = typeof previous === 'string' ? normalizeOwnerIdentity(previous) : ''
   const next = newEditorDraft(title, abbreviation, source, version, edition)
   const { edition: nextEdition, sources } = asObject(next.document._meta)
@@ -426,7 +439,7 @@ export function writeClassDraft(
   )
     return undefined
   if (!features && previous.name === row.name) return writeEditorRow(draft, 'class', index, row)
-  const result = replaceClassDraftFeatures(draft.document, previous, row, features)
+  if (!canRewriteClassDraftFeatures(draft.document, previous)) return undefined
   const sameFeatures =
     previous.name === row.name &&
     features &&
@@ -437,6 +450,7 @@ export function writeClassDraft(
         row.level === features[position].level &&
         gainSubclassFeature === !!features[position].gainSubclassFeature,
     )
+  const result = replaceClassDraftFeatures(draft.document, previous, row, features)
   const updated = writeEditorRow(draft, 'class', index, {
     ...row,
     classFeatures: sameFeatures ? previous.classFeatures : result.classFeatures,

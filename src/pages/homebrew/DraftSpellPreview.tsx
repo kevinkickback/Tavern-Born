@@ -1,7 +1,7 @@
 import { GameContent } from '@/components/editor/GameContent'
 import { rulesPreviewCardClass } from '@/components/editor/RulesPreviewShell'
 import { type PreviewSpell, SpellPreviewContent } from '@/components/editor/SpellPreviewContent'
-import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { getHomebrewSpellPreviewTiming } from '@/lib/5etools/homebrewPack'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { cn } from '@/lib/utils'
@@ -39,7 +39,7 @@ function getDraftPreviewSpell(row: Record<string, unknown>): PreviewSpell {
 }
 
 export function DraftSpellPreview({ row }: { row: Record<string, unknown> }) {
-  const recursiveLookup = useRecursiveLookup()
+  const recursiveLookup = useRawRecursiveLookup()
   return (
     <article className={cn(rulesPreviewCardClass, 'border-border')}>
       <SpellPreviewContent

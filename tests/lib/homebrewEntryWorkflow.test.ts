@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import { asObject } from '@/lib/5etools/parsers/shared'
+import { classDraftFeatures } from '@/lib/homebrew/classDraftModel'
 import { createHomebrewExport } from '@/lib/homebrew/collectionExport'
 import {
   applyHomebrewCollectionChange,
@@ -16,7 +17,9 @@ import {
   readEditorDrafts,
   removeNewEditorRow,
   saveEditorDraft,
+  updateDraftSource,
   validateEditorDraft,
+  writeClassDraft,
   writeEditorRow,
 } from '@/lib/homebrew/editorDraft'
 import {
@@ -25,6 +28,7 @@ import {
   entryPendingChanges,
   homebrewEntryWorkFingerprint,
   materializeHomebrewEntry,
+  relocateUnaddedEntry,
   remainingHomebrewWork,
   resumeHomebrewEntry,
   serializeHomebrewEntry,
@@ -39,6 +43,70 @@ import { MAX_HOMEBREW_PACK_BYTES } from '@/types/homebrew'
 import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
 import { homebrewPackFixture, homebrewSource } from '../fixtures/homebrewPackFixture'
 import { shieldTemplate } from '../fixtures/magicVariantFixtures'
+
+test('incomplete class JSON remains recoverable after refused feature edits and edition moves', async () => {
+  const empty = { revision: null, packs: [] }
+  let draft: EditorDraft = startHomebrewEntry(
+    'class',
+    { name: 'Harbor', hd: { number: 1, faces: 8 }, proficiency: ['str', 'con'], classFeatures: [] },
+    'one',
+    empty,
+    [],
+  )
+  const document = JSON.parse(serializeHomebrewEntry(draft, 'class', 0))
+  const source = document.class[0].source
+  const feature = {
+    name: 'Watch',
+    className: 'Harbor',
+    classSource: source,
+    source,
+    level: 1,
+    page: 5,
+    entries: ['Watch carefully.'],
+  }
+  const known = `Watch|Harbor|${source}|1|${source}`
+  const missing = `Lost reference|Harbor|${source}|2|${source}`
+  document.class[0].classFeatures = [known, missing]
+  document.classFeature = [feature]
+  const raw = JSON.stringify(document, null, 2)
+  draft = writeHomebrewEntryJson(draft, 'class', 0, raw)
+  const row = asObject(editorRows(draft.document, 'class')[0])
+  expect(editorEntryWork(draft, 'class', 0)?.json).toEqual({ text: raw, unapplied: false })
+  expect(writeClassDraft(draft, 0, row, [{ ...feature, name: 'Renamed Watch' }])).toBeUndefined()
+  expect(writeClassDraft(draft, 0, { ...row, name: 'New Harbor' })).toBeUndefined()
+  expect(() => updateDraftSource(draft, 'Moved', 'M', 'MovedHarbor', '1', 'classic')).toThrow(
+    /Review class feature references in JSON/,
+  )
+  const destination = startHomebrewEntry(
+    'class',
+    { name: 'Destination', classFeatures: [] },
+    'classic',
+    empty,
+    [],
+  )
+  expect(() => relocateUnaddedEntry(draft, 'class', 0, destination)).toThrow(
+    /Review class feature references in JSON/,
+  )
+  expect(editorEntryWork(draft, 'class', 0)?.json?.text).toBe(raw)
+  try {
+    await saveEditorDraft(draft)
+    const reopened = (await readEditorDrafts()).find(({ id }) => id === draft.id)!
+    expect(reopened.document).toEqual(draft.document)
+    expect(editorEntryWork(reopened, 'class', 0)?.json).toEqual({ text: raw, unapplied: false })
+    // Removing the unresolved declaration in JSON restores the supported structural path.
+    const repairedDocument = JSON.parse(raw)
+    repairedDocument.class[0].classFeatures = [known]
+    const exact = writeHomebrewEntryJson(reopened, 'class', 0, JSON.stringify(repairedDocument))
+    const exactRow = asObject(editorRows(exact.document, 'class')[0])
+    const edited = writeClassDraft(exact, 0, exactRow, [{ ...feature, name: 'Renamed Watch' }])!
+    expect(
+      classDraftFeatures(edited.document, asObject(editorRows(edited.document, 'class')[0]))[0].row,
+    ).toMatchObject({ name: 'Renamed Watch', page: 5 })
+    expect(removeNewEditorRow(reopened, 'class', 0).document.class).toEqual([])
+  } finally {
+    await discardEditorDraft(draft.id)
+  }
+})
 
 const base = makeGameDataFixture({
   classes: [makeClassFixture({ source: 'XPHB' })],

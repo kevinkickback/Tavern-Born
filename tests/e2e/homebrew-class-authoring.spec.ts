@@ -56,6 +56,23 @@ test('incomplete casting JSON survives draft save and reopen and can be correcte
   const input = preview.getByRole('textbox', { name: 'Entry JSON text', exact: true })
   const document = JSON.parse(await input.inputValue())
   const safe = document.class[0].homebrewCasting
+  const owner = document.class[0]
+  const knownFeature = `Recovery Watch|${owner.name}|${owner.source}|1|${owner.source}`
+  owner.classFeatures = [
+    knownFeature,
+    `Unresolved Watch|${owner.name}|${owner.source}|2|${owner.source}`,
+  ]
+  document.classFeature = [
+    {
+      name: 'Recovery Watch',
+      className: owner.name,
+      classSource: owner.source,
+      source: owner.source,
+      level: 1,
+      page: 5,
+      entries: ['Watch carefully.'],
+    },
+  ]
   document.class[0].homebrewCasting = {
     level: {},
     listBase: { name: {}, source: 'PHB' },
@@ -65,6 +82,12 @@ test('incomplete casting JSON survives draft save and reopen and can be correcte
   await input.fill(raw)
   const notice = 'Review this casting progression in JSON. Your draft is kept unchanged.'
   await expect(editor.getByText(notice, { exact: true })).toBeVisible()
+  const featureNotice =
+    'Review these class features in JSON. Their references cannot be safely edited in the form. Your references are kept unchanged.'
+  await expect(editor.getByText(featureNotice, { exact: true })).toBeVisible()
+  await expect(editor.getByRole('textbox', { name: 'Name', exact: true })).toBeDisabled()
+  await expect(editor.getByRole('button', { name: 'Add feature', exact: true })).toBeDisabled()
+  await expect(editor.getByRole('button', { name: 'Edit feature', exact: true })).toBeDisabled()
   await expect(
     editor.getByRole('button', { name: 'Create casting progression', exact: true }),
   ).toHaveCount(0)
@@ -76,15 +99,20 @@ test('incomplete casting JSON survives draft save and reopen and can be correcte
   expect(await usable()).toEqual(before)
   await page.reload()
   await expect(editor.getByText(notice, { exact: true })).toBeVisible()
+  await expect(editor.getByText(featureNotice, { exact: true })).toBeVisible()
   await preview.getByRole('tab', { name: 'Preview', exact: true }).click()
   await expect(preview.getByText(notice, { exact: true })).toBeVisible()
   await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
   await expect(input).toHaveValue(raw)
   expect(await usable()).toEqual(before)
   document.class[0].homebrewCasting = { ...safe, extra: document.class[0].homebrewCasting.extra }
+  owner.classFeatures = [knownFeature]
   await input.fill(JSON.stringify(document, null, 2))
   await expect(editor.getByLabel('Total cantrips')).toHaveValue('0')
   await expect(editor.getByText(notice, { exact: true })).toHaveCount(0)
+  await expect(editor.getByText(featureNotice, { exact: true })).toHaveCount(0)
+  await expect(editor.getByRole('textbox', { name: 'Name', exact: true })).toBeEnabled()
+  await expect(editor.getByRole('button', { name: 'Edit feature', exact: true })).toBeEnabled()
   await editor.getByRole('button', { name: 'Remove spellcasting progression', exact: true }).click()
   await expect(
     editor.getByRole('button', { name: 'Create casting progression', exact: true }),
