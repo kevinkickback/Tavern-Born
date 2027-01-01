@@ -485,7 +485,10 @@ export async function saveEditorDraft(draft: EditorDraft) {
       drafts = [draft, ...previous.filter(({ id }) => id !== draft.id)]
       return drafts
     })
-    if (pendingDrafts.get(draft.id) === draft) pendingDrafts.delete(draft.id)
+    if (pendingDrafts.get(draft.id) === draft) {
+      pendingDrafts.delete(draft.id)
+      removedDrafts.delete(draft.id)
+    }
     return drafts
   })
 }

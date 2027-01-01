@@ -195,6 +195,67 @@ test('pending catalog saves a separate checkpoint and a failed durable write ret
   await expect(name).toHaveValue('Pending Harbor Light')
 })
 
+test('new autosaved work stays in the library after failed discard and Keep editing', async ({
+  page,
+}) => {
+  const { editor, left } = await openDraft(page)
+  await applyHomebrewEntry(page)
+  const rules = left.getByRole('textbox', { name: 'Rules text', exact: true, includeHidden: true })
+  await rules.fill('The first saved edit.')
+  await waitForHomebrewWork(page)
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    ;(window as Window & { restoreHomebrewWrites?: () => void }).restoreHomebrewWrites = () => {
+      IDBObjectStore.prototype.put = put
+    }
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'tb:homebrew-editor-drafts')
+        throw new DOMException('Injected discard failure', 'QuotaExceededError')
+      return put.call(this, value, key)
+    }
+  })
+  await editor.getByRole('button', { name: 'Entry actions', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Discard changes', exact: true }).click()
+  const dialog = page.getByRole('alertdialog')
+  await dialog.getByRole('button', { name: 'Discard changes', exact: true }).click()
+  await expect(page.getByText('Could not discard changes', { exact: true })).toBeVisible()
+  await page.evaluate(() =>
+    (window as Window & { restoreHomebrewWrites?: () => void }).restoreHomebrewWrites?.(),
+  )
+  await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click()
+  await rules.fill('The newer saved edit remains visible.')
+  await waitForHomebrewWork(page)
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const path = '/src/lib/homebrew/editorDraft.ts'
+        const { readEditorDrafts } = await import(path)
+        return (await readEditorDrafts()).some((draft: { document: unknown }) =>
+          JSON.stringify(draft.document).includes('The newer saved edit remains visible.'),
+        )
+      }),
+    )
+    .toBe(true)
+  await openJson(page)
+  const json = editor.getByRole('textbox', { name: 'Entry JSON text', exact: true })
+  const unfinished = '{ newer recovery edit'
+  await json.fill(unfinished)
+  await waitForHomebrewWork(page)
+  await page.getByRole('link', { name: 'My homebrew', exact: true }).click()
+  await page
+    .getByRole('alertdialog', { name: 'Save this spell before leaving?' })
+    .getByRole('button', { name: 'Save & leave', exact: true })
+    .click()
+  await page.getByRole('button', { name: 'Edit Saved Harbor Light', exact: true }).click()
+  await openJson(page)
+  await expect(json).toHaveValue(unfinished)
+  await expect(rules).toHaveValue('The newer saved edit remains visible.')
+  await page.reload()
+  await openJson(page)
+  await expect(json).toHaveValue(unfinished)
+  await expect(rules).toHaveValue('The newer saved edit remains visible.')
+})
+
 test('a failed local edit remains recoverable until durable discard restores the existing entry', async ({
   page,
 }) => {

@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { createHomebrewExport } from '@/lib/homebrew/collectionExport'
 import {
@@ -278,6 +278,91 @@ test('oversized failed work stays reachable, blocks exit, and can be discarded w
   await discardEditorDraft(work.id)
   expect((await readEditorDrafts()).some(({ id }) => id === work.id)).toBe(false)
   expect(hasPendingHomebrewWork()).toBe(false)
+})
+
+test('a successful newer save after failed discard remains visible and supersedes cleanup on exit', async () => {
+  const draft = startHomebrewEntry(
+    'spell',
+    homebrewPackFixture.spell[0],
+    'one',
+    { revision: null, packs: [] },
+    [],
+  )
+  const sibling = startHomebrewEntry(
+    'item',
+    homebrewPackFixture.item[0],
+    'one',
+    { revision: null, packs: [] },
+    [],
+  )
+  await saveEditorDraft(draft)
+  await saveEditorDraft(sibling)
+  const originalPut = IDBObjectStore.prototype.put
+  const failDiscard = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    value,
+    key,
+  ) {
+    const request = originalPut.call(this, value, key)
+    if (key === 'tb:homebrew-editor-drafts') this.transaction.abort()
+    return request
+  })
+  try {
+    await expect(discardEditorDraft(draft.id)).rejects.toThrow()
+  } finally {
+    failDiscard.mockRestore()
+  }
+  try {
+    expect(hasPendingHomebrewWork()).toBe(true)
+    const newer = writeEditorRow(draft, 'spell', 0, {
+      ...asObject(editorRows(draft.document, 'spell')[0]),
+      name: 'Newer recovery work',
+    })
+    await saveEditorDraft(newer)
+    await flushHomebrewWork()
+    expect(hasPendingHomebrewWork()).toBe(false)
+    const { get } = await import('idb-keyval')
+    expect(await get('tb:homebrew-editor-drafts')).toEqual(expect.arrayContaining([newer, sibling]))
+    const visible = await readEditorDrafts()
+    expect(visible.find(({ id }) => id === draft.id)).toEqual(newer)
+    expect(visible.find(({ id }) => id === sibling.id)).toEqual(sibling)
+  } finally {
+    await discardEditorDraft(draft.id)
+    await discardEditorDraft(sibling.id)
+  }
+})
+
+test('an older save completion cannot reveal work after a newer discard fails', async () => {
+  const draft = startHomebrewEntry(
+    'spell',
+    homebrewPackFixture.spell[0],
+    'one',
+    { revision: null, packs: [] },
+    [],
+  )
+  const originalPut = IDBObjectStore.prototype.put
+  let writes = 0
+  const failDiscard = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    value,
+    key,
+  ) {
+    const request = originalPut.call(this, value, key)
+    if (key === 'tb:homebrew-editor-drafts' && ++writes === 2) this.transaction.abort()
+    return request
+  })
+  try {
+    const saving = saveEditorDraft(draft)
+    const discarding = discardEditorDraft(draft.id)
+    await saving
+    await expect(discarding).rejects.toThrow()
+    expect((await readEditorDrafts()).some(({ id }) => id === draft.id)).toBe(false)
+    expect(hasPendingHomebrewWork()).toBe(true)
+  } finally {
+    failDiscard.mockRestore()
+    await flushHomebrewWork()
+  }
+  expect((await readEditorDrafts()).some(({ id }) => id === draft.id)).toBe(false)
 })
 
 test('splitting work after saving one entry retains a conflicting sibling base without blocking cleanup', () => {
