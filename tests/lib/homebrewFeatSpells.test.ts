@@ -272,14 +272,27 @@ test('linked Homebrew school choice uses the increased ability once and rejects 
   expect(() =>
     select(actor(), data, { abilityScore: 'int', spells: ['Burning Hands|XPHB'] }),
   ).toThrow()
-  const lost = authority(saved, {
-    ...data,
-    spells: data.spells.filter(({ name }) => name !== 'Misty Step'),
-  })
-  expect(
-    getFeatSetupStatus(saved, lost.effectiveCharacter, target, lost.feats, undefined, lost.lookups)
-      .complete,
-  ).toBe(false)
+  for (const { missing, retained } of [
+    { missing: 'Misty Step', retained: 'Detect Magic|XPHB' },
+    { missing: 'Detect Magic', retained: 'Misty Step|XPHB' },
+  ]) {
+    const lost = authority(saved, {
+      ...data,
+      spells: data.spells.filter(({ name }) => name !== missing),
+    })
+    expect(
+      getFeatSetupStatus(
+        saved,
+        lost.effectiveCharacter,
+        target,
+        lost.feats,
+        undefined,
+        lost.lookups,
+      ).complete,
+    ).toBe(false)
+    expect(lost.context.featCastings[0].profile.preparedSpells).toEqual([retained])
+    expect(lost.context.abilityScores.total.intelligence).toBe(saved.abilityScores.intelligence + 1)
+  }
   const changed = {
     ...data,
     feats: data.feats.map((feat) => ({
@@ -829,7 +842,7 @@ test('scheduled authoring round-trips native gains and rejects conflicting filte
     ).toEqual([])
 })
 
-test('scheduled spell packages do not admit additional training or feature setup they cannot collect', () => {
+test('spell packages reject additional setup and scheduled fixed training remains independently owned', () => {
   const row = authored(scheduled)
   for (const training of [
     { skillProficiencies: [{ any: 1 }] },
@@ -840,26 +853,28 @@ test('scheduled spell packages do not admit additional training or feature setup
       ],
     },
   ]) {
-    const combined = { ...row, ...training } as Feat5e
-    const document = JSON.stringify({ _meta: homebrewPackFixture._meta, feat: [combined] })
-    const preview = prepareHomebrewPack(document, base, [], undefined, true)
-    expect(preview.ok).toBe(true)
-    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
-    expect(preview.data.feats).toEqual([])
-    expect(getHomebrewFeatSpellDeclarations({ ...combined, installedHomebrew: true })).toEqual([])
-    const retained = homebrewCollection(
-      reconcileHomebrewEntries({ revision: null, packs: [] }, [
-        {
-          id: 'origin',
-          filename: 'combined.json',
-          document,
-          sources: [{ id: source, name: 'Magic', version: '1' }],
-          selection: preview.partial?.selection,
-        },
-      ]),
-    )
-    expect(retained.origins[0].document).toBe(document)
-    expect(retained.entries[0].approved).toBe(false)
+    for (const variant of [authored(), authored({ ...fixed, kind: 'linked' }), row]) {
+      const combined = { ...variant, ...training } as Feat5e
+      const document = JSON.stringify({ _meta: homebrewPackFixture._meta, feat: [combined] })
+      const preview = prepareHomebrewPack(document, base, [], undefined, true)
+      expect(preview.ok).toBe(true)
+      if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+      expect(preview.data.feats).toEqual([])
+      expect(getHomebrewFeatSpellDeclarations({ ...combined, installedHomebrew: true })).toEqual([])
+      const retained = homebrewCollection(
+        reconcileHomebrewEntries({ revision: null, packs: [] }, [
+          {
+            id: 'origin',
+            filename: 'combined.json',
+            document,
+            sources: [{ id: source, name: 'Magic', version: '1' }],
+            selection: preview.partial?.selection,
+          },
+        ]),
+      )
+      expect(retained.origins[0].document).toBe(document)
+      expect(retained.entries[0].approved).toBe(false)
+    }
   }
   expect(catalog(row).feats).toHaveLength(1)
   const data = catalog({

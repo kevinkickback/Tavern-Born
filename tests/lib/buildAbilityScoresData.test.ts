@@ -73,10 +73,11 @@ describe('buildAbilityScoresData', () => {
       { name: 'Arcana', entries: [], source: 'PHB', page: 177 },
       { name: 'History', entries: [], source: 'PHB', page: 177 },
       { name: 'Nature', entries: [], source: 'XGE' },
+      { name: 'Religion', entries: [], source: 'XPHB', page: 0 },
       { name: 'NoSource', entries: [] },
     ])
 
-    expect(tags).toEqual(['PHB, p. 177', 'XGE'])
+    expect(tags).toEqual(['PHB, p. 177', 'XGE', 'XPHB, p. 0'])
   })
 
   test('formatTitleCase capitalizes words', () => {

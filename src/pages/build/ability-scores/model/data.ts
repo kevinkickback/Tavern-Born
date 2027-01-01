@@ -55,7 +55,9 @@ export function buildSkillSourceTags(selectedSkillDetails: SkillDetail[]): strin
       selectedSkillDetails
         .map((skill) => {
           if (!skill.source) return null
-          return skill.page ? `${skill.source}, ${formatSourcePage(skill.page)}` : skill.source
+          return skill.page !== undefined
+            ? `${skill.source}, ${formatSourcePage(skill.page)}`
+            : skill.source
         })
         .filter((value): value is string => Boolean(value)),
     ),

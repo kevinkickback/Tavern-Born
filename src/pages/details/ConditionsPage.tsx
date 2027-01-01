@@ -453,7 +453,9 @@ export function ConditionsPage() {
                 exhaustionRule && (
                   <Badge variant="outline" className="font-mono text-xs">
                     {exhaustionRule.source}
-                    {exhaustionRule.page ? ` · ${formatSourcePage(exhaustionRule.page)}` : ''}
+                    {exhaustionRule.page !== undefined
+                      ? ` · ${formatSourcePage(exhaustionRule.page)}`
+                      : ''}
                   </Badge>
                 )
               }
