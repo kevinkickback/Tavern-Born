@@ -34,3 +34,31 @@ export const homebrewPackFixture = {
     },
   ],
 }
+export const homebrewRacialPackFixture = {
+  _meta: {
+    sources: [{ json: 'MarshHB', full: 'Marsh people', abbreviation: 'MHB', version: '1' }],
+    edition: 'classic',
+  },
+  race: [
+    {
+      name: 'Marshfolk',
+      source: 'MarshHB',
+      size: ['M'],
+      speed: 30,
+      darkvision: 60,
+      entries: ['Marsh people.'],
+    },
+  ],
+  subrace: [
+    {
+      name: 'Tide Child',
+      source: 'MarshHB',
+      raceName: 'Marshfolk',
+      raceSource: 'MarshHB',
+      speed: { walk: 35, swim: 20 },
+      darkvision: 120,
+      skillProficiencies: [{ insight: true, perception: true }],
+      entries: ['Tidal senses.'],
+    },
+  ],
+}

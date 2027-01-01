@@ -41,5 +41,10 @@ export function useHomebrewWork(
         if (mounted.current && saved) savedCallback.current(saved)
       })
   }, [draft, retry])
-  return { status, retry: () => setRetry((value) => value + 1) }
+  const acknowledgeReplacement = (expected: EditorDraft, replacement?: EditorDraft) => {
+    if (!mounted.current || (latest.current !== expected && latest.current !== replacement)) return
+    latest.current = replacement
+    setStatus('saved')
+  }
+  return { status, retry: () => setRetry((value) => value + 1), acknowledgeReplacement }
 }

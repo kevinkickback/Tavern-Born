@@ -89,6 +89,18 @@ export function validateSourceReferences(
       )
       continue
     }
+    if (owner && homebrewSubclass) {
+      issues.push(
+        readinessIssue(
+          `source:subclass:${JSON.stringify([entry.name, entry.source, entry.subclass, entry.subclassSource])}`,
+          'blocking',
+          'sources',
+          `Restore the source for ${entry.subclass} (${entry.subclassSource})`,
+          'The selected subclass cannot be resolved from its exact Homebrew source. Restore its content pack in Additional Content.',
+        ),
+      )
+      continue
+    }
     issues.push(
       readinessIssue(
         `source:class:${readinessClassKey(entry)}`,

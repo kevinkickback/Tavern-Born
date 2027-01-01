@@ -194,3 +194,54 @@ test('pending catalog saves a separate checkpoint and a failed durable write ret
   await page.getByRole('button', { name: 'Continue Pending Harbor Light', exact: true }).click()
   await expect(name).toHaveValue('Pending Harbor Light')
 })
+
+test('a failed local edit remains recoverable until durable discard restores the existing entry', async ({
+  page,
+}) => {
+  const { name } = await openDraft(page)
+  const editor = page.getByRole('region', { name: 'Homebrew editor', includeHidden: true })
+  const left = editor.locator('[data-slot=split-pane-left]')
+  await applyHomebrewEntry(page)
+  const rules = left.getByRole('textbox', { name: 'Rules text', exact: true, includeHidden: true })
+  await expect(rules).toBeEnabled()
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    ;(window as Window & { restoreHomebrewWrites?: () => void }).restoreHomebrewWrites = () => {
+      IDBObjectStore.prototype.put = put
+    }
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'tb:homebrew-editor-drafts')
+        throw new DOMException('Injected discard failure', 'QuotaExceededError')
+      return put.call(this, value, key)
+    }
+  })
+  await rules.fill('Unsaved replacement')
+  const retry = editor.getByRole('button', {
+    name: 'Retry local save',
+    exact: true,
+    includeHidden: true,
+  })
+  await expect(retry).toBeVisible()
+  await editor.getByRole('button', { name: 'Entry actions', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Discard changes', exact: true }).click()
+  const discard = page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Discard changes', exact: true })
+  await discard.click()
+  await expect(page.getByText('Could not discard changes', { exact: true })).toBeVisible()
+  await expect(rules).toHaveValue('Unsaved replacement')
+  await expect(retry).toBeVisible()
+  await page.evaluate(() =>
+    (window as Window & { restoreHomebrewWrites?: () => void }).restoreHomebrewWrites?.(),
+  )
+  await discard.click()
+  await expect(page.getByRole('alertdialog')).toBeHidden()
+  await expect(name).toHaveValue('Saved Harbor Light')
+  await expect(rules).toHaveValue('A steady light marks the harbor.')
+  await expect(retry).toBeHidden()
+  await expect(editor.getByText('In library', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(name).toHaveValue('Saved Harbor Light')
+  await expect(rules).toHaveValue('A steady light marks the harbor.')
+  await expect(retry).toBeHidden()
+})

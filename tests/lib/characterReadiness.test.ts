@@ -864,6 +864,35 @@ describe('getCharacterReadiness', () => {
       explanation: 'The selected subclass cannot be resolved from its exact sourcebook printing.',
     })
     expect(issue?.navigationTarget).toContain('class=Rogue%7CPHB')
+    const selected = {
+      ...character,
+      classProgression: [{ ...character.classProgression[0], subclassSource: 'HarborHB' }],
+    }
+    const sourceCatalog = [
+      {
+        abbreviation: 'HarborHB',
+        name: 'Harbor subclasses',
+        group: 'homebrew',
+        homebrewInternal: true as const,
+      },
+    ]
+    const sourceIssues = (classesByKey: Record<string, Class5e>) =>
+      getCharacterReadiness(selected, {
+        calculation: createCharacterCalculationContext(selected, { classesByKey, sourceCatalog }),
+      }).blockingIssues.filter(({ id }) => id.startsWith('source:'))
+    const missing = sourceIssues({ 'Rogue|PHB': rogue })
+    expect(missing).toContainEqual(
+      expect.objectContaining({
+        title: 'Restore the source for Arcane Trickster (HarborHB)',
+        navigationTarget: '/sources',
+      }),
+    )
+    expect(missing.some(({ id }) => id.startsWith('source:class:'))).toBe(false)
+    const restored = { ...rogue, subclasses: [{ ...rogue.subclasses![0], source: 'HarborHB' }] }
+    expect(
+      sourceIssues({ 'Rogue|PHB': restored }).some(({ id }) => id.startsWith('source:subclass:')),
+    ).toBe(false)
+    expect(sourceIssues({}).some(({ id }) => id.startsWith('source:class:'))).toBe(true)
   })
 
   test('matches selected spell references case-insensitively and by name-only compatibility', () => {

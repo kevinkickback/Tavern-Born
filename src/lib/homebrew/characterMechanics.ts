@@ -14,6 +14,8 @@ import {
 import { hasCurrentFeatCastingOwner } from '@/lib/character/featCastingOwner'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { buildRacialDefenseState } from '@/lib/character/racialDefenseState'
+import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import { isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
 import type { SourceTag } from '@/lib/provenance/types'
 import type { Character } from '@/types/character'
 
@@ -28,16 +30,38 @@ export function projectHomebrewCharacterMechanics(
       .map((source) => source.abbreviation.toUpperCase()),
   )
   if (!homebrew.size) return character
-  const custom = (source?: string) => homebrew.has(source?.toUpperCase() ?? '')
+  const custom = (source?: string) => homebrew.has(source?.trim().toUpperCase() ?? '')
   const exact = <T>(
     rows: Readonly<Record<string, T>> | undefined,
     name?: string,
     source?: string,
   ) => (name && source ? rows?.[getEntityLookupKey(name, source)] : undefined)
-  const race = exact(lookups.racesByKey, character.race, character.raceSource)
-  const child = race?.subraces?.find(
-    (row) => row.name === character.subrace && row.source === character.subraceSource,
+  const resolved = resolveRaceReference(
+    {
+      name: character.race,
+      source: character.raceSource,
+      subraceName: character.subrace,
+      subraceSource: character.subraceSource,
+    },
+    lookups,
+    lookups,
   )
+  const race = resolved.parentRace
+  let child = resolved.subraceData
+  if (child && !resolved.subraceIsNested && custom(child.source)) {
+    const currentChild = child
+    const matchesParent = (field: 'raceName' | 'raceSource', value: string | undefined) =>
+      !Object.getOwnPropertyDescriptor(currentChild, field) ||
+      (typeof currentChild[field] === 'string' &&
+        !!normalizeOwnerIdentity(currentChild[field]) &&
+        normalizeOwnerIdentity(currentChild[field]) === normalizeOwnerIdentity(value))
+    if (!matchesParent('raceName', race?.name) || !matchesParent('raceSource', race?.source))
+      child = undefined
+  }
+  const racialResolution =
+    child === resolved.subraceData
+      ? resolved
+      : { ...resolved, subraceData: child, mergedRace: race }
   const featOwners = getFeatSetupOwners(
     character,
     lookups.featExpertiseFeats ?? Object.values(lookups.featsByKey ?? {}),
@@ -73,8 +97,8 @@ export function projectHomebrewCharacterMechanics(
     if (!custom(tag.sourceRef) || tag.sourceType === 'manual' || tag.sourceType === 'ASI')
       return true
     const name = tag.sourceType === 'feat' ? getFeatOptionGrantName(tag) : tag.sourceName
-    if (tag.sourceType === 'race') return !!exact(lookups.racesByKey, name, tag.sourceRef)
-    if (tag.sourceType === 'subrace') return child?.name === name && child.source === tag.sourceRef
+    if (tag.sourceType === 'race') return !!race && isSelectedRaceOwner(tag, character)
+    if (tag.sourceType === 'subrace') return !!child && isSelectedRaceOwner(tag, character)
     if (tag.sourceType === 'background')
       return !!exact(lookups.backgroundsByKey, name, tag.sourceRef)
     if (tag.sourceType === 'feat') return !!exact(lookups.featsByKey, name, tag.sourceRef)
@@ -126,19 +150,7 @@ export function projectHomebrewCharacterMechanics(
     const row = parseSpellReference(reference)
     return !custom(row.source) || !!exact(lookups.spellsByKey, row.name, row.source)
   }
-  const nativeOwners = getNativeRacialSpellOwners(
-    character,
-    resolveRaceReference(
-      {
-        name: character.race,
-        source: character.raceSource,
-        subraceName: character.subrace,
-        subraceSource: character.subraceSource,
-      },
-      lookups,
-      lookups,
-    ),
-  )
+  const nativeOwners = getNativeRacialSpellOwners(character, racialResolution)
   const spellProfiles = character.spells.spellProfiles
     .filter(
       (profile) =>

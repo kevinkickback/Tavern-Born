@@ -902,6 +902,7 @@ export function HomebrewEditorPage() {
         if (!currentLibrary) throw new Error('The homebrew library is unavailable.')
         const remaining = remainingHomebrewWork(working, family, selection, currentLibrary)
         setSavedDrafts(await replaceEditorDraftWork(working.id, remaining))
+        work.acknowledgeReplacement(working, next)
       } catch (error) {
         toast.error('The entry is in your library, but saved-work cleanup needs retrying.', {
           description: errorText(error),
@@ -926,6 +927,7 @@ export function HomebrewEditorPage() {
       setConfirmDiscard(false)
       if (target && original) {
         const next = resumeHomebrewEntry(target, family, selection, [], library ?? undefined)
+        work.acknowledgeReplacement(draft, next)
         setDraft(next)
         if (!leaving)
           navigateInternally(() =>
@@ -935,6 +937,7 @@ export function HomebrewEditorPage() {
             ),
           )
       } else {
+        work.acknowledgeReplacement(draft)
         setDraft(undefined)
         if (!leaving) navigateInternally(() => void navigate('/homebrew/library'))
       }

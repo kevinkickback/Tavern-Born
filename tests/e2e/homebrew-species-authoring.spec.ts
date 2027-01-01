@@ -7,6 +7,7 @@ import {
   makeRaceFixture,
   makeSpellFixture,
 } from '../fixtures/gameDataFixtures'
+import { homebrewRacialPackFixture } from '../fixtures/homebrewPackFixture'
 import {
   applyHomebrewEntry,
   createHomebrewBundle,
@@ -16,6 +17,143 @@ import {
 } from './helpers/homebrew'
 import { chooseSelectOption } from './helpers/select'
 import { openCharacterFromHome, readPersistedCharacters, seedAppState } from './helpers/startup'
+
+test('an imported normalized child retains its grants after reload and follows the exact pack activation', async ({
+  page,
+}) => {
+  const gameData = makeGameDataFixture({
+    classes: [makeClassFixture({ name: 'Fighter', source: 'PHB' })],
+    races: [makeRaceFixture({ name: 'Human', source: 'PHB' })],
+    sources: [{ abbreviation: 'PHB', name: 'Core', group: 'core' }],
+  })
+  const text = JSON.stringify(homebrewRacialPackFixture)
+  const base = makeCharacterFixture({
+    name: 'Marsh Guide',
+    originSystem: '2014',
+    allowedSources: ['PHB'],
+  })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'normalized-homebrew-child',
+    currentCache: true,
+    characters: [base],
+    gameData,
+  })
+  await page.reload()
+  const nav = page.getByRole('navigation', { name: 'Primary workspaces' })
+  await nav.getByRole('button', { name: 'Homebrew', exact: true }).click()
+  const choose = async (
+    button: ReturnType<typeof page.getByRole>,
+    content: string,
+    name: string,
+  ) => {
+    const opening = page.waitForEvent('filechooser')
+    await button.click()
+    await (await opening).setFiles({
+      name,
+      mimeType: 'application/json',
+      buffer: Buffer.from(content),
+    })
+  }
+  const library = page.getByRole('region', { name: 'My homebrew' })
+  await choose(library.getByRole('button', { name: 'Import', exact: true }), text, 'marsh.json')
+  const review = page.getByRole('dialog', { name: 'Review homebrew import' })
+  await review.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect(review).toBeHidden()
+  await expect(library.getByRole('list', { name: 'Homebrew content packs' })).toContainText(
+    'Marsh people',
+  )
+  await nav.getByRole('button', { name: 'Characters', exact: true }).click()
+  await openCharacterFromHome(page, base.name)
+  await nav.getByRole('button', { name: 'Rules', exact: true }).click()
+  await page.getByRole('link', { name: 'Additional Content', exact: true }).click()
+  await page.getByRole('tab', { name: 'Homebrew', exact: true }).click()
+  const pack = page
+    .getByRole('region', { name: 'Homebrew content packs for this character' })
+    .getByRole('button', { name: /Marsh people/ })
+  await pack.click()
+  await nav.getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('link', { name: 'Race', exact: true }).click()
+  await page.getByRole('button', { name: 'Marshfolk', exact: true }).click()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const selected = characterPersistenceSchema
+    .array()
+    .parse(await readPersistedCharacters(page))
+    .find((row) => row.id === base.id)!
+  selected.id += '-normalized'
+  selected.name = 'Normalized Marsh Guide'
+  selected.subrace = ' tide CHILD '
+  selected.subraceSource = ' marshhb '
+  for (const owners of Object.values(selected.provenance.proficiencies.skills))
+    for (const tag of owners)
+      if (tag.sourceType === 'subrace') {
+        tag.sourceName = ' TIDE child '
+        tag.sourceRef = ' MARSHhb '
+      }
+  const admitted = characterPersistenceSchema.parse(selected)
+  await nav.getByRole('button', { name: 'Characters', exact: true }).click()
+  await choose(
+    page.getByRole('button', { name: 'Import', exact: true }),
+    JSON.stringify(admitted),
+    'normalized.tbc',
+  )
+  await expect(
+    page.getByRole('heading', { name: admitted.name, exact: true, level: 3 }),
+  ).toBeVisible()
+  await openCharacterFromHome(page, admitted.name)
+  const effective = () =>
+    page.evaluate(async () => {
+      const storePath = '/src/store/characterStore.ts'
+      const dataPath = '/src/store/gameDataStore.ts'
+      const filterPath = '/src/lib/5etools/filterGameData.ts'
+      const calcPath = '/src/lib/calculations/cachedCharacterCalculationContext.ts'
+      const [
+        { useCharacterStore },
+        { useGameDataStore },
+        { filterCharacterGameData },
+        { getCachedCharacterCalculationContext },
+      ] = await Promise.all([
+        import(storePath),
+        import(dataPath),
+        import(filterPath),
+        import(calcPath),
+      ])
+      const saved = useCharacterStore.getState().activeCharacter
+      const data = useGameDataStore.getState().gameData
+      const current = getCachedCharacterCalculationContext(
+        saved,
+        filterCharacterGameData(data, {
+          allowedSources: saved.allowedSources,
+          originSystem: saved.originSystem,
+        }),
+        data.lookups,
+      ).effectiveCharacter
+      return {
+        skills: current.proficiencies.skills,
+        walk: current.movement.speeds.walk,
+        visions: current.visions,
+      }
+    })
+  const expected = {
+    skills: expect.arrayContaining(['insight', 'perception']),
+    walk: 35,
+    visions: expect.arrayContaining([{ type: 'darkvision', range: 120 }]),
+  }
+  await expect.poll(effective).toMatchObject(expected)
+  await nav.getByRole('button', { name: 'Characters', exact: true }).click()
+  await page.reload()
+  await openCharacterFromHome(page, admitted.name)
+  await expect.poll(effective).toMatchObject(expected)
+  await nav.getByRole('button', { name: 'Rules', exact: true }).click()
+  await page.getByRole('link', { name: 'Additional Content', exact: true }).click()
+  await page.getByRole('tab', { name: 'Homebrew', exact: true }).click()
+  await pack.click()
+  await expect.poll(async () => (await effective()).skills.includes('insight')).toBe(false)
+  await pack.click()
+  await expect.poll(effective).toMatchObject(expected)
+})
 
 test('authors a species and retains its traits and exact grants after reopening', async ({
   page,
