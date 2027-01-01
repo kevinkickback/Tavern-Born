@@ -7,6 +7,7 @@ import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { buildBackgroundLookup, buildRaceLookup, buildSpellLookup } from '@/lib/5etools/lookups'
 import {
   deriveClassicBackgroundSetupSteps,
@@ -18,6 +19,7 @@ import {
 } from '@/lib/5etools/parsers/featOptions'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
+import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getNormalizedItemTraits } from '@/lib/calculations/itemClassification'
 import { hasArmorProficiency } from '@/lib/calculations/itemEquippable'
@@ -124,12 +126,13 @@ export function getCreatorProficiencyOverlaps(
   effective: Character,
   classAuthority?: ClassChoiceAuthority,
   retainedToolPools?: ToolProficiencyPools,
+  authority?: GameData,
 ): CreatorProficiencyOverlap[] {
   const { choices, conflictingProficiencies, toolPools, featOverlaps } = getCreatorChoiceGroups(
     character,
     rules,
     scope,
-    { effective, retainedToolPools },
+    { effective, retainedToolPools, authority },
   )
   return [
     ...choices.flatMap(({ id, sourceTag }) => {
@@ -697,11 +700,30 @@ export function getCreatorRacialSpellOptions(choice: RaceSpellChoice, spells: Sp
     .map((spell) => formatSpellReference(spell.name, spell.source))
 }
 
+function currentCreatorCharacter(draft: Character, authority: GameData) {
+  return getCachedCharacterCalculationContext(
+    draft,
+    filterCharacterGameData(authority, {
+      allowedSources: draft.allowedSources,
+      originSystem: draft.originSystem,
+      preferNewerPrintings: draft.variantRules?.preferNewerPrintings,
+    }),
+    authority.lookups,
+  ).effectiveCharacter
+}
+
 export function getCreatorRaceProficiencyReader(
   character: Character,
   laterOrigin: Character,
   feats: readonly Feat5e[],
+  authority?: GameData | null,
 ) {
+  if (authority === null) return (_domain: ProficiencyBlockDomain) => []
+  if (authority) {
+    const sameDraft = laterOrigin === character
+    character = currentCreatorCharacter(character, authority)
+    laterOrigin = sameDraft ? character : currentCreatorCharacter(laterOrigin, authority)
+  }
   if (laterOrigin === character)
     return (domain: ProficiencyBlockDomain) => character.proficiencies[domain]
   const previousRaceFeatTags = getFeatSetupOwners(laterOrigin, feats)
@@ -760,12 +782,16 @@ export function getCreatorChoiceGroups(
     effective = character,
     exactChoiceId,
     retainedToolPools,
+    authority,
   }: {
     effective?: Character
     exactChoiceId?: string
     retainedToolPools?: ToolProficiencyPools
+    authority?: GameData
   } = {},
 ) {
+  const currentEffective = authority ? currentCreatorCharacter(character, authority) : character
+  if (authority) effective = currentCreatorCharacter(effective, authority)
   const isRace = scope === 'race'
   const scopedChoices = character.provenance.choices.filter(
     (choice) =>
@@ -778,7 +804,7 @@ export function getCreatorChoiceGroups(
   )
   const toolPools = buildToolSubtypeOptionsByKind(rules)
   const currentProficiencies = isRace
-    ? getCreatorRaceProficiencyReader(character, effective, rules.feats)
+    ? getCreatorRaceProficiencyReader(currentEffective, effective, rules.feats)
     : (domain: ProficiencyBlockDomain) => effective.proficiencies[domain]
   const tools = buildToolChoiceSlots({
     choices: scopedChoices,
@@ -962,7 +988,7 @@ export function getCreatorChoiceGroups(
         if (!data || !hasFeatOptions(data)) return false
         return hasReachableFeatSetup(
           character,
-          isRace ? character : effective,
+          isRace ? currentEffective : effective,
           { ...feat, provenanceChoiceId: choice.id },
           data,
           rules,

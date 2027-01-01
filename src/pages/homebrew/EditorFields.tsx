@@ -269,17 +269,19 @@ export function RulesText({
   patch,
   edition,
   label = 'Rules text',
+  issuePath,
 }: {
   row: Row
   patch: RowPatch
   edition: '2014' | '2024'
   label?: string
+  issuePath?: string
 }) {
   const id = useId()
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState<string>()
   const lookup = useRawRecursiveLookup()
-  const errors = useHomebrewFieldIssues(label)
+  const errors = useHomebrewFieldIssues(label, issuePath)
   const entries = row.entries
   if (
     entries !== undefined &&

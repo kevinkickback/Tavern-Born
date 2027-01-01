@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useMemo, useRef, useState } from 'react'
+import { type FormEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { GameContent } from '@/components/editor/GameContent'
 import {
   GenericRulesPreviewContent,
@@ -35,6 +35,11 @@ import { cn } from '@/lib/utils'
 import { toast } from '@/store/notificationToast'
 import type { Class5e, GameData } from '@/types/5etools'
 import { ChoiceField, FieldGroup, first, RulesText, str, TextField } from './EditorFields'
+import {
+  focusHomebrewControl,
+  HOME_BREW_FEATURE_ISSUE,
+  type HomebrewFeatureIssue,
+} from './HomebrewForm'
 
 type Row = Record<string, unknown>
 type SpellMode = 'prepared' | 'known' | 'expanded'
@@ -314,6 +319,8 @@ export function SubclassEditorFields({
   writeFeature: (selected: number | undefined, patch: Row | null) => boolean
 }) {
   const [selection, setSelection] = useState(0)
+  const featureContainer = useRef<HTMLDivElement>(null)
+  const [focusRequest, setFocusRequest] = useState<{ index: number }>()
   const [dialog, setDialog] = useState<{ index?: number; name: string; level: string }>()
   const [error, setError] = useState('')
   const dialogTitle = useRef<HTMLHeadingElement>(null)
@@ -324,6 +331,26 @@ export function SubclassEditorFields({
   const levels = subclassLevels(parent)
   const features = directSubclassDraftFeatures(document, row)
   const current = features?.[selection]?.row
+  useEffect(() => {
+    const container = featureContainer.current
+    const selectIssue = (event: Event) => {
+      const index = (event as HomebrewFeatureIssue).detail?.index
+      if (!Number.isSafeInteger(index) || index < 0 || !features?.[index]) return
+      event.preventDefault()
+      setSelection(index)
+      setFocusRequest({ index })
+    }
+    container?.addEventListener(HOME_BREW_FEATURE_ISSUE, selectIssue)
+    return () => container?.removeEventListener(HOME_BREW_FEATURE_ISSUE, selectIssue)
+  }, [features])
+  useLayoutEffect(() => {
+    if (focusRequest?.index !== selection) return
+    const control = featureContainer.current?.querySelector<HTMLTextAreaElement>(
+      '[data-homebrew-feature-rules] textarea',
+    )
+    if (control) focusHomebrewControl(control)
+    setFocusRequest(undefined)
+  }, [focusRequest, selection])
   const identityLocked = locked || !!features?.length || !features
   const availableLevels = levels.map((level) => String(level))
   const options = parents.map(
@@ -360,7 +387,7 @@ export function SubclassEditorFields({
   }
 
   return (
-    <div className="space-y-4">
+    <div ref={featureContainer} data-homebrew-subclass-features className="space-y-4">
       <div className="grid gap-3">
         <TextField
           label="Name"
@@ -434,11 +461,16 @@ export function SubclassEditorFields({
           </p>
         )}
         {current && (
-          <div key={`${selection}-${str(current.name)}-${current.level}`} className="space-y-3">
+          <div
+            key={`${selection}-${str(current.name)}-${current.level}`}
+            data-homebrew-feature-rules
+            className="space-y-3"
+          >
             <RulesText
               row={current}
               edition={edition}
               label="Feature rules text"
+              issuePath={`features.${selection}.entries`}
               patch={(patch) => {
                 if (!writeFeature(selection, patch))
                   toast.error('Could not update the exact subclass feature.')

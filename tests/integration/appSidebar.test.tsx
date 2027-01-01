@@ -163,6 +163,7 @@ describe('desktop workspace navigation', () => {
       'Editor',
       'Rules',
       'Character Sheet',
+      'Homebrew',
       'Compendium',
       'Collapse secondary sidebar',
       'Settings',

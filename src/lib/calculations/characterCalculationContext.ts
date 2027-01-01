@@ -543,7 +543,7 @@ export function createCharacterCalculationContext(
   primaryLookups: EntityLookupSet,
   rawLookups?: EntityLookupSet,
 ): CharacterCalculationContext {
-  rawLookups = gateHomebrewMechanicalLookups(primaryLookups, rawLookups)
+  rawLookups = rawLookups && gateHomebrewMechanicalLookups(primaryLookups, rawLookups)
   const intent = calculateCharacterContext(character, primaryLookups, rawLookups)
   const projected = projectHomebrewCharacterMechanics(intent.character, primaryLookups)
   if (projected === intent.character) return intent

@@ -278,7 +278,17 @@ test('transfers a stable content pack identity and restores the character’s ex
       .getByRole('button', { name: 'Import', exact: true })
       .click()
     await expect(destination.getByRole('dialog', { name: 'Review homebrew import' })).toBeHidden()
-    await destination.goto('/#/')
+    await expect(target.getByRole('tab', { name: 'Content Packs', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await expect(target.getByRole('list', { name: 'Homebrew content packs' })).toContainText(
+      'Oakfield Workshop',
+    )
+    await destination
+      .getByRole('navigation', { name: 'Primary workspaces' })
+      .getByRole('button', { name: 'Characters', exact: true })
+      .click()
     await openCharacterFromHome(destination, character.name)
     await destination.goto('/#/sources?view=homebrew')
     await expect(

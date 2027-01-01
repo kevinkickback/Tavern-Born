@@ -439,7 +439,8 @@ export function CharacterCreationWizard({
       wizardData,
       gameData?.lookups,
     )
-    const effective = (stepId === 'race' ? laterOrigin : undefined) ?? calculation.character
+    const effective =
+      (stepId === 'race' ? laterOrigin : undefined) ?? calculation.effectiveCharacter
     const overlaps = proficiencyScopes[stepId]
       .flatMap((scope) =>
         getCreatorProficiencyOverlaps(
@@ -449,6 +450,7 @@ export function CharacterCreationWizard({
           effective,
           calculation.classChoices,
           retainedToolPools,
+          gameData ?? undefined,
         ),
       )
       .filter(

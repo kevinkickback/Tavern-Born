@@ -28,6 +28,7 @@ import {
 import type { RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
 import { cn } from '@/lib/utils'
 import { CharacterEditingContext } from '@/store/characterEditingContext'
+import { useGameDataStore } from '@/store/gameDataStore'
 import type { Race5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { DetailFeatures, DetailRow, DetailSection } from '../../DetailCards'
@@ -233,6 +234,7 @@ export function RaceStep({
     getCreatorChoiceGroups(raceCharacter, choiceCatalog, 'race', {
       effective: laterOriginDraft ?? raceCharacter,
       retainedToolPools,
+      authority: useGameDataStore.getState().gameData ?? undefined,
     })
   const hasChoices =
     hasSubraceChoice ||

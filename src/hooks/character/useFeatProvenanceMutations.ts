@@ -242,9 +242,9 @@ export function useFeatProvenanceMutations(
         const current = getCachedCharacterCalculationContext(latest, rules, gameData?.lookups)
         const result = confirmFeatOptionsCommand(latest, feat, oldOptions, newSelections, {
           effectiveCharacter: withAdditionalFeatSkillProficiencies(
-            current.character,
-            readAdditionalSkills?.(latest, rules.feats),
-            readAdditionalTools?.(latest, rules.feats),
+            current.effectiveCharacter,
+            readAdditionalSkills?.(current.effectiveCharacter, rules.feats),
+            readAdditionalTools?.(current.effectiveCharacter, rules.feats),
           ),
           feats: rules.feats,
           spells: allSpells,

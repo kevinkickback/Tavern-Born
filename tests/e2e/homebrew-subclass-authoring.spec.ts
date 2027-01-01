@@ -91,7 +91,26 @@ test('authors a subclass and restores its exact features and prepared spells aft
   await page.keyboard.press('Escape')
   await expect(addFeatureButton).toBeFocused()
   await addFeature('Prism Ward', '3', 'You bend {@b light} into a protective veil.')
-  await addFeature('Luminous Beacon', '6', 'Your beacon marks a way home.')
+  await addFeature('Luminous Beacon', '6', '')
+  const featureSelector = editor.getByRole('combobox', { name: 'Feature', exact: true })
+  await chooseSelectOption(featureSelector, 'Prism Ward · Level 3')
+  await saveHomebrewDraft(page)
+  await editor
+    .locator('summary')
+    .filter({ hasText: /^Subclass features$/ })
+    .click()
+  const featureIssue = editor.getByRole('button', {
+    name: 'Add rules text for subclass feature 2.',
+    exact: true,
+  })
+  await featureIssue.click()
+  await expect(featureSelector).toContainText('Luminous Beacon · Level 6')
+  await expect(editor.getByLabel('Feature rules text')).toBeFocused()
+  await expect(editor.getByLabel('Feature rules text')).toHaveValue('')
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).focus()
+  await featureIssue.click()
+  await expect(editor.getByLabel('Feature rules text')).toBeFocused()
+  await editor.getByLabel('Feature rules text').fill('Your beacon marks a way home.')
   const spellInput = editor.getByRole('combobox', { name: 'Spell printing' })
   await spellInput.fill('Magic Missile')
   await page.getByRole('option', { name: 'Magic Missile (XPHB)', exact: true }).click()

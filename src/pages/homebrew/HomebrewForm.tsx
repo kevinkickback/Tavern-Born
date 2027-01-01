@@ -26,20 +26,29 @@ const fields: Record<string, string[]> = {
   Defenses: ['resist', 'immune', 'conditionImmune'],
   'Starting equipment': ['startingEquipment'],
   Features: ['classFeatures', 'subclassFeatures'],
+  'Subclass features': ['subclassFeatures', 'features'],
   'Parent class': ['className', 'classSource'],
   'Parent species': ['raceName', 'raceSource'],
 }
-export function useHomebrewFieldIssues(label: string) {
+export function useHomebrewFieldIssues(label: string, fieldPath?: string) {
   const issues = useContext(FormIssues)
   const keys = fields[label] ?? []
   return [
     ...new Set(
       issues
-        .filter(({ path }) => keys.includes(path.split('.')[2] ?? ''))
+        .filter(({ path }) => {
+          const field = path.split('.').slice(2).join('.')
+          return fieldPath
+            ? field === fieldPath || field.startsWith(`${fieldPath}.`)
+            : keys.includes(path.split('.')[2] ?? '')
+        })
         .map(({ message }) => message),
     ),
   ]
 }
+
+export const HOME_BREW_FEATURE_ISSUE = 'homebrew-feature-issue'
+export type HomebrewFeatureIssue = CustomEvent<{ index: number }>
 
 export function focusHomebrewIssue(path: string) {
   const field = path.split('.')[2]
@@ -47,6 +56,15 @@ export function focusHomebrewIssue(path: string) {
     .filter(([, keys]) => keys.includes(field))
     .map(([label]) => label)
   const form = document.querySelector('.homebrew-form')
+  const feature = /^subclass\.\d+\.features\.(0|[1-9]\d*)\.entries(?:\.|$)/.exec(path)
+  if (feature && Number.isSafeInteger(Number(feature[1]))) {
+    const request: HomebrewFeatureIssue = new CustomEvent(HOME_BREW_FEATURE_ISSUE, {
+      detail: { index: Number(feature[1]) },
+      cancelable: true,
+    })
+    form?.querySelector('[data-homebrew-subclass-features]')?.dispatchEvent(request)
+    if (request.defaultPrevented) return
+  }
   const controls = Array.from(
     form?.querySelectorAll<HTMLElement>('input, textarea, button[role="combobox"], summary') ?? [],
   )
@@ -66,7 +84,10 @@ export function focusHomebrewIssue(path: string) {
           .closest('details')
           ?.querySelector<HTMLElement>('input, textarea, button[role="combobox"]') ?? match)
       : match
-  if (!control) return
+  if (control) focusHomebrewControl(control)
+}
+
+export function focusHomebrewControl(control: HTMLElement) {
   let details = control.closest('details')
   while (details) {
     details.open = true

@@ -13,6 +13,7 @@ import {
   type createCharacterEditingDraft,
   useEditingCharacter,
 } from '@/store/characterEditingContext'
+import { useGameDataStore } from '@/store/gameDataStore'
 import type { Background5e, Class5e } from '@/types/5etools'
 import { CreatorChoiceDetails } from './CreatorChoiceDetails'
 import { CreatorChoices } from './CreatorChoices'
@@ -58,7 +59,8 @@ function OriginChoiceDetails({ abilityChoices, ...details }: OriginChoiceDetails
   const [equipment, setEquipment] = useState(false)
   if (!character || !calculation) return <CreatorChoiceDetails {...details} />
   const groups = getCreatorChoiceGroups(character, rules, scope, {
-    effective: calculation.character,
+    effective: calculation.effectiveCharacter,
+    authority: useGameDataStore.getState().gameData ?? undefined,
     retainedToolPools,
   })
   const initialClass = scope === 'class' ? character.classProgression[0] : undefined
