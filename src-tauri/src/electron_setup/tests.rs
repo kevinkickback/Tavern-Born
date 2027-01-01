@@ -192,6 +192,10 @@ fn authorizes_the_registered_new_binary_and_version_only_from_its_installed_path
         &stranger.0.join(TAURI_EXECUTABLE)
     )
     .is_err());
+    fs::remove_file(install.0.join(TAURI_UNINSTALLER)).unwrap();
+    assert!(verify_receiver_install(&key, &install.0, "1.1.0", &executable).is_err());
+    fs::write(install.0.join(TAURI_UNINSTALLER), b"restored uninstaller").unwrap();
+    assert!(verify_receiver_install(&key, &install.0, "1.1.0", &executable).is_ok());
 }
 
 #[test]
