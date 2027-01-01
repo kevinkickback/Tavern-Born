@@ -8,6 +8,7 @@ import { makeCannyFixture } from '../fixtures/cannyFixtures'
 import { makeOptionalClassSourceData } from '../fixtures/optionalClassFeatureFixtures'
 import {
   ensureStartupPromptResolved,
+  failNextCharacterWrite,
   readPersistedCharacters,
   seedAppState,
   selectCharacterFromHome,
@@ -251,16 +252,7 @@ test('@focused Class header, level filter and replacement choices preserve indep
       .parse(await readPersistedCharacters(page))
       .find(({ id }) => id === character.id)
   const prior = await read()
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put
-    IDBObjectStore.prototype.put = function (value, key) {
-      if (key === 'character-storage') {
-        IDBObjectStore.prototype.put = put
-        throw new DOMException('Injected write failure', 'QuotaExceededError')
-      }
-      return put.call(this, value, key)
-    }
-  })
+  await failNextCharacterWrite(page)
   const save = page.getByRole('button', { name: 'Save character', exact: true })
   await save.click()
   await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()

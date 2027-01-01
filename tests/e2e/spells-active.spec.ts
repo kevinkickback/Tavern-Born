@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
-import { prepareCharacterDownload, prepareLibraryDownload } from '@/lib/character/characterTransfer'
 import type { Race5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -8,9 +7,11 @@ import { selectBonusSpellFixture } from '../fixtures/bonusSpellSelection'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeManagedClassSpellBrowserFixtures } from '../fixtures/managedClassSpellBrowserFixtures'
 import { authorManagedClassSpellFixture } from '../fixtures/managedClassSpellFixtures'
-import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
+import { expectCharacterHistoryTransfers } from './helpers/characterTransfer'
+
 import {
   ensureStartupPromptResolved,
+  failNextCharacterWrite,
   readPersistedCharacters,
   seedAppState,
   selectCharacterFromHome,
@@ -327,16 +328,7 @@ test('@focused active-character spell workflow: profile switch, independent remo
   const read = async () =>
     characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
   expect((await read()).history).toBeUndefined()
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put
-    IDBObjectStore.prototype.put = function (value, key) {
-      if (key === 'character-storage') {
-        IDBObjectStore.prototype.put = put
-        throw new DOMException('Injected write failure', 'QuotaExceededError')
-      }
-      return put.call(this, value, key)
-    }
-  })
+  await failNextCharacterWrite(page)
   const save = page.getByRole('button', { name: 'Save character', exact: true })
   await save.click()
   await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
@@ -384,15 +376,7 @@ test('@focused active-character spell workflow: profile switch, independent remo
     { ...daily, before: false, after: true },
   ])
   expect(new Set(independent?.map(({ operationId }) => operationId)).size).toBe(6)
-  for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
-    const restored = prepareCharacterImport(
-      file.text,
-      file.filename,
-      (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
-    )
-    expect(restored.failures).toEqual([])
-    expect(restored.characters[0].character.history).toEqual(saved.history)
-  }
+  expectCharacterHistoryTransfers(saved)
   await page.reload()
   await selectCharacterFromHome(page, character.name)
   await page.getByRole('link', { name: 'Spells' }).click()

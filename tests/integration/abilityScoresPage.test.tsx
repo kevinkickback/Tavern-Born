@@ -12,7 +12,7 @@ import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Background5e, GameData, Race5e } from '@/types/5etools'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import { makeClassFixture } from '../fixtures/gameDataFixtures'
+import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
 Element.prototype.hasPointerCapture = () => false
 Element.prototype.setPointerCapture = () => undefined
@@ -61,31 +61,11 @@ describe('BuildAbilityScoresPage', () => {
       activeCharacter: character,
     })
     useGameDataStore.setState({
-      gameData: {
+      gameData: makeGameDataFixture({
         races: [testRace],
-        classes: [],
         backgrounds: [testBackground],
-        organizations: [],
-        spells: [],
-        feats: [],
-        items: [],
-        itemsBase: [],
-        itemProperties: [],
-        itemTypes: [],
-        classFeatures: [],
-        actions: [],
-        conditions: [],
-        deities: [],
-        skills: [],
-        senses: [],
-        languages: [],
-        optionalfeatures: [],
-        variantrules: [],
-        trapHazards: [],
-        rewards: [],
-        cultsBoons: [],
         sources: [{ abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core' }],
-      } as GameData,
+      }) as GameData,
     })
   })
 

@@ -1,28 +1,27 @@
 import { describe, expect, test } from 'vitest'
 import { applyClassGrants, applyClassSpellGrant, emptyProvenance } from '@/lib/provenance'
 
+const fighter = () => ({
+  name: 'Fighter',
+  source: 'PHB',
+  proficiency: ['str', 'con'],
+  startingProficiencies: {
+    armor: ['light', 'medium', 'heavy', 'shields'],
+    weapons: ['simple', 'martial'],
+  },
+  multiclassing: {
+    proficienciesGained: {
+      armor: ['light', 'medium', 'shields'],
+      weapons: ['simple', 'martial'],
+    },
+  },
+})
+
 describe('provenance/applyClassGrants', () => {
   test('applies multiclass proficienciesGained when isMulticlassGrant is true', () => {
-    const ledger = applyClassGrants(
-      {
-        name: 'Fighter',
-        source: 'PHB',
-        proficiency: ['str', 'con'],
-        startingProficiencies: {
-          armor: ['light', 'medium', 'heavy', 'shields'],
-          weapons: ['simple', 'martial'],
-        },
-        multiclassing: {
-          proficienciesGained: {
-            armor: ['light', 'medium', 'shields'],
-            weapons: ['simple', 'martial'],
-          },
-        },
-      },
-      undefined,
-      emptyProvenance(),
-      { isMulticlassGrant: true },
-    )
+    const ledger = applyClassGrants(fighter(), undefined, emptyProvenance(), {
+      isMulticlassGrant: true,
+    })
 
     expect(ledger.proficiencies.armor.light?.length ?? 0).toBeGreaterThan(0)
     expect(ledger.proficiencies.armor.medium?.length ?? 0).toBeGreaterThan(0)
@@ -35,25 +34,7 @@ describe('provenance/applyClassGrants', () => {
   })
 
   test('applies starting proficiencies and saving throws for non-multiclass grants', () => {
-    const ledger = applyClassGrants(
-      {
-        name: 'Fighter',
-        source: 'PHB',
-        proficiency: ['str', 'con'],
-        startingProficiencies: {
-          armor: ['light', 'medium', 'heavy', 'shields'],
-          weapons: ['simple', 'martial'],
-        },
-        multiclassing: {
-          proficienciesGained: {
-            armor: ['light', 'medium', 'shields'],
-            weapons: ['simple', 'martial'],
-          },
-        },
-      },
-      undefined,
-      emptyProvenance(),
-    )
+    const ledger = applyClassGrants(fighter(), undefined, emptyProvenance())
 
     expect(ledger.proficiencies.armor.heavy?.length ?? 0).toBeGreaterThan(0)
     expect(ledger.proficiencies.savingThrows.str?.length ?? 0).toBeGreaterThan(0)

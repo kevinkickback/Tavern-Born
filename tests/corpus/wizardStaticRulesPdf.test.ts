@@ -16,7 +16,7 @@ import {
 import type { CharacterSheetTemplateId } from '@/lib/pdf/types'
 import { emptyProvenance } from '@/lib/provenance/ledger'
 import type { GameData } from '@/types/5etools'
-import { characterPersistenceSchema } from '@/types/characterSchema'
+import { characterPersistenceSchema, readSavedCharacter } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { generateTestCharacterSheet } from '../fixtures/pdfTemplates'
 
@@ -49,6 +49,7 @@ async function readText(
 ) {
   const bytes = await generateTestCharacterSheet(vm, template, {
     text: { descriptions, overflow: 'notes' },
+    pages: { spells: false, companion: false },
   })
   const form = (await PDFDocument.load(bytes)).getForm()
   const textFields = form.getFields().filter((field) => field instanceof PDFTextField)
@@ -89,9 +90,11 @@ test.each(stacks)(
     const current = lookups(data)
     for (const { source, origin, reuse } of printings) {
       const wizard = { name: 'Wizard', source, levels: 1 }
-      const imported = characterPersistenceSchema.parse(
+      const decoded = readSavedCharacter(
         JSON.parse(await readFile(`tests/fixtures/full-coverage-character-${origin}.tbc`, 'utf8')),
       )
+      if (!decoded.success) throw decoded.error
+      const imported = decoded.data
       const savedLabel = imported.features.find((feature) => feature.name === 'Arcane Recovery')!
       const character = characterPersistenceSchema.parse(
         makeCharacterFixture({

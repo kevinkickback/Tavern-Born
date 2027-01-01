@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { PDFDocument } from '@cantoo/pdf-lib'
 import { expect, test } from '@playwright/test'
 import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
-import { prepareCharacterDownload, prepareLibraryDownload } from '@/lib/character/characterTransfer'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '../../src/lib/schema/characterSchemaVersion'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -10,9 +9,11 @@ import {
   makeBundledClassCastingLayer,
   makeClassCastingLayer,
 } from '../fixtures/classCastingFixtures'
-import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
+import { expectCharacterHistoryTransfers } from './helpers/characterTransfer'
+
 import {
   ensureStartupPromptResolved,
+  failNextCharacterWrite,
   readPersistedCharacters,
   seedAppState,
   selectCharacterFromHome,
@@ -159,16 +160,7 @@ test('Hit Points, Hit Dice and class resources survive acknowledged Save and tra
   const history = page.getByRole('region', { name: 'Build history' })
   const hitPoints = history.getByRole('button', { name: /^Changed hit points/ })
   await expect(hitPoints).toContainText('Unsaved')
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put
-    IDBObjectStore.prototype.put = function (value, key) {
-      if (key === 'character-storage') {
-        IDBObjectStore.prototype.put = put
-        throw new DOMException('Injected write failure', 'QuotaExceededError')
-      }
-      return put.call(this, value, key)
-    }
-  })
+  await failNextCharacterWrite(page)
   const save = page.getByRole('button', { name: 'Save character', exact: true })
   await save.click()
   await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
@@ -212,15 +204,7 @@ test('Hit Points, Hit Dice and class resources survive acknowledged Save and tra
   await hitPoints.click()
   await history.getByRole('link', { name: 'Open Overview', exact: true }).click()
   await expect(openHP).toBeVisible()
-  for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
-    const restored = prepareCharacterImport(
-      file.text,
-      file.filename,
-      (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
-    )
-    expect(restored.failures).toEqual([])
-    expect(restored.characters[0].character.history).toEqual(saved.history)
-  }
+  expectCharacterHistoryTransfers(saved)
   await page.goto('/#/character-sheet/2014/official')
   await page.getByRole('button', { name: 'Generate preview' }).click()
   const download = page.waitForEvent('download')

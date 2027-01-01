@@ -53,7 +53,7 @@ import { useGameDataStore } from '@/store/gameDataStore'
 import type { Background5e, DataSourceConfig, Feat5e, Race5e, Spell5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import type { CharacterHistory, PendingSpellHistoryEntry } from '@/types/characterHistory'
-import { characterPersistenceSchema } from '@/types/characterSchema'
+import { characterPersistenceSchema, readSavedCharacter } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeGameDataFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
 import {
@@ -997,9 +997,11 @@ describe('acknowledged character library in IndexedDB', () => {
   })
 
   test('opens and imports a v1.0 companion choice save at the character size limit', async () => {
-    const fixture = JSON.parse(
-      readFileSync('tests/fixtures/companion-choice-character-2024.tbc', 'utf8'),
+    const saved = readSavedCharacter(
+      JSON.parse(readFileSync('tests/fixtures/companion-choice-character-2024.tbc', 'utf8')),
     )
+    if (!saved.success) throw saved.error
+    const fixture = saved.data
     // The released fixture differs from this copy only in its schema version.
     const character = characterPersistenceSchema.parse({
       ...fixture,

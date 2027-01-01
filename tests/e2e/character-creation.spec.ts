@@ -11,9 +11,11 @@ import type { GameData, Race5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeSpellFixture } from '../fixtures/gameDataFixtures'
 import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
+import { expectCharacterHistoryTransfers } from './helpers/characterTransfer'
 import { chooseSelectOption } from './helpers/select'
 import {
   ensureStartupPromptResolved,
+  failNextCharacterWrite,
   MINIMAL_GAME_DATA,
   readPersistedCharacters,
   seedAppState,
@@ -223,16 +225,7 @@ test('an exact Skilled origin feat survives Creator, Editor, Save retry and offi
   await setup.getByRole('checkbox', { name: 'Arcana', exact: true }).uncheck()
   await setup.getByRole('checkbox', { name: 'Survival', exact: true }).check()
   await setup.getByRole('button', { name: 'Finish', exact: true }).click()
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put
-    IDBObjectStore.prototype.put = function (value, key) {
-      if (key === 'character-storage') {
-        IDBObjectStore.prototype.put = put
-        throw new DOMException('Injected write failure', 'QuotaExceededError')
-      }
-      return put.call(this, value, key)
-    }
-  })
+  await failNextCharacterWrite(page)
   const save = page.getByRole('button', { name: 'Save character', exact: true })
   await save.click()
   await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
@@ -1396,16 +1389,7 @@ test('creates a complete character and persists it across a full reload', async 
     ).toHaveText('2 gp')
     expect(await read()).toEqual(created)
 
-    await page.evaluate(() => {
-      const put = IDBObjectStore.prototype.put
-      IDBObjectStore.prototype.put = function (value, key) {
-        if (key === 'character-storage') {
-          IDBObjectStore.prototype.put = put
-          throw new DOMException('Injected write failure', 'QuotaExceededError')
-        }
-        return put.call(this, value, key)
-      }
-    })
+    await failNextCharacterWrite(page)
     const save = page.getByRole('button', { name: 'Save character', exact: true })
     await save.click()
     await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
@@ -1443,15 +1427,7 @@ test('creates a complete character and persists it across a full reload', async 
     await page.reload()
     await selectCharacterFromHome(page, 'E2E Created Hero')
     expect(await read()).toEqual(saved)
-    for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
-      const restored = prepareCharacterImport(
-        file.text,
-        file.filename,
-        (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
-      )
-      expect(restored.failures).toEqual([])
-      expect(restored.characters[0].character.history).toEqual(saved.history)
-    }
+    expectCharacterHistoryTransfers(saved)
     await page.goto('/#/character-sheet/2014/official')
     await page.getByRole('button', { name: 'Generate preview' }).click()
     const download = page.waitForEvent('download')
@@ -1993,16 +1969,7 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await page.getByRole('option', { name: 'Dwarvish', exact: true }).click()
   expect(await read()).toEqual(created)
 
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put
-    IDBObjectStore.prototype.put = function (value, key) {
-      if (key === 'character-storage') {
-        IDBObjectStore.prototype.put = put
-        throw new DOMException('Injected write failure', 'QuotaExceededError')
-      }
-      return put.call(this, value, key)
-    }
-  })
+  await failNextCharacterWrite(page)
   await save.click()
   await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
   expect(await read()).toEqual(created)
@@ -2025,15 +1992,7 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await page.reload()
   await selectCharacterFromHome(page, created.name)
   expect(await read()).toEqual(saved)
-  for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
-    const restored = prepareCharacterImport(
-      file.text,
-      file.filename,
-      (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
-    )
-    expect(restored.failures).toEqual([])
-    expect(restored.characters[0].character.history).toEqual(saved.history)
-  }
+  expectCharacterHistoryTransfers(saved)
   await page.goto('/#/character-sheet/2014/official')
   await page.getByRole('button', { name: 'Generate preview' }).click()
   const download = page.waitForEvent('download')
@@ -2140,15 +2099,7 @@ test('Creator can replace one spell granted by a background feat without clearin
     },
   ])
   expect(new Set(entries?.map(({ operationId }) => operationId)).size).toBe(2)
-  for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
-    const restored = prepareCharacterImport(
-      file.text,
-      file.filename,
-      (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
-    )
-    expect(restored.failures).toEqual([])
-    expect(restored.characters[0].character.history).toEqual(saved.history)
-  }
+  expectCharacterHistoryTransfers(saved)
 })
 
 test('configured Astral Drifter keeps its locked Cleric setup on a spell sheet for a Fighter', async ({

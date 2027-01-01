@@ -12,7 +12,12 @@ import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
 import { makeManagedClassSpellBrowserFixtures } from '../fixtures/managedClassSpellBrowserFixtures'
 import { authorManagedClassSpellFixture } from '../fixtures/managedClassSpellFixtures'
 import { chooseSelectOption } from './helpers/select'
-import { readPersistedCharacters, seedAppState, selectCharacterFromHome } from './helpers/startup'
+import {
+  failNextCharacterWrite,
+  readPersistedCharacters,
+  seedAppState,
+  selectCharacterFromHome,
+} from './helpers/startup'
 
 const fixture = makeManagedClassSpellBrowserFixtures()
 const initial = makeCharacterFixture({
@@ -240,16 +245,7 @@ test('Save & switch retries a failed spell edit and keeps it in the reopened app
   expect(beforeRetry.history).toBeUndefined()
   await clearSorcererSpell()
 
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put
-    IDBObjectStore.prototype.put = function (value, key) {
-      if (key === 'character-storage') {
-        IDBObjectStore.prototype.put = put
-        throw new DOMException('Injected write failure', 'QuotaExceededError')
-      }
-      return put.call(this, value, key)
-    }
-  })
+  await failNextCharacterWrite(page)
   await page.getByRole('button', { name: 'Characters', exact: true }).click()
   const create = page.getByRole('button', { name: 'Create character', exact: true })
   await create.press('Enter')

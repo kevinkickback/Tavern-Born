@@ -49,7 +49,7 @@ test.each(
   })
   const bytes = await generateTestCharacterSheet(vm, template, {
     text: { descriptions, overflow: 'notes' },
-    pages: { notes: true },
+    pages: { notes: true, spells: false, companion: false },
   })
   const pdf = await PDFDocument.load(bytes)
   const text = pdf
@@ -104,7 +104,9 @@ test.each(cases)('$id actual binary with current source $available uses effectiv
     ...inputs,
     classChoiceFeatureCatalogs: catalogs,
   })
-  const bytes = await generateTestCharacterSheet(vm, id)
+  const bytes = await generateTestCharacterSheet(vm, id, {
+    pages: { spells: false, companion: false },
+  })
   const form = (await PDFDocument.load(bytes)).getForm()
   const skillField = id === '2014-official' ? 'Survival' : id === '2014-custom' ? 'Sur' : 'Text_41'
   const languageField =

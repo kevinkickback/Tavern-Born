@@ -1,118 +1,15 @@
 // @vitest-environment jsdom
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
-import { clear, get } from 'idb-keyval'
+
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { hasReachableFeatSetup } from '@/components/character/wizard/creatorChoiceGroups'
-import { createCorpusCapabilityReport } from '@/lib/5etools/capabilityReport'
-import {
-  createClassChoiceCoverageMatrix,
-  findClassChoiceCoverageGaps,
-  getPrimaryClassSourceForEdition,
-  getSrdClassCohort,
-} from '@/lib/5etools/classChoiceCoverage'
-import { getClassicFixedBackgroundFeat } from '@/lib/5etools/classicBackgroundFeatRules'
-import { findLayerDependencyIssues, loadGameDataSourceStack } from '@/lib/5etools/contentLayers'
-import { getCoreFeatSpellRule } from '@/lib/5etools/coreFeatSpellRules'
-import { FiveEToolsDataLoader } from '@/lib/5etools/dataLoader'
-import { getFeatSpellListExpansion } from '@/lib/5etools/featSpellListExpansion'
-import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
-import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
-import { buildGameDataLookups } from '@/lib/5etools/lookups'
-import { parseConditions, parseTrapHazards } from '@/lib/5etools/parsers'
-import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
-import { filterCharacterItems } from '@/lib/5etools/playerItemAvailability'
-import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
-import { auditSpellRouteMultiplicity } from '@/lib/5etools/spellRouteSources'
-import { buildItemLookup } from '@/lib/5etools/startingEquipment'
-import { getStrixhavenSpellRule } from '@/lib/5etools/strixhavenSpellRules'
-import { deriveCharacterActions } from '@/lib/calculations/actions'
-import { projectCharacterActions } from '@/lib/calculations/characterActionProjection'
-import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
-import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
-import {
-  getNormalizedItemTraits,
-  isSelectableEquipmentItem,
-} from '@/lib/calculations/itemClassification'
-import { buildPrerequisiteSnapshot, checkAllPrerequisites } from '@/lib/calculations/prerequisites'
-import { ALL_SKILLS } from '@/lib/calculations/skillNames'
-import {
-  SPECIAL_SPELL_PROFILE_ID,
-  toClassProfileId,
-} from '@/lib/calculations/spellProfiles.constants'
-import { getArcaneWarriorReplacementOptions } from '@/lib/character/arcanaFeatCasting'
-import { captureFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
-import { captureProgressionHistory } from '@/lib/character/characterProgressionHistory'
-import { changeQuickRitualUse, changeRuntimePools } from '@/lib/character/characterRuntimeHistory'
-import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
-import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
-import { getCharacterClassChoices } from '@/lib/character/classChoiceOptions'
-import { advanceClassLevel } from '@/lib/character/commands/advanceClassLevel'
-import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
-import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
-import { applyClassProgressionUpdate, applyLevelDown } from '@/lib/character/commands/classCommands'
-import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
-import { synchronizeCreatorRaceChoices } from '@/lib/character/commands/creatorRaceChoices'
-import { setDailyClassSpellPreparedCommand } from '@/lib/character/commands/dailyClassSpellCommands'
-import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
-import {
-  type FeatOptionTarget,
-  getFeatOptionSourceTag,
-} from '@/lib/character/commands/featCommandIdentity'
-import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
-import {
-  commitFeatOptionsCommand,
-  editFeatOptionsCommand,
-  getSavedFeatOptions,
-  replaceBonusFeatSelectionsCommand,
-  replaceFeatSelectionsCommand,
-  resolveFeatChoiceCommand,
-} from '@/lib/character/commands/featCommands'
-import { getFeatLevelUpReplacementChoices } from '@/lib/character/commands/featLevelUpReplacement'
-import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/managedClassSpellCommands'
-import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
-import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
-import { setProfileSpells } from '@/lib/character/commands/spellCommands'
-import {
-  getInheritedFeatSpellListSources,
-  getMagicInitiateReplacementChoices,
-} from '@/lib/character/coreFeatCasting'
-import { getCurrentEldritchAdepts, getEldritchAdeptOptions } from '@/lib/character/eldritchAdept'
-import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epicBoonSlots'
-import { getFamiliarBenefits } from '@/lib/character/familiarCompanionRules'
-import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
-import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
-import { getFightingInitiateOptions } from '@/lib/character/fightingInitiate'
-import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
-import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
-import { getMartialAdeptOptions } from '@/lib/character/martialAdept'
-import { getMetamagicAdeptOptions } from '@/lib/character/metamagicAdept'
-import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
-import {
-  getCurrentPactWeaponOwners,
-  getPactWeaponOptions,
-  setPactWeaponSelection,
-} from '@/lib/character/pactWeapons'
-import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
-import { getRevisedWeaponMasterPool } from '@/lib/character/revisedWeaponMaster'
-import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
-import { buildCompendiumEntries, filterCompendiumEntries } from '@/lib/compendiumEntries'
-import { renderEntriesToText } from '@/lib/entryText'
-import { buildItemDetailFields } from '@/lib/itemDetailFields'
-import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
-import { getCharacterReadiness } from '@/lib/readiness/characterReadiness'
-import { normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
-import { useCharacterStore } from '@/store/characterStore'
+
+import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
+
 import type { Feat5e, GameData, Item5e, Race5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
-import { characterPersistenceSchema } from '@/types/characterSchema'
+
 import type { CharacterEffect, NumericEffectOperation } from '@/types/effects'
-import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import {
-  createCurrentCharacterSheetViewModel,
-  generateTestCharacterSheet,
-} from '../fixtures/pdfTemplates'
 
 const DATA_ROOT = resolve(process.cwd(), 'data')
 const stygianSpearCollision = {
@@ -136,42 +33,216 @@ function collection(payload: unknown, field: string): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
-async function saveAndReopenEquipment(
-  items: Item5e[],
-  originSystem: Character['originSystem'],
-  equippedName?: string,
-) {
-  await clear()
-  await useCharacterStore.persist.rehydrate()
-  const character = await useCharacterStore
-    .getState()
-    .addCharacter(makeCharacterFixture({ originSystem, equipment: [] }))
-  const { characterPatch, provenanceUpdate } = addManualEquipmentBatchCommand(
-    character,
-    character.provenance,
-    items,
-  )
-  useCharacterStore.getState().setActiveCharacter(character.id)
-  useCharacterStore.getState().updateCharacter(character.id, {
-    ...characterPatch,
-    equipment: characterPatch.equipment?.map((item) =>
-      item.name === equippedName ? { ...item, equipped: true } : item,
-    ),
-    provenance: provenanceUpdate,
-  })
-  await useCharacterStore.getState().saveActiveCharacter()
-  const stored = await get<{ state: { characters: Character[] } }>('character-storage')
-  const saved = characterPersistenceSchema.parse(
-    stored?.state.characters.find((row) => row.id === character.id),
-  )
-  useCharacterStore.getState().setActiveCharacter(null)
-  await useCharacterStore.persist.rehydrate()
-  useCharacterStore.getState().setActiveCharacter(character.id)
-  expect(useCharacterStore.getState().activeCharacter).toEqual(saved)
-  return saved
-}
+const configured = existsSync(DATA_ROOT)
+describe.runIf(configured)('configured 5etools corpus capabilities', async () => {
+  // Register the same skipped cases without loading their application/PDF graph when data is absent.
+  const load = <T>(read: () => Promise<T>): Promise<T> =>
+    configured ? read() : Promise.resolve({} as T)
+  const [
+    { PDFDocument, PDFTextField },
+    { clear, get },
+    { hasReachableFeatSetup },
+    { createCorpusCapabilityReport },
+    {
+      createClassChoiceCoverageMatrix,
+      findClassChoiceCoverageGaps,
+      getPrimaryClassSourceForEdition,
+      getSrdClassCohort,
+    },
+    { getClassicFixedBackgroundFeat },
+    { findLayerDependencyIssues, loadGameDataSourceStack },
+    { getCoreFeatSpellRule },
+    { FiveEToolsDataLoader },
+    { getFeatSpellListExpansion },
+    { filterCharacterGameData },
+    { getItemRulesEntries },
+    { buildGameDataLookups },
+    { parseConditions, parseTrapHazards },
+    { deriveFeatOptionSteps },
+    { filterCharacterItems },
+    { CORE_RULES_METADATA },
+    { auditSpellRouteMultiplicity },
+    { buildItemLookup },
+    { getStrixhavenSpellRule },
+    { deriveCharacterActions },
+    { projectCharacterActions },
+    { createCharacterCalculationContext },
+    { resolveCurrentOriginFeatChoicePool },
+    { getNormalizedItemTraits, isSelectableEquipmentItem },
+    { buildPrerequisiteSnapshot, checkAllPrerequisites },
+    { ALL_SKILLS },
+    { SPECIAL_SPELL_PROFILE_ID, toClassProfileId },
+    { getArcaneWarriorReplacementOptions },
+    { captureFeatSetupHistory },
+    { captureProgressionHistory },
+    { changeQuickRitualUse, changeRuntimePools },
+    { appendCharacterHistory },
+    { buildClassChoiceFeatureCatalogs },
+    { getCharacterClassChoices },
+    { advanceClassLevel },
+    { applyBackgroundSelectionCommand },
+    { applyClassChoiceSelectionWithGrantsCommand },
+    { applyClassProgressionUpdate, applyLevelDown },
+    { confirmFeatOptionsCommand },
+    { synchronizeCreatorRaceChoices },
+    { setDailyClassSpellPreparedCommand },
+    { addManualEquipmentBatchCommand },
+    { getFeatOptionSourceTag },
+    { applyCharacterCommandResult },
+    {
+      commitFeatOptionsCommand,
+      editFeatOptionsCommand,
+      getSavedFeatOptions,
+      replaceBonusFeatSelectionsCommand,
+      replaceFeatSelectionsCommand,
+      resolveFeatChoiceCommand,
+    },
+    { getFeatLevelUpReplacementChoices },
+    { setManagedClassSpellChoiceCommand },
+    { projectProficiencyCommandResult },
+    { applyRaceSelectionCommand },
+    { setProfileSpells },
+    { getInheritedFeatSpellListSources, getMagicInitiateReplacementChoices },
+    { getCurrentEldritchAdepts, getEldritchAdeptOptions },
+    { getEpicBoonSlots, replaceEpicBoonSelection },
+    { getFamiliarBenefits },
+    { getFeatProficiencyPickerPools },
+    { getFeatSetupStatus },
+    { getFightingInitiateOptions },
+    { getManagedClassSpellSlots },
+    { getManagedClassSpellPool },
+    { getMartialAdeptOptions },
+    { getMetamagicAdeptOptions },
+    { createOptionalClassFeatureActivity },
+    { getCurrentPactWeaponOwners, getPactWeaponOptions, setPactWeaponSelection },
+    { getRevisedMagicInitiateLists },
+    { getRevisedWeaponMasterPool },
+    { getSkillExpertiseChoices },
+    { buildCompendiumEntries, filterCompendiumEntries },
+    { renderEntriesToText },
+    { buildItemDetailFields },
+    { createCharacterSheetViewModel },
+    { getCharacterReadiness },
+    { normalizeSelectableAllowedSources },
+    { useCharacterStore },
+    { characterPersistenceSchema },
+    { makeCharacterFixture },
+    { createCurrentCharacterSheetViewModel, generateTestCharacterSheet },
+  ] = await Promise.all([
+    load(() => import('@cantoo/pdf-lib')),
+    load(() => import('idb-keyval')),
+    load(() => import('@/components/character/wizard/creatorChoiceGroups')),
+    load(() => import('@/lib/5etools/capabilityReport')),
+    load(() => import('@/lib/5etools/classChoiceCoverage')),
+    load(() => import('@/lib/5etools/classicBackgroundFeatRules')),
+    load(() => import('@/lib/5etools/contentLayers')),
+    load(() => import('@/lib/5etools/coreFeatSpellRules')),
+    load(() => import('@/lib/5etools/dataLoader')),
+    load(() => import('@/lib/5etools/featSpellListExpansion')),
+    load(() => import('@/lib/5etools/filterGameData')),
+    load(() => import('@/lib/5etools/itemTypeEntries')),
+    load(() => import('@/lib/5etools/lookups')),
+    load(() => import('@/lib/5etools/parsers')),
+    load(() => import('@/lib/5etools/parsers/featOptions')),
+    load(() => import('@/lib/5etools/playerItemAvailability')),
+    load(() => import('@/lib/5etools/rulesetMetadata')),
+    load(() => import('@/lib/5etools/spellRouteSources')),
+    load(() => import('@/lib/5etools/startingEquipment')),
+    load(() => import('@/lib/5etools/strixhavenSpellRules')),
+    load(() => import('@/lib/calculations/actions')),
+    load(() => import('@/lib/calculations/characterActionProjection')),
+    load(() => import('@/lib/calculations/characterCalculationContext')),
+    load(() => import('@/lib/calculations/featChoices')),
+    load(() => import('@/lib/calculations/itemClassification')),
+    load(() => import('@/lib/calculations/prerequisites')),
+    load(() => import('@/lib/calculations/skillNames')),
+    load(() => import('@/lib/calculations/spellProfiles.constants')),
+    load(() => import('@/lib/character/arcanaFeatCasting')),
+    load(() => import('@/lib/character/characterFeatSetupHistory')),
+    load(() => import('@/lib/character/characterProgressionHistory')),
+    load(() => import('@/lib/character/characterRuntimeHistory')),
+    load(() => import('@/lib/character/characterSpellHistory')),
+    load(() => import('@/lib/character/classChoiceFeatureCatalogs')),
+    load(() => import('@/lib/character/classChoiceOptions')),
+    load(() => import('@/lib/character/commands/advanceClassLevel')),
+    load(() => import('@/lib/character/commands/backgroundCommands')),
+    load(() => import('@/lib/character/commands/classChoiceCommands')),
+    load(() => import('@/lib/character/commands/classCommands')),
+    load(() => import('@/lib/character/commands/confirmFeatOptions')),
+    load(() => import('@/lib/character/commands/creatorRaceChoices')),
+    load(() => import('@/lib/character/commands/dailyClassSpellCommands')),
+    load(() => import('@/lib/character/commands/equipmentCommands')),
+    load(() => import('@/lib/character/commands/featCommandIdentity')),
+    load(() => import('@/lib/character/commands/featCommandSupport')),
+    load(() => import('@/lib/character/commands/featCommands')),
+    load(() => import('@/lib/character/commands/featLevelUpReplacement')),
+    load(() => import('@/lib/character/commands/managedClassSpellCommands')),
+    load(() => import('@/lib/character/commands/proficiencyProjection')),
+    load(() => import('@/lib/character/commands/raceCommands')),
+    load(() => import('@/lib/character/commands/spellCommands')),
+    load(() => import('@/lib/character/coreFeatCasting')),
+    load(() => import('@/lib/character/eldritchAdept')),
+    load(() => import('@/lib/character/epicBoonSlots')),
+    load(() => import('@/lib/character/familiarCompanionRules')),
+    load(() => import('@/lib/character/featProficiencyChoices')),
+    load(() => import('@/lib/character/featSetupProgress')),
+    load(() => import('@/lib/character/fightingInitiate')),
+    load(() => import('@/lib/character/managedClassSpellSlots')),
+    load(() => import('@/lib/character/managedClassSpells')),
+    load(() => import('@/lib/character/martialAdept')),
+    load(() => import('@/lib/character/metamagicAdept')),
+    load(() => import('@/lib/character/optionalClassFeatureActivity')),
+    load(() => import('@/lib/character/pactWeapons')),
+    load(() => import('@/lib/character/revisedMagicInitiate')),
+    load(() => import('@/lib/character/revisedWeaponMaster')),
+    load(() => import('@/lib/character/skillExpertiseChoices')),
+    load(() => import('@/lib/compendiumEntries')),
+    load(() => import('@/lib/entryText')),
+    load(() => import('@/lib/itemDetailFields')),
+    load(() => import('@/lib/pdf/characterSheetViewModel')),
+    load(() => import('@/lib/readiness/characterReadiness')),
+    load(() => import('@/lib/sourceCompatibility')),
+    load(() => import('@/store/characterStore')),
+    load(() => import('@/types/characterSchema')),
+    load(() => import('../fixtures/characterFixtures')),
+    load(() => import('../fixtures/pdfTemplates')),
+  ])
 
-describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', () => {
+  async function saveAndReopenEquipment(
+    items: Item5e[],
+    originSystem: Character['originSystem'],
+    equippedName?: string,
+  ) {
+    await clear()
+    await useCharacterStore.persist.rehydrate()
+    const character = await useCharacterStore
+      .getState()
+      .addCharacter(makeCharacterFixture({ originSystem, equipment: [] }))
+    const { characterPatch, provenanceUpdate } = addManualEquipmentBatchCommand(
+      character,
+      character.provenance,
+      items,
+    )
+    useCharacterStore.getState().setActiveCharacter(character.id)
+    useCharacterStore.getState().updateCharacter(character.id, {
+      ...characterPatch,
+      equipment: characterPatch.equipment?.map((item) =>
+        item.name === equippedName ? { ...item, equipped: true } : item,
+      ),
+      provenance: provenanceUpdate,
+    })
+    await useCharacterStore.getState().saveActiveCharacter()
+    const stored = await get<{ state: { characters: Character[] } }>('character-storage')
+    const saved = characterPersistenceSchema.parse(
+      stored?.state.characters.find((row) => row.id === character.id),
+    )
+    useCharacterStore.getState().setActiveCharacter(null)
+    await useCharacterStore.persist.rehydrate()
+    useCharacterStore.getState().setActiveCharacter(character.id)
+    expect(useCharacterStore.getState().activeCharacter).toEqual(saved)
+    return saved
+  }
+
   let gameData: GameData
   const failures: string[] = []
   beforeAll(async () => {

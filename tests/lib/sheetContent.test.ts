@@ -149,7 +149,6 @@ describe('Automatic sheet content and lossless overflow', () => {
     const full = await PDFDocument.load(
       await generateTestCharacterSheet(vm, '2014-custom', {
         pages: { spells: false },
-        text: { descriptions: 'full', overflow: 'notes' },
         onReport: (result) => {
           report = result
         },
@@ -169,14 +168,6 @@ describe('Automatic sheet content and lossless overflow', () => {
         'action-details:reaction',
       ]),
     )
-
-    const defaultExport = await PDFDocument.load(
-      await generateTestCharacterSheet(vm, '2014-custom', {
-        pages: { spells: false },
-      }),
-    )
-    expect(defaultExport.getForm().getTextField('Action 1').getText()).toBe('Search the room')
-    expect(notes(defaultExport)).toContain('Search the room: Search for hidden doors')
 
     let noNotesReport: SheetExportReport | undefined
     const noNotes = await PDFDocument.load(

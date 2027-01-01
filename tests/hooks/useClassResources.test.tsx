@@ -1,12 +1,12 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, test } from 'vitest'
-
 import { useClassResources } from '@/hooks/character/useClassResources'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
+import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
 function resetStores() {
   useCharacterStore.setState({ characters: [], activeCharacterId: null, activeCharacter: null })
@@ -33,31 +33,7 @@ function seedFighterCharacter(level: number, classResources?: Record<string, num
     activeCharacter: character,
   })
   useGameDataStore.setState({
-    gameData: {
-      classes: [FIGHTER_CLASS_DATA as never],
-      races: [],
-      backgrounds: [],
-      spells: [],
-      feats: [],
-      items: [],
-      itemsBase: [],
-      itemProperties: [],
-      itemTypes: [],
-      classFeatures: [],
-      actions: [],
-      conditions: [],
-      deities: [],
-      skills: [],
-      senses: [],
-      languages: [],
-      optionalfeatures: [],
-      variantrules: [],
-      trapHazards: [],
-      rewards: [],
-      cultsBoons: [],
-      organizations: [],
-      sources: [],
-    },
+    gameData: makeGameDataFixture({ classes: [FIGHTER_CLASS_DATA as never] }),
   })
 
   return character

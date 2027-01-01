@@ -8,14 +8,16 @@ import {
 import { addGrant } from '@/lib/provenance/ledger'
 import { makeSourceTag } from '@/lib/provenance/sourceLabels'
 import type { Character } from '@/types/character'
-import { characterPersistenceSchema } from '@/types/characterSchema'
+import { characterPersistenceSchema, readSavedCharacter } from '@/types/characterSchema'
 import { expertiseOption, makeClassProficiencyFixture } from '../fixtures/classProficiencyFixtures'
 
 test('mixed actual class and subclass feature owners survive proficiency add/edit/no-op/clear and retained-source recovery', () => {
   const f = makeClassProficiencyFixture('Wizard', 'XPHB', 2)
-  const original = characterPersistenceSchema.parse(
+  const decoded = readSavedCharacter(
     JSON.parse(readFileSync('tests/fixtures/full-coverage-character-2024.tbc', 'utf8')),
   )
+  if (!decoded.success) throw decoded.error
+  const original = decoded.data
   const choice = f.choices[0]
   const authority = { classes: f.data.classes, catalogs: f.catalogs }
   const apply = (character: Character, names: string[]) => {

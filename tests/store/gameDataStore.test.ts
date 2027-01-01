@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { CatalogRefreshCheck } from '@/lib/5etools/catalogRefreshPolicy'
 import type { BundledDataSourceConfig, DataSourceConfig, GameData } from '@/types/5etools'
+import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
 const {
   loadDataFromSourceMock,
@@ -125,34 +126,6 @@ function deferred<T>() {
     resolve = settle
   })
   return { promise, resolve }
-}
-
-function makeGameDataFixture(): GameData {
-  return {
-    races: [],
-    classes: [],
-    backgrounds: [],
-    spells: [],
-    feats: [],
-    items: [],
-    itemsBase: [],
-    itemProperties: [],
-    itemTypes: [],
-    classFeatures: [],
-    actions: [],
-    conditions: [],
-    deities: [],
-    skills: [],
-    senses: [],
-    languages: [],
-    optionalfeatures: [],
-    variantrules: [],
-    trapHazards: [],
-    rewards: [],
-    cultsBoons: [],
-    organizations: [],
-    sources: [],
-  }
 }
 
 describe('gameDataStore', () => {

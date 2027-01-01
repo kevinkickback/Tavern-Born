@@ -22,17 +22,13 @@ import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterSt
 import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
 import { makeFeatureOptionFixture, selectFeatureOption } from '../fixtures/featureOptionFixtures'
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
+import { mockSelectionViewport } from '../fixtures/selectionViewport'
 import { chooseWorkbenchOption } from '../fixtures/workbenchChoiceFixtures'
 
 beforeEach(() => {
   resetCharacterStore()
   useCharacterStore.setState({ isActiveCharacterDirty: false })
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    return this.hasAttribute('data-selection-scroll-container') ? 600 : 100
-  })
-  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+  mockSelectionViewport()
 })
 afterEach(() => {
   cleanup()
@@ -60,7 +56,7 @@ function mount(data: ReturnType<typeof makeGameDataFixture>, character: Characte
   )
 }
 async function expand(level: number) {
-  await screen.findByRole('region', { name: 'Level ' + level + ' options' })
+  await screen.findByRole('region', { name: `Level ${level} options` })
 }
 function row(name: string) {
   fireEvent.change(modal().getByPlaceholderText('Search available options'), {

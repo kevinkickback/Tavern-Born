@@ -1,9 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { getCharacterSheetAssetPlan } from '@/lib/pdf/characterSheetAssets'
-import {
-  generateFilledCharacterSheetPdf,
-  getCharacterSheetTemplate,
-} from '@/lib/pdf/characterSheetPdf'
+import type { generateFilledCharacterSheetPdf } from '@/lib/pdf/characterSheetPdf'
+import { getCharacterSheetTemplate } from '@/lib/pdf/characterSheetTemplates'
 import {
   type CharacterSheetLookupSet,
   type CharacterSheetViewModel,
@@ -31,11 +29,12 @@ export function sourceTemplateBytes(id: CharacterSheetTemplateId) {
 }
 
 /** Exercise production assembly with the actual packaged modules. */
-export function generateTestCharacterSheet(
+export async function generateTestCharacterSheet(
   vm: CharacterSheetViewModel,
   id: CharacterSheetTemplateId,
   options: Parameters<typeof generateFilledCharacterSheetPdf>[3] = {},
 ) {
+  const { generateFilledCharacterSheetPdf } = await import('@/lib/pdf/characterSheetPdf')
   const plan = getCharacterSheetAssetPlan(
     vm,
     id,

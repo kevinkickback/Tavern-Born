@@ -27,6 +27,21 @@ export function makePrereqCharacterSnapshotFixture(
   }
 }
 
+export function makeProficienciesFixture(
+  overrides: Partial<Character['proficiencies']> = {},
+): Character['proficiencies'] {
+  return {
+    armor: [],
+    weapons: [],
+    tools: [],
+    skills: [],
+    expertise: [],
+    languages: [],
+    savingThrows: [],
+    ...overrides,
+  }
+}
+
 export function makeCharacterFixture(overrides: Partial<Character> = {}): Character {
   const now = '2026-01-01T00:00:00.000Z'
 
@@ -62,15 +77,7 @@ export function makeCharacterFixture(overrides: Partial<Character> = {}): Charac
       wisdom: 10,
       charisma: 10,
     },
-    proficiencies: {
-      armor: [],
-      weapons: [],
-      tools: [],
-      skills: [],
-      expertise: [],
-      languages: [],
-      savingThrows: [],
-    },
+    proficiencies: makeProficienciesFixture(),
     features: [],
     feats: [],
     spells: {

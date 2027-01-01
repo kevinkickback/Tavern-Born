@@ -49,7 +49,7 @@ import type { Background5e, Class5e, Creature5e, Race5e, Spell5e } from '@/types
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { selectBonusSpellFixture } from '../fixtures/bonusSpellSelection'
-import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeCharacterFixture, makeProficienciesFixture } from '../fixtures/characterFixtures'
 import { homebrewPackFixture, homebrewSource } from '../fixtures/homebrewPackFixture'
 import {
   authorManagedClassSpellFixture,
@@ -482,15 +482,7 @@ describe('characterSheetPdf', () => {
         temporary: 5,
       },
       hitDiceUsed: { 'fighter|phb': 1 },
-      proficiencies: {
-        armor: [],
-        weapons: [],
-        tools: [],
-        languages: ['Common', 'Elvish'],
-        skills: [],
-        expertise: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture({ languages: ['Common', 'Elvish'] }),
       feats: [
         {
           id: 'alert',
@@ -648,15 +640,7 @@ describe('characterSheetPdf', () => {
 
   test('2014 languages populate dedicated Language fields', () => {
     const character = makeCharacterFixture({
-      proficiencies: {
-        armor: [],
-        weapons: [],
-        tools: [],
-        languages: ['Common', 'Elvish', 'Dwarvish'],
-        skills: [],
-        expertise: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture({ languages: ['Common', 'Elvish', 'Dwarvish'] }),
     })
 
     const map = buildCharacterSheetFieldMap(character, '2014-custom')
@@ -669,15 +653,7 @@ describe('characterSheetPdf', () => {
 
   test('2014 tools populate dedicated Tool fields', () => {
     const character = makeCharacterFixture({
-      proficiencies: {
-        armor: [],
-        weapons: [],
-        tools: ["Thieves' Tools", 'Dice Set'],
-        languages: [],
-        skills: [],
-        expertise: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture({ tools: ["Thieves' Tools", 'Dice Set'] }),
     })
 
     const map = buildCharacterSheetFieldMap(character, '2014-custom')
@@ -689,15 +665,10 @@ describe('characterSheetPdf', () => {
 
   test('2014 armor and weapon proficiency checkboxes', () => {
     const character = makeCharacterFixture({
-      proficiencies: {
+      proficiencies: makeProficienciesFixture({
         armor: ['Light Armor', 'Medium Armor', 'Heavy Armor', 'Shields'],
         weapons: ['Simple Weapons', 'Martial Weapons', 'Hand Crossbows'],
-        tools: [],
-        languages: [],
-        skills: [],
-        expertise: [],
-        savingThrows: [],
-      },
+      }),
     })
 
     const map = buildCharacterSheetFieldMap(character, '2014-custom')
@@ -714,15 +685,7 @@ describe('characterSheetPdf', () => {
 
   test('2014 armor proficiency checkboxes false when not proficient', () => {
     const character = makeCharacterFixture({
-      proficiencies: {
-        armor: [],
-        weapons: ['Simple Weapons'],
-        tools: [],
-        languages: [],
-        skills: [],
-        expertise: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture({ weapons: ['Simple Weapons'] }),
     })
 
     const map = buildCharacterSheetFieldMap(character, '2014-custom')
@@ -735,15 +698,7 @@ describe('characterSheetPdf', () => {
 
   test('2014 AC armor circles reflect worn armor, not armor proficiency', () => {
     const character = makeCharacterFixture({
-      proficiencies: {
-        armor: ['Heavy Armor'],
-        weapons: [],
-        tools: [],
-        languages: [],
-        skills: [],
-        expertise: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture({ armor: ['Heavy Armor'] }),
       equipment: [
         {
           id: 'half-plate',
@@ -2269,15 +2224,12 @@ describe('characterSheetPdf', () => {
         wisdom: 12,
         charisma: 8,
       },
-      proficiencies: {
+      proficiencies: makeProficienciesFixture({
         armor: ['Heavy Armor', 'Shields'],
         weapons: ['Martial Weapons'],
-        tools: [],
         languages: ['Common'],
-        skills: [],
-        expertise: [],
         savingThrows: ['strength', 'constitution'],
-      },
+      }),
       equipment: [
         {
           id: 'sword',

@@ -1,44 +1,14 @@
 import { renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, test } from 'vitest'
-
 import { useAvailableProficiencies } from '@/hooks/data/useAvailableProficiencies'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { GameData } from '@/types/5etools'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
 function resetStores() {
   useCharacterStore.setState({ characters: [], activeCharacterId: null, activeCharacter: null })
   useGameDataStore.setState({ gameData: null })
-}
-
-function makeMinimalGameData(overrides: Partial<GameData> = {}): GameData {
-  return {
-    classes: [],
-    races: [],
-    backgrounds: [],
-    spells: [],
-    feats: [],
-    items: [],
-    itemsBase: [],
-    itemProperties: [],
-    itemTypes: [],
-    classFeatures: [],
-    actions: [],
-    conditions: [],
-    deities: [],
-    skills: [],
-    senses: [],
-    languages: [],
-    optionalfeatures: [],
-    variantrules: [],
-    trapHazards: [],
-    rewards: [],
-    cultsBoons: [],
-    organizations: [],
-    sources: [],
-    ...overrides,
-  }
 }
 
 describe('useAvailableProficiencies', () => {
@@ -54,7 +24,7 @@ describe('useAvailableProficiencies', () => {
 
   test('collects armor proficiencies from class startingProficiencies', () => {
     useGameDataStore.setState({
-      gameData: makeMinimalGameData({
+      gameData: makeGameDataFixture({
         classes: [
           {
             name: 'Fighter',
@@ -73,7 +43,7 @@ describe('useAvailableProficiencies', () => {
 
   test('collects weapon proficiencies from class startingProficiencies', () => {
     useGameDataStore.setState({
-      gameData: makeMinimalGameData({
+      gameData: makeGameDataFixture({
         classes: [
           {
             name: 'Rogue',
@@ -91,7 +61,7 @@ describe('useAvailableProficiencies', () => {
 
   test('collects tool proficiencies from class startingProficiencies', () => {
     useGameDataStore.setState({
-      gameData: makeMinimalGameData({
+      gameData: makeGameDataFixture({
         classes: [
           {
             name: 'Rogue',
@@ -108,7 +78,7 @@ describe('useAvailableProficiencies', () => {
 
   test('collects languages from game data languages list', () => {
     useGameDataStore.setState({
-      gameData: makeMinimalGameData({
+      gameData: makeGameDataFixture({
         languages: [
           { name: 'Common', source: 'PHB', type: 'standard' },
           { name: 'Elvish', source: 'PHB', type: 'standard' },
@@ -124,7 +94,7 @@ describe('useAvailableProficiencies', () => {
 
   test('languages contains all languages regardless of type', () => {
     useGameDataStore.setState({
-      gameData: makeMinimalGameData({
+      gameData: makeGameDataFixture({
         languages: [
           { name: 'Common', source: 'PHB', type: 'standard' },
           { name: 'Deep Speech', source: 'PHB', type: 'exotic' },
@@ -139,7 +109,7 @@ describe('useAvailableProficiencies', () => {
 
   test('deduplicates proficiencies from multiple classes', () => {
     useGameDataStore.setState({
-      gameData: makeMinimalGameData({
+      gameData: makeGameDataFixture({
         classes: [
           {
             name: 'Fighter',
@@ -170,7 +140,7 @@ describe('useAvailableProficiencies', () => {
 
   test('filters out narrative weapon strings (those with "that have", "property", etc.)', () => {
     useGameDataStore.setState({
-      gameData: makeMinimalGameData({
+      gameData: makeGameDataFixture({
         classes: [
           {
             name: 'Monk',
@@ -197,7 +167,7 @@ describe('useAvailableProficiencies', () => {
     })
 
     useGameDataStore.setState({
-      gameData: makeMinimalGameData({
+      gameData: makeGameDataFixture({
         classes: [
           {
             name: 'Fighter',
@@ -220,7 +190,7 @@ describe('useAvailableProficiencies', () => {
 
   test('returns sorted arrays', () => {
     useGameDataStore.setState({
-      gameData: makeMinimalGameData({
+      gameData: makeGameDataFixture({
         classes: [
           {
             name: 'Paladin',

@@ -22,6 +22,24 @@ function makeItem(overrides: Partial<Equipment>): Equipment {
 }
 
 describe('armorClass', () => {
+  test.each([
+    { armor: 'light', ac: 11, dex: 14, expected: 13 },
+    { armor: 'light', ac: 11, dex: 10, expected: 11 },
+    { armor: 'light', ac: 11, dex: 18, expected: 15 },
+    { armor: 'medium', ac: 13, dex: 14, expected: 15 },
+    { armor: 'medium', ac: 13, dex: 16, expected: 15 },
+    { armor: 'heavy', ac: 18, dex: 18, expected: 18 },
+    { armor: 'none', ac: 0, dex: 15, expected: 12 },
+  ] as const)('effective $armor armor AC at DEX $dex is $expected', ({
+    armor,
+    ac,
+    dex,
+    expected,
+  }) => {
+    const equipment = armor === 'none' ? [] : [makeItem({ armorType: armor, ac, equipped: true })]
+    expect(computeEffectiveCharacterArmorClass({ equipment }, { dexterity: dex })).toBe(expected)
+  })
+
   test('getArmorCategory prefers explicit armorType over item type code', () => {
     expect(getArmorCategory(makeItem({ type: 'HA', armorType: 'light' }))).toBe('light')
     expect(getArmorCategory(makeItem({ type: 'MA' }))).toBe('medium')

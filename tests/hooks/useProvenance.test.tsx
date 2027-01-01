@@ -1,6 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, test } from 'vitest'
-
 import { useBackgroundProvenanceMutations } from '@/hooks/character/useBackgroundProvenanceMutations'
 import { useClassProvenanceMutations } from '@/hooks/character/useClassProvenanceMutations'
 import { useRaceProvenanceMutations } from '@/hooks/character/useRaceProvenanceMutations'
@@ -13,6 +12,7 @@ import { useGameDataStore } from '@/store/gameDataStore'
 import type { Background5e, Class5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
 function resetStore() {
   useCharacterStore.setState({
@@ -29,31 +29,7 @@ function setGameDataItems(
   backgrounds: Background5e[] = [],
 ) {
   useGameDataStore.setState({
-    gameData: {
-      races: [],
-      classes,
-      backgrounds,
-      spells: [],
-      feats: [],
-      items: items as never,
-      itemsBase: [],
-      itemProperties: [],
-      itemTypes: [],
-      classFeatures: [],
-      actions: [],
-      conditions: [],
-      deities: [],
-      skills: [],
-      senses: [],
-      languages: [],
-      optionalfeatures: [],
-      variantrules: [],
-      trapHazards: [],
-      rewards: [],
-      cultsBoons: [],
-      organizations: [],
-      sources: [],
-    },
+    gameData: makeGameDataFixture({ classes, backgrounds, items: items as never }),
   })
 }
 

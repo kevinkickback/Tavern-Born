@@ -9,7 +9,6 @@ import {
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { parseRaces } from '@/lib/5etools/parsers/races'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
-import { prepareCharacterDownload, prepareLibraryDownload } from '@/lib/character/characterTransfer'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
@@ -22,8 +21,10 @@ import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands
 import type { Class5e, ClassFeature, Feat5e, GameData } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
+import { expectCharacterHistoryTransfers } from './helpers/characterTransfer'
+
 import {
+  failNextCharacterWrite,
   MINIMAL_GAME_DATA,
   readPersistedCharacters,
   seedAppState,
@@ -308,16 +309,7 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   const read = async () =>
     characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
   expect((await read()).history).toBeUndefined()
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put
-    IDBObjectStore.prototype.put = function (value, key) {
-      if (key === 'character-storage') {
-        IDBObjectStore.prototype.put = put
-        throw new DOMException('Injected write failure', 'QuotaExceededError')
-      }
-      return put.call(this, value, key)
-    }
-  })
+  await failNextCharacterWrite(page)
   const save = page.getByRole('button', { name: 'Save character' })
   await save.click()
   await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
@@ -340,15 +332,7 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   await page.reload()
   await selectCharacterFromHome(page, character.name)
   expect((await read()).history).toEqual(saved.history)
-  for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
-    const restored = prepareCharacterImport(
-      file.text,
-      file.filename,
-      (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
-    )
-    expect(restored.failures).toEqual([])
-    expect(restored.characters[0].character.history).toEqual(saved.history)
-  }
+  expectCharacterHistoryTransfers(saved)
 })
 
 test('2024 Giant Foundling completes Stone Strike and earns the matching feat in the Editor', async ({

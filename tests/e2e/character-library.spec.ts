@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
+import { readSavedCharacter } from '@/types/characterSchema'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '../../src/lib/schema/characterSchemaVersion'
 import {
   ensureStartupPromptResolved,
@@ -236,7 +237,7 @@ test('secondary sidebar stays collapsed across workspaces and reloads', async ({
   await expect(appearance).toHaveAttribute('aria-current', 'page')
 })
 
-test('character favorites stay with the same character in both views and across reloads', async ({
+test('card favorites, exports and keyboard activation survive sorting, view changes and reload', async ({
   page,
 }) => {
   const alpha = page.getByRole('button', { name: 'Favorite Alpha Hero', exact: true })
@@ -246,125 +247,7 @@ test('character favorites stay with the same character in both views and across 
   await sidebar.getByRole('combobox', { name: 'Sort', exact: true }).click()
   await page.getByRole('option', { name: 'Name (Z–A)' }).click()
   await expect(favoriteButtons.first()).toHaveAccessibleName('Favorite Bravo Mage')
-  await alpha.focus()
-  await alpha.press('Space')
-  await expect(alpha).toHaveAttribute('aria-pressed', 'true')
-  await expect(bravo).toHaveAttribute('aria-pressed', 'false')
-  await expect(favoriteButtons.first()).toHaveAccessibleName('Favorite Alpha Hero')
-  await expect(alpha).toBeFocused()
   const card = page.locator('[data-slot="character-card-hit-area"]').filter({ has: alpha })
-  const hoverActions = card.locator('[data-slot="character-card-actions"]')
-  await expect(hoverActions.getByRole('button').first()).toHaveAccessibleName('Favorite Alpha Hero')
-  const favoriteBorder = card.locator('.character-card-favorite')
-  const animation = () =>
-    favoriteBorder.evaluate((el) => getComputedStyle(el, '::after').animationName)
-  await expect.poll(animation).toBe('character-favorite-shine')
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await expect.poll(animation).toBe('none')
-  await expect(page.getByRole('heading', { name: 'Alpha Hero', exact: true })).toBeVisible()
-
-  await sidebar.getByRole('combobox', { name: 'Group', exact: true }).click()
-  await page.getByRole('option', { name: 'Class', exact: true }).click()
-  await expect(page.locator('main section').first()).toContainText('Favorites')
-  await page.getByRole('button', { name: 'List view' }).click()
-  await alpha.focus()
-  await alpha.press('Space')
-  await expect(alpha).toHaveAttribute('aria-pressed', 'false')
-  await expect(alpha).toBeFocused()
-  await expect(alpha).toBeInViewport()
-  await alpha.press('Space')
-  await expect(alpha).toHaveAttribute('aria-pressed', 'true')
-  await expect(favoriteButtons.first()).toHaveAccessibleName('Favorite Alpha Hero')
-  await expect(page.getByRole('button', { name: /^Alpha Hero/ })).toBeVisible()
-  const originalViewport = page.viewportSize()!
-  await page.setViewportSize({ width: 420, height: originalViewport.height })
-  await expect(page.getByRole('button', { name: 'Actions for Alpha Hero' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Duplicate Alpha Hero' })).toBeHidden()
-  await page.setViewportSize(originalViewport)
-  await page.reload()
-  await ensureStartupPromptResolved(page, 'e2e-library-seed')
-  await expect(alpha).toHaveAttribute('aria-pressed', 'true')
-  await alpha.click()
-  await expect(alpha).toHaveAttribute('aria-pressed', 'false')
-  await page.getByRole('button', { name: 'Grid view' }).click()
-  await expect(alpha).toHaveAttribute('aria-pressed', 'false')
-})
-
-test('Grid cards receive focus before Favorite and activate the character with Enter', async ({
-  page,
-}) => {
-  await page.getByRole('searchbox', { name: 'Search characters' }).fill('Alpha Hero')
-  await page.mouse.move(0, 0)
-
-  const card = page.locator('[data-slot="character-card-hit-area"]').filter({
-    has: page.getByRole('heading', { name: 'Alpha Hero', exact: true }),
-  })
-  const open = card.getByRole('button', { name: 'Alpha Hero', exact: true })
-  const create = page.getByRole('button', { name: 'Create character', exact: true })
-  await create.focus()
-  await page.keyboard.press('Tab')
-  await expect(open).toBeFocused()
-  await expect
-    .poll(() =>
-      card.evaluate((element) => {
-        const style = getComputedStyle(element)
-        return style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0
-      }),
-    )
-    .toBe(true)
-
-  expect(
-    await card.evaluate((element) => {
-      const { left, top, right, bottom } = element.getBoundingClientRect()
-      const corners = [
-        [left + 1, top + 1],
-        [right - 1, top + 1],
-        [left + 1, bottom - 1],
-        [right - 1, bottom - 1],
-      ]
-      return corners.every(([x, y]) => element.contains(document.elementFromPoint(x, y)))
-    }),
-  ).toBe(true)
-
-  const favorite = card.getByRole('button', { name: 'Favorite Alpha Hero' })
-  await page.keyboard.press('Tab')
-  await expect(favorite).toBeFocused()
-  await page.keyboard.press('Shift+Tab')
-
-  const warning = page.getByRole('dialog', { name: 'Additional content unavailable' })
-  await page.keyboard.press('Enter')
-  await expect(warning).toContainText('Alpha Hero')
-  await expect(
-    warning.getByRole('heading', { name: 'Additional content unavailable' }),
-  ).toBeFocused()
-  await page.keyboard.press('Escape')
-  await expect(open).toBeFocused()
-
-  // Assistive technology can invoke the card while DOM focus is still on another control.
-  await page.getByRole('searchbox', { name: 'Search characters' }).focus()
-  await open.dispatchEvent('click')
-  await expect(warning).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(open).toBeFocused()
-
-  await page.keyboard.press('Enter')
-  await warning.getByRole('button', { name: 'Open with limited access' }).press('Enter')
-  await expect(page.locator('header').getByText('Alpha Hero', { exact: true })).toBeVisible()
-  await expect(open).toHaveAttribute('aria-current', 'true')
-  await expect(open).toBeFocused()
-
-  await create.focus()
-  await page.keyboard.press('Tab')
-  await expect(open).toBeFocused()
-  await open.click()
-  await page.mouse.move(0, 0)
-  await expect(card.locator('[data-slot="character-card-actions"]')).toHaveCSS('opacity', '0')
-  await expect(card).toHaveCSS('outline-style', 'none')
-})
-
-test('card details hide after pointer actions and reveal for keyboard focus', async ({ page }) => {
-  const favorite = page.getByRole('button', { name: 'Favorite Alpha Hero', exact: true })
-  const card = page.locator('[data-slot="character-card-hit-area"]').filter({ has: favorite })
   const actions = card.locator('[data-slot="character-card-actions"]')
   const exportButton = actions.getByRole('button', { name: 'Export Alpha Hero' })
   const details = [
@@ -376,36 +259,153 @@ test('card details hide after pointer actions and reveal for keyboard focus', as
     for (const detail of details) await expect(detail).toHaveCSS('opacity', opacity)
   }
 
-  const sort = page.getByRole('combobox', { name: 'Sort', exact: true })
-  await sort.click()
-  await page.getByRole('option', { name: 'Name (Z–A)' }).click()
-  await card.hover()
-  await expectDetailsOpacity('1')
-  await favorite.click()
-  await expect(favorite).toHaveAttribute('aria-pressed', 'true')
-  await page.mouse.move(0, 0)
-  await expectDetailsOpacity('0')
+  await test.step('pointer reordering and exports hide details; keyboard reveals them', async () => {
+    await card.hover()
+    await expectDetailsOpacity('1')
+    await alpha.click()
+    await expect(alpha).toHaveAttribute('aria-pressed', 'true')
+    await expect(favoriteButtons.first()).toHaveAccessibleName('Favorite Alpha Hero')
+    await page.mouse.move(0, 0)
+    await expectDetailsOpacity('0')
 
-  await card.hover()
-  const download = page.waitForEvent('download')
-  await exportButton.click()
-  expect((await download).suggestedFilename()).toMatch(/\.tbc$/)
-  await page.mouse.move(0, 0)
-  await expect(exportButton).toBeFocused()
-  await expectDetailsOpacity('0')
+    await card.hover()
+    const download = page.waitForEvent('download')
+    await exportButton.click()
+    expect((await download).suggestedFilename()).toMatch(/\.tbc$/)
+    await page.mouse.move(0, 0)
+    await expect(exportButton).toBeFocused()
+    await expectDetailsOpacity('0')
 
-  await page.keyboard.press('Shift+Tab')
-  await expect(actions.getByRole('button', { name: 'Duplicate Alpha Hero' })).toBeFocused()
-  await expectDetailsOpacity('1')
+    await page.keyboard.press('Shift+Tab')
+    await expect(actions.getByRole('button', { name: 'Duplicate Alpha Hero' })).toBeFocused()
+    await expectDetailsOpacity('1')
 
-  await page.keyboard.press('Tab')
-  await expect(exportButton).toBeFocused()
-  const secondDownload = page.waitForEvent('download')
-  await exportButton.click()
-  await secondDownload
-  await page.mouse.move(0, 0)
-  await expect(exportButton).toBeFocused()
-  await expectDetailsOpacity('0')
+    await page.keyboard.press('Tab')
+    await expect(exportButton).toBeFocused()
+    const secondDownload = page.waitForEvent('download')
+    await exportButton.click()
+    await secondDownload
+    await page.mouse.move(0, 0)
+    await expect(exportButton).toBeFocused()
+    await expectDetailsOpacity('0')
+  })
+
+  await alpha.press('Space')
+  await expect(alpha).toHaveAttribute('aria-pressed', 'false')
+  await expect(favoriteButtons.first()).toHaveAccessibleName('Favorite Bravo Mage')
+
+  await test.step('keyboard favorites retain identity in Grid, List and reopened state', async () => {
+    await alpha.focus()
+    await alpha.press('Space')
+    await expect(alpha).toHaveAttribute('aria-pressed', 'true')
+    await expect(bravo).toHaveAttribute('aria-pressed', 'false')
+    await expect(favoriteButtons.first()).toHaveAccessibleName('Favorite Alpha Hero')
+    await expect(alpha).toBeFocused()
+    await expect(actions.getByRole('button').first()).toHaveAccessibleName('Favorite Alpha Hero')
+    const favoriteBorder = card.locator('.character-card-favorite')
+    const animation = () =>
+      favoriteBorder.evaluate((el) => getComputedStyle(el, '::after').animationName)
+    await expect.poll(animation).toBe('character-favorite-shine')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect.poll(animation).toBe('none')
+    await expect(page.getByRole('heading', { name: 'Alpha Hero', exact: true })).toBeVisible()
+
+    await sidebar.getByRole('combobox', { name: 'Group', exact: true }).click()
+    await page.getByRole('option', { name: 'Class', exact: true }).click()
+    await expect(page.locator('main section').first()).toContainText('Favorites')
+    await page.getByRole('button', { name: 'List view' }).click()
+    await alpha.focus()
+    await alpha.press('Space')
+    await expect(alpha).toHaveAttribute('aria-pressed', 'false')
+    await expect(alpha).toBeFocused()
+    await expect(alpha).toBeInViewport()
+    await alpha.press('Space')
+    await expect(alpha).toHaveAttribute('aria-pressed', 'true')
+    await expect(favoriteButtons.first()).toHaveAccessibleName('Favorite Alpha Hero')
+    await expect(page.getByRole('button', { name: /^Alpha Hero/ })).toBeVisible()
+    const originalViewport = page.viewportSize()!
+    await page.setViewportSize({ width: 420, height: originalViewport.height })
+    await expect(page.getByRole('button', { name: 'Actions for Alpha Hero' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Duplicate Alpha Hero' })).toBeHidden()
+    await page.setViewportSize(originalViewport)
+    await page.reload()
+    await ensureStartupPromptResolved(page, 'e2e-library-seed')
+    await expect(alpha).toHaveAttribute('aria-pressed', 'true')
+    await alpha.click()
+    await expect(alpha).toHaveAttribute('aria-pressed', 'false')
+    await page.getByRole('button', { name: 'Grid view' }).click()
+    await expect(alpha).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  await sidebar.getByRole('combobox', { name: 'Group', exact: true }).click()
+  await page.getByRole('option', { name: 'None', exact: true }).click()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+
+  await test.step('Grid traversal and activation retain focus through warnings', async () => {
+    await page.getByRole('searchbox', { name: 'Search characters' }).fill('Alpha Hero')
+    await page.mouse.move(0, 0)
+
+    const open = card.getByRole('button', { name: 'Alpha Hero', exact: true })
+    const create = page.getByRole('button', { name: 'Create character', exact: true })
+    await create.focus()
+    await page.keyboard.press('Tab')
+    await expect(open).toBeFocused()
+    await expect
+      .poll(() =>
+        card.evaluate((element) => {
+          const style = getComputedStyle(element)
+          return style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0
+        }),
+      )
+      .toBe(true)
+
+    expect(
+      await card.evaluate((element) => {
+        const { left, top, right, bottom } = element.getBoundingClientRect()
+        const corners = [
+          [left + 1, top + 1],
+          [right - 1, top + 1],
+          [left + 1, bottom - 1],
+          [right - 1, bottom - 1],
+        ]
+        return corners.every(([x, y]) => element.contains(document.elementFromPoint(x, y)))
+      }),
+    ).toBe(true)
+
+    await page.keyboard.press('Tab')
+    await expect(alpha).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+
+    const warning = page.getByRole('dialog', { name: 'Additional content unavailable' })
+    await page.keyboard.press('Enter')
+    await expect(warning).toContainText('Alpha Hero')
+    await expect(
+      warning.getByRole('heading', { name: 'Additional content unavailable' }),
+    ).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(open).toBeFocused()
+
+    // Assistive technology can invoke the card while DOM focus is still on another control.
+    await page.getByRole('searchbox', { name: 'Search characters' }).focus()
+    await open.dispatchEvent('click')
+    await expect(warning).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(open).toBeFocused()
+
+    await page.keyboard.press('Enter')
+    await warning.getByRole('button', { name: 'Open with limited access' }).press('Enter')
+    await expect(page.locator('header').getByText('Alpha Hero', { exact: true })).toBeVisible()
+    await expect(open).toHaveAttribute('aria-current', 'true')
+    await expect(open).toBeFocused()
+
+    await create.focus()
+    await page.keyboard.press('Tab')
+    await expect(open).toBeFocused()
+    await open.click()
+    await page.mouse.move(0, 0)
+    await expect(card.locator('[data-slot="character-card-actions"]')).toHaveCSS('opacity', '0')
+    await expect(card).toHaveCSS('outline-style', 'none')
+  })
 })
 
 test('character deletion persists and its confirmation can be skipped and restored', async ({
@@ -891,6 +891,8 @@ test('exports and restores a complete library backup with collision-safe identit
 
 test('startup downloads all incompatible originals in one library backup', async ({ page }) => {
   const [valid, previous] = loadLibraryCharacters()
+  const admitted = readSavedCharacter(valid)
+  if (!admitted.success) throw admitted.error
   const originals = [
     {
       ...previous,
@@ -932,5 +934,5 @@ test('startup downloads all incompatible originals in one library backup', async
   await dialog.getByRole('button', { name: 'Continue' }).click()
   await expect(dialog).toBeHidden()
   expect(filenames).toEqual([download.suggestedFilename()])
-  expect(await readPersistedCharacters(page)).toEqual([valid])
+  expect(await readPersistedCharacters(page)).toEqual([admitted.data])
 })
