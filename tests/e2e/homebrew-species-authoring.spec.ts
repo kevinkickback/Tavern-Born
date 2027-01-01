@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import {
@@ -155,9 +155,7 @@ test('an imported normalized child retains its grants after reload and follows t
   await expect.poll(effective).toMatchObject(expected)
 })
 
-test('authors a species and retains its traits and exact grants after reopening', async ({
-  page,
-}) => {
+async function openSpeciesWorkspace(page: Page) {
   const character = makeCharacterFixture({
     name: 'River Guide',
     variantRules: { abilityScoreMethod: 'custom' },
@@ -166,6 +164,7 @@ test('authors a species and retains its traits and exact grants after reopening'
   await page.goto('/')
   await seedAppState(page, {
     sourcePath: 'authored-species',
+    currentCache: true,
     characters: [character],
     gameData: makeGameDataFixture({
       classes: [makeClassFixture({ name: 'Fighter', source: 'PHB' })],
@@ -184,6 +183,13 @@ test('authors a species and retains its traits and exact grants after reopening'
   const editor = workspace.locator('[data-slot=split-pane-left]')
   const preview = workspace.locator('[data-slot=split-pane-right]')
 
+  return { character, nav, homebrewNav, workspace, editor, preview }
+}
+
+test('validates species traits and sizes and restores exact durable draft JSON', async ({
+  page,
+}) => {
+  const { editor, preview } = await openSpeciesWorkspace(page)
   await newHomebrewEntry(page, 'New species')
   await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Reedfolk')
   await editor.getByRole('checkbox', { name: 'Medium', exact: true }).uncheck()
@@ -275,6 +281,41 @@ test('authors a species and retains its traits and exact grants after reopening'
       ],
     },
   ])
+})
+
+test('authors a species and retains its traits and exact grants after reopening', async ({
+  page,
+}) => {
+  const { character, nav, homebrewNav, editor, preview } = await openSpeciesWorkspace(page)
+  await newHomebrewEntry(page, 'New species')
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Reedfolk')
+  await editor.getByRole('checkbox', { name: 'Small', exact: true }).check()
+  await editor.getByLabel('Walking speed (ft.)').fill('25')
+  await editor.getByLabel('Swimming speed (ft.)').fill('35')
+  await editor.getByLabel('Darkvision (ft.)').fill('60')
+  await chooseSelectOption(editor.getByRole('combobox', { name: 'Add damage resistance' }), 'Cold')
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Add skill proficiency' }),
+    'Perception',
+  )
+  await editor.getByLabel('Tool proficiencies').fill("Navigator's Tools")
+  await editor.getByLabel('Languages', { exact: true }).fill('Aquan')
+  await editor.getByLabel('Constitution adjustment').fill('2')
+  await editor.getByRole('button', { name: 'Add trait', exact: true }).click()
+  await editor.getByLabel('Trait name').fill('Reed Whispers')
+  await editor
+    .getByRole('textbox', { name: 'Trait rules text' })
+    .fill('You recognize the {@b songs} of river birds.')
+  await editor.getByRole('button', { name: 'Add trait', exact: true }).click()
+  await editor.getByLabel('Trait name').fill('Speed')
+  await editor
+    .getByRole('textbox', { name: 'Trait rules text' })
+    .fill('You leave no tracks on riverbanks.')
+  await preview.getByRole('tab', { name: 'JSON' }).click()
+  const json = JSON.parse(
+    await preview.getByRole('textbox', { name: 'Entry JSON text' }).inputValue(),
+  )
+  const homebrewSourceId = json._meta.sources[0].json
   await preview.getByRole('tab', { name: 'Preview' }).click()
   await applyHomebrewEntry(page, 'Add species')
   await homebrewNav.getByRole('link', { name: 'Subspecies', exact: true }).click()
@@ -296,7 +337,7 @@ test('authors a species and retains its traits and exact grants after reopening'
   await applyHomebrewEntry(page, 'Add subspecies')
   await expect(editor.getByText(/Existing species grants are locked/)).toBeVisible()
 
-  await page.goto('/#/')
+  await nav.getByRole('button', { name: 'Characters', exact: true }).click()
   await openCharacterFromHome(page, character.name)
   await nav.getByRole('button', { name: 'Rules', exact: true }).click()
   await page.getByRole('link', { name: 'Additional Content', exact: true }).click()
@@ -349,7 +390,7 @@ test('authors a species and retains its traits and exact grants after reopening'
   await editor.getByLabel('Trait rules text').fill('You leave no tracks on muddy riverbanks.')
   await applyHomebrewEntry(page, 'Save changes')
 
-  await page.goto('/#/')
+  await nav.getByRole('button', { name: 'Characters', exact: true }).click()
   await page.reload()
   await openCharacterFromHome(page, character.name)
   await nav.getByRole('button', { name: 'Editor', exact: true }).click()

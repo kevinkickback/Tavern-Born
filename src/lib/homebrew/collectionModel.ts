@@ -104,7 +104,7 @@ function legacyCollection(library: HomebrewLibrary): HomebrewCollection {
   const bundles = library.packs.flatMap((origin) => {
     const document = objectDocument(origin)
     const vendor = asObject(document._tavernBorn)
-    if (vendor.personal === true) return []
+    if (vendor.personal === true && !hasUnsafeJsonNumber(origin.document)) return []
     return [
       {
         id: origin.id,
@@ -303,11 +303,16 @@ export function materializeCollection(collection: HomebrewCollection): HomebrewC
 export function homebrewReferenceRows(collection: HomebrewCollection, pack: InstalledHomebrewPack) {
   const output: Record<string, unknown[]> = {}
   const original = objectDocument(pack)
+  const uneditable = hasUnsafeJsonNumber(pack.document)
   for (const [key, value] of Object.entries(original)) {
     if (
       key.startsWith('_') ||
       key === '$schema' ||
-      homebrewPackFamilies.some(([family]) => family === key) ||
+      (homebrewPackFamilies.some(([family]) => family === key) &&
+        (!uneditable ||
+          collection.entries.some(
+            (entry) => entry.originId === pack.id && entry.family === key,
+          ))) ||
       !Array.isArray(value)
     )
       continue

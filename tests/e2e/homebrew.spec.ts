@@ -93,6 +93,74 @@ async function chooseJson(
   })
 }
 
+test('migrates an unsafe legacy original and downloads exact bytes while rejecting rounded wrapped imports', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await seedAppState(page, { sourcePath: 'unsafe-original', currentCache: true, characters: [] })
+  const document = JSON.stringify(
+    {
+      _meta: homebrewPackFixture._meta,
+      spell: [{ ...homebrewPackFixture.spell[0], opaque: 'RAW_NUMBER' }],
+    },
+    null,
+    2,
+  ).replace('"RAW_NUMBER"', '9007199254740993')
+  await page.evaluate(
+    async ({ document, source }) => {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('keyval-store')
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction('keyval', 'readwrite')
+          tx.objectStore('keyval').put(
+            {
+              version: 2,
+              revision: 'legacy-unsafe',
+              packs: [
+                {
+                  id: 'unsafe-legacy',
+                  filename: 'exact-original.json',
+                  document,
+                  sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+                },
+              ],
+            },
+            'tb:homebrew-library',
+          )
+          tx.oncomplete = () => {
+            db.close()
+            resolve()
+          }
+          tx.onerror = () => {
+            db.close()
+            reject(tx.error)
+          }
+        }
+      })
+    },
+    { document, source: homebrewSource },
+  )
+  await page.evaluate(() => history.replaceState(null, '', '#/homebrew/library'))
+  await page.reload()
+  const library = page.getByRole('region', { name: 'My homebrew' })
+  await library.getByRole('tab', { name: 'Content Packs', exact: true }).click()
+  const packs = library.getByRole('list', { name: 'Homebrew content packs' })
+  await expect(packs.getByRole('listitem')).toHaveCount(1)
+  const wrapped = `{"_tavernBornBundle":{"version":1,"name":"Rounded copy","description":""},"documents":[${document}]}`
+  await chooseJson(page, library.getByRole('button', { name: 'Import', exact: true }), wrapped)
+  await expect(library.getByRole('alert')).toContainText('numeric values that cannot be preserved')
+  await expect(packs.getByRole('listitem')).toHaveCount(1)
+  await packs.getByRole('button', { name: /Export content pack/ }).click()
+  const exportDialog = page.getByRole('dialog', { name: /^Export / })
+  const download = page.waitForEvent('download')
+  await exportDialog.getByRole('button', { name: 'Export original import', exact: true }).click()
+  expect(await readFile((await (await download).path())!, 'utf8')).toBe(document)
+  await page.reload()
+  await expect(packs.getByRole('listitem')).toHaveCount(1)
+})
+
 test('manages content packs only in My homebrew, with exact character opt-in and reversible benefits', async ({
   page,
 }) => {

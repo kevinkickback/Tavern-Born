@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
+import { projectHomebrewBundles } from '@/lib/homebrew/bundleActivation'
 import { createHomebrewExport } from '@/lib/homebrew/collectionExport'
 import {
   applyHomebrewCollectionChange,
@@ -14,6 +16,7 @@ import {
 import { getHomebrewEntries, homebrewPackDocument } from '@/lib/homebrew/libraryEntries'
 import { readHomebrewLibrary, serializeHomebrewLibrary } from '@/lib/storage/homebrewLibrary'
 import type { HomebrewLibrary, InstalledHomebrewPack } from '@/types/homebrew'
+import { makeGameDataFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
 import { homebrewPackFixture, homebrewSource } from '../fixtures/homebrewPackFixture'
 
 const pack: InstalledHomebrewPack = {
@@ -23,6 +26,98 @@ const pack: InstalledHomebrewPack = {
   sources: [{ id: homebrewSource, name: 'Workshop', version: '1.0.0' }],
 }
 const legacy: HomebrewLibrary = { revision: 'old', packs: [pack] }
+
+test('wrapped imports reject unsafe numeric tokens before rounding while standalone imports retain bytes', () => {
+  const document = JSON.stringify({
+    _meta: homebrewPackFixture._meta,
+    spell: homebrewPackFixture.spell,
+    opaque: 'RAW_NUMBER',
+  }).replace('"RAW_NUMBER"', '9007199254740993')
+  const empty = { revision: null, packs: [] }
+  const wrapped = `{"_tavernBornBundle":{"version":1,"name":"Exact","description":""},"documents":[${document}]}`
+  expect(() => planHomebrewImport(wrapped, 'wrapped.json', empty, false)).toThrow(/numeric/)
+  expect(planHomebrewImport(document, 'original.json', empty, false).documents[0].document).toBe(
+    document,
+  )
+  expect(
+    planHomebrewImport(wrapped.replace('9007199254740993', '42'), 'safe.json', empty, false)
+      .documents[0].document,
+  ).toContain('"opaque":42')
+})
+
+test.each([
+  false,
+  true,
+])('unsafe managed-only legacy originals survive migration and owned writes (personal=%s)', (personal) => {
+  const document = JSON.stringify(
+    {
+      _meta: homebrewPackFixture._meta,
+      ...(personal && { _tavernBorn: { personal: true } }),
+      spell: [{ ...homebrewPackFixture.spell[0], opaque: 'RAW_NUMBER' }],
+    },
+    null,
+    2,
+  ).replace('"RAW_NUMBER"', '9007199254740993')
+  const migrated = finalizeHomebrewCollection({ ...legacy, packs: [{ ...pack, document }] })
+  expect(migrated.entries).toEqual([])
+  expect(migrated.origins).toHaveLength(1)
+  expect(migrated.origins[0].originalDocument).toBe(document)
+  expect(migrated.packs[0].document).toBe(document)
+  const owner = migrated.bundles.find(({ referenceOriginIds }) =>
+    referenceOriginIds.includes(pack.id),
+  )!
+  expect(owner).toBeDefined()
+  const data = makeGameDataFixture({ spells: [makeSpellFixture({ source: homebrewSource })] })
+  expect(
+    filterCharacterGameData(projectHomebrewBundles(data, migrated), {
+      allowedSources: [homebrewSource, `HB-BUNDLE:${owner.id}`],
+    }).spells,
+  ).toEqual([])
+  if (!personal) {
+    const archived = finalizeHomebrewCollection({
+      ...legacy,
+      packs: [{ ...pack, document, installed: false }],
+    })
+    expect(archived.bundles[0].archived).toBe(true)
+    expect(readHomebrewLibrary(serializeHomebrewLibrary(archived))?.packs[0].document).toBe(
+      document,
+    )
+    expect(projectHomebrewBundles(data, archived).homebrewActivation?.bundles).toEqual({})
+    const restored = applyHomebrewCollectionChange(archived, {
+      kind: 'restore-bundle',
+      id: archived.bundles[0].id,
+    })
+    expect(restored.packs[0].document).toBe(document)
+    expect(restored.entries).toEqual([])
+    expect(
+      filterCharacterGameData(projectHomebrewBundles(data, restored), {
+        allowedSources: [homebrewSource, `HB-BUNDLE:${owner.id}`],
+      }).spells,
+    ).toEqual([])
+  }
+  const renamed = applyHomebrewCollectionChange(migrated, {
+    kind: 'edit-bundle',
+    id: owner.id,
+    name: 'Read-only original',
+    description: 'Kept exactly',
+  })
+  const reopened = readHomebrewLibrary(serializeHomebrewLibrary(renamed))!
+  expect(reopened.origins?.[0].originalDocument).toBe(document)
+  expect(reopened.packs[0].document).toBe(document)
+  expect(() => createHomebrewExport(reopened, [], owner)).toThrow(/original import/)
+  const copied = applyHomebrewCollectionChange(reopened, { kind: 'duplicate-bundle', id: owner.id })
+  const firstDeleted = applyHomebrewCollectionChange(copied, {
+    kind: 'delete-bundle',
+    id: owner.id,
+  })
+  expect(firstDeleted.packs[0].document).toBe(document)
+  const lastDeleted = applyHomebrewCollectionChange(firstDeleted, {
+    kind: 'delete-bundle',
+    id: firstDeleted.bundles[0].id,
+  })
+  expect(lastDeleted.origins).toEqual([])
+  expect(readHomebrewLibrary(serializeHomebrewLibrary(lastDeleted))?.packs).toEqual([])
+})
 
 test('migration preserves exact content bytes and stable IDs across membership-only writes and reopen', () => {
   const initial = homebrewCollection(legacy)

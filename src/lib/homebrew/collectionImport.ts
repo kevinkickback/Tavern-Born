@@ -64,6 +64,10 @@ export function planHomebrewImport(
   const input = asObject(JSON.parse(text))
   const inline = asObject(input._tavernBorn)
   const wrapped = '_tavernBornBundle' in input
+  if (wrapped && hasUnsafeJsonNumber(text))
+    throw new Error(
+      'This content pack contains numeric values that cannot be preserved. Import the original source documents separately to keep their exact values.',
+    )
   const hasBundle = wrapped || 'bundle' in inline
   const envelope = asObject(wrapped ? input._tavernBornBundle : inline.bundle)
   if (
