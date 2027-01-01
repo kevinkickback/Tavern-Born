@@ -1,3 +1,5 @@
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import type { HomebrewLibrary, InstalledHomebrewPack } from '@/types/homebrew'
 import { classDraftFeatures } from './classDraftModel'
@@ -7,9 +9,11 @@ import {
   type EditorDraft,
   type EditorFamily,
   editInstalledPack,
+  editorEntryWork,
   editorRows,
   newEditorDraft,
   updateDraftSource,
+  withEditorEntryWork,
   writeEditorRow,
 } from './editorDraft'
 import { hasUnsafeJsonNumber } from './jsonNumbers'
@@ -34,6 +38,60 @@ export function serializeHomebrewEntry(draft: EditorDraft, family: EditorFamily,
   if ((family === 'class' || family === 'subclass') && owned?.length)
     document[family === 'class' ? 'classFeature' : 'subclassFeature'] = owned.map(({ row }) => row)
   return JSON.stringify(document, null, 2)
+}
+
+/** Keep exact editor bytes separate from the last applicable structured entry. */
+export function writeHomebrewEntryJson(
+  draft: EditorDraft,
+  family: EditorFamily,
+  index: number,
+  text: string,
+) {
+  let next = draft
+  let unapplied = false
+  try {
+    next = applyHomebrewEntryJson(draft, family, index, text)
+  } catch {
+    unapplied = true
+  }
+  next = {
+    ...next,
+    changed: { ...next.changed, [family]: [...new Set([...next.changed[family], index])] },
+  }
+  return withEditorEntryWork(next, family, index, {
+    ...editorEntryWork(draft, family, index),
+    json: { text, unapplied },
+  })
+}
+
+export function homebrewEntryWorkFingerprint(
+  draft: EditorDraft,
+  family: EditorFamily,
+  index: number,
+) {
+  return bytesToHex(
+    sha256(
+      utf8ToBytes(
+        JSON.stringify([
+          serializeHomebrewEntry(draft, family, index),
+          editorEntryWork(draft, family, index)?.json,
+          draft.bundleIds ?? [],
+        ]),
+      ),
+    ),
+  )
+}
+
+export function acknowledgeHomebrewDraft(
+  draft: EditorDraft,
+  family: EditorFamily,
+  index: number,
+  status: 'Draft' | 'Needs review',
+) {
+  return withEditorEntryWork(draft, family, index, {
+    ...editorEntryWork(draft, family, index),
+    saved: { fingerprint: homebrewEntryWorkFingerprint(draft, family, index), status },
+  })
 }
 
 /** Apply selected-entry JSON plus explicit source credits; other metadata and siblings stay intact. */
@@ -393,6 +451,7 @@ export function entryPendingChanges(draft: EditorDraft, family: EditorFamily, in
   const before = asObject(editorRows(draft.baseDocument ?? {}, family)[index])
   const after = asObject(editorRows(draft.document, family)[index])
   return (
+    !!editorEntryWork(draft, family, index)?.json ||
     Object.keys(before).length === 0 ||
     homebrewSourceCreditsChanged(draft.baseDocument ?? {}, draft.document, after) ||
     !same(before, after) ||
@@ -460,6 +519,9 @@ export function remainingHomebrewWork(
         {
           ...scoped,
           id: crypto.randomUUID(),
+          entryWork: original.entryWork?.filter(
+            (work) => work.family === kind && work.index === position,
+          ),
           changed: Object.fromEntries(
             Object.keys(original.changed).map((key) => [key, key === kind ? [position] : []]),
           ) as EditorDraft['changed'],
@@ -475,6 +537,8 @@ export function relocateUnaddedEntry(
   index: number,
   destination: EditorDraft,
 ) {
+  if (editorEntryWork(draft, family, index)?.json?.unapplied)
+    throw new Error('Fix or undo your unfinished JSON before changing the rules edition.')
   const source = draftSource(destination)
   const rebased = updateDraftSource(
     draft,

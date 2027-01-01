@@ -10,6 +10,7 @@ import {
   applyHomebrewEntry,
   createHomebrewBundle,
   newHomebrewEntry,
+  saveHomebrewDraft,
   waitForHomebrewWork,
 } from './helpers/homebrew'
 import { chooseSelectOption } from './helpers/select'
@@ -47,7 +48,7 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   const editor = workspace.locator('[data-slot=split-pane-left]')
   const preview = workspace.locator('[data-slot=split-pane-right]')
   await newHomebrewEntry(page, 'New class')
-  await workspace.getByRole('button', { name: 'Add class' }).click()
+  await saveHomebrewDraft(page)
   await expect(preview.getByRole('alert')).toContainText('Enter a name for this entry.')
   await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Harbor Sentinel')
   await chooseSelectOption(editor.getByRole('combobox', { name: 'Hit die' }), 'd10')

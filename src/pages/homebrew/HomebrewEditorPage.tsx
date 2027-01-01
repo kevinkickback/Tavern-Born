@@ -1,8 +1,19 @@
 import { DotsThree, Plus } from '@phosphor-icons/react'
-import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import {
+  type BlockerFunction,
   Link,
   Navigate,
+  useBlocker,
   useLocation,
   useNavigate,
   useParams,
@@ -51,19 +62,23 @@ import { homebrewCollection } from '@/lib/homebrew/collectionModel'
 import {
   type EditorDraft,
   type EditorFamily,
+  editorEntryWork,
   editorRows,
   readEditorDrafts,
   replaceEditorDraftWork,
+  saveEditorDraft,
   validateEditorDraft,
   writeClassDraft,
   writeEditorRow,
   writeSubclassDraftFeature,
 } from '@/lib/homebrew/editorDraft'
 import {
+  acknowledgeHomebrewDraft,
   applyHomebrewEntryJson,
   entryPendingChanges,
   homebrewCollectionId,
   homebrewDraftEntryId,
+  homebrewEntryWorkFingerprint,
   legacyDraftBundle,
   materializeHomebrewEntry,
   personalDocument,
@@ -73,6 +88,7 @@ import {
   scopeEditorDraft,
   serializeHomebrewEntry,
   startHomebrewEntry,
+  writeHomebrewEntryJson,
 } from '@/lib/homebrew/entryWorkflow'
 import type { HomebrewEntry } from '@/lib/homebrew/libraryEntries'
 import {
@@ -306,16 +322,13 @@ export function HomebrewEditorPage() {
   const library = useGameDataStore((state) => state.homebrewLibrary)
   const catalog = useGameDataStore((state) => state.gameData)
   const base = useGameDataStore((state) => state.homebrewBase)
-  const activating = useGameDataStore(
-    (state) =>
-      state.isCatalogActivating ||
-      state.isLoading ||
-      state.isBackgroundRefreshing ||
-      !!state.pendingCatalog ||
-      state.catalogDraftDirty ||
-      !state.cacheExpectation ||
-      !!state.sessionBundledSource,
+  const catalogBusy = useGameDataStore(
+    (state) => state.isCatalogActivating || state.isLoading || state.isBackgroundRefreshing,
   )
+  const pendingData = useGameDataStore((state) => !!state.pendingCatalog)
+  const sessionSrd = useGameDataStore((state) => !!state.sessionBundledSource)
+  const cacheReady = useGameDataStore((state) => !!state.cacheExpectation)
+  const hasCharacterDraft = useGameDataStore((state) => state.catalogDraftDirty)
   const character = useCharacterStore((state) => state.activeCharacter)
   const [draft, setDraft] = useState<EditorDraft>()
   const [savedDrafts, setSavedDrafts] = useState<EditorDraft[]>([])
@@ -331,6 +344,12 @@ export function HomebrewEditorPage() {
   const [issues, setIssues] = useState<PackIssue[]>([])
   const [success, setSuccess] = useState('')
   const [activeTab, setActiveTab] = useState('preview')
+  const [saveExplanation, setSaveExplanation] = useState<{
+    status: 'Draft' | 'Needs review'
+    message: string
+    gameData?: boolean
+  }>()
+  const saveExplanationTitle = useRef<HTMLHeadingElement>(null)
   const [compactPane, setCompactPane] = useState<CompactPane>('left')
   const [leftCollapsed, setLeftCollapsed] = useState(false)
   const [rightCollapsed, setRightCollapsed] = useState(false)
@@ -338,6 +357,7 @@ export function HomebrewEditorPage() {
   const newPackButton = useRef<HTMLButtonElement>(null)
   const createTitle = useRef<HTMLHeadingElement>(null)
   const createOpener = useRef<HTMLButtonElement | null>(null)
+  const jsonTab = useRef<HTMLButtonElement>(null)
   const reviewButton = useRef<HTMLButtonElement>(null)
   const handledLocation = useRef<string | undefined>(undefined)
   const work = useHomebrewWork(draft, setSavedDrafts)
@@ -350,7 +370,77 @@ export function HomebrewEditorPage() {
   const original = !!draft && editorRows(draft.baseDocument ?? {}, family)[selection] !== undefined
   const creditsChanged =
     !!draft && !!row && homebrewSourceCreditsChanged(draft.baseDocument ?? {}, draft.document, row)
+  const selectedWork = draft && editorEntryWork(draft, family, selection)
+  const unappliedJson = !!selectedWork?.json?.unapplied
   const hasEdits = !!draft && entryPendingChanges(draft, family, selection)
+  const unsavedEdits =
+    !!draft &&
+    hasEdits &&
+    (!selectedWork?.saved ||
+      selectedWork.saved.fingerprint !== homebrewEntryWorkFingerprint(draft, family, selection))
+  const currentWork = useRef({ draft, family, selection, locationKey: location.key })
+  useLayoutEffect(() => {
+    currentWork.current = { draft, family, selection, locationKey: location.key }
+  }, [draft, family, selection, location.key])
+  function stillEditing(working: EditorDraft) {
+    const current = currentWork.current
+    return (
+      current.locationKey === location.key &&
+      current.family === family &&
+      current.selection === selection &&
+      current.draft?.id === working.id &&
+      homebrewEntryWorkFingerprint(current.draft, family, selection) ===
+        homebrewEntryWorkFingerprint(working, family, selection)
+    )
+  }
+  function requireCurrentWork(working: EditorDraft) {
+    if (!stillEditing(working))
+      throw new Error('Your entry changed while saving. Review it and select Save again.')
+  }
+  const internalNavigation = useRef(false)
+  const leaveAfterSave = useRef(false)
+  const [savingBeforeLeave, setSavingBeforeLeave] = useState(false)
+  const blocker = useBlocker(
+    useCallback<BlockerFunction>(
+      ({ currentLocation, nextLocation }) =>
+        !!routeFamily &&
+        unsavedEdits &&
+        !internalNavigation.current &&
+        (currentLocation.pathname !== nextLocation.pathname ||
+          currentLocation.search !== nextLocation.search),
+      [routeFamily, unsavedEdits],
+    ),
+  )
+  const latestBlocker = useRef(blocker)
+  useLayoutEffect(() => {
+    latestBlocker.current = blocker
+  }, [blocker])
+  const navigateInternally = useCallback((action: () => void) => {
+    internalNavigation.current = true
+    try {
+      action()
+    } finally {
+      internalNavigation.current = false
+    }
+  }, [])
+  function cancelLeave() {
+    leaveAfterSave.current = false
+    setSavingBeforeLeave(false)
+    if (latestBlocker.current.state === 'blocked') latestBlocker.current.reset()
+  }
+  function finishLeave() {
+    leaveAfterSave.current = false
+    setSavingBeforeLeave(false)
+    if (latestBlocker.current.state === 'blocked') latestBlocker.current.proceed()
+  }
+  async function saveBeforeLeave() {
+    leaveAfterSave.current = true
+    setSavingBeforeLeave(true)
+    const result = await reviewPack()
+    if (result === 'saved') finishLeave()
+    else if (result === 'blocked') cancelLeave()
+    else setSavingBeforeLeave(false)
+  }
   const canEdit =
     !!row &&
     canEditRow(family, row) &&
@@ -358,6 +448,19 @@ export function HomebrewEditorPage() {
     target?.installed !== false &&
     (!original || !target?.selection || !!target.selection[family]?.includes(selection))
   const canSaveEntry = !!row && (!draft?.target || !!target) && target?.installed !== false
+  const readinessBlockedReason = pendingData
+    ? 'Review the pending game-data update before using this content.'
+    : sessionSrd
+      ? 'Restore your additional content or choose the Included SRD before using this content.'
+      : hasCharacterDraft
+        ? 'Save or discard your character edits before updating usable Homebrew.'
+        : catalogBusy
+          ? 'Game data is being checked. Try Save again after it finishes.'
+          : !catalog || !base || !library || !cacheReady
+            ? 'Finish loading your saved game data before using this content.'
+            : !canSaveEntry
+              ? 'The original entry is unavailable. Your draft is kept separately.'
+              : undefined
   const subclassCatalog =
     family === 'subclass' && draft && catalog
       ? getHomebrewSubclassEditorCatalog(draft.document, catalog)
@@ -427,6 +530,7 @@ export function HomebrewEditorPage() {
   useEffect(() => {
     if (!loaded || !library || handledLocation.current === location.key) return
     handledLocation.current = location.key
+    setSaveExplanation(undefined)
     setIssues([])
     setReview(undefined)
     if (!location.state?.savedEntry) setSuccess('')
@@ -458,19 +562,21 @@ export function HomebrewEditorPage() {
         )
         setDraft(next)
         setIndices({ [family]: next.entry?.index ?? 0 })
-        setSearch(
-          {
-            pack: `draft:${next.id}`,
-            entry: String(next.entry?.index ?? 0),
-            ...(!personalDocument(next.document)
-              ? {
-                  bundle:
-                    search.get('bundle') ??
-                    `draft:${homebrewCollectionId(next.document) ?? next.id}`,
-                }
-              : {}),
-          },
-          { replace: true },
+        navigateInternally(() =>
+          setSearch(
+            {
+              pack: `draft:${next.id}`,
+              entry: String(next.entry?.index ?? 0),
+              ...(!personalDocument(next.document)
+                ? {
+                    bundle:
+                      search.get('bundle') ??
+                      `draft:${homebrewCollectionId(next.document) ?? next.id}`,
+                  }
+                : {}),
+            },
+            { replace: true },
+          ),
         )
       } catch (error) {
         toast.error(errorText(error))
@@ -530,6 +636,7 @@ export function HomebrewEditorPage() {
     selection,
     navigate,
     setSearch,
+    navigateInternally,
   ])
 
   function resetReview() {
@@ -537,20 +644,10 @@ export function HomebrewEditorPage() {
     setReview(undefined)
     setSuccess('')
   }
-  async function startNew(kind: EditorFamily, bundle?: string) {
-    setBusy(true)
-    try {
-      await flushHomebrewWork()
-      setDraft(undefined)
-      setIndices({})
-      navigate(
-        `/homebrew/${[...routeFamilies].find(([, family]) => family === kind)?.[0]}?${new URLSearchParams({ new: '1', ...(bundle ? { bundle } : {}) })}`,
-      )
-    } catch (error) {
-      toast.error(errorText(error))
-    } finally {
-      setBusy(false)
-    }
+  function startNew(kind: EditorFamily, bundle?: string) {
+    void navigate(
+      `/homebrew/${[...routeFamilies].find(([, family]) => family === kind)?.[0]}?${new URLSearchParams({ new: '1', ...(bundle ? { bundle } : {}) })}`,
+    )
   }
   async function openEntry(entry: HomebrewEntry) {
     try {
@@ -613,12 +710,15 @@ export function HomebrewEditorPage() {
         ...relocateUnaddedEntry(draft, family, selection, destination),
         bundleIds: draft.bundleIds,
       }
-      setSavedDrafts(await replaceEditorDraftWork(draft.id, [next]))
+      const otherWork = remainingHomebrewWork(draft, family, selection, library)
+      setSavedDrafts(await replaceEditorDraftWork(draft.id, [...otherWork, next]))
       setDraft(next)
       setIndices({ [family]: next.entry?.index ?? 0 })
-      setSearch(
-        { pack: `draft:${next.id}`, entry: String(next.entry?.index ?? 0) },
-        { replace: true },
+      navigateInternally(() =>
+        setSearch(
+          { pack: `draft:${next.id}`, entry: String(next.entry?.index ?? 0) },
+          { replace: true },
+        ),
       )
       resetReview()
     } catch (error) {
@@ -627,13 +727,32 @@ export function HomebrewEditorPage() {
       setBusy(false)
     }
   }
-  async function reviewPack() {
-    if (!draft || !catalog || !base || !library || !canSaveEntry) return
+  async function reviewPack(): Promise<'saved' | 'review' | 'blocked'> {
+    if (!draft) return 'blocked'
     resetReview()
     setBusy(true)
+    let durable = false
     try {
+      const status = unappliedJson ? 'Draft' : readinessBlockedReason ? 'Needs review' : 'Draft'
+      const snapshot = acknowledgeHomebrewDraft(draft, family, selection, status)
+      setSavedDrafts(await saveEditorDraft(snapshot))
       await flushHomebrewWork()
+      requireCurrentWork(draft)
+      setDraft(snapshot)
+      durable = true
+      if (unappliedJson || readinessBlockedReason) {
+        setSaveExplanation({
+          status,
+          message: unappliedJson
+            ? 'Your exact JSON is saved. Fix or undo its unfinished changes before this content can be used.'
+            : (readinessBlockedReason ?? 'Review this draft before using it.'),
+          gameData: !unappliedJson && (pendingData || sessionSrd || !cacheReady),
+        })
+        return 'saved'
+      }
+      if (!catalog || !base || !library) return 'saved'
       const stored = await readStoredHomebrewLibrary()
+      requireCurrentWork(draft)
       if (stored?.revision !== library.revision)
         throw new Error(
           'The library changed elsewhere. Reopen My homebrew before saving; your work is still saved locally.',
@@ -653,7 +772,12 @@ export function HomebrewEditorPage() {
         )
         setCompactPane('left')
         setLeftCollapsed(false)
-        return
+        setSaveExplanation({
+          status: 'Draft',
+          message:
+            'Your work is saved. Complete the highlighted fields before this content can be used or added to a content pack.',
+        })
+        return 'saved'
       }
       const next = { ...result, entryIndex: isolated.index }
       const savedCharacters = useCharacterStore.getState().characters
@@ -667,20 +791,47 @@ export function HomebrewEditorPage() {
               entry.originSystem,
             )(family, asObject(editorRows(draft.baseDocument ?? {}, family)[selection])) === true,
         )
-      if (sourceInUse || creditsChanged || family === 'class' || family === 'subclass')
+      if (sourceInUse || creditsChanged || family === 'class' || family === 'subclass') {
+        const pending = acknowledgeHomebrewDraft(snapshot, family, selection, 'Needs review')
+        setSavedDrafts(await saveEditorDraft(pending))
+        requireCurrentWork(draft)
+        setDraft(pending)
         setReview(next)
-      else await applyPack(next)
+        return 'review'
+      }
+      return (await applyPack(next)) ? 'saved' : 'blocked'
     } catch (error) {
-      toast.error('Could not save this entry', { description: errorText(error) })
+      if (!stillEditing(draft)) {
+        toast.error('Your entry changed while saving', { description: errorText(error) })
+        return 'blocked'
+      }
+      if (durable) {
+        const pending = acknowledgeHomebrewDraft(draft, family, selection, 'Needs review')
+        try {
+          setSavedDrafts(await saveEditorDraft(pending))
+          requireCurrentWork(draft)
+          setDraft(pending)
+        } catch {
+          /* The prior local checkpoint is still durable. */
+        }
+        if (!stillEditing(draft)) return 'blocked'
+        setSaveExplanation({ status: 'Needs review', message: errorText(error) })
+      } else {
+        toast.error('Could not save your draft', { description: errorText(error) })
+        requestAnimationFrame(() => reviewButton.current?.focus())
+      }
+      return durable ? 'saved' : 'blocked'
     } finally {
       setBusy(false)
     }
   }
-  async function applyPack(candidate = review) {
-    if (!candidate || !draft) return
+  async function applyPack(candidate = review): Promise<boolean> {
+    if (!candidate || !draft) return false
+    let committed = false
     setBusy(true)
     const working = draft
     try {
+      requireCurrentWork(working)
       if (!library) throw new Error('The homebrew library is unavailable.')
       const installed = await useGameDataStore.getState().changeHomebrew(
         candidate.basis,
@@ -713,6 +864,11 @@ export function HomebrewEditorPage() {
             },
       )
       if (!installed) throw new Error('The saved entry could not be reopened.')
+      committed = true
+      if (!stillEditing(working)) {
+        toast.info('The entry was saved. Your newer work is kept for review.')
+        return false
+      }
       const next = resumeHomebrewEntry(
         installed,
         family,
@@ -724,20 +880,23 @@ export function HomebrewEditorPage() {
       setIndices({ [family]: candidate.entryIndex })
       setReview(undefined)
       setIssues([])
-      setSearch(
-        {
-          pack: installed.id,
-          entry: String(candidate.entryIndex),
-          ...(next.bundleIds?.[0] ? { bundle: next.bundleIds[0] } : {}),
-        },
-        { replace: true, state: { savedEntry: true } },
-      )
+      if (!leaveAfterSave.current)
+        navigateInternally(() =>
+          setSearch(
+            {
+              pack: installed.id,
+              entry: String(candidate.entryIndex),
+              ...(next.bundleIds?.[0] ? { bundle: next.bundleIds[0] } : {}),
+            },
+            { replace: true, state: { savedEntry: true } },
+          ),
+        )
       const message = original
         ? `${labels[family]} updated in your library.`
         : `${labels[family]} added to your library.`
       setSuccess(message)
       toast.success(message)
-      // The library is already committed. Cleanup failure must never turn Add into a second install.
+      // The library is already committed. Cleanup failure must never turn Save into a second install.
       try {
         const currentLibrary = useGameDataStore.getState().homebrewLibrary
         if (!currentLibrary) throw new Error('The homebrew library is unavailable.')
@@ -755,27 +914,34 @@ export function HomebrewEditorPage() {
     } finally {
       setBusy(false)
     }
+    return committed
   }
-  async function persistDraft() {
-    if (!draft) return
+  async function persistDraft(leaving = false): Promise<boolean> {
+    if (!draft || !library) return false
     setBusy(true)
     try {
-      const remaining = library ? remainingHomebrewWork(draft, family, selection, library) : []
+      const remaining = remainingHomebrewWork(draft, family, selection, library)
       setSavedDrafts(await replaceEditorDraftWork(draft.id, remaining))
+      requireCurrentWork(draft)
       setConfirmDiscard(false)
-      if (target) {
+      if (target && original) {
         const next = resumeHomebrewEntry(target, family, selection, [], library ?? undefined)
         setDraft(next)
-        setSearch(
-          { pack: target.id, entry: String(selection), bundle: target.id },
-          { replace: true },
-        )
+        if (!leaving)
+          navigateInternally(() =>
+            setSearch(
+              { pack: target.id, entry: String(selection), bundle: target.id },
+              { replace: true },
+            ),
+          )
       } else {
         setDraft(undefined)
-        navigate('/homebrew/library')
+        if (!leaving) navigateInternally(() => void navigate('/homebrew/library'))
       }
+      return true
     } catch (error) {
       toast.error('Could not discard changes', { description: errorText(error) })
+      return false
     } finally {
       setBusy(false)
     }
@@ -804,21 +970,6 @@ export function HomebrewEditorPage() {
             setCreateOpen(true)
           }}
           onOpen={(entry) => void openEntry(entry)}
-          onMembership={async (entry, bundle, remove) => {
-            if (!entry.draft || !library) return
-            const current = (await readEditorDrafts()).find(({ id }) => id === entry.draft?.id)
-            if (!current) throw new Error('This unfinished entry was removed. Reopen the library.')
-            const other = remainingHomebrewWork(current, entry.family, entry.index, library)
-            const ids = current.bundleIds ?? entry.memberships.map(({ id }) => id)
-            const next = {
-              ...scopeEditorDraft(current, entry.family, entry.index),
-              entryId: homebrewDraftEntryId(entry.draft, entry.family, entry.index, library),
-              bundleIds: remove
-                ? ids.filter((id) => id !== bundle)
-                : [...new Set([...ids, bundle])],
-            }
-            setSavedDrafts(await replaceEditorDraftWork(entry.draft.id, [...other, next]))
-          }}
           onDiscard={async (entry) => {
             if (!entry.draft || !library) return
             const current = (await readEditorDrafts()).find(({ id }) => id === entry.draft?.id)
@@ -847,7 +998,9 @@ export function HomebrewEditorPage() {
           <>
             <div role="status" className="min-w-0 text-right text-xs text-muted-foreground">
               <strong className="block text-foreground">
-                {hasEdits ? (original ? 'Changes pending' : 'In progress') : 'In library'}
+                {hasEdits
+                  ? (selectedWork?.saved?.status ?? (original ? 'Changes pending' : 'Draft'))
+                  : 'In library'}
               </strong>
               {hasEdits && (
                 <span className="block">
@@ -873,12 +1026,10 @@ export function HomebrewEditorPage() {
             </div>
             <Button
               ref={reviewButton}
-              disabled={
-                !hasEdits || !canSaveEntry || busy || !catalog || !base || !library || activating
-              }
+              disabled={!hasEdits || busy}
               onClick={() => void reviewPack()}
             >
-              {busy ? 'Saving…' : original ? 'Save changes' : `Add ${labels[family].toLowerCase()}`}
+              {busy ? 'Saving…' : 'Save'}
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -947,6 +1098,12 @@ export function HomebrewEditorPage() {
                 </Button>
               </header>
               <div className="homebrew-form @container min-h-0 flex-1 overflow-auto p-4">
+                {unappliedJson && (
+                  <p className="text-sm text-muted-foreground">
+                    The form shows your last applicable edit. Finish or undo your JSON changes to
+                    edit these fields.
+                  </p>
+                )}
                 {!!issues.length && (
                   <div
                     role="alert"
@@ -977,7 +1134,7 @@ export function HomebrewEditorPage() {
                 {row && draft ? (
                   <>
                     <HomebrewFormIssues issues={issues}>
-                      <fieldset disabled={busy} className="mt-4">
+                      <fieldset disabled={busy || unappliedJson} className="mt-4">
                         {row &&
                           (canEdit && family === 'magicvariant' ? (
                             <MagicVariantFields
@@ -1107,7 +1264,7 @@ export function HomebrewEditorPage() {
                         key={`${draft.id}:${selection}`}
                         source={getHomebrewEntrySource(draft.document, row)}
                         credits={getHomebrewSourceCredits(draft.document, row)}
-                        disabled={busy}
+                        disabled={busy || unappliedJson}
                         onChange={(credits) => {
                           const updated = writeEditorRow(draft, family, selection, row)
                           setDraft({
@@ -1120,21 +1277,22 @@ export function HomebrewEditorPage() {
                     )}
                     <FieldGroup label="Organization">
                       <p className="text-sm text-muted-foreground">
-                        Content packs are optional while editing. Add this entry to a pack to enable
-                        it for a character.
+                        {original
+                          ? 'Content pack membership uses the existing usable version while you edit.'
+                          : 'Save a ready entry before adding it to a content pack in My homebrew.'}
                       </p>
                       <fieldset className="flex flex-wrap gap-3" aria-label="Entry content packs">
                         {(collection?.bundles ?? []).map((bundle) => {
                           const checked =
                             original && draft?.entryId
                               ? bundle.entryIds.includes(draft.entryId)
-                              : (draft?.bundleIds?.includes(bundle.id) ?? false)
+                              : false
                           return (
                             <label key={bundle.id} className="flex items-center gap-2 text-sm">
                               <input
                                 type="checkbox"
                                 checked={checked}
-                                disabled={busy}
+                                disabled={!original || busy || unappliedJson}
                                 onChange={() => {
                                   if (!draft) return
                                   const ids = checked
@@ -1159,7 +1317,7 @@ export function HomebrewEditorPage() {
                                       .then(() => setDraft({ ...draft, bundleIds: ids }))
                                       .catch((error) => toast.error(errorText(error)))
                                       .finally(() => setBusy(false))
-                                  } else setDraft({ ...draft, bundleIds: ids })
+                                  }
                                 }}
                               />
                               {bundle.name}
@@ -1175,7 +1333,7 @@ export function HomebrewEditorPage() {
                       <ChoiceField
                         label="Rules edition"
                         value={edition}
-                        disabled={original || busy}
+                        disabled={original || busy || unappliedJson}
                         options={['2014', '2024']}
                         onChange={(rules) => void changeOrganization('personal', rules)}
                       />
@@ -1210,7 +1368,9 @@ export function HomebrewEditorPage() {
               <div className="flex min-h-11 shrink-0 items-center border-b border-border px-3 pr-20">
                 <TabsList aria-label="Homebrew preview" variant="workspace">
                   <TabsTrigger value="preview">Preview</TabsTrigger>
-                  <TabsTrigger value="json">JSON</TabsTrigger>
+                  <TabsTrigger ref={jsonTab} value="json">
+                    JSON
+                  </TabsTrigger>
                 </TabsList>
               </div>
               <TabsContent value="preview" className="min-h-0 overflow-auto p-4">
@@ -1313,10 +1473,15 @@ export function HomebrewEditorPage() {
                   <HomebrewJsonEditor
                     key={`${draft.id}:${family}:${selection}`}
                     json={packJson}
+                    initialText={selectedWork?.json?.text}
+                    unapplied={unappliedJson}
                     disabled={busy}
                     apply={(text) => {
-                      setDraft(applyHomebrewEntryJson(draft, family, selection, text))
+                      const next = writeHomebrewEntryJson(draft, family, selection, text)
+                      setDraft(next)
                       resetReview()
+                      if (editorEntryWork(next, family, selection)?.json?.unapplied)
+                        throw new Error('The form keeps the last applicable edit.')
                     }}
                     validate={(text) => {
                       const next = applyHomebrewEntryJson(draft, family, selection, text)
@@ -1340,10 +1505,84 @@ export function HomebrewEditorPage() {
         />
       </WorkspaceBody>
       {bundleDialog()}
+      <Dialog
+        open={!!saveExplanation}
+        onOpenChange={(open) => {
+          if (!open) setSaveExplanation(undefined)
+        }}
+      >
+        <DialogContent
+          initialFocusRef={saveExplanationTitle}
+          onCloseAutoFocus={returnToPackToolbar}
+        >
+          <DialogHeader>
+            <DialogTitle ref={saveExplanationTitle} tabIndex={-1} className="outline-none">
+              {saveExplanation?.status === 'Draft' ? 'Draft saved' : 'Saved — needs review'}
+            </DialogTitle>
+            <DialogDescription>{saveExplanation?.message}</DialogDescription>
+          </DialogHeader>
+          {original && (
+            <p className="text-sm text-muted-foreground">
+              Your existing usable version stays active in characters and content packs.
+            </p>
+          )}
+          <DialogFooter>
+            {saveExplanation?.gameData && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setSaveExplanation(undefined)
+                  navigateInternally(() => navigate('/settings?section=data#game-data-update'))
+                }}
+              >
+                Review Game Data
+              </Button>
+            )}
+            <Button onClick={() => setSaveExplanation(undefined)}>Done</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog
+        open={blocker.state === 'blocked' && !review && !confirmDiscard && !saveExplanation}
+        onOpenChange={(open) => {
+          if (!open && !busy && !savingBeforeLeave) cancelLeave()
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Save this {labels[family].toLowerCase()} before leaving?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {original
+                ? 'Save this draft or discard your edits before leaving. The usable library version stays active until a replacement passes review.'
+                : 'Save your work as a draft, even if it is incomplete. You can return to it in My homebrew.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy || savingBeforeLeave}>Keep editing</AlertDialogCancel>
+            <Button
+              variant="destructive"
+              disabled={busy || savingBeforeLeave}
+              onClick={async () => {
+                if (await persistDraft(true)) finishLeave()
+              }}
+            >
+              Discard {original ? 'changes' : 'draft'}
+            </Button>
+            <Button disabled={busy || savingBeforeLeave} onClick={() => void saveBeforeLeave()}>
+              {savingBeforeLeave ? 'Saving…' : 'Save & leave'}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog
         open={confirmDiscard}
         onOpenChange={(open) => {
-          if (!busy) setConfirmDiscard(open)
+          if (!busy) {
+            setConfirmDiscard(open)
+            if (!open && blocker.state === 'blocked') cancelLeave()
+          }
         }}
       >
         <AlertDialogContent onCloseAutoFocus={returnToPackToolbar}>
@@ -1359,7 +1598,14 @@ export function HomebrewEditorPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Keep editing</AlertDialogCancel>
-            <Button variant="destructive" disabled={busy} onClick={() => void persistDraft()}>
+            <Button
+              variant="destructive"
+              disabled={busy}
+              onClick={async () => {
+                const leaving = latestBlocker.current.state === 'blocked'
+                if ((await persistDraft(leaving)) && leaving) finishLeave()
+              }}
+            >
               Discard {original ? 'changes' : 'entry'}
             </Button>
           </AlertDialogFooter>
@@ -1368,7 +1614,10 @@ export function HomebrewEditorPage() {
       <AlertDialog
         open={!!review}
         onOpenChange={(open) => {
-          if (!open && !busy) setReview(undefined)
+          if (!open && !busy) {
+            setReview(undefined)
+            if (blocker.state === 'blocked') cancelLeave()
+          }
         }}
       >
         <AlertDialogContent onCloseAutoFocus={returnToPackToolbar}>
@@ -1430,7 +1679,16 @@ export function HomebrewEditorPage() {
           </p>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Keep editing</AlertDialogCancel>
-            <Button disabled={busy} onClick={() => void applyPack()}>
+            <Button
+              disabled={busy}
+              onClick={async () => {
+                const saved = await applyPack()
+                if (leaveAfterSave.current || latestBlocker.current.state === 'blocked') {
+                  if (saved) finishLeave()
+                  else cancelLeave()
+                }
+              }}
+            >
               {original ? 'Save changes' : `Add ${labels[family].toLowerCase()}`}
             </Button>
           </AlertDialogFooter>

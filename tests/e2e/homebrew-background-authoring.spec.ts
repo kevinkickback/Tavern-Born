@@ -6,6 +6,7 @@ import {
   applyHomebrewEntry,
   createHomebrewBundle,
   newHomebrewEntry,
+  saveHomebrewDraft,
   waitForHomebrewWork,
 } from './helpers/homebrew'
 import { chooseSelectOption } from './helpers/select'
@@ -59,7 +60,7 @@ test('authors a 2024 background and retains its exact origin grants after reopen
     .getByRole('textbox', { name: 'Rules text' })
     .fill('Keep {@b accurate} harbor records.')
 
-  await workspace.getByRole('button', { name: 'Add background' }).click()
+  await saveHomebrewDraft(page)
   await expect(preview.getByRole('alert')).toContainText('Choose at least three abilities')
   await editor.getByRole('checkbox', { name: 'Charisma', exact: true }).check()
   await expect(preview.getByRole('heading', { name: 'Harbor Archivist' })).toBeVisible()

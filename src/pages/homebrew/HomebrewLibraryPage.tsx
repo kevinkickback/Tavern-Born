@@ -86,7 +86,6 @@ export function HomebrewLibraryPage({
   onNewBundle,
   onOpen,
   onDiscard,
-  onMembership,
 }: {
   drafts: readonly EditorDraft[]
   loaded: boolean
@@ -95,7 +94,6 @@ export function HomebrewLibraryPage({
   onNewBundle: (trigger: HTMLButtonElement | null) => void
   onOpen: (entry: HomebrewEntry) => void
   onDiscard: (entry: HomebrewEntry) => Promise<void>
-  onMembership: (entry: HomebrewEntry, bundle: string, remove: boolean) => Promise<void>
 }) {
   useHomebrewPreparationWarmup()
   const library = useGameDataStore((state) => state.homebrewLibrary)
@@ -105,6 +103,14 @@ export function HomebrewLibraryPage({
   const collection = useMemo(
     () => homebrewCollection(library ?? { revision: null, packs: [] }),
     [library],
+  )
+  const canonicalIds = useMemo(() => new Set(collection.entries.map(({ id }) => id)), [collection])
+  const savedEntryViews = useMemo(
+    () =>
+      new Map(
+        getHomebrewEntries(collection.packs, [], collection).map((entry) => [entry.id, entry]),
+      ),
+    [collection],
   )
   const entries = useMemo(
     () => getHomebrewEntries(collection.packs, drafts, collection),
@@ -356,7 +362,7 @@ export function HomebrewLibraryPage({
     const previous = members(editing.id)
     const removed = previous.filter(({ id }) => !selected.has(id))
     const savedIds = editing.entryIds.filter((id) =>
-      entries.some((entry) => entry.id === id && entry.status !== 'In progress'),
+      entries.some((entry) => entry.id === id && canonicalIds.has(entry.id)),
     )
     await change(
       {
@@ -368,11 +374,6 @@ export function HomebrewLibraryPage({
       },
       editing.revision,
     )
-    for (const entry of entries.filter(({ status }) => status === 'In progress')) {
-      const wasIncluded = entry.memberships.some(({ id }) => id === editing.id)
-      if (selected.has(entry.id) !== wasIncluded)
-        await onMembership(entry, editing.id, !selected.has(entry.id))
-    }
     const bundleId = editing.id
     setEditing(undefined)
     toast.success(
@@ -385,12 +386,10 @@ export function HomebrewLibraryPage({
               onClick: () =>
                 void run(async () => {
                   const readyIds = removed
-                    .filter(({ status }) => status !== 'In progress')
+                    .filter(({ id }) => canonicalIds.has(id))
                     .map(({ id }) => id)
                   if (readyIds.length)
                     await change({ kind: 'members', id: bundleId, entryIds: readyIds })
-                  for (const entry of removed.filter(({ status }) => status === 'In progress'))
-                    await onMembership(entry, bundleId, false)
                 }),
             },
           }
@@ -429,24 +428,27 @@ export function HomebrewLibraryPage({
           },
         ]
       : []),
-    {
-      id: 'membership',
-      label: 'Add to content pack',
-      icon: FolderPlus,
-      run: () => setAssigning(entry),
-    },
+    ...(canonicalIds.has(entry.id)
+      ? [
+          {
+            id: 'membership',
+            label: 'Add to content pack',
+            icon: FolderPlus,
+            run: () => setAssigning(entry),
+          },
+        ]
+      : []),
     {
       id: 'edit',
-      label:
-        entry.status === 'In progress'
-          ? 'Continue'
-          : entry.status === 'Reference only' || entry.status === 'Archived'
-            ? 'View'
-            : 'Edit',
+      label: !canonicalIds.has(entry.id)
+        ? 'Continue'
+        : entry.status === 'Reference only' || entry.status === 'Archived'
+          ? 'View'
+          : 'Edit',
       icon: entry.status === 'Reference only' || entry.status === 'Archived' ? Eye : PencilSimple,
       run: () => onOpen(entry),
     },
-    ...(entry.pack && entry.status !== 'In progress'
+    ...(entry.pack && canonicalIds.has(entry.id)
       ? [
           {
             id: 'export',
@@ -456,7 +458,7 @@ export function HomebrewLibraryPage({
           },
         ]
       : []),
-    ...(entry.draft && entry.status === 'Changes pending'
+    ...(entry.draft && canonicalIds.has(entry.id)
       ? [
           {
             id: 'changes',
@@ -517,7 +519,7 @@ export function HomebrewLibraryPage({
         ? [confirm.entry]
         : []
   const deletionIds = new Set(
-    deletionEntries.filter(({ status }) => status !== 'In progress').map(({ id }) => id),
+    deletionEntries.filter(({ id }) => canonicalIds.has(id)).map(({ id }) => id),
   )
   const dependants = deletionIds.size
     ? collection.entries.filter(
@@ -772,7 +774,8 @@ export function HomebrewLibraryPage({
                               'all',
                               'In library',
                               'Changes pending',
-                              'In progress',
+                              'Draft',
+                              'Needs review',
                               'Reference only',
                               'Archived',
                             ].map((value) => [value, value === 'all' ? 'All statuses' : value])}
@@ -1064,7 +1067,7 @@ export function HomebrewLibraryPage({
                                       key={entry.id}
                                       className="flex items-center justify-between gap-3"
                                     >
-                                      {contentLink(entry, () =>
+                                      {contentLink(savedEntryViews.get(entry.id) ?? entry, () =>
                                         select('bundle', detailBundle.id, entry.id),
                                       )}
                                       <span className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -1106,7 +1109,7 @@ export function HomebrewLibraryPage({
                             aria-label="Selected content pack entry"
                             className="border-t border-border pt-4"
                           >
-                            {preview(bundleMember)}
+                            {preview(savedEntryViews.get(bundleMember.id) ?? bundleMember)}
                           </section>
                         )}
                       </>
@@ -1148,13 +1151,15 @@ export function HomebrewLibraryPage({
                       onClick={() =>
                         void run(async () => {
                           if (!assigning) return
-                          if (assigning.draft) await onMembership(assigning, bundle.id, false)
-                          else
-                            await change({
-                              kind: 'members',
-                              id: bundle.id,
-                              entryIds: [assigning.id],
-                            })
+                          if (!canonicalIds.has(assigning.id))
+                            throw new Error(
+                              'Save a ready entry before adding it to a content pack.',
+                            )
+                          await change({
+                            kind: 'members',
+                            id: bundle.id,
+                            entryIds: [assigning.id],
+                          })
                           setAssigning(undefined)
                         })
                       }
@@ -1265,6 +1270,7 @@ export function HomebrewLibraryPage({
                       {entries
                         .filter(
                           (entry) =>
+                            canonicalIds.has(entry.id) &&
                             (memberType === 'all' || entry.family === memberType) &&
                             entry.name
                               .toLocaleLowerCase()
@@ -1428,7 +1434,7 @@ export function HomebrewLibraryPage({
                           deleteEntries: deleteBundleEntries,
                         })
                       else if (confirm?.entry) {
-                        if (confirm.discard || confirm.entry.status === 'In progress')
+                        if (confirm.discard || !canonicalIds.has(confirm.entry.id))
                           await onDiscard(confirm.entry)
                         else {
                           await change({ kind: 'delete-entry', id: confirm.entry.id })
@@ -1441,17 +1447,6 @@ export function HomebrewLibraryPage({
                               )
                             }
                           }
-                        }
-                      }
-                      if (confirm?.bundle && !deleteBundleEntries) {
-                        try {
-                          for (const entry of members(confirm.bundle.id))
-                            if (entry.status === 'In progress')
-                              await onMembership(entry, confirm.bundle.id, true)
-                        } catch {
-                          toast.warning(
-                            'Your unfinished entries are kept. Their deleted content pack will be ignored when you save them.',
-                          )
                         }
                       }
                       if (confirm?.bundle && deleteBundleEntries) {

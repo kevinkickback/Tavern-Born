@@ -3,6 +3,13 @@ import { chooseSelectOption } from './select'
 
 const bundleContexts = new WeakMap<Page, { name: string; edition: '2014' | '2024' }>()
 
+export async function openHomebrewSections(page: Page, labels: readonly string[]) {
+  for (const label of labels) {
+    const closed = page.locator('details:not([open]) > summary').filter({ hasText: label })
+    if (await closed.count()) await closed.click()
+  }
+}
+
 export async function createHomebrewBundle(
   page: Page,
   name: string,
@@ -32,20 +39,44 @@ export async function waitForHomebrewWork(page: Page) {
   ).toBeVisible()
 }
 
-export async function applyHomebrewEntry(page: Page, label: string) {
+export async function saveHomebrewDraft(page: Page) {
+  await page
+    .getByRole('region', { name: 'Homebrew editor' })
+    .locator('[data-slot=workspace-toolbar]')
+    .getByRole('button', { name: 'Save', exact: true })
+    .click()
+  const feedback = page.getByRole('dialog', { name: /^(Draft saved|Saved — needs review)$/ })
+  await expect(feedback).toBeVisible()
+  await feedback.getByRole('button', { name: 'Done', exact: true }).click()
+}
+
+export async function applyHomebrewEntry(page: Page, label = 'Save') {
   const editor = page.getByRole('region', { name: 'Homebrew editor' })
-  await editor.getByRole('button', { name: label, exact: true }).click()
+  await editor
+    .locator('[data-slot=workspace-toolbar]')
+    .getByRole('button', { name: 'Save', exact: true })
+    .click()
   const review = page.getByRole('alertdialog')
-  const saved = editor.getByRole('button', { name: 'Save changes', exact: true })
+  const saved = editor.getByRole('button', { name: 'Save', exact: true })
+  const published = editor
+    .locator('[data-slot=workspace-toolbar]')
+    .getByText('In library', { exact: true })
   await expect
-    .poll(
-      async () =>
-        (await review.isVisible()) || ((await saved.count()) > 0 && (await saved.isDisabled())),
-    )
+    .poll(async () => (await review.isVisible()) || (await published.isVisible()))
     .toBe(true)
-  if (await review.isVisible())
-    await review.getByRole('button', { name: label, exact: true }).click()
+  if (await review.isVisible()) {
+    const confirm = review.getByRole('button', { name: label, exact: true })
+    if (label === 'Save' && !(await confirm.count()))
+      await review.getByRole('button', { name: /^(Add .+|Save changes)$/ }).click()
+    else await confirm.click()
+  }
+  await expect(published).toBeVisible()
   await expect(saved).toBeDisabled()
+  const context = bundleContexts.get(page)
+  if (context) {
+    await openHomebrewSections(page, ['Organization'])
+    await editor.getByRole('checkbox', { name: context.name, exact: true }).check()
+  }
 }
 
 export async function newHomebrewEntry(page: Page, label: string) {
@@ -61,8 +92,8 @@ export async function newHomebrewEntry(page: Page, label: string) {
     if (values.length && !values[0].trim()) return
     const add = editor
       .locator('[data-slot=workspace-toolbar]')
-      .getByRole('button', { name: /^Add / })
-    if (await add.count()) await applyHomebrewEntry(page, await add.innerText())
+      .getByRole('button', { name: 'Save', exact: true })
+    if ((await add.count()) && (await add.isEnabled())) await applyHomebrewEntry(page)
   }
   await page.getByRole('button', { name: label, exact: true }).click()
   const context = bundleContexts.get(page)
@@ -78,6 +109,6 @@ export async function newHomebrewEntry(page: Page, label: string) {
       editor.getByRole('combobox', { name: 'Rules edition' }),
       context.edition,
     )
-    await editor.getByRole('checkbox', { name: context.name, exact: true }).check()
+    await expect(editor.getByRole('checkbox', { name: context.name, exact: true })).toBeDisabled()
   }
 }

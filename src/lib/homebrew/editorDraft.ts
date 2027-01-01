@@ -74,6 +74,19 @@ const draftSchema = z.object({
   document: z.record(z.string(), z.unknown()),
   entryId: z.string().min(1).max(512).optional(),
   bundleIds: z.array(z.string().min(1).max(512)).max(128).optional(),
+  entryWork: z
+    .array(
+      z.object({
+        family: z.enum(editorFamilies),
+        index: z.number().int().nonnegative(),
+        json: z.object({ text: z.string(), unapplied: z.boolean() }).optional(),
+        saved: z
+          .object({ fingerprint: z.string(), status: z.enum(['Draft', 'Needs review']) })
+          .optional(),
+      }),
+    )
+    .max(MAX_HOMEBREW_DOCUMENT_ROWS)
+    .optional(),
   target: z.object({ id: z.string(), fingerprint: z.string() }).optional(),
   entry: z
     .object({ family: z.enum(editorFamilies), index: z.number().int().nonnegative() })
@@ -94,6 +107,25 @@ const draftSchema = z.object({
   }),
 })
 export type EditorDraft = z.infer<typeof draftSchema>
+
+export function editorEntryWork(draft: EditorDraft, family: EditorFamily, index: number) {
+  return draft.entryWork?.find((work) => work.family === family && work.index === index)
+}
+
+export function withEditorEntryWork(
+  draft: EditorDraft,
+  family: EditorFamily,
+  index: number,
+  value: Omit<NonNullable<EditorDraft['entryWork']>[number], 'family' | 'index'>,
+): EditorDraft {
+  return {
+    ...draft,
+    entryWork: [
+      ...(draft.entryWork ?? []).filter((work) => work.family !== family || work.index !== index),
+      { family, index, ...value },
+    ],
+  }
+}
 
 function fingerprint(pack: InstalledHomebrewPack) {
   return bytesToHex(sha256(utf8ToBytes(JSON.stringify([pack.document, pack.selection]))))
@@ -323,6 +355,9 @@ export function writeEditorRow(
       : {}
   return {
     ...draft,
+    entryWork: draft.entryWork?.map((work) =>
+      work.family === family && work.index === index ? { ...work, json: undefined } : work,
+    ),
     document: {
       ...draft.document,
       ...children,
@@ -428,13 +463,22 @@ export async function readEditorDrafts() {
   ]
 }
 
+function assertDraftWithinLimit(draft: EditorDraft) {
+  if (
+    !isHomebrewDocumentWithinLimit(JSON.stringify(draft.document)) ||
+    !isHomebrewDocumentWithinLimit(
+      (draft.entryWork ?? []).map(({ json }) => json?.text ?? '').join(''),
+    )
+  )
+    throw new Error(
+      'This work exceeds the homebrew document size limit. Reduce its text before leaving.',
+    )
+}
+
 export async function saveEditorDraft(draft: EditorDraft) {
   pendingDrafts.set(draft.id, draft)
   return await writeHomebrewWork(draft.id, async () => {
-    if (!isHomebrewDocumentWithinLimit(JSON.stringify(draft.document)))
-      throw new Error(
-        'This work exceeds the homebrew document size limit. Reduce its text before leaving.',
-      )
+    assertDraftWithinLimit(draft)
     let drafts: EditorDraft[] = []
     await update<unknown>(draftKey, (stored) => {
       const previous = savedDraftsSchema.parse(stored ?? [])
@@ -455,6 +499,7 @@ export async function replaceEditorDraftWork(id: string, replacements: EditorDra
   pendingDrafts.delete(id)
   for (const replacement of replacements) pendingDrafts.set(replacement.id, replacement)
   return await writeHomebrewWork(id, async () => {
+    for (const replacement of replacements) assertDraftWithinLimit(replacement)
     let drafts: EditorDraft[] = []
     await update<unknown>(draftKey, (stored) => {
       drafts = [
@@ -479,6 +524,11 @@ export function removeNewEditorRow(
 ): EditorDraft {
   return {
     ...draft,
+    entryWork: draft.entryWork
+      ?.filter((work) => work.family !== family || work.index !== index)
+      .map((work) =>
+        work.family === family && work.index > index ? { ...work, index: work.index - 1 } : work,
+      ),
     document: {
       ...draft.document,
       [family]: editorRows(draft.document, family).filter((_, position) => position !== index),

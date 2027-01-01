@@ -204,9 +204,9 @@ test('large homebrew library opens, switches details, searches and previews bund
   await expect(newEditor.getByText('Saved on this device', { exact: true })).toBeVisible()
   started = performance.now()
   await client.send('Profiler.start')
-  await newEditor.getByRole('button', { name: 'Add spell', exact: true }).click()
+  await newEditor.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Updating content', exact: true })).toBeVisible()
-  await expect(newEditor.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled({
+  await expect(newEditor.getByRole('button', { name: 'Save', exact: true })).toBeDisabled({
     timeout: 15000,
   })
   const addProfile = await client.send('Profiler.stop')

@@ -30,9 +30,9 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
 
 const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
-  // Shared Homebrew worker preparation adds ~102 KiB; measured 8531.5 KiB on Node 24.
-  // Reviewed with the split production worker; assets and other limits remain unchanged.
-  rendererCode: 8534 * KIB,
+  // Homebrew workspace/worker plus durable drafts and navigation measured 8590.3 KiB on Node 24.
+  // The bounded lifecycle/router increase is reviewed; assets and other limits remain unchanged.
+  rendererCode: 8592 * KIB,
   largestLazyScript: 900 * KIB,
 })
 

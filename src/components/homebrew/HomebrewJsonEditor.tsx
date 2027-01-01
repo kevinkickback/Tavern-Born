@@ -5,19 +5,24 @@ import { toast } from '@/store/notificationToast'
 
 export function HomebrewJsonEditor({
   json,
+  initialText,
+  unapplied = false,
   disabled,
   apply,
   validate,
 }: {
   json: string
+  initialText?: string
+  unapplied?: boolean
   disabled: boolean
   apply: (text: string) => void
   validate: (text: string) => string[]
 }) {
-  const [text, setText] = useState(json)
+  const [text, setText] = useState(initialText ?? json)
   const [error, setError] = useState('')
   const [result, setResult] = useState<string[]>()
   const applied = useRef(json)
+  const input = useRef<HTMLTextAreaElement>(null)
   const highlighted = useRef<HTMLPreElement>(null)
   const validateRef = useRef(validate)
   validateRef.current = validate
@@ -83,6 +88,22 @@ export function HomebrewJsonEditor({
           <Button
             size="sm"
             variant="outline"
+            disabled={disabled || !unapplied}
+            onClick={() => {
+              const field = input.current
+              if (!field) return
+              field.focus()
+              field.select()
+              // A native edit retains the exact unfinished buffer in the browser's Undo history.
+              if (!document.execCommand('insertText', false, json))
+                toast.error('Could not restore form JSON. Your unfinished text is unchanged.')
+            }}
+          >
+            Use form JSON
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
             disabled={disabled}
             onClick={() => {
               try {
@@ -121,6 +142,7 @@ export function HomebrewJsonEditor({
           {tokens}
         </pre>
         <textarea
+          ref={input}
           aria-label="Entry JSON text"
           spellCheck={false}
           value={text}

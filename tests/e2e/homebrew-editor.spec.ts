@@ -73,6 +73,13 @@ test('creates standalone entries, reopens local work, saves independently and ma
   await expect(name).toHaveValue('Lantern Spark')
   await waitForHomebrewWork(page)
   await form.getByRole('button', { name: 'New spell', exact: true }).click()
+  const leave = page.getByRole('alertdialog', { name: 'Save this spell before leaving?' })
+  await leave.getByRole('button', { name: 'Save & leave', exact: true }).click()
+  await page
+    .getByRole('alertdialog', { name: 'Add this spell?' })
+    .getByRole('button', { name: 'Add spell', exact: true })
+    .click()
+  await expect(name).toHaveValue('')
   await name.fill('Unfinished Ray')
   await form.getByLabel('Rules text', { exact: true }).fill('Not ready for the library.')
   await waitForHomebrewWork(page)
@@ -80,15 +87,38 @@ test('creates standalone entries, reopens local work, saves independently and ma
     .getByRole('complementary', { name: 'Homebrew navigation' })
     .getByRole('link', { name: 'My homebrew', exact: true })
     .click()
+  await leave.getByRole('button', { name: 'Discard draft', exact: true }).click()
+  await expect(entries.getByRole('listitem')).toHaveCount(1)
+  // Retained recovery work can predate this explicit Save/Discard navigation policy.
+  // Use current production draft creation to preserve the separate unfinished-row delete coverage.
+  await page.evaluate(async () => {
+    const draftPath = '/src/lib/homebrew/editorDraft.ts'
+    const workflowPath = '/src/lib/homebrew/entryWorkflow.ts'
+    const storePath = '/src/store/gameDataStore.ts'
+    const { readEditorDrafts, saveEditorDraft } = await import(draftPath)
+    const { startHomebrewEntry } = await import(workflowPath)
+    const { useGameDataStore } = await import(storePath)
+    const recovered = startHomebrewEntry(
+      'spell',
+      {
+        name: 'Unfinished Ray',
+        level: 1,
+        school: 'A',
+        time: [{ number: 1, unit: 'action' }],
+        range: { type: 'point', distance: { type: 'self' } },
+        duration: [{ type: 'instant' }],
+        entries: ['Not ready for the library.'],
+      },
+      'one',
+      useGameDataStore.getState().homebrewLibrary,
+      await readEditorDrafts(),
+    )
+    await saveEditorDraft(recovered)
+  })
+  await page.reload()
   await expect(entries.getByRole('listitem')).toHaveCount(2)
-  await entries.getByRole('button', { name: 'Continue Lantern Spark', exact: true }).click()
-  await applyHomebrewEntry(page, 'Add spell')
-  await page
-    .getByRole('complementary', { name: 'Homebrew navigation' })
-    .getByRole('link', { name: 'My homebrew', exact: true })
-    .click()
   await expect(entries.getByRole('button', { name: /Lantern Spark In library/ })).toBeVisible()
-  await expect(entries.getByRole('button', { name: /Unfinished Ray In progress/ })).toBeVisible()
+  await expect(entries.getByRole('button', { name: /Unfinished Ray Draft/ })).toBeVisible()
   await entries.getByRole('button', { name: 'Edit Lantern Spark', exact: true }).click()
   await form.getByLabel('Rules text', { exact: true }).fill('Changed library text.')
   await waitForHomebrewWork(page)
@@ -109,7 +139,7 @@ test('creates standalone entries, reopens local work, saves independently and ma
     .getByRole('complementary', { name: 'Homebrew navigation' })
     .getByRole('link', { name: 'My homebrew', exact: true })
     .click()
-  await entries.getByRole('button', { name: /Unfinished Ray In progress/ }).click()
+  await entries.getByRole('button', { name: /Unfinished Ray Draft/ }).click()
   await expect(
     library
       .getByRole('region', { name: 'Homebrew details' })
@@ -501,6 +531,18 @@ test('bundle row editing manages membership, Undo and optional global deletion w
   await edit.getByRole('checkbox', { name: new RegExp(homebrewPackFixture.item[0].name) }).uncheck()
   await edit.getByRole('button', { name: 'Save content pack' }).click()
   await expect(edit).toBeHidden()
+  await expect(bundleRows).toContainText('Travel collection')
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const path = '/src/lib/storage/dataCache.ts'
+        const { readStoredHomebrewLibrary } = await import(path)
+        return (await readStoredHomebrewLibrary())?.bundles?.map(
+          (bundle: { name: string }) => bundle.name,
+        )
+      }),
+    )
+    .toContain('Travel collection')
   await page.reload()
   const renamed = bundleRows
     .locator('button[data-entry-selection]')
@@ -691,7 +733,7 @@ test('keeps both typed feats visible with consistent bundle counts and working h
   await json.fill('{')
   await expect(editor.getByRole('alert')).toContainText('last valid edit')
   await json.fill(JSON.stringify(correctedJson, null, 2))
-  await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await applyHomebrewEntry(page, 'Save changes')
   await page
     .getByRole('complementary', { name: 'Homebrew navigation' })
     .getByRole('link', { name: 'My homebrew', exact: true })

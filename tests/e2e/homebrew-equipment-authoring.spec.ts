@@ -10,6 +10,7 @@ import {
   applyHomebrewEntry,
   createHomebrewBundle,
   newHomebrewEntry,
+  saveHomebrewDraft,
   waitForHomebrewWork,
 } from './helpers/homebrew'
 import { chooseSelectOption } from './helpers/select'
@@ -90,12 +91,12 @@ test('authors equipment with exact item types and equips the installed printings
   await expect(page.getByRole('option', { name: /Unusable armor/ })).toHaveCount(0)
   await page.getByRole('option', { name: 'Ranged weapon (R|XPHB)', exact: true }).click()
   await editor.getByLabel('Range (normal/long ft.)').fill('20/')
-  await workspace.getByRole('button', { name: 'Add item' }).click()
+  await saveHomebrewDraft(page)
   await expect(preview.getByRole('alert')).toContainText(
     'Enter the normal and long ranges in feet, such as 20/60.',
   )
   await editor.getByLabel('Range (normal/long ft.)').fill('20/10')
-  await workspace.getByRole('button', { name: 'Add item' }).click()
+  await saveHomebrewDraft(page)
   await expect(preview.getByRole('alert')).toContainText(
     'The long range must be at least the normal range.',
   )

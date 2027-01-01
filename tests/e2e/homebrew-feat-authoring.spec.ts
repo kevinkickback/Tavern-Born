@@ -6,6 +6,7 @@ import {
   applyHomebrewEntry,
   createHomebrewBundle,
   newHomebrewEntry,
+  saveHomebrewDraft,
   waitForHomebrewWork,
 } from './helpers/homebrew'
 import { chooseSelectOption } from './helpers/select'
@@ -53,11 +54,11 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
     .getByRole('textbox', { name: 'Rules text' })
     .fill('Keep your {@b focus} under pressure.')
 
-  await workspace.getByRole('button', { name: 'Add feat' }).click()
+  await saveHomebrewDraft(page)
   await expect(preview.getByRole('alert')).toContainText('select the abilities')
   await editor.getByRole('checkbox', { name: 'Intelligence', exact: true }).check()
   await editor.getByRole('checkbox', { name: 'Wisdom', exact: true }).check()
-  await workspace.getByRole('button', { name: 'Add feat' }).click()
+  await saveHomebrewDraft(page)
   await expect(preview.getByRole('alert')).toContainText('minimum ability score as a whole number')
   await editor.getByLabel('Minimum Intelligence').fill('10')
   await expect(preview.getByRole('heading', { name: 'Workshop Focus' })).toBeVisible()

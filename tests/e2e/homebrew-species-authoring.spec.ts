@@ -11,6 +11,7 @@ import {
   applyHomebrewEntry,
   createHomebrewBundle,
   newHomebrewEntry,
+  saveHomebrewDraft,
   waitForHomebrewWork,
 } from './helpers/homebrew'
 import { chooseSelectOption } from './helpers/select'
@@ -84,10 +85,10 @@ test('authors a species and retains its traits and exact grants after reopening'
     .getByRole('textbox', { name: 'Trait rules text' })
     .fill('You leave no tracks on riverbanks.')
 
-  await workspace.getByRole('button', { name: 'Add species' }).click()
+  await saveHomebrewDraft(page)
   await expect(preview.getByRole('alert')).toContainText('Enter a name for trait 2.')
   await editor.getByLabel('Trait name').fill('Speed')
-  await workspace.getByRole('button', { name: 'Add species' }).click()
+  await saveHomebrewDraft(page)
   await expect(preview.getByRole('alert')).toContainText('Choose at least one size')
   await editor.getByRole('checkbox', { name: 'Medium', exact: true }).check()
   await editor.getByRole('checkbox', { name: 'Small', exact: true }).check()

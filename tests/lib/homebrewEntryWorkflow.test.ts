@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { asObject } from '@/lib/5etools/parsers/shared'
+import { createHomebrewExport } from '@/lib/homebrew/collectionExport'
 import {
   applyHomebrewCollectionChange,
   finalizeHomebrewCollection,
@@ -7,20 +8,27 @@ import {
 } from '@/lib/homebrew/collectionModel'
 import {
   discardEditorDraft,
+  type EditorDraft,
   editInstalledPack,
+  editorEntryWork,
   editorRows,
   readEditorDrafts,
+  removeNewEditorRow,
   saveEditorDraft,
   validateEditorDraft,
   writeEditorRow,
 } from '@/lib/homebrew/editorDraft'
 import {
+  acknowledgeHomebrewDraft,
   applyHomebrewEntryJson,
+  entryPendingChanges,
+  homebrewEntryWorkFingerprint,
   materializeHomebrewEntry,
   remainingHomebrewWork,
   resumeHomebrewEntry,
   serializeHomebrewEntry,
   startHomebrewEntry,
+  writeHomebrewEntryJson,
 } from '@/lib/homebrew/entryWorkflow'
 import { getHomebrewEntries } from '@/lib/homebrew/libraryEntries'
 import { getHomebrewSourceCredits, withHomebrewSourceCredits } from '@/lib/homebrew/sourceCredits'
@@ -445,4 +453,113 @@ test('source credits edit the selected source only, retain reference-only rows a
   json._meta.sources[0].authors = ['Other author']
   json._meta.sources[1].dateReleased = 'not a date'
   expect(() => applyHomebrewEntryJson(work, 'spell', 0, JSON.stringify(json))).toThrow()
+})
+
+test('local draft save retains malformed JSON, exact valid whitespace and the last applicable model', async () => {
+  const library = { revision: null, packs: [] }
+  let draft: EditorDraft = startHomebrewEntry(
+    'spell',
+    { ...homebrewPackFixture.spell[0], name: '' },
+    'one',
+    library,
+    [],
+  )
+  const raw = '  {\n  "spell": [  '
+  draft = writeHomebrewEntryJson(draft, 'spell', 0, raw)
+  draft = acknowledgeHomebrewDraft(draft, 'spell', 0, 'Draft')
+  await saveEditorDraft(draft)
+  const reopened = (await readEditorDrafts()).find(({ id }) => id === draft.id)!
+  expect(editorEntryWork(reopened, 'spell', 0)?.json).toEqual({ text: raw, unapplied: true })
+  expect(editorRows(reopened.document, 'spell')[0]).toMatchObject({ name: '' })
+  expect(editorEntryWork(reopened, 'spell', 0)?.saved?.fingerprint).toBe(
+    homebrewEntryWorkFingerprint(reopened, 'spell', 0),
+  )
+  const valid = `  ${serializeHomebrewEntry(reopened, 'spell', 0)}\n\n`
+  const repaired = writeHomebrewEntryJson(reopened, 'spell', 0, valid)
+  await saveEditorDraft(repaired)
+  const exact = (await readEditorDrafts()).find(({ id }) => id === draft.id)!
+  expect(editorEntryWork(exact, 'spell', 0)?.json).toEqual({ text: valid, unapplied: false })
+  const form = writeEditorRow(exact, 'spell', 0, {
+    ...homebrewPackFixture.spell[0],
+    source: asObject(editorRows(exact.document, 'spell')[0]).source,
+  })
+  expect(editorEntryWork(form, 'spell', 0)?.json).toBeUndefined()
+  expect(editorEntryWork(form, 'spell', 0)?.saved?.fingerprint).not.toBe(
+    homebrewEntryWorkFingerprint(form, 'spell', 0),
+  )
+  const candidate = materializeHomebrewEntry(form, 'spell', 0, library)
+  expect(validateEditorDraft(candidate.draft, base, base, library)).toHaveProperty('document')
+  expect(candidate.draft.document).not.toHaveProperty('entryWork')
+  await discardEditorDraft(draft.id)
+})
+
+test('raw-only edits retain the active canonical version and new drafts have no pack membership', () => {
+  const original = pack()
+  const library = finalizeHomebrewCollection({ revision: 'saved', packs: [original] })
+  const work = resumeHomebrewEntry(original, 'spell', 0, [], library)
+  const raw = writeHomebrewEntryJson(work, 'spell', 0, '{')
+  expect(entryPendingChanges(raw, 'spell', 0)).toBe(true)
+  const shown = getHomebrewEntries(library.packs, [raw], library)
+  const saved = shown.find(({ family }) => family === 'spell')!
+  expect(saved.draft).toBe(raw)
+  expect(saved.memberships).toHaveLength(1)
+  const exported = createHomebrewExport(library, [saved.id])
+  expect(JSON.stringify(exported)).toContain('Cinder Signal')
+  expect(JSON.stringify(exported)).toContain('A spark travels to a point you can see.')
+  expect(library.packs[0].document).toBe(original.document)
+  const fresh = startHomebrewEntry('item', { name: '' }, 'one', library, [], library.bundles[0].id)
+  const pending = getHomebrewEntries(library.packs, [raw, fresh], library).find(
+    ({ draft }) => draft?.id === fresh.id,
+  )!
+  expect(pending.status).toBe('Draft')
+  expect(pending.memberships).toEqual([])
+  expect(() => createHomebrewExport(library, [pending.id])).toThrow('unavailable')
+})
+
+test('legacy sibling raw buffers survive splitting and shifted-row removal without crossing owners', async () => {
+  let draft = editInstalledPack(
+    pack({
+      ...homebrewPackFixture,
+      spell: [...homebrewPackFixture.spell, { ...homebrewPackFixture.spell[0], name: 'Sibling' }],
+    }),
+  )
+  draft = writeHomebrewEntryJson(draft, 'spell', 0, '{ first')
+  draft = writeHomebrewEntryJson(draft, 'spell', 1, '{ second')
+  draft = writeHomebrewEntryJson(draft, 'item', 0, '{ item')
+  const siblings = remainingHomebrewWork(draft, 'spell', 0, { revision: null, packs: [] })
+  expect(siblings).toHaveLength(2)
+  expect(siblings.find(({ entry }) => entry?.family === 'spell')?.entryWork).toMatchObject([
+    { family: 'spell', index: 1, json: { text: '{ second' } },
+  ])
+  const shifted = removeNewEditorRow(draft, 'spell', 0)
+  expect(editorEntryWork(shifted, 'spell', 0)?.json?.text).toBe('{ second')
+  expect(editorEntryWork(shifted, 'item', 0)?.json?.text).toBe('{ item')
+  await saveEditorDraft(shifted)
+  const reopened = (await readEditorDrafts()).find(({ id }) => id === shifted.id)!
+  expect(editorEntryWork(reopened, 'spell', 0)?.json?.text).toBe('{ second')
+  await discardEditorDraft(draft.id)
+})
+
+test('valid JSON that violates entry identity stays unapplied and cannot change the usable version', async () => {
+  const original = pack()
+  const library = { revision: 'saved', packs: [original] }
+  const draft = resumeHomebrewEntry(original, 'spell', 0, [], library)
+  const json = JSON.parse(serializeHomebrewEntry(draft, 'spell', 0))
+  json.spell[0].source = 'Other'
+  const text = JSON.stringify(json)
+  const next = writeHomebrewEntryJson(draft, 'spell', 0, text)
+  await saveEditorDraft(next)
+  const reopened = (await readEditorDrafts()).find(({ id }) => id === draft.id)!
+  expect(editorEntryWork(reopened, 'spell', 0)?.json).toEqual({ text, unapplied: true })
+  expect(reopened.document).toEqual(draft.document)
+  await discardEditorDraft(draft.id)
+})
+
+test('raw JSON respects the existing document byte limit through save and replacement', async () => {
+  const { replaceEditorDraftWork } = await import('@/lib/homebrew/editorDraft')
+  const draft = startHomebrewEntry('spell', { name: '' }, 'one', { revision: null, packs: [] }, [])
+  const next = writeHomebrewEntryJson(draft, 'spell', 0, 'x'.repeat(MAX_HOMEBREW_PACK_BYTES + 1))
+  await expect(saveEditorDraft(next)).rejects.toThrow('size limit')
+  await expect(replaceEditorDraftWork(draft.id, [next])).rejects.toThrow('size limit')
+  await discardEditorDraft(draft.id)
 })

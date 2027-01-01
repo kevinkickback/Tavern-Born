@@ -2,13 +2,12 @@ import { asObject } from '@/lib/5etools/parsers/shared'
 import { homebrewPackFamilies } from '@/lib/homebrewPackPresentation'
 import type { HomebrewLibrary, InstalledHomebrewPack } from '@/types/homebrew'
 import { homebrewCollection } from './collectionModel'
-import { type EditorDraft, type EditorFamily, editorRows } from './editorDraft'
+import { type EditorDraft, type EditorFamily, editorEntryWork, editorRows } from './editorDraft'
 import {
   documentEdition,
   entryPendingChanges,
   homebrewCollectionId,
   homebrewDraftEntryId,
-  legacyDraftBundle,
 } from './entryWorkflow'
 
 export interface HomebrewEntry {
@@ -23,7 +22,13 @@ export interface HomebrewEntry {
   bundleName: string
   pack?: InstalledHomebrewPack
   draft?: EditorDraft
-  status: 'In library' | 'Changes pending' | 'In progress' | 'Archived' | 'Reference only'
+  status:
+    | 'In library'
+    | 'Changes pending'
+    | 'Draft'
+    | 'Needs review'
+    | 'Archived'
+    | 'Reference only'
 }
 
 const parsedDocuments = new WeakMap<
@@ -61,12 +66,7 @@ export function getHomebrewEntries(
     list.push(entry)
     recordsByFamily.set(key, list)
   }
-  const memberships = (id: string, requested?: string[]) =>
-    savedIds.has(id)
-      ? (membershipsById.get(id) ?? [])
-      : collection.bundles
-          .filter((bundle) => requested?.includes(bundle.id))
-          .map(({ id, name }) => ({ id, name }))
+  const memberships = (id: string) => (savedIds.has(id) ? (membershipsById.get(id) ?? []) : [])
   const entries = new Map<string, HomebrewEntry>()
   for (const pack of packs) {
     const document = homebrewPackDocument(pack)
@@ -150,23 +150,8 @@ export function getHomebrewEntries(
               : `Untitled ${label.toLowerCase()}`,
           source: String(row.source ?? asObject(row.inherits).source ?? ''),
           edition: documentEdition(draft.document) === 'classic' ? '2014' : '2024',
-          memberships: memberships(
-            id,
-            draft.bundleIds ??
-              (legacyDraftBundle(draft, collection)
-                ? [legacyDraftBundle(draft, collection)?.id ?? '']
-                : undefined),
-          ),
-          bundleId:
-            memberships(
-              id,
-              draft.bundleIds ??
-                (legacyDraftBundle(draft, collection)
-                  ? [legacyDraftBundle(draft, collection)?.id ?? '']
-                  : undefined),
-            )[0]?.id ??
-            pack?.id ??
-            `draft:${collectionId ?? draft.id}`,
+          memberships: memberships(id),
+          bundleId: memberships(id)[0]?.id ?? pack?.id ?? `draft:${collectionId ?? draft.id}`,
           bundleName: String(
             asObject((asObject(draft.document._meta).sources as unknown[])?.[0]).full ??
               'My Homebrew',
@@ -174,7 +159,10 @@ export function getHomebrewEntries(
           pack,
           draft,
           status:
-            pack?.installed === false ? 'Archived' : original ? 'Changes pending' : 'In progress',
+            pack?.installed === false
+              ? 'Archived'
+              : (editorEntryWork(draft, family, index)?.saved?.status ??
+                (original ? 'Changes pending' : 'Draft')),
         })
       }
     }

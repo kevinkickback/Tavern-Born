@@ -7,6 +7,7 @@ import {
   applyHomebrewEntry,
   createHomebrewBundle,
   newHomebrewEntry,
+  saveHomebrewDraft,
   waitForHomebrewWork,
 } from './helpers/homebrew'
 import { chooseSelectOption } from './helpers/select'
@@ -57,7 +58,7 @@ test('authors a subclass and restores its exact features and prepared spells aft
   const editor = workspace.locator('[data-slot=split-pane-left]')
   const preview = workspace.locator('[data-slot=split-pane-right]')
   await newHomebrewEntry(page, 'New subclass')
-  await workspace.getByRole('button', { name: 'Add subclass' }).click()
+  await saveHomebrewDraft(page)
   await expect(preview.getByRole('alert')).toContainText('Enter a name for this entry.')
   await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Prismatic Domain')
   await editor.getByLabel('Short name').fill('Prismatic')
