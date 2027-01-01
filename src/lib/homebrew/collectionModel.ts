@@ -497,14 +497,18 @@ export function reconcileHomebrewEntries(
       }
     }
     const previous = prior.entries.filter(({ originId }) => originId === pack.id)
+    const previousByIdentity = new Map<string, HomebrewLibraryEntry[]>()
+    for (const entry of previous) {
+      const identity = entryIdentity(entry.family, entry.row)
+      const matches = previousByIdentity.get(identity) ?? []
+      matches.push(entry)
+      previousByIdentity.set(identity, matches)
+    }
     const used = new Set<string>()
     for (const [family] of homebrewPackFamilies)
       rows(document, family).forEach((row, index) => {
-        const matches = previous.filter(
-          (entry) =>
-            !used.has(entry.id) &&
-            entry.family === family &&
-            entryIdentity(family, entry.row) === entryIdentity(family, row),
+        const matches = (previousByIdentity.get(entryIdentity(family, row)) ?? []).filter(
+          (entry) => !used.has(entry.id),
         )
         const same =
           matches.find((entry) => equal(entry.row, row)) ??
