@@ -48,43 +48,64 @@ export function useHomebrewFieldIssues(label: string, fieldPath?: string) {
 }
 
 export const HOME_BREW_FEATURE_ISSUE = 'homebrew-feature-issue'
-export type HomebrewFeatureIssue = CustomEvent<{ index: number }>
+export type HomebrewFeatureIssue = CustomEvent<{
+  index: number
+  field: string
+  fallback?: () => void
+}>
 
-export function focusHomebrewIssue(path: string) {
+export function focusHomebrewIssue(
+  path: string,
+  options: { form?: HTMLElement; family?: string; index?: number; fallback?: () => void } = {},
+) {
+  const parts = path.split('.')
+  if (
+    (options.family !== undefined && parts[0] !== options.family) ||
+    (options.index !== undefined && parts[1] !== String(options.index))
+  )
+    return
   const field = path.split('.')[2]
   const labels = Object.entries(fields)
     .filter(([, keys]) => keys.includes(field))
     .map(([label]) => label)
-  const form = document.querySelector('.homebrew-form')
-  const feature = /^subclass\.\d+\.features\.(0|[1-9]\d*)\.entries(?:\.|$)/.exec(path)
+  const form = options.form ?? document.querySelector('.homebrew-form')
+  const feature = /^subclass\.\d+\.features\.(0|[1-9]\d*)\.([^.]+)(?:\.|$)/.exec(path)
   if (feature && Number.isSafeInteger(Number(feature[1]))) {
     const request: HomebrewFeatureIssue = new CustomEvent(HOME_BREW_FEATURE_ISSUE, {
-      detail: { index: Number(feature[1]) },
+      detail: { index: Number(feature[1]), field: feature[2], fallback: options.fallback },
       cancelable: true,
     })
     form?.querySelector('[data-homebrew-subclass-features]')?.dispatchEvent(request)
     if (request.defaultPrevented) return
   }
+  if (
+    ['features', 'classFeatures', 'subclassFeatures'].includes(field) ||
+    !labels.length ||
+    (parts.length > 3 && field !== 'entries')
+  ) {
+    options.fallback?.()
+    return
+  }
   const controls = Array.from(
     form?.querySelectorAll<HTMLElement>('input, textarea, button[role="combobox"], summary') ?? [],
   )
-  const match =
-    controls.find((element) =>
-      labels.some((label) => {
-        const id = element.id
-        const text = id
-          ? form?.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent
-          : element.textContent
-        return text?.trim().startsWith(label)
-      }),
-    ) ?? controls[0]
+  const match = controls.find((element) =>
+    labels.some((label) => {
+      const id = element.id
+      const text = id
+        ? form?.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent
+        : element.textContent
+      return text?.trim().startsWith(label)
+    }),
+  )
   const control =
     match?.tagName === 'SUMMARY'
       ? (match
           .closest('details')
           ?.querySelector<HTMLElement>('input, textarea, button[role="combobox"]') ?? match)
       : match
-  if (control) focusHomebrewControl(control)
+  if (control && !control.matches(':disabled')) focusHomebrewControl(control)
+  else options.fallback?.()
 }
 
 export function focusHomebrewControl(control: HTMLElement) {

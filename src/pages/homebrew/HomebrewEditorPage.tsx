@@ -298,6 +298,9 @@ function editorIssueMessage(
     if (family === 'subclass' && field === 'features') {
       const [, position, part] = fieldPath?.split('.') ?? []
       if (part === 'entries') return `Add rules text for subclass feature ${Number(position) + 1}.`
+      if (part === 'name' || part === 'level')
+        return `Check the ${part} for subclass feature ${Number(position) + 1}.`
+      return message
     }
     if (family === 'feat' && field === 'prerequisite') {
       const requirement = fieldPath?.split('.')[2]
@@ -358,11 +361,16 @@ export function HomebrewEditorPage() {
   const createTitle = useRef<HTMLHeadingElement>(null)
   const createOpener = useRef<HTMLButtonElement | null>(null)
   const jsonTab = useRef<HTMLButtonElement>(null)
+  const [jsonFocusRequest, setJsonFocusRequest] = useState<string>()
   const reviewButton = useRef<HTMLButtonElement>(null)
   const handledLocation = useRef<string | undefined>(undefined)
   const work = useHomebrewWork(draft, setSavedDrafts)
   const requestedPack = search.get('pack')
   const selection = indices[family] ?? 0
+  const jsonFocusKey = `${draft?.id}:${family}:${selection}`
+  useEffect(() => {
+    setJsonFocusRequest((entry) => (entry === jsonFocusKey ? entry : undefined))
+  }, [jsonFocusKey])
   const rows = draft ? editorRows(draft.document, family) : []
   const row = selection < rows.length ? asObject(rows[selection]) : undefined
   const target = library?.packs.find((pack) => pack.id === draft?.target?.id)
@@ -1119,7 +1127,21 @@ export function HomebrewEditorPage() {
                           <button
                             type="button"
                             className="text-left text-destructive underline"
-                            onClick={() => focusHomebrewIssue(issue.path)}
+                            onClick={(event) =>
+                              focusHomebrewIssue(issue.path, {
+                                form:
+                                  event.currentTarget.closest<HTMLElement>('.homebrew-form') ??
+                                  undefined,
+                                family,
+                                index: selection,
+                                fallback: () => {
+                                  setCompactPane('right')
+                                  setRightCollapsed(false)
+                                  setActiveTab('json')
+                                  setJsonFocusRequest(jsonFocusKey)
+                                },
+                              })
+                            }
                           >
                             {editorIssueMessage(
                               issue.message,
@@ -1475,6 +1497,8 @@ export function HomebrewEditorPage() {
                 {draft ? (
                   <HomebrewJsonEditor
                     key={`${draft.id}:${family}:${selection}`}
+                    focusRequest={activeTab === 'json' && jsonFocusRequest === jsonFocusKey ? 1 : 0}
+                    onFocusHandled={() => setJsonFocusRequest(undefined)}
                     json={packJson}
                     initialText={selectedWork?.json?.text}
                     unapplied={unappliedJson}

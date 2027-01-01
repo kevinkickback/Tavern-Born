@@ -10,6 +10,8 @@ export function HomebrewJsonEditor({
   disabled,
   apply,
   validate,
+  focusRequest = 0,
+  onFocusHandled,
 }: {
   json: string
   initialText?: string
@@ -17,12 +19,19 @@ export function HomebrewJsonEditor({
   disabled: boolean
   apply: (text: string) => void
   validate: (text: string) => string[]
+  focusRequest?: number
+  onFocusHandled?: () => void
 }) {
   const [text, setText] = useState(initialText ?? json)
   const [error, setError] = useState('')
   const [result, setResult] = useState<string[]>()
   const applied = useRef(json)
   const input = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (!focusRequest || disabled || !input.current) return
+    input.current.focus()
+    onFocusHandled?.()
+  }, [focusRequest, disabled, onFocusHandled])
   const highlighted = useRef<HTMLPreElement>(null)
   const validateRef = useRef(validate)
   validateRef.current = validate

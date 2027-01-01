@@ -320,11 +320,17 @@ export function SubclassEditorFields({
 }) {
   const [selection, setSelection] = useState(0)
   const featureContainer = useRef<HTMLDivElement>(null)
-  const [focusRequest, setFocusRequest] = useState<{ index: number }>()
-  const [dialog, setDialog] = useState<{ index?: number; name: string; level: string }>()
+  const [focusRequest, setFocusRequest] = useState<HomebrewFeatureIssue['detail']>()
+  const [dialog, setDialog] = useState<{
+    index?: number
+    name: string
+    level: string
+    focus?: string
+  }>()
   const [error, setError] = useState('')
   const dialogTitle = useRef<HTMLHeadingElement>(null)
   const dialogOpener = useRef<HTMLButtonElement>(null)
+  const dialogForm = useRef<HTMLFormElement>(null)
   const parents = useMemo(() => subclassParents(base, edition), [base, edition])
   const key = parentKey(row.className, row.classSource)
   const parent = resolveSubclassDraftParent(parents, row)
@@ -334,23 +340,41 @@ export function SubclassEditorFields({
   useEffect(() => {
     const container = featureContainer.current
     const selectIssue = (event: Event) => {
-      const index = (event as HomebrewFeatureIssue).detail?.index
+      const request = (event as HomebrewFeatureIssue).detail
+      const index = request?.index
       if (!Number.isSafeInteger(index) || index < 0 || !features?.[index]) return
       event.preventDefault()
       setSelection(index)
-      setFocusRequest({ index })
+      setFocusRequest(request)
     }
     container?.addEventListener(HOME_BREW_FEATURE_ISSUE, selectIssue)
     return () => container?.removeEventListener(HOME_BREW_FEATURE_ISSUE, selectIssue)
   }, [features])
   useLayoutEffect(() => {
-    if (focusRequest?.index !== selection) return
-    const control = featureContainer.current?.querySelector<HTMLTextAreaElement>(
-      '[data-homebrew-feature-rules] textarea',
-    )
-    if (control) focusHomebrewControl(control)
+    if (!focusRequest || focusRequest.index !== selection) return
+    const container = featureContainer.current
+    if (focusRequest.field === 'entries') {
+      const control = container?.querySelector<HTMLTextAreaElement>(
+        '[data-homebrew-feature-rules] textarea',
+      )
+      if (control && !control.matches(':disabled')) focusHomebrewControl(control)
+      else focusRequest.fallback?.()
+    } else if (!locked && current && ['name', 'level'].includes(focusRequest.field)) {
+      const opener = container?.querySelector<HTMLButtonElement>('[data-edit-feature]')
+      if (opener && !opener.matches(':disabled')) {
+        focusHomebrewControl(opener)
+        dialogOpener.current = opener
+        setError('')
+        setDialog({
+          index: selection,
+          name: str(current.name),
+          level: String(current.level),
+          focus: focusRequest.field,
+        })
+      } else focusRequest.fallback?.()
+    } else focusRequest.fallback?.()
     setFocusRequest(undefined)
-  }, [focusRequest, selection])
+  }, [focusRequest, selection, current, locked])
   const identityLocked = locked || !!features?.length || !features
   const availableLevels = levels.map((level) => String(level))
   const options = parents.map(
@@ -479,6 +503,7 @@ export function SubclassEditorFields({
             {!locked && (
               <div className="flex gap-2">
                 <Button
+                  data-edit-feature
                   type="button"
                   size="sm"
                   variant="outline"
@@ -525,9 +550,23 @@ export function SubclassEditorFields({
       >
         <DialogContent
           initialFocusRef={dialogTitle}
+          onOpenAutoFocus={(event) => {
+            if (!dialog?.focus) return
+            const control = dialogForm.current?.querySelector<HTMLElement>(
+              dialog.focus === 'name' ? 'input' : 'button[role="combobox"]',
+            )
+            if (control) {
+              event.preventDefault()
+              control.focus()
+            }
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            dialogOpener.current?.focus({ preventScroll: true })
+            const opener = dialogOpener.current
+            const control = opener?.isConnected
+              ? opener
+              : featureContainer.current?.querySelector<HTMLButtonElement>('[data-edit-feature]')
+            control?.focus({ preventScroll: true })
           }}
         >
           <DialogHeader>
@@ -539,7 +578,7 @@ export function SubclassEditorFields({
             </DialogDescription>
           </DialogHeader>
           {dialog && (
-            <form className="grid gap-3" onSubmit={saveFeature}>
+            <form ref={dialogForm} className="grid gap-3" onSubmit={saveFeature}>
               <TextField
                 label="Feature name"
                 value={dialog.name}
