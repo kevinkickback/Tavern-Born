@@ -76,6 +76,7 @@ export function ClassEditorFields({
   const invalidCasting = row.homebrewCasting !== undefined && !casting
   const opener = useRef<HTMLButtonElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
+  const editButton = useRef<HTMLButtonElement>(null)
   const saves = Array.isArray(row.proficiency) ? row.proficiency : []
   const primary = readPrimaryAbility(row.primaryAbility)
   const proficiencies = asObject(row.startingProficiencies)
@@ -304,6 +305,7 @@ export function ClassEditorFields({
           {!locked && feature && (
             <>
               <Button
+                ref={editButton}
                 size="sm"
                 variant="outline"
                 onClick={(event) => {
@@ -389,8 +391,15 @@ export function ClassEditorFields({
           <DialogContent
             initialFocusRef={dialogTitle}
             onCloseAutoFocus={(event) => {
-              event.preventDefault()
-              opener.current?.focus()
+              const previous = opener.current
+              const control =
+                previous?.isConnected && !previous.matches(':disabled')
+                  ? previous
+                  : editButton.current
+              if (control && !control.matches(':disabled')) {
+                event.preventDefault()
+                control.focus()
+              }
             }}
           >
             <DialogHeader>

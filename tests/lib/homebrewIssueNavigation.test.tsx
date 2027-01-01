@@ -7,6 +7,7 @@ import { HomebrewJsonEditor } from '@/components/homebrew/HomebrewJsonEditor'
 import {
   newEditorDraft,
   validateEditorDraft,
+  writeClassDraft,
   writeEditorRow,
   writeSubclassDraftFeature,
 } from '@/lib/homebrew/editorDraft'
@@ -15,6 +16,7 @@ import {
   serializeHomebrewEntry,
   writeHomebrewEntryJson,
 } from '@/lib/homebrew/entryWorkflow'
+import { ClassEditorFields } from '@/pages/homebrew/ClassEditorFields'
 import { focusHomebrewIssue } from '@/pages/homebrew/HomebrewForm'
 import { SubclassEditorFields } from '@/pages/homebrew/SubclassEditorFields'
 import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
@@ -252,4 +254,149 @@ test('ordinary field and repeated plain entries focus remain reachable; foreign 
   expect(fallback).toHaveBeenCalledOnce()
   navigate('subclass.0.subclassFeatures.0')
   expect(fallback).toHaveBeenCalledTimes(2)
+})
+
+function featureControls(family: 'class' | 'subclass', count: number, parentAvailable = true) {
+  const row = {
+    name: 'Review',
+    source: 'ReviewHB',
+    ...(family === 'class'
+      ? { hd: { number: 1, faces: 8 } }
+      : {
+          shortName: 'Review',
+          className: 'Cleric',
+          classSource: 'PHB',
+          subclassFeatures: [],
+        }),
+  }
+  let latest = writeEditorRow(
+    newEditorDraft('Review', 'RV', 'ReviewHB', '1', 'classic'),
+    family,
+    0,
+    row,
+  )
+  const features = Array.from({ length: count }, (_, index) => ({
+    name: `Feature ${index + 1}`,
+    level: 1,
+    entries: [`Rules ${index + 1}`],
+  }))
+  if (family === 'class') latest = writeClassDraft(latest, 0, row, features)!
+  else
+    for (const feature of features)
+      latest = writeSubclassDraftFeature(latest, 0, undefined, feature)!
+  const base = makeGameDataFixture({
+    classes: parentAvailable
+      ? [
+          makeClassFixture({
+            name: 'Cleric',
+            classFeatureRefs: [
+              {
+                name: 'Domain',
+                className: 'Cleric',
+                ref: 'Domain|Cleric|PHB|1|PHB',
+                gainSubclassFeature: true,
+              },
+            ],
+          }),
+        ]
+      : [],
+  })
+  function Host() {
+    const [draft, setDraft] = useState(latest)
+    const accept = (next: typeof draft | undefined) => {
+      if (!next) throw new Error('Expected exact feature write')
+      latest = next
+      setDraft(next)
+    }
+    const current = (draft.document[family] as Record<string, unknown>[])[0]
+    return family === 'class' ? (
+      <ClassEditorFields
+        row={current}
+        document={draft.document}
+        edition="2014"
+        locked={false}
+        patch={(row, features) => accept(writeClassDraft(draft, 0, row, features))}
+      />
+    ) : (
+      <SubclassEditorFields
+        row={current}
+        document={draft.document}
+        base={base}
+        edition="2014"
+        locked={false}
+        patch={vi.fn()}
+        writeFeature={(index, patch) => {
+          const next = writeSubclassDraftFeature(draft, 0, index, patch)
+          if (!next) return false
+          accept(next)
+          return true
+        }}
+      />
+    )
+  }
+  render(<Host />)
+  return () =>
+    latest.document[family === 'class' ? 'classFeature' : 'subclassFeature'] as Record<
+      string,
+      unknown
+    >[]
+}
+
+test.each([
+  'class',
+  'subclass',
+] as const)('%s feature limit keeps enabled focus through Add, cancel, Remove and re-add', async (family) => {
+  const features = featureControls(family, 31)
+  const add = screen.getByRole('button', { name: 'Add feature' })
+  add.focus()
+  fireEvent.click(add)
+  fireEvent.keyDown(await screen.findByLabelText('Feature name'), { key: 'Escape' })
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await vi.waitFor(() => expect(document.activeElement).toBe(add))
+  expect(features()).toHaveLength(31)
+  const saveLast = async (name: string) => {
+    add.focus()
+    fireEvent.click(add)
+    fireEvent.change(await screen.findByLabelText('Feature name'), { target: { value: name } })
+    fireEvent.submit(screen.getByRole('button', { name: 'Save feature' }).closest('form')!)
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(add).toHaveProperty('disabled', true)
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', {
+          name: family === 'class' ? 'Edit feature' : 'Edit feature details',
+        }),
+      ),
+    )
+    expect(screen.getByRole('combobox', { name: /^Feature$/ }).textContent).toContain(name)
+    expect(features()).toHaveLength(32)
+    expect(features()[0].entries).toEqual(['Rules 1'])
+  }
+  await saveLast('Feature 32')
+  const remove = screen.getByRole('button', { name: 'Remove feature' })
+  remove.focus()
+  fireEvent.click(remove)
+  expect(add).toHaveProperty('disabled', false)
+  expect(features()).toHaveLength(31)
+  await vi.waitFor(() => expect(document.activeElement).toBe(family === 'subclass' ? add : remove))
+  await saveLast('Replacement 32')
+})
+
+test.each([
+  true,
+  false,
+])('removing the last subclass feature focuses a stable control (parent available: %s)', async (parentAvailable) => {
+  const features = featureControls('subclass', 1, parentAvailable)
+  const remove = screen.getByRole('button', { name: 'Remove feature' })
+  remove.focus()
+  fireEvent.click(remove)
+  expect(features()).toEqual([])
+  expect(remove.isConnected).toBe(false)
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(
+      parentAvailable
+        ? screen.getByRole('button', { name: 'Add feature' })
+        : screen.getByRole('textbox', { name: /^Name$/ }),
+    ),
+  )
 })

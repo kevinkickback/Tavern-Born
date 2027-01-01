@@ -15,6 +15,95 @@ import {
 import { chooseSelectOption } from './helpers/select'
 import { openCharacterFromHome, readPersistedCharacters, seedAppState } from './helpers/startup'
 
+test('feature limit and removal keep keyboard focus while preserving exact subclass features after reload', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'subclass-feature-limit',
+    currentCache: true,
+    characters: [],
+    gameData: {
+      ...makeBundledClassCastingLayer('class/class-cleric.json'),
+      sources: [{ name: 'Player’s Handbook', abbreviation: 'XPHB', group: 'core' }],
+    },
+  })
+  await page.goto('/#/homebrew/subclasses')
+  await page.reload()
+  await newHomebrewEntry(page, 'New subclass')
+  const workspace = page.getByRole('region', { name: 'Homebrew editor' })
+  const editor = workspace.locator('[data-slot=split-pane-left]')
+  const preview = workspace.locator('[data-slot=split-pane-right]')
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Boundary Domain')
+  await editor.getByLabel('Short name').fill('Boundary')
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Parent class printing' }),
+    'Cleric (XPHB)',
+  )
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const input = preview.getByRole('textbox', { name: 'Entry JSON text' })
+  const document = JSON.parse(await input.inputValue())
+  const owner = document.subclass[0]
+  document.subclassFeature = Array.from({ length: 31 }, (_, index) => ({
+    name: `Boundary ${index + 1}`,
+    source: owner.source,
+    className: owner.className,
+    classSource: owner.classSource,
+    subclassShortName: owner.shortName,
+    subclassSource: owner.source,
+    level: 3,
+    entries: [`Retained ${index + 1}`],
+  }))
+  owner.subclassFeatures = document.subclassFeature.map((feature: Record<string, unknown>) =>
+    [
+      feature.name,
+      feature.className,
+      feature.classSource,
+      feature.subclassShortName,
+      feature.subclassSource,
+      feature.level,
+      feature.source,
+    ].join('|'),
+  )
+  await input.fill(JSON.stringify(document, null, 2))
+  const add = editor.getByRole('button', { name: 'Add feature', exact: true })
+  const edit = editor.getByRole('button', { name: 'Edit feature details', exact: true })
+  const addLast = async () => {
+    await add.click()
+    const modal = page.getByRole('dialog', { name: 'Add subclass feature', exact: true })
+    await modal.getByLabel('Feature name').fill('Boundary 32')
+    await modal.getByRole('button', { name: 'Save feature', exact: true }).click()
+    await expect(add).toBeDisabled()
+    await expect(edit).toBeFocused()
+    await expect(editor.getByRole('combobox', { name: 'Feature', exact: true })).toContainText(
+      'Boundary 32',
+    )
+  }
+  await addLast()
+  await editor.getByRole('button', { name: 'Remove feature', exact: true }).click()
+  await expect(add).toBeEnabled()
+  await expect(add).toBeFocused()
+  await expect
+    .poll(async () => JSON.parse(await input.inputValue()).subclassFeature.length)
+    .toBe(31)
+  await addLast()
+  await editor.getByLabel('Feature rules text').fill('Retained 32')
+  await applyHomebrewEntry(page, 'Add subclass')
+  await page.reload()
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const saved = JSON.parse(await input.inputValue())
+  expect(saved.subclassFeature).toHaveLength(32)
+  expect(saved.subclass[0].subclassFeatures).toHaveLength(32)
+  expect(saved.subclass[0]).toMatchObject({
+    name: owner.name,
+    source: owner.source,
+    className: 'Cleric',
+    classSource: 'XPHB',
+  })
+  expect(saved.subclassFeature[0]).toMatchObject({ name: 'Boundary 1', entries: ['Retained 1'] })
+  expect(saved.subclassFeature[31]).toMatchObject({ name: 'Boundary 32', entries: ['Retained 32'] })
+})
+
 test('existing subclass JSON cannot change its parent and remains recoverable through save and discard', async ({
   page,
 }) => {

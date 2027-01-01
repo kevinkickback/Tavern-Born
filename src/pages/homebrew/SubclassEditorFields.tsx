@@ -320,6 +320,8 @@ export function SubclassEditorFields({
 }) {
   const [selection, setSelection] = useState(0)
   const featureContainer = useRef<HTMLDivElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const removedFeature = useRef(false)
   const [focusRequest, setFocusRequest] = useState<HomebrewFeatureIssue['detail']>()
   const [dialog, setDialog] = useState<{
     index?: number
@@ -351,6 +353,15 @@ export function SubclassEditorFields({
     return () => container?.removeEventListener(HOME_BREW_FEATURE_ISSUE, selectIssue)
   }, [features])
   useLayoutEffect(() => {
+    if (removedFeature.current) {
+      removedFeature.current = false
+      const add = addButton.current
+      const control =
+        add && !add.matches(':disabled')
+          ? add
+          : featureContainer.current?.querySelector<HTMLInputElement>('input:not(:disabled)')
+      if (control) focusHomebrewControl(control)
+    }
     if (!focusRequest || focusRequest.index !== selection) return
     const container = featureContainer.current
     if (focusRequest.field === 'entries') {
@@ -456,6 +467,7 @@ export function SubclassEditorFields({
         )}
         {!locked && (
           <Button
+            ref={addButton}
             type="button"
             size="sm"
             variant="outline"
@@ -524,7 +536,10 @@ export function SubclassEditorFields({
                   size="sm"
                   variant="ghost"
                   onClick={() => {
-                    if (writeFeature(selection, null)) setSelection(Math.max(0, selection - 1))
+                    if (writeFeature(selection, null)) {
+                      removedFeature.current = true
+                      setSelection(Math.max(0, selection - 1))
+                    }
                   }}
                 >
                   Remove feature
@@ -561,12 +576,15 @@ export function SubclassEditorFields({
             }
           }}
           onCloseAutoFocus={(event) => {
-            event.preventDefault()
             const opener = dialogOpener.current
-            const control = opener?.isConnected
-              ? opener
-              : featureContainer.current?.querySelector<HTMLButtonElement>('[data-edit-feature]')
-            control?.focus({ preventScroll: true })
+            const control =
+              opener?.isConnected && !opener.matches(':disabled')
+                ? opener
+                : featureContainer.current?.querySelector<HTMLButtonElement>('[data-edit-feature]')
+            if (control && !control.matches(':disabled')) {
+              event.preventDefault()
+              control.focus({ preventScroll: true })
+            }
           }}
         >
           <DialogHeader>
