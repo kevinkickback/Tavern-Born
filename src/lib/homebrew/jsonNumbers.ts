@@ -14,7 +14,12 @@ export function hasUnsafeJsonNumber(document: string) {
   for (const [token] of document.matchAll(tokens)) {
     if (token[0] === '"') continue
     const value = Number(token)
-    if (!Number.isFinite(value) || decimalIdentity(token) !== decimalIdentity(String(value)))
+    const identity = decimalIdentity(token)
+    if (
+      !Number.isFinite(value) ||
+      identity !== decimalIdentity(String(value)) ||
+      (Number.isInteger(value) && identity !== decimalIdentity(BigInt(value).toString()))
+    )
       return true
   }
   return false

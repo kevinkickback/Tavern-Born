@@ -32,7 +32,7 @@ test('wrapped imports reject unsafe numeric tokens before rounding while standal
     _meta: homebrewPackFixture._meta,
     spell: homebrewPackFixture.spell,
     opaque: 'RAW_NUMBER',
-  }).replace('"RAW_NUMBER"', '9007199254740993')
+  }).replace('"RAW_NUMBER"', '1000000000000000100')
   const empty = { revision: null, packs: [] }
   const wrapped = `{"_tavernBornBundle":{"version":1,"name":"Exact","description":""},"documents":[${document}]}`
   expect(() => planHomebrewImport(wrapped, 'wrapped.json', empty, false)).toThrow(/numeric/)
@@ -40,9 +40,17 @@ test('wrapped imports reject unsafe numeric tokens before rounding while standal
     document,
   )
   expect(
-    planHomebrewImport(wrapped.replace('9007199254740993', '42'), 'safe.json', empty, false)
+    planHomebrewImport(wrapped.replace('1000000000000000100', '42'), 'safe.json', empty, false)
       .documents[0].document,
   ).toContain('"opaque":42')
+  expect(
+    planHomebrewImport(
+      wrapped.replace('1000000000000000100', '1e21'),
+      'exact-large.json',
+      empty,
+      false,
+    ).documents[0].document,
+  ).toContain('"opaque":1e+21')
 })
 
 test.each([
@@ -57,7 +65,7 @@ test.each([
     },
     null,
     2,
-  ).replace('"RAW_NUMBER"', '9007199254740993')
+  ).replace('"RAW_NUMBER"', personal ? '1000000000000000100' : '9007199254740993')
   const migrated = finalizeHomebrewCollection({ ...legacy, packs: [{ ...pack, document }] })
   expect(migrated.entries).toEqual([])
   expect(migrated.origins).toHaveLength(1)

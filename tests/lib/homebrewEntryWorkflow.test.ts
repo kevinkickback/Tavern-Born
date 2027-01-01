@@ -577,7 +577,17 @@ test('local draft save retains malformed JSON, exact valid whitespace and the la
   await saveEditorDraft(repaired)
   const exact = (await readEditorDrafts()).find(({ id }) => id === draft.id)!
   expect(editorEntryWork(exact, 'spell', 0)?.json).toEqual({ text: valid, unapplied: false })
-  const form = writeEditorRow(exact, 'spell', 0, {
+  const numeric = JSON.parse(valid)
+  numeric.spell[0].opaque = 'RAW_NUMBER'
+  const rounded = JSON.stringify(numeric).replace('"RAW_NUMBER"', '1000000000000000100')
+  const pending = writeHomebrewEntryJson(exact, 'spell', 0, rounded)
+  await saveEditorDraft(pending)
+  const retained = (await readEditorDrafts()).find(({ id }) => id === draft.id)!
+  expect(editorEntryWork(retained, 'spell', 0)?.json).toEqual({ text: rounded, unapplied: true })
+  expect(editorRows(retained.document, 'spell')[0]).toEqual(editorRows(exact.document, 'spell')[0])
+  const recovered = writeHomebrewEntryJson(retained, 'spell', 0, valid)
+  expect(editorEntryWork(recovered, 'spell', 0)?.json).toEqual({ text: valid, unapplied: false })
+  const form = writeEditorRow(recovered, 'spell', 0, {
     ...homebrewPackFixture.spell[0],
     source: asObject(editorRows(exact.document, 'spell')[0]).source,
   })

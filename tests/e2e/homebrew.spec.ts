@@ -105,7 +105,7 @@ test('migrates an unsafe legacy original and downloads exact bytes while rejecti
     },
     null,
     2,
-  ).replace('"RAW_NUMBER"', '9007199254740993')
+  ).replace('"RAW_NUMBER"', '1000000000000000100')
   await page.evaluate(
     async ({ document, source }) => {
       await new Promise<void>((resolve, reject) => {
