@@ -46,9 +46,15 @@ export function getFeatSkillChoiceBlocks(feat: Feat5e) {
       )
         return [{ count, pool: rule.from.includes('anySkill') ? [] : (rule.from as string[]) }]
     }
-    if (allowsExpertise && typeof any === 'number' && Number.isSafeInteger(any) && any > 0) {
+    if (
+      (allowsExpertise || feat.installedHomebrew) &&
+      typeof any === 'number' &&
+      Number.isSafeInteger(any) &&
+      any > 0
+    ) {
       // The mirror stores one for Channeled Prowess. The adjacent authored clauses specify two.
-      const lines = any === 1 && blocks.length === 1 ? featRuleLines(feat) : []
+      const lines =
+        !feat.installedHomebrew && any === 1 && blocks.length === 1 ? featRuleLines(feat) : []
       const twoSkills = lines.some(
         (line, index) => line === twoSkillRule && lines[index + 1] === linkedExpertiseRule,
       )

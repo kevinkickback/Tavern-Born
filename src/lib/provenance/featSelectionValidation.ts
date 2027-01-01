@@ -3,8 +3,16 @@ import {
   getCoreFeatSpellKind,
   getInheritedFeatSpellStorageRule,
 } from '@/lib/5etools/coreFeatSpellRules'
-import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
-import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
+import {
+  getFeatOptionalFeatureStorageRule,
+  getGenericFeatOptionStorageRule,
+} from '@/lib/5etools/featOptionalFeatureRules'
+import {
+  hasAuditedFeatProficiencyTarget,
+  isClassicWeaponMaster,
+  isResilientFeat,
+} from '@/lib/5etools/featProficiencyRules'
+import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
@@ -44,6 +52,39 @@ import type { SourceTag } from './types'
 
 type Path = Array<string | number>
 type Owner = { expected: Set<string>; seen: Set<string>; markers: number; path: Path }
+
+export function hasDerivedHomebrewFeatIntent(character: Character) {
+  return (
+    [
+      ...character.feats,
+      ...(character.specialFeats ?? []),
+      ...(character.classFeatChoices ?? []).flatMap((row) => row.feats),
+      ...character.provenance.choices.flatMap((row) => row.selectedRefs ?? []),
+    ].some((row) => row.options?.deriveGrantsFromHomebrew) ||
+    Object.values(character.fixedFeatOptions ?? {}).some(
+      (options) => options.deriveGrantsFromHomebrew,
+    )
+  )
+}
+
+export function hasAddressedHomebrewSpellIntent(character: Character) {
+  return (
+    [
+      ...character.feats,
+      ...(character.specialFeats ?? []),
+      ...(character.classFeatChoices ?? []).flatMap((row) => row.feats),
+      ...character.provenance.choices.flatMap((row) => row.selectedRefs ?? []),
+    ].some((row) => !!row.options?.homebrewSpellSelections) ||
+    Object.values(character.fixedFeatOptions ?? {}).some(
+      (options) => !!options.homebrewSpellSelections,
+    ) ||
+    character.history?.entries.some(
+      (entry) =>
+        entry.kind === 'feat-setup' &&
+        (!!entry.before.homebrewSpellSelections || !!entry.after.homebrewSpellSelections),
+    ) === true
+  )
+}
 
 function weaponOptionName(reference: string) {
   const name = exactStartingItemUid(reference)?.name
@@ -120,6 +161,7 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
       const add = (domain: string, value: string) => owner.expected.add(benefitKey(domain, value))
       const source = getFeatOptionSourceTag({ ...feat, selectionKind: kind })
       for (const domain of ['skills', 'languages', 'tools'] as const) {
+        if (feat.options?.deriveGrantsFromHomebrew) continue
         for (const name of feat.options?.[domain] ?? []) {
           const normalized = normalizeKey(name)
           if (domain === 'skills' && feat.options?.expertiseSkill !== undefined) {
@@ -176,6 +218,7 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
         const target = getSpellReferenceKey(reference)
         if (!isSourceQualifiedSpellReference(reference))
           invalid.push([...path, 'options', 'spells'])
+        if (feat.options?.deriveGrantsFromHomebrew) continue
         // Arcana feats derive a separate casting profile. Legacy special-profile grants, if
         // present, still have to match the exact spell and owner.
         if (
@@ -238,7 +281,9 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
       )
         validInheritedListReplacements.add(options)
     }
-    const optionalRule = getFeatOptionalFeatureStorageRule(target)
+    const optionalRule =
+      getFeatOptionalFeatureStorageRule(target) ??
+      (options && getGenericFeatOptionStorageRule(target, options))
     if (
       optionalRule &&
       options?.optionalFeatures?.length === optionalRule.count &&
@@ -335,6 +380,48 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
       invalid.push(['provenance', 'proficiencies', 'weapons'])
   }
   const checkNativeOptions = (options: FeatOptionSelections | undefined, path: Path) => {
+    const target = setupOwners.find((owner) => owner.options === options)?.target
+    if (
+      options?.deriveGrantsFromHomebrew &&
+      ((target &&
+        (getFeatOptionalFeatureStorageRule(target) ||
+          getCoreFeatSpellKind(target) ||
+          hasAuditedFeatProficiencyTarget(target) ||
+          isSkilledFeatTarget(target) ||
+          isRevisedWeaponMaster(target))) ||
+        Object.keys(options).some(
+          (key) =>
+            ![
+              'abilityScore',
+              'deriveAbilityFromHomebrew',
+              'deriveGrantsFromHomebrew',
+              'skills',
+              'tools',
+              'languages',
+              'expertiseSkill',
+              'optionalFeatures',
+              'spellcastingAbility',
+              'spells',
+              'homebrewSpellSelections',
+            ].includes(key),
+        ))
+    )
+      invalid.push([...path, 'deriveGrantsFromHomebrew'])
+    if (
+      options?.homebrewSpellSelections &&
+      (!options.deriveGrantsFromHomebrew ||
+        Object.keys(options).some(
+          (key) =>
+            ![
+              'homebrewSpellSelections',
+              'deriveGrantsFromHomebrew',
+              'deriveAbilityFromHomebrew',
+            ].includes(key),
+        ) ||
+        (options.homebrewSpellSelections.blocks.some((block) => block.abilityScore !== undefined) &&
+          !options.deriveAbilityFromHomebrew))
+    )
+      invalid.push([...path, 'homebrewSpellSelections'])
     if (options?.spellListOwner !== undefined && !validInheritedListOptions.has(options))
       invalid.push([...path, 'spellListOwner'])
     if (
@@ -383,6 +470,24 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
   const seenExpertiseGrants = new Set<string>()
   const seenLinkedGrants = new Set<string>()
   const inspect = (tag: SourceTag, domain: string, key: string, path: Path) => {
+    if (
+      (['skills', 'tools', 'languages', 'expertise', 'spells'].includes(domain) ||
+        (domain === 'abilityBonuses' &&
+          setupOwners.some(
+            (owner) =>
+              owner.options?.homebrewSpellSelections &&
+              isSameFeatOptionSource(tag, getFeatOptionSourceTag(owner.target)),
+          ))) &&
+      setupOwners.some(
+        (owner) =>
+          owner.options?.deriveGrantsFromHomebrew &&
+          (isSameFeatOptionSource(tag, getFeatOptionSourceTag(owner.target)) ||
+            isSameFeatOptionSource(tag, getFixedFeatExpertiseSourceTag(owner.target))),
+      )
+    ) {
+      invalid.push(path)
+      return
+    }
     const kind = tag.grantVariant
     const selected = kind?.startsWith('selection:')
     if (tag.sourceType === 'feat' && /^(selection:|class:|choice:|fixed:)/.test(kind ?? '')) {

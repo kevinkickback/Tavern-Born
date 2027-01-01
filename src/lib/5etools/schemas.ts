@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import type { PsionicMode5e } from '@/types/5etools'
+import type { PsionicMode5e, SourcePage } from '@/types/5etools'
+import { isSourcePage } from './sourceCitation'
 
 /** Optional nested support capability; exact section semantics are audited separately. */
 export const OptionalClassBookDataSchema = z.union([
@@ -68,7 +69,12 @@ const RaceSchema = z
   .object({
     name: z.string(),
     source: z.string(),
-    page: z.number().optional(),
+    page: z
+      .union([
+        z.number(),
+        z.custom<SourcePage>((value) => typeof value === 'string' && isSourcePage(value)),
+      ])
+      .optional(),
     size: z.union([z.string(), z.array(z.string())]).optional(),
     speed: z.any().optional(),
     ability: z.array(z.any()).optional(),

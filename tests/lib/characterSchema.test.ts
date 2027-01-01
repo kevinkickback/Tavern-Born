@@ -495,14 +495,16 @@ describe('characterPersistenceSchema', () => {
     })
   })
 
-  test('accepts the current exported character fixture', () => {
+  test('upgrades the released v18 exported fixture without changing its saved choices', () => {
     const fixture = JSON.parse(
       fs.readFileSync(path.resolve('tests/fixtures/equipment-e2e.tbc'), 'utf8'),
     ) as { schemaVersion?: unknown }
-    const result = characterPersistenceSchema.safeParse(fixture)
+    const result = readSavedCharacter(fixture)
 
-    expect(fixture.schemaVersion).toBe(CURRENT_CHARACTER_SCHEMA_VERSION)
+    expect(fixture.schemaVersion).toBe(18)
     expect(result.success ? [] : result.error.issues).toEqual([])
+    if (result.success)
+      expect(result.data).toEqual({ ...fixture, schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION })
   })
 
   test('pairs optional cover art and bounded framing under the same exact companion owner', () => {

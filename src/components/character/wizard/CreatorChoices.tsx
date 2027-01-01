@@ -157,6 +157,8 @@ export function CreatorChoices({
     pendingFixedFeats,
   } = groups ??
   getCreatorChoiceGroups(character, rules, scope, {
+    lookups: context.lookups.primary,
+    effectiveAbilityScores: context.abilityScores.total,
     effective: context.effectiveCharacter,
     authority: gameData ?? undefined,
     exactChoiceId,
@@ -350,6 +352,7 @@ export function CreatorChoices({
                       rules.feats,
                       context.classChoices.catalogs,
                       context.lookups.primary,
+                      context.abilityScores.total,
                     ).complete))
               }
             >
@@ -519,6 +522,7 @@ export function CreatorChoices({
                 rules.feats,
                 undefined,
                 context.lookups.primary,
+                context.abilityScores.total,
               ).complete
             }
           >

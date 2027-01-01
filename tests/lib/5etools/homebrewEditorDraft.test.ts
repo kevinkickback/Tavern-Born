@@ -643,3 +643,23 @@ it('edits and rebases exact subclass features without deleting a sibling subclas
     preview: { counts: { subclasses: 1 } },
   })
 })
+
+it('authors a classless spell and preserves inverse references through validated JSON and reopen', () => {
+  const draft = newEditorDraft('Workshop', 'OW', homebrewSource, '1', 'one')
+  const spell = {
+    ...homebrewPackFixture.spell[0],
+    classes: {},
+    feats: [{ name: 'A granting feat', source: 'Other' }],
+  }
+  const written = writeEditorRow(draft, 'spell', 0, spell)
+  const reviewed = validateEditorDraft(written, base, base, { revision: 'none', packs: [] })
+  expect(reviewed).toHaveProperty('document')
+  if (!reviewed.document) throw Error(JSON.stringify(reviewed.issues))
+  const reopened = editInstalledPack({
+    id: 'classless',
+    filename: 'classless.json',
+    document: reviewed.document,
+    sources: [{ id: homebrewSource, name: 'Workshop', version: '1' }],
+  })
+  expect(editorRows(reopened.document, 'spell')[0]).toEqual(spell)
+})

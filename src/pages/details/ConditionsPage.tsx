@@ -21,6 +21,7 @@ import { useRitualCasting } from '@/hooks/character/useRitualCasting'
 import { useConditions } from '@/hooks/data/useGameData'
 import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
+import { formatSourcePage } from '@/lib/5etools/sourceCitation'
 import type { RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
 import { getImplicitSource } from '@/lib/sourcePresets'
 import { cn } from '@/lib/utils'
@@ -452,7 +453,7 @@ export function ConditionsPage() {
                 exhaustionRule && (
                   <Badge variant="outline" className="font-mono text-xs">
                     {exhaustionRule.source}
-                    {exhaustionRule.page ? ` · p.${exhaustionRule.page}` : ''}
+                    {exhaustionRule.page ? ` · ${formatSourcePage(exhaustionRule.page)}` : ''}
                   </Badge>
                 )
               }
@@ -787,7 +788,10 @@ export function ConditionsPage() {
                           <span className="w-16 text-center text-sm font-bold tabular-nums">
                             {resource.current}
                             <span className="font-normal text-muted-foreground">
-                              /{resource.max >= 999 ? '∞' : resource.max}
+                              /
+                              {resource.max >= 999 && !('featOwner' in resource)
+                                ? '∞'
+                                : resource.max}
                             </span>
                           </span>
                           <Button

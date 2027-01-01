@@ -3,6 +3,7 @@ import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
+import { getDeclaredFeatOptionGroups } from '@/lib/5etools/homebrewChoiceRules'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
@@ -50,7 +51,7 @@ import { normalizeGenericToolChoice } from '@/lib/provenance/normalization'
 import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import type { ChoiceRecord } from '@/lib/provenance/types'
 import type { Feat5e } from '@/types/5etools'
-import type { Character, FeatOptionSelections } from '@/types/character'
+import type { AbilityScores, Character, FeatOptionSelections } from '@/types/character'
 import { readinessIssue } from './readinessIssue'
 import type { CharacterReadinessIssue } from './types'
 
@@ -337,6 +338,7 @@ export function validateFeatSetup(
   featExpertiseFeats?: readonly Feat5e[],
   collect?: CollectBuildChoice,
   originLookups?: EntityLookupSet,
+  effectiveAbilityScores?: AbilityScores,
 ): CharacterReadinessIssue[] {
   if (!featsByKey) return []
   const featCatalog = featExpertiseFeats ?? Object.values(featsByKey)
@@ -480,7 +482,8 @@ export function validateFeatSetup(
         isArcanaFeatCastingTarget(feat.target) ||
         hasAuditedFeatProficiencyTarget(feat.target) ||
         isRevisedWeaponMaster(feat.target) ||
-        getFeatOptionalFeatureKind(feat.target)
+        getFeatOptionalFeatureKind(feat.target) ||
+        (data && getDeclaredFeatOptionGroups(data).length > 0)
           ? getFeatSetupStatus(
               character,
               character,
@@ -488,6 +491,7 @@ export function validateFeatSetup(
               featCatalog,
               undefined,
               originLookups,
+              effectiveAbilityScores,
             )
           : undefined
       const suspended = setup && 'suspended' in setup && setup.suspended

@@ -5,7 +5,7 @@ import type { ProficiencyBlockDomain } from '@/lib/provenance/applyProficiencyBl
 import { normalizeKey } from '@/lib/provenance/normalization'
 import type { ChoiceRecord } from '@/lib/provenance/types'
 import type { Feat5e, Spell5e } from '@/types/5etools'
-import type { Character, FeatOptionSelections } from '@/types/character'
+import type { AbilityScores, Character, FeatOptionSelections } from '@/types/character'
 import type {
   FeatSetupHistoryChange,
   ProficiencyChoiceChange,
@@ -119,6 +119,7 @@ export function replaceCreatorProficiencyChoices(
     languageRules: LanguageChoiceCatalog
     retainedToolPools?: ToolProficiencyPools
     effectiveCharacter: (draft: Character) => Character
+    effectiveAbilityScores?: (draft: Character) => AbilityScores
   },
 ): CharacterCommandResult & {
   skilledChanges: SkilledSkillChange[]
@@ -250,6 +251,7 @@ export function replaceCreatorProficiencyChoices(
   for (const { target, expected, options } of featReplacements.values()) {
     const result = confirmFeatOptionsCommand(current, target, expected, options, {
       effectiveCharacter: authority.effectiveCharacter(current),
+      effectiveAbilityScores: authority.effectiveAbilityScores?.(current),
       feats: authority.feats,
       spells,
       catalogs,

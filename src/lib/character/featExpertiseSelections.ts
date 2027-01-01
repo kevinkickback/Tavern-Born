@@ -93,7 +93,9 @@ function areValidFeatSkills(feat: Feat5e, names: string[], known: ReadonlySet<st
   const blocks = getFeatSkillChoiceBlocks(feat)
   return (
     new Set(names).size === names.length &&
-    names.length <= blocks.reduce((sum, block) => sum + block.count, 0) &&
+    (feat.installedHomebrew
+      ? names.length === blocks.reduce((sum, block) => sum + block.count, 0)
+      : names.length <= blocks.reduce((sum, block) => sum + block.count, 0)) &&
     names.every(
       (name) =>
         known.has(name) &&
@@ -165,7 +167,10 @@ function getCurrentFeatSkillOwners(
     )
   }
   return getFeatSetupOwners(character, feats).map((row) => {
-    const choice = !!row.data && hasExpertiseChoice(row.data)
+    const choice =
+      !!row.data &&
+      (!row.options?.deriveGrantsFromHomebrew || row.data.installedHomebrew === true) &&
+      hasExpertiseChoice(row.data)
     const fixed = row.data && getFixedFeatExpertise(row.data)
     return { ...row, choice, fixed, current: Boolean(choice || fixed) && isCurrent(row) }
   })
@@ -200,12 +205,15 @@ export function createFeatSkillProjection(
   character: Character,
   feats: readonly Feat5e[],
   catalogs?: ClassChoiceFeatureCatalogs,
+  options?: { persistable: true },
 ) {
   const owners = getCurrentFeatSkillOwners(character, feats, catalogs)
   const choiceTags = owners
     .filter((row) => row.choice || row.options?.expertiseSkill !== undefined)
     .map((row) => getFeatOptionSourceTag(row.target))
-  const current = owners.filter((row) => row.current)
+  const current = owners.filter(
+    (row) => row.current && (!options?.persistable || !row.options?.deriveGrantsFromHomebrew),
+  )
   const known = new Set(ALL_SKILLS)
 
   return {

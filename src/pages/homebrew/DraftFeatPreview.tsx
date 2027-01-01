@@ -7,6 +7,7 @@ import { rulesPreviewCardClass } from '@/components/editor/RulesPreviewShell'
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { featCategoryToFull } from '@/lib/5etools/classData'
 import { asObject } from '@/lib/5etools/parsers/shared'
+import { formatSourcePage } from '@/lib/5etools/sourceCitation'
 import { ABILITY_ABBREV_ORDER, ABILITY_ABBREV_TO_TITLE } from '@/lib/calculations/abilityNames'
 import { cn } from '@/lib/utils'
 import { first, str } from './EditorFields'
@@ -30,12 +31,29 @@ function prerequisiteText(value: unknown) {
             scoresText(asObject(group), (name, amount) => `${name} ${amount}+`).join(' and '),
           )
         : []
+      const proficiencies = Array.isArray(row.proficiency)
+        ? row.proficiency
+            .map((value) =>
+              Object.entries(asObject(value))
+                .flatMap(([kind, value]) =>
+                  kind === 'armor' && typeof value === 'string'
+                    ? [value === 'shield' ? 'shields' : `${value} armor`]
+                    : kind === 'weapon' && typeof value === 'string'
+                      ? [`${value} weapons`]
+                      : [],
+                )
+                .join(' and '),
+            )
+            .filter(Boolean)
+        : []
       const terms = [
         typeof row.level === 'number' && `Level ${row.level}+`,
         scores.length > 1 ? `(${scores.join(' or ')})` : scores[0],
         row.spellcasting && 'Spellcasting ability',
         row.spellcasting2020 && 'Spellcasting or Pact Magic feature',
         row.spellcastingFeature && 'Spellcasting feature',
+        proficiencies.length > 0 &&
+          `Proficiency with ${proficiencies.length > 1 ? `(${proficiencies.join(' or ')})` : proficiencies[0]}`,
         typeof row.other === 'string' && row.other,
       ].filter(Boolean)
       const text = terms.join(' and ')
@@ -64,7 +82,8 @@ export function DraftFeatPreview({ row }: { row: Row }) {
         title={str(row.name) || 'Untitled feat'}
         subtitle={[
           row.category ? featCategoryToFull(str(row.category)) : 'Feat',
-          source && `${source}${typeof row.page === 'number' ? ` p. ${row.page}` : ''}`,
+          source &&
+            `${source}${formatSourcePage(row.page) ? ` ${formatSourcePage(row.page)}` : ''}`,
         ]
           .filter(Boolean)
           .join(' • ')}

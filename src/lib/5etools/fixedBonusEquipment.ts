@@ -7,6 +7,7 @@ import {
   weaponTemplateBaseFields,
 } from './qualifiedWeaponTemplates'
 import { DAMAGE_TYPE_LABEL_FALLBACKS } from './rulesetMetadata'
+import { isSourcePage } from './sourceCitation'
 
 // Bounded adaptation of Renderer.item at 5etools b9061583 (render.js:12942–13382).
 type Row = Record<string, unknown>
@@ -194,7 +195,10 @@ function validMetadata(row: Row): boolean {
       (key) => row[key] === undefined || typeof row[key] === 'boolean',
     ) &&
     ['rarity', 'tier'].every((key) => row[key] === undefined || typeof row[key] === 'string') &&
-    ['page', 'weight', 'value'].every(
+    (row.page === undefined ||
+      (typeof row.page === 'number' && Number.isFinite(row.page)) ||
+      (typeof row.page === 'string' && isSourcePage(row.page))) &&
+    ['weight', 'value'].every(
       (key) =>
         row[key] === undefined || (typeof row[key] === 'number' && Number.isFinite(row[key])),
     ) &&

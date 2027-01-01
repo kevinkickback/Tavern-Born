@@ -96,6 +96,8 @@ import {
   projectEpicBoonSlots,
   withoutEpicBoonSelection,
 } from '@/lib/character/epicBoonSlots'
+import { hasCurrentFeatCastingOwner } from '@/lib/character/featCastingOwner'
+import type { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { createFeatSpellListExpansionLookup } from '@/lib/character/featSpellListExpansion'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
 import { getHomebrewFeatAbilityBonuses } from '@/lib/character/homebrewFeatAbility'
@@ -414,6 +416,7 @@ export function deriveEffectiveAbilityScores(
     resolve?: (name: string, source: string) => Feat5e | undefined
     current?: readonly Feat5e[]
     sourceCatalog?: EntityLookupSet['sourceCatalog']
+    ownerAvailable?: (owner: ReturnType<typeof getFeatSetupOwners>[number]) => boolean
   },
 ): EffectiveAbilityScoreData {
   if (character) character = refreshRaceAbilityState(character, race, subrace)
@@ -450,7 +453,12 @@ export function deriveEffectiveAbilityScores(
   const featBonuses = getProvenanceFeatBonuses(character)
   const homebrewBonuses =
     character && featAbility?.current
-      ? getHomebrewFeatAbilityBonuses(character, featAbility.current, featAbility.sourceCatalog)
+      ? getHomebrewFeatAbilityBonuses(
+          character,
+          featAbility.current,
+          featAbility.sourceCatalog,
+          featAbility.ownerAvailable,
+        )
       : []
   for (const { ability, value } of homebrewBonuses)
     featBonuses[ability] = (featBonuses[ability] ?? 0) + value
@@ -545,13 +553,21 @@ export function createCharacterCalculationContext(
 ): CharacterCalculationContext {
   rawLookups = rawLookups && gateHomebrewMechanicalLookups(primaryLookups, rawLookups)
   const intent = calculateCharacterContext(character, primaryLookups, rawLookups)
-  const projected = projectHomebrewCharacterMechanics(intent.character, primaryLookups)
+  const projected = projectHomebrewCharacterMechanics(
+    intent.character,
+    primaryLookups,
+    intent.abilityScores.total,
+  )
   if (projected === intent.character) return intent
   const effective = calculateCharacterContext(projected, primaryLookups, rawLookups)
   return {
     ...effective,
     character: intent.character,
-    effectiveCharacter: projectHomebrewCharacterMechanics(effective.character, primaryLookups),
+    effectiveCharacter: projectHomebrewCharacterMechanics(
+      effective.character,
+      primaryLookups,
+      effective.abilityScores.total,
+    ),
   }
 }
 
@@ -710,6 +726,8 @@ function calculateCharacterContext(
   const featAbility = {
     resolve: resolveAbilityFeat,
     current: currentFeats,
+    ownerAvailable: (owner: ReturnType<typeof getFeatSetupOwners>[number]) =>
+      hasCurrentFeatCastingOwner(character, owner, primaryLookups),
     sourceCatalog:
       primaryLookups.sourceCatalog ?? primaryLookups.classChoiceFeatureCatalogs?.sourceCatalog,
   }

@@ -1,10 +1,13 @@
 import type { AdditionalSpellBlock, AdditionalSpellSchedule } from './additionalSpells'
 import type { ClassCastingSourceProof, HomebrewClassCasting } from './classCasting'
 
+/** Native numeric page or a textual section/date/range citation. */
+export type SourcePage = number | string
+
 export interface Race5e {
   name: string
   source: string
-  page?: number
+  page?: SourcePage
   fluffEntries?: unknown[]
   lineage?: string | boolean
   size?: string[]
@@ -55,7 +58,7 @@ export interface Class5e {
   sourceIdentityConflict?: true
   name: string
   source: string
-  page?: number
+  page?: SourcePage
   /** Primary ability scores for the class (XPHB format). Each array item is an
    *  alternative group (OR); within a group all listed abilities are required (AND).
    *  Used to derive multiclassing prerequisites when requirements are absent. */
@@ -112,7 +115,7 @@ export interface ClassFeature {
   sourceIdentityConflict?: true
   name: string
   source: string
-  page?: number
+  page?: SourcePage
   level?: number
   entries?: unknown[]
   className?: string
@@ -214,7 +217,7 @@ export interface SubclassFeature {
   subclassProficiencySourceAudit?: import('@/lib/5etools/subclassProficiencyCertificates').SubclassProficiencySourceAudit
   name: string
   source: string
-  page?: number
+  page?: SourcePage
   level?: number
   entries?: unknown[]
   className?: string
@@ -243,7 +246,7 @@ export interface SubclassFeatureReference {
 export interface Creature5e {
   name: string
   source: string
-  page?: number
+  page?: SourcePage
   size?: string[]
   type?: string | { type?: string; swarmSize?: string; [key: string]: unknown }
   cr?: string | number | { cr?: string | number; [key: string]: unknown }
@@ -350,7 +353,7 @@ export interface GameDataLookups {
 export interface Background5e {
   name: string
   source: string
-  page?: number
+  page?: SourcePage
   fluffEntries?: unknown[]
   /** Present on 2024 (XPHB/one-D&D) backgrounds; value is 'one'. */
   edition?: string
@@ -366,9 +369,16 @@ export interface Background5e {
 }
 
 export interface Spell5e {
+  /** Catalog-only current approved entry ownership; never accepted from source JSON. */
+  installedHomebrew?: true
+  /** Inverse source associations describe discoverability, never spell grants. */
+  feats?: Array<{ name: string; source: string }>
+  backgrounds?: Array<{ name: string; source: string }>
+  races?: Array<{ name: string; source: string; baseName?: string; baseSource?: string }>
+  optionalfeatures?: Array<{ name: string; source: string; featureType?: string[] }>
   name: string
   source: string
-  page?: number
+  page?: SourcePage
   level: number
   school: string
   subschools?: string[]
@@ -401,7 +411,7 @@ export interface Feat5e {
   optionalfeatureProgression?: unknown
   name: string
   source: string
-  page?: number
+  page?: SourcePage
   category?: string
   prerequisite?: Raw5ePrereq[]
   ability?: AbilityBonus[]
@@ -454,7 +464,7 @@ export interface Item5e {
     template: { name: string; source: string }
     minimumSwimFromWalk?: true
   }
-  page?: number
+  page?: SourcePage
   srd?: boolean | string
   srd52?: boolean | string
   basicRules?: boolean
@@ -647,7 +657,7 @@ export interface Organization5e {
 export interface Condition5e {
   name: string
   source: string
-  page?: number
+  page?: SourcePage
   entries?: unknown[]
   _sourceType?: 'condition' | 'disease' | 'status'
   [key: string]: unknown

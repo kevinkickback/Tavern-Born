@@ -15,6 +15,7 @@ import { getFeatureOwnerKey } from '@/lib/character/classChoiceIdentity'
 import { projectOwnedProficiencies } from '@/lib/character/classProficiencyFoundation'
 import { selectSubclass } from '@/lib/character/commands/classCommands'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
+import { getProficiencyPrerequisiteEvidence } from '@/lib/character/proficiencyPrerequisiteEvidence'
 import type { Class5e, ClassFeature, GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -82,6 +83,12 @@ function verify(path: string) {
   const source = raw(path)
   const data = parsed(source)
   const cleric = select(actor(), data)
+  expect(
+    getProficiencyPrerequisiteEvidence(
+      cleric,
+      buildClassChoiceFeatureCatalogs(data),
+    ).armorProficiencyCategories.has('heavy'),
+  ).toBe(true)
   expect(cleric.proficiencies.armor).toContain('heavy')
   expect(cleric.provenance.proficiencies.armor.heavy).toEqual([
     expect.objectContaining({
@@ -108,6 +115,12 @@ function verify(path: string) {
   }
   const lost = composeGameDataLayers([data, parsed(noLeaf)])
   expect(project(cleric, lost).proficiencies.armor).not.toContain('heavy')
+  expect(
+    getProficiencyPrerequisiteEvidence(
+      cleric,
+      buildClassChoiceFeatureCatalogs(lost),
+    ).armorProficiencyCategories.has('heavy'),
+  ).toBe(false)
   expect(project(cleric, composeGameDataLayers([lost, data])).proficiencies.armor).toContain(
     'heavy',
   )
@@ -123,6 +136,15 @@ function verify(path: string) {
     'heavy',
   )
 
+  // Existing pinned certificates include their original citation; replacement is not additive metadata.
+  const cited = structuredClone(source)
+  cited.subclassFeature.find(target)!.page = 'Bonus Proficiency'
+  expect(
+    getProficiencyPrerequisiteEvidence(
+      cleric,
+      buildClassChoiceFeatureCatalogs(parsed(cited)),
+    ).armorProficiencyCategories.has('heavy'),
+  ).toBe(false)
   const changed = structuredClone(source)
   const leaf = changed.subclassFeature.find(target)
   if (!leaf) throw new Error('Missing exact Life proficiency source')

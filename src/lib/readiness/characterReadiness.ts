@@ -72,6 +72,7 @@ export function getCharacterReadiness(
       calculation?.lookups.primary.featExpertiseFeats,
       collect,
       calculation?.lookups.primary,
+      calculation?.abilityScores.total,
     ),
     ...validateEquipment(character, calculation ?? undefined),
     ...validateStartingEquipment(character, calculation ?? undefined),

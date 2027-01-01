@@ -15,6 +15,8 @@ import {
 } from '@/lib/5etools/featProficiencyRules'
 import { isAuditedSkilledFeat, isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { hasCurrentFeatureSpellSemantics } from '@/lib/5etools/featureSpellSemantics'
+import { getDeclaredFeatOptionGroups } from '@/lib/5etools/homebrewChoiceRules'
+import { getHomebrewFeatSpellDeclarations } from '@/lib/5etools/homebrewFeatSpells'
 import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import {
@@ -27,7 +29,7 @@ import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
 import type { AdditionalSpellBlock } from '@/types/additionalSpells'
-import type { Character, FeatOptionSelections } from '@/types/character'
+import type { AbilityScores, Character, FeatOptionSelections } from '@/types/character'
 import {
   hasCurrentArcanaFeatOwner,
   isArcanaFeatCastingTarget,
@@ -59,6 +61,7 @@ import {
   isCoreFixedFeatSpellMissing,
   resolveCoreFeatSpellCasting,
 } from './coreFeatCasting'
+import { areHomebrewFeatSelectionsValid, getDeclaredFeatOptionSetup } from './declaredFeatOptions'
 import { hasCurrentFeatCastingOwner } from './featCastingOwner'
 import { getFeatExpertiseOwners } from './featExpertiseSelections'
 import { getFeatOptionalFeatureSetup } from './featOptionalFeatureSetup'
@@ -76,6 +79,11 @@ export function isFeatSetupComplete(
   expertiseApplied = true,
 ): boolean {
   if (!options) return false
+  if (feat?.installedHomebrew)
+    return (
+      areHomebrewFeatSelectionsValid(feat, options) &&
+      (!hasExpertiseChoice(feat) || expertiseApplied)
+    )
   if (feat && getFeatOptionalFeatureKind(feat)) {
     const rule = getFeatOptionalFeatureSetupRule(feat)
     return (
@@ -181,6 +189,7 @@ export function getFeatSetupStatus(
   feats: readonly Feat5e[],
   catalogs?: ClassChoiceFeatureCatalogs,
   lookups?: EntityLookupSet,
+  effectiveAbilityScores?: AbilityScores,
 ) {
   const owner = getFeatSetupOwners(
     isClassicBackgroundSpellTarget(saved, target) ? effective : saved,
@@ -214,6 +223,21 @@ export function getFeatSetupStatus(
     return { options, saved: options !== undefined, sourceAvailable, applied: complete, complete }
   }
   const optionalKind = getFeatOptionalFeatureKind(target)
+  if (owner?.data?.installedHomebrew && getDeclaredFeatOptionGroups(owner.data).length) {
+    const sourceAvailable = !!(lookups && hasCurrentFeatCastingOwner(saved, owner, lookups))
+    const setup = sourceAvailable
+      ? getDeclaredFeatOptionSetup(
+          effective,
+          owner.data,
+          options,
+          catalogs ?? lookups?.classChoiceFeatureCatalogs,
+          effectiveAbilityScores,
+        )
+      : undefined
+    const complete =
+      sourceAvailable && !!setup?.complete && isFeatSetupComplete(owner.data, options)
+    return { options, saved: options !== undefined, sourceAvailable, applied: complete, complete }
+  }
   if (optionalKind) {
     const feat = owner?.data
     const sourceAvailable = !!(
@@ -259,7 +283,8 @@ export function getFeatSetupStatus(
     const sourceAvailable = !!(
       owner?.data &&
       lookups &&
-      getCoreFeatSpellRule(owner.data) &&
+      (getCoreFeatSpellRule(owner.data) ||
+        getHomebrewFeatSpellDeclarations(owner.data).length > 0) &&
       !isCoreFixedFeatSpellMissing(owner.data, lookups, saved) &&
       hasCurrentFeatCastingOwner(saved, owner, lookups)
     )
@@ -271,7 +296,11 @@ export function getFeatSetupStatus(
       options,
       saved: options !== undefined,
       sourceAvailable,
-      applied: !!casting && (casting.cantrips.length > 0 || casting.leveled.length > 0),
+      applied:
+        !!casting &&
+        (casting.cantrips.length > 0 ||
+          casting.leveled.length > 0 ||
+          !!casting.scheduled?.uses.length),
       complete: !!casting?.complete,
       currentSelections:
         casting &&

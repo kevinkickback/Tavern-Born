@@ -6,6 +6,7 @@ import {
 import { rulesPreviewCardClass } from '@/components/editor/RulesPreviewShell'
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { homebrewSpeciesFields } from '@/lib/5etools/homebrewOrigins'
+import { formatSourcePage } from '@/lib/5etools/sourceCitation'
 import { formatAbilityBonus, formatAbilityChoice } from '@/lib/calculations/abilityScoreDisplay'
 import {
   getRaceAbilityData,
@@ -112,6 +113,7 @@ export function DraftSpeciesPreview({
             ? `${edition} Subspecies of ${str(row.raceName)}`
             : `${edition} Species`,
           source,
+          formatSourcePage(row.page),
         ]
           .filter(Boolean)
           .join(' • ')}

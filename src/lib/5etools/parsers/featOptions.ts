@@ -1,3 +1,4 @@
+import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import type { Feat5e } from '@/types/5etools'
 import {
   ARCANA_CASTING_ABILITIES,
@@ -25,6 +26,8 @@ import {
   getWeaponMasterFeatRule,
 } from '../featProficiencyRules'
 import { isAuditedSkilledFeat, isSkilledFeatTarget } from '../featSkillRules'
+import { getDeclaredFeatOptionGroups } from '../homebrewChoiceRules'
+import { getHomebrewFeatSpellDeclarations } from '../homebrewFeatSpells'
 import { getInheritedFeatSpellRule, isInheritedFeatSpellPrinting } from '../inheritedFeatSpellRules'
 import { getRevisedWeaponMasterRule, isRevisedWeaponMaster } from '../revisedWeaponMasterRules'
 import { getStrixhavenSpellRule } from '../strixhavenSpellRules'
@@ -41,6 +44,11 @@ interface FeatAdditionalSpellEntry {
 
 export type FeatOptionStep =
   | {
+      kind: 'homebrewSpellBlock'
+      label: string
+      classOptions: Array<{ name: string; label: string }>
+    }
+  | {
       kind: 'spellcastingClass'
       label: string
       /** Each class option drawn from the feat's additionalSpells entries. */
@@ -48,6 +56,7 @@ export type FeatOptionStep =
     }
   | {
       kind: 'spells'
+      declarationId?: string
       label: string
       count: number
       /** Raw 5etools filter string, e.g. "level=0|class=Bard" */
@@ -152,7 +161,75 @@ function spellStepLabel(count: number, filter: string): string {
  * Derive wizard steps from a feat's structured 5etools fields.
  * Returns [] for feats with no follow-up choices required.
  */
-export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOptionStep[] {
+export function deriveFeatOptionSteps(
+  feat: Feat5e,
+  characterLevel = 1,
+  homebrewBlockId?: string,
+): FeatOptionStep[] {
+  const blocks = getHomebrewFeatSpellDeclarations(feat)
+  if (blocks.length) {
+    const block = homebrewBlockId
+      ? blocks.find(({ id }) => id === homebrewBlockId)
+      : blocks.length === 1
+        ? blocks[0]
+        : undefined
+    let choiceIndex = 0
+    return [
+      ...(blocks.length > 1 || (homebrewBlockId && !block)
+        ? [
+            {
+              kind: 'homebrewSpellBlock' as const,
+              label: 'Choose a spell package',
+              classOptions: blocks.map(({ id, label }) => ({ name: id, label })),
+            },
+          ]
+        : []),
+      ...(block?.rule.kind === 'scheduled'
+        ? [
+            ...block.choices.flatMap(({ id, descriptor }) =>
+              descriptor && descriptor.level <= characterLevel
+                ? [
+                    {
+                      kind: 'spells' as const,
+                      declarationId: id,
+                      label: `Choose ${descriptor.count} scheduled spell${descriptor.count === 1 ? '' : 's'} (character level ${Math.max(1, descriptor.level)})`,
+                      count: descriptor.count,
+                      chooseFilter: descriptor.filter
+                        ? formatCoreFeatSpellFilter({ ...descriptor, filter: descriptor.filter })
+                        : descriptor.isCantrip
+                          ? 'level=0'
+                          : '',
+                      pool: descriptor.pool?.map((reference) => getSpellReferenceKey(reference)),
+                      requireUniquePrinting: true as const,
+                    },
+                  ]
+                : [],
+            ),
+            {
+              kind: block.rule.castingFromAbilityIncrease
+                ? ('abilityScore' as const)
+                : ('spellcastingAbility' as const),
+              label: block.rule.castingFromAbilityIncrease
+                ? 'Choose an ability score to increase'
+                : 'Choose a spellcasting ability',
+              from: block.rule.abilities,
+            },
+          ]
+        : block
+          ? deriveFeatOptionSteps(
+              { ...block.feat, installedHomebrew: undefined },
+              characterLevel,
+            ).map((step) =>
+              step.kind === 'spells'
+                ? { ...step, declarationId: block.choices[choiceIndex++]?.id }
+                : step,
+            )
+          : []),
+    ]
+  }
+
+  const [declared] = getDeclaredFeatOptionGroups(feat)
+  // Continue deriving other grants below; generic Homebrew choices share the plural exact picker.
   if (getFeatOptionalFeatureKind(feat)) {
     const rule = getFeatOptionalFeatureSetupRule(feat)
     if (!rule) return []
@@ -386,7 +463,9 @@ export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOpt
         ? 'tool'
         : toolRule.kind === "artisan's tools"
           ? "artisan's tool"
-          : 'musical instrument'
+          : toolRule.kind === 'gaming set'
+            ? 'gaming set'
+            : 'musical instrument'
     steps.push({
       kind: 'proficiency',
       domain: 'tools',
@@ -449,9 +528,15 @@ export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOpt
   }
 
   // optionalfeatureProgression ──────────────────────────────────────────────
-  for (const prog of (feat.optionalfeatureProgression as
-    | Array<Record<string, unknown>>
-    | undefined) ?? []) {
+  if (declared)
+    steps.push({
+      kind: 'optionalFeatures',
+      label: `Choose ${declared.count} ${declared.label}`,
+      count: declared.count,
+    })
+  for (const prog of (declared
+    ? []
+    : (feat.optionalfeatureProgression as Array<Record<string, unknown>> | undefined)) ?? []) {
     const featureTypes = Array.isArray(prog.featureType) ? (prog.featureType as string[]) : []
     if (featureTypes.length > 0) {
       steps.push({

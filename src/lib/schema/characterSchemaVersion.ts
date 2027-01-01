@@ -1,6 +1,6 @@
 export const V1_0_CHARACTER_SCHEMA_VERSION = 17
 
-export const CURRENT_CHARACTER_SCHEMA_VERSION = 18
+export const CURRENT_CHARACTER_SCHEMA_VERSION = 20
 export const UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE =
   'This character was created with an older version of Tavern Born and is not compatible with this version. Please create a new character.'
 export const NEWER_CHARACTER_SCHEMA_VERSION_MESSAGE =

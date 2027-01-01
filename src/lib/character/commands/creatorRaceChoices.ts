@@ -18,7 +18,7 @@ import { normalizeKey } from '@/lib/provenance/normalization'
 import { isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
 import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import type { Feat5e, Spell5e } from '@/types/5etools'
-import type { Character, FeatOptionSelections } from '@/types/character'
+import type { AbilityScores, Character, FeatOptionSelections } from '@/types/character'
 import { confirmFeatOptionsCommand } from './confirmFeatOptions'
 import { confirmLanguageChoice } from './confirmLanguageChoice'
 import { type FeatOptionTarget, isSameGrantSource } from './featCommandIdentity'
@@ -74,6 +74,7 @@ export function synchronizeCreatorRaceChoices(
     toolPools,
     retainedToolPools,
     effectiveCharacter,
+    effectiveAbilityScores,
   }: {
     feats: Feat5e[]
     spells: Spell5e[]
@@ -82,6 +83,7 @@ export function synchronizeCreatorRaceChoices(
     toolPools: ToolProficiencyPools
     retainedToolPools?: ToolProficiencyPools
     effectiveCharacter: (character: Character) => Character
+    effectiveAbilityScores?: (draft: Character) => AbilityScores
   },
 ): Character {
   const { parentRace, subraceData } = resolution
@@ -111,6 +113,7 @@ export function synchronizeCreatorRaceChoices(
       apply(
         confirmFeatOptionsCommand(current, target, previous ?? {}, options, {
           effectiveCharacter: effectiveCharacter(current),
+          effectiveAbilityScores: effectiveAbilityScores?.(current),
           feats,
           spells,
           catalogs: lookups.classChoiceFeatureCatalogs,

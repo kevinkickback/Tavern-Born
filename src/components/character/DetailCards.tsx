@@ -1,6 +1,7 @@
 import { BookOpen } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import { GameContent } from '@/components/editor/GameContent'
+import { formatSourcePage } from '@/lib/5etools/sourceCitation'
 import type { RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
 
 export function CreatorEntityDetails({
@@ -9,7 +10,7 @@ export function CreatorEntityDetails({
   placeholder,
   children,
 }: {
-  entity?: { name: string; source: string; page?: number }
+  entity?: { name: string; source: string; page?: import('@/types/5etools').SourcePage }
   subtitle?: string
   placeholder: ReactNode
   children: ReactNode
@@ -18,7 +19,7 @@ export function CreatorEntityDetails({
     <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-workspace-pane px-2 py-0.5 text-xs text-muted-foreground">
       <BookOpen className="size-3.5" aria-hidden="true" />
       <span className="font-mono">{entity.source}</span>
-      {entity.page !== undefined && <span>p. {entity.page}</span>}
+      {entity.page !== undefined && <span>{formatSourcePage(entity.page)}</span>}
     </span>
   )
   return (

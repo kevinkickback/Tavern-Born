@@ -246,6 +246,7 @@ export function useFeatProvenanceMutations(
             readAdditionalSkills?.(current.effectiveCharacter, rules.feats),
             readAdditionalTools?.(current.effectiveCharacter, rules.feats),
           ),
+          effectiveAbilityScores: current.abilityScores.total,
           feats: rules.feats,
           spells: allSpells,
           catalogs: current.classChoices.catalogs,

@@ -27,7 +27,21 @@ export interface OptionalFeatureReplacement extends FeatOptionReplacement {
   followUp?: OptionalFeatureFollowUpSelection
 }
 
+/** Retained intent belongs to an exact source declaration, including dormant alternatives. */
+interface HomebrewSpellSelections {
+  activeBlock: string
+  blocks: Array<{
+    id: string
+    /** Display snapshot only; never used to resolve an entitlement. */
+    label?: string
+    spellcastingAbility?: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
+    abilityScore?: string
+    choices: Array<{ id: string; spells: string[] }>
+  }>
+}
+
 export interface FeatOptionSelections {
+  homebrewSpellSelections?: HomebrewSpellSelections
   /** Spellcaster class name chosen (e.g. "Wizard"), when the feat keys off a class list. */
   spellcastingClass?: string
   spellListOwner?: string
@@ -58,6 +72,8 @@ export interface FeatOptionSelections {
   abilityScore?: string
   /** The chosen score requires the current standalone homebrew declaration to grant a bonus. */
   deriveAbilityFromHomebrew?: true
+  /** Current Homebrew rules derive these grants; saved picks supply no benefit by themselves. */
+  deriveGrantsFromHomebrew?: true
   /** Optional feature name chosen (e.g. a Fighting Style name). */
   optionalFeature?: string
   optionalFeatures?: string[]

@@ -68,6 +68,7 @@ import { replayMysticDisciplines } from './mysticDisciplineHistory'
 import { getMysticDisciplineState } from './mysticDisciplineReplacement'
 import { getOptionalClassPoolSection } from './optionalClassAdoptionRules'
 import { createOptionalClassFeatureActivity } from './optionalClassFeatureActivity'
+import { getProficiencyPrerequisiteEvidence } from './proficiencyPrerequisiteEvidence'
 import {
   getSavedRevisedInvocationOwner,
   hasEarnedRevisedInvocationSlots,
@@ -328,7 +329,13 @@ function buildEffectiveClassChoiceFeatureRoutes(
             : view.entries,
           choiceId: selection.choiceId,
           name: option.name,
-          guarded: !!getOptionalClassPoolSection(choice),
+          guarded:
+            !!getOptionalClassPoolSection(choice) ||
+            !!catalogs?.sourceCatalog?.some(
+              (book) =>
+                book.homebrewInternal &&
+                book.abbreviation.toLowerCase() === option.source?.toLowerCase(),
+            ),
           prerequisite: view.prerequisite,
           className: selection.className,
           classSource: selection.classSource,
@@ -343,11 +350,20 @@ function buildEffectiveClassChoiceFeatureRoutes(
     if (!row.guarded) accepted.add(index)
   })
   const baseSnapshot = contributions.some((row) => row.guarded)
-    ? buildEffectivePrerequisiteSnapshot({
-        character: { ...character, features: seed },
-        effectiveAbilityScores: prerequisites?.effectiveAbilityScores,
-        effectiveSpellProfiles: prerequisites?.effectiveSpellProfiles ?? [],
-      })
+    ? {
+        ...buildEffectivePrerequisiteSnapshot({
+          character: { ...character, features: seed },
+          effectiveAbilityScores: prerequisites?.effectiveAbilityScores,
+          effectiveSpellProfiles: prerequisites?.effectiveSpellProfiles ?? [],
+        }),
+        ...(contributions.some(
+          (row) =>
+            row.guarded &&
+            row.prerequisite?.some((condition) => condition.proficiency !== undefined),
+        )
+          ? getProficiencyPrerequisiteEvidence(character, catalogs)
+          : {}),
+      }
     : undefined
   for (let round = 0; round <= contributions.length; round++) {
     if (!baseSnapshot) break
@@ -441,15 +457,21 @@ export function projectEffectiveClassChoiceFeatures(
   prerequisites?: ClassChoicePrerequisiteContext,
 ): Character {
   const routes = getEffectiveClassChoiceFeatureRoutes(character, catalogs, prerequisites)
+  const currentDescription = (row: (typeof routes.contributions)[number]) =>
+    row.psionic ||
+    row.choiceId === BLESSED_STRIKES_ID ||
+    row.choiceId === ELEMENTAL_FURY_ID ||
+    (row.guarded &&
+      catalogs?.sourceCatalog?.some(
+        (source) =>
+          source.homebrewInternal &&
+          source.abbreviation.toLowerCase() === row.feature.source.toLowerCase(),
+      ))
   const features = character.features
     .filter((row) => !row.id.startsWith('class-choice:') || routes.featureIds.has(row.id))
     .map((row) => {
       const current = routes.contributions.find(
-        (candidate) =>
-          (candidate.psionic ||
-            candidate.choiceId === BLESSED_STRIKES_ID ||
-            candidate.choiceId === ELEMENTAL_FURY_ID) &&
-          candidate.id === row.id,
+        (candidate) => currentDescription(candidate) && candidate.id === row.id,
       )
       if (!current) return row
       const description = renderEntriesToText(current.entries)
@@ -459,7 +481,7 @@ export function projectEffectiveClassChoiceFeatures(
   for (const row of routes.contributions)
     if (!existingIds.has(row.id)) {
       features.push(
-        row.psionic || row.choiceId === BLESSED_STRIKES_ID || row.choiceId === ELEMENTAL_FURY_ID
+        currentDescription(row)
           ? { ...row.feature, description: renderEntriesToText(row.entries) }
           : row.feature,
       )

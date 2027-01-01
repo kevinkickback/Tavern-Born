@@ -36,9 +36,10 @@ interface CurrentSelection {
 export function projectOwnedProficiencies(
   character: Character,
   catalogs?: ClassChoiceFeatureCatalogs,
+  options?: { persistable: true },
 ) {
   const feats = catalogs?.featExpertiseFeats ?? []
-  const featSkills = createFeatSkillProjection(character, feats, catalogs)
+  const featSkills = createFeatSkillProjection(character, feats, catalogs, options)
   let independent = featSkills.strip(
     stripClassProficiencyGrants(stripFixedProficiencyGrants(character)),
   )

@@ -46,6 +46,7 @@ export function useClassResources(): {
       )
     const resolved = getCharacterClassResources(character, resolveClass, {
       catalogs: calculationContext?.lookups.primary.classChoiceFeatureCatalogs,
+      featCastings: calculationContext?.featCastings,
       charismaModifier: calculationContext?.abilityScores.modifiers.charisma ?? 0,
       abilityModifiers: calculationContext?.abilityScores.modifiers,
       effects: calculationContext?.effects.declarations,

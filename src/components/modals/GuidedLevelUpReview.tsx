@@ -639,6 +639,7 @@ export function GuidedLevelUpReview({
       featCatalog,
       catalogs,
       after.lookups.primary,
+      after.abilityScores.total,
     )
     if (!setup.sourceAvailable || setup.complete) continue
     const detail = setup.options

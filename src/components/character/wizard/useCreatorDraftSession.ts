@@ -271,6 +271,8 @@ export function useCreatorDraftSession({
             retainedToolPools,
             effectiveCharacter: (draft) =>
               getCachedCharacterCalculationContext(draft, rules, lookups).character,
+            effectiveAbilityScores: (draft) =>
+              getCachedCharacterCalculationContext(draft, rules, lookups).abilityScores.total,
           },
         )
       }

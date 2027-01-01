@@ -103,6 +103,7 @@ import { flushHomebrewWork } from '@/lib/storage/pendingHomebrewWork'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { toast } from '@/store/notificationToast'
+import { FeatGrantFields, PrerequisiteFields } from './CharacterOptionFields'
 import { ClassEditorFields, DraftClassPreview } from './ClassEditorFields'
 import { DraftBackgroundPreview } from './DraftBackgroundPreview'
 import { DraftFeatPreview } from './DraftFeatPreview'
@@ -119,6 +120,7 @@ import {
   str,
   TextField,
 } from './EditorFields'
+import { FeatSpellEditor } from './FeatSpellEditor'
 import { HomebrewCreditsFields } from './HomebrewCreditsFields'
 import { HomebrewEmptyPane } from './HomebrewEmptyPane'
 import { focusHomebrewIssue, HomebrewFormIssues } from './HomebrewForm'
@@ -1255,6 +1257,49 @@ export function HomebrewEditorPage() {
                                   resetReview()
                                 }}
                               />
+                              {family === 'feat' && !original && (
+                                <div className="mt-4 space-y-4">
+                                  <PrerequisiteFields
+                                    row={row}
+                                    patch={(patch) => {
+                                      setDraft(
+                                        writeEditorRow(draft, family, selection, {
+                                          ...row,
+                                          ...patch,
+                                        }),
+                                      )
+                                      resetReview()
+                                    }}
+                                  />
+                                  <FeatSpellEditor
+                                    key={`${draft.id}-feat-spells-${selection}`}
+                                    row={row}
+                                    edition={edition}
+                                    catalog={catalog ?? undefined}
+                                    patch={(patch) => {
+                                      setDraft(
+                                        writeEditorRow(draft, family, selection, {
+                                          ...row,
+                                          ...patch,
+                                        }),
+                                      )
+                                      resetReview()
+                                    }}
+                                  />
+                                  <FeatGrantFields
+                                    row={row}
+                                    patch={(patch) => {
+                                      setDraft(
+                                        writeEditorRow(draft, family, selection, {
+                                          ...row,
+                                          ...patch,
+                                        }),
+                                      )
+                                      resetReview()
+                                    }}
+                                  />
+                                </div>
+                              )}
                               {(family === 'race' || family === 'subrace') && !original && (
                                 <div className="mt-4">
                                   <SpeciesSpellEditor
@@ -1299,6 +1344,31 @@ export function HomebrewEditorPage() {
                           resetReview()
                         }}
                       />
+                    )}
+                    {canEdit && family !== 'magicvariant' && (
+                      <FieldGroup label="Source citation" defaultOpen={row.page !== undefined}>
+                        <TextField
+                          label="Page or section"
+                          value={
+                            typeof row.page === 'number' || typeof row.page === 'string'
+                              ? row.page
+                              : ''
+                          }
+                          disabled={busy}
+                          onChange={(value) => {
+                            const page = value
+                              ? /^\d+$/.test(value) && Number.isSafeInteger(Number(value))
+                                ? Number(value)
+                                : value
+                              : undefined
+                            setDraft(writeEditorRow(draft, family, selection, { ...row, page }))
+                            resetReview()
+                          }}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          A page number, range, section name, or publication date.
+                        </p>
+                      </FieldGroup>
                     )}
                     <FieldGroup label="Organization">
                       <p className="text-sm text-muted-foreground">

@@ -14,6 +14,7 @@ import {
 } from './homebrewSubclassSpells'
 import { getDeclaredSubclassGains } from './ownedSubclassFeature'
 import { asObject } from './parsers/shared'
+import { isSourcePage } from './sourceCitation'
 import { getSubclassCopyIdentity } from './subclassProficiencyCertificates'
 import { materializeSubclassCopies } from './subclassSourcePreparation'
 
@@ -186,7 +187,10 @@ export function prepareHomebrewSubclassCopy(
   const { _copy, ...identity } = row
   const option: Subclass5e = {
     ...identity,
-    ...(_copy._preserve?.page && typeof resolved.page === 'number' && { page: resolved.page }),
+    ...(_copy._preserve?.page &&
+      (typeof resolved.page === 'number' || isSourcePage(resolved.page)) && {
+        page: resolved.page,
+      }),
     ...(_copy._preserve?.hasFluff && resolved.hasFluff === true && { hasFluff: true }),
     subclassFeatures: uids,
     subclassFeatureRefs: refs,

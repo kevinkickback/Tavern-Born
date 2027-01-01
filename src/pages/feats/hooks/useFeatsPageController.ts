@@ -12,6 +12,7 @@ import { resolveFeatReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
+import { getDeclaredFeatOptionGroups } from '@/lib/5etools/homebrewChoiceRules'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import {
@@ -246,6 +247,7 @@ export function useFeatsPageController() {
           hasAuditedFeatProficiencyTarget(ref) ||
           isRevisedWeaponMaster(ref) ||
           getFeatOptionalFeatureKind(ref) ||
+          (data && getDeclaredFeatOptionGroups(data).length > 0) ||
           (data && hasExpertiseChoice(data)) ||
           hasClassFeatSpellSetup(character, owner.classFeatChoiceId, ref.name, ref.source))
       )
@@ -256,6 +258,7 @@ export function useFeatsPageController() {
           feats as Feat5e[],
           calculationContext?.classChoices.catalogs,
           calculationContext?.lookups.primary,
+          calculationContext?.abilityScores.total,
         ).complete
       return isFeatSetupComplete(data, options)
     },

@@ -54,6 +54,8 @@ export function parseCharacterData(character: unknown): {
     typeof character.id === 'string' &&
     typeof character.name === 'string' &&
     character.schemaVersion !== CURRENT_CHARACTER_SCHEMA_VERSION &&
+    character.schemaVersion !== 19 &&
+    character.schemaVersion !== 18 &&
     character.schemaVersion !== V1_0_CHARACTER_SCHEMA_VERSION
   ) {
     const newer =

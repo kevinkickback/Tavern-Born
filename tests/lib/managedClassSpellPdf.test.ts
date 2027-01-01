@@ -6,6 +6,7 @@ import { ensureSpellProfiles } from '@/lib/calculations/spellProfiles.profiles'
 import { setDailyClassSpellPreparedCommand } from '@/lib/character/commands/dailyClassSpellCommands'
 import { setManagedClassSpellChoicesCommand } from '@/lib/character/commands/managedClassSpellCommands'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
+import { mapBeyondSpellPages } from '@/lib/pdf/characterSheetMappingBeyond'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -147,4 +148,37 @@ test('the PDF lists only the current Mystic Arcanum casting note after a level-u
   const vm = createCharacterSheetViewModel(saved, fixture.lookups, fixture.lookups)
   expect(vm.featuresSummary).toMatch(/Eyebite .*Mystic Arcanum/)
   expect(vm.featuresSummary).not.toMatch(/Circle of Death .*Mystic Arcanum/)
+})
+
+test('textual citations reach spell mapping and the actual PDF page column', async () => {
+  const saved = savedCharacter()
+  const spellsByKey = {
+    ...fixture.lookups.spellsByKey,
+    'Light|PHB': { ...fixture.lookups.spellsByKey['Light|PHB'], page: 'Appendix A' },
+  }
+  const lookups = { ...fixture.lookups, spellsByKey }
+  const vm = createCharacterSheetViewModel(saved, lookups, lookups)
+  expect(vm.spellRows.find((row) => row.name === 'Light')?.pageReference).toBe('PHB Appendix A')
+  expect(
+    mapBeyondSpellPages(vm).some((page) =>
+      Object.values(page.textFields).includes('PHB Appendix A'),
+    ),
+  ).toBe(true)
+  // The physical page column uses existing fitting; exercise a textual label that fits it.
+  const shortLookups = {
+    ...lookups,
+    spellsByKey: { ...spellsByKey, 'Light|PHB': { ...spellsByKey['Light|PHB'], page: 'A' } },
+  }
+  const printable = createCharacterSheetViewModel(saved, shortLookups, shortLookups)
+  const form = (
+    await PDFDocument.load(
+      await generateTestCharacterSheet(printable, '2024-custom', {
+        text: { spellSheetStyle: 'dnd-beyond' },
+      }),
+    )
+  ).getForm()
+  const citations = form
+    .getFields()
+    .flatMap((field) => (field instanceof PDFTextField ? [field.getText() ?? ''] : []))
+  expect(citations).toContain('PHB A')
 })

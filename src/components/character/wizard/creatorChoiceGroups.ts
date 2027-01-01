@@ -8,6 +8,7 @@ import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRul
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
+import { getDeclaredFeatOptionGroups } from '@/lib/5etools/homebrewChoiceRules'
 import { buildBackgroundLookup, buildRaceLookup, buildSpellLookup } from '@/lib/5etools/lookups'
 import {
   deriveClassicBackgroundSetupSteps,
@@ -89,7 +90,7 @@ import { resolveRaceGrantFilterOptions } from '@/lib/provenance/raceGrantFilterO
 import { isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
 import type { ChoiceRecord, SourceTag } from '@/lib/provenance/types'
 import type { Feat5e, GameData, Item5e, OptionalFeatureLike, Spell5e } from '@/types/5etools'
-import type { Character, RaceSpellChoice } from '@/types/character'
+import type { AbilityScores, Character, RaceSpellChoice } from '@/types/character'
 
 export type CreatorChoiceCatalog = Pick<
   GameData,
@@ -442,8 +443,17 @@ export function getCreatorFeatSetupStatus(
   feats: readonly Feat5e[],
   catalogs?: ClassChoiceFeatureCatalogs,
   lookups?: EntityLookupSet,
+  effectiveAbilityScores?: AbilityScores,
 ) {
-  const setup = getFeatSetupStatus(character, effective, target, feats, catalogs, lookups)
+  const setup = getFeatSetupStatus(
+    character,
+    effective,
+    target,
+    feats,
+    catalogs,
+    lookups,
+    effectiveAbilityScores,
+  )
   if (
     !setup.complete ||
     !setup.options ||
@@ -471,6 +481,7 @@ export function hasReachableFeatSetup(
   feat: Feat5e,
   rules: CreatorChoiceCatalog,
   lookups?: EntityLookupSet,
+  effectiveAbilityScores?: AbilityScores,
 ) {
   const catalogs = lookups?.classChoiceFeatureCatalogs ?? {
     classFeatures: [],
@@ -494,13 +505,15 @@ export function hasReachableFeatSetup(
       arcanaCasting ||
       coreSpellSetup ||
       isRevisedWeaponMaster(target) ||
-      getFeatOptionalFeatureKind(target)
+      getFeatOptionalFeatureKind(target) ||
+      getDeclaredFeatOptionGroups(feat).length
       ? (lookups ?? {
           ...catalogs.featOriginLookups,
           classChoiceFeatureCatalogs: catalogs,
           spellsByKey: buildSpellLookup(rules.spells),
         })
       : undefined,
+    effectiveAbilityScores,
   )
   if (!setup.sourceAvailable || setup.complete) return false
   const proficiency = hasAuditedFeatProficiencyTarget(target)
@@ -654,8 +667,8 @@ export function hasReachableFeatSetup(
         case 'optionalFeatures':
           return (
             new Set(
-              getFeatOptionalFeaturePool(effective, feat, catalogs).map(({ name }) =>
-                normalizeKey(name),
+              getFeatOptionalFeaturePool(effective, feat, catalogs, effectiveAbilityScores).map(
+                ({ name }) => normalizeKey(name),
               ),
             ).size >= step.count
           )
@@ -700,7 +713,7 @@ export function getCreatorRacialSpellOptions(choice: RaceSpellChoice, spells: Sp
     .map((spell) => formatSpellReference(spell.name, spell.source))
 }
 
-function currentCreatorCharacter(draft: Character, authority: GameData) {
+function currentCreatorContext(draft: Character, authority: GameData) {
   return getCachedCharacterCalculationContext(
     draft,
     filterCharacterGameData(authority, {
@@ -709,7 +722,7 @@ function currentCreatorCharacter(draft: Character, authority: GameData) {
       preferNewerPrintings: draft.variantRules?.preferNewerPrintings,
     }),
     authority.lookups,
-  ).effectiveCharacter
+  )
 }
 
 export function getCreatorRaceProficiencyReader(
@@ -721,8 +734,10 @@ export function getCreatorRaceProficiencyReader(
   if (authority === null) return (_domain: ProficiencyBlockDomain) => []
   if (authority) {
     const sameDraft = laterOrigin === character
-    character = currentCreatorCharacter(character, authority)
-    laterOrigin = sameDraft ? character : currentCreatorCharacter(laterOrigin, authority)
+    character = currentCreatorContext(character, authority).effectiveCharacter
+    laterOrigin = sameDraft
+      ? character
+      : currentCreatorContext(laterOrigin, authority).effectiveCharacter
   }
   if (laterOrigin === character)
     return (domain: ProficiencyBlockDomain) => character.proficiencies[domain]
@@ -783,16 +798,29 @@ export function getCreatorChoiceGroups(
     exactChoiceId,
     retainedToolPools,
     authority,
+    lookups,
+    effectiveAbilityScores,
   }: {
     effective?: Character
+    lookups?: EntityLookupSet
+    effectiveAbilityScores?: AbilityScores
     exactChoiceId?: string
     retainedToolPools?: ToolProficiencyPools
     authority?: GameData
   } = {},
 ) {
-  const currentEffective = authority ? currentCreatorCharacter(character, authority) : character
-  if (authority) effective = currentCreatorCharacter(effective, authority)
+  const currentContext = authority ? currentCreatorContext(character, authority) : undefined
+  const effectiveContext = authority
+    ? effective === character
+      ? currentContext
+      : currentCreatorContext(effective, authority)
+    : undefined
+  const currentEffective = currentContext?.effectiveCharacter ?? character
+  effective = effectiveContext?.effectiveCharacter ?? effective
   const isRace = scope === 'race'
+  const setupContext = isRace ? currentContext : effectiveContext
+  const setupLookups = setupContext?.lookups.primary ?? lookups
+  const setupAbilityScores = setupContext?.abilityScores.total ?? effectiveAbilityScores
   const scopedChoices = character.provenance.choices.filter(
     (choice) =>
       (exactChoiceId === undefined
@@ -992,6 +1020,8 @@ export function getCreatorChoiceGroups(
           { ...feat, provenanceChoiceId: choice.id },
           data,
           rules,
+          setupLookups,
+          setupAbilityScores,
         )
       })
     )
@@ -1002,10 +1032,12 @@ export function getCreatorChoiceGroups(
       owner.data &&
       hasReachableFeatSetup(
         character,
-        isRace ? character : effective,
+        isRace ? currentEffective : effective,
         owner.target,
         owner.data,
         rules,
+        setupLookups,
+        setupAbilityScores,
       )
     )
       pendingFixedFeats.add(owner.focusKey)

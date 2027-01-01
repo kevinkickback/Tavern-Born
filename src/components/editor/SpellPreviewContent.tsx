@@ -1,5 +1,6 @@
 import { Fragment, type HTMLAttributes, type ReactNode } from 'react'
 import { RenderedHtml } from '@/components/editor/RenderedHtml'
+import { formatSourcePage } from '@/lib/5etools/sourceCitation'
 import {
   formatCastingTime,
   formatComponents,
@@ -112,7 +113,7 @@ export function SpellPreviewContent({
           </div>
           <div className="text-right italic">
             {spell.source}
-            {spell.page ? ` p. ${spell.page}` : ''}
+            {spell.page !== undefined ? ` ${formatSourcePage(spell.page)}` : ''}
           </div>
         </div>
       </div>

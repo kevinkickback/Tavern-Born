@@ -70,7 +70,9 @@ export async function projectHomebrewOnBase(
     playtestError,
     ...projection,
     data:
-      stagePacks || !library ? projection.data : projectHomebrewBundles(projection.data, library),
+      stagePacks || !library
+        ? projection.data
+        : projectHomebrewBundles(projection.data, library, projection.applied),
   }
 }
 
@@ -95,7 +97,7 @@ export async function reviewHomebrewSupport(
   return {
     ...reconciled,
     supportValidation: {
-      version: 2 as const,
+      version: 10 as const,
       basis:
         basis ??
         (await (signal
@@ -333,7 +335,8 @@ export async function prepareHomebrewChange(
     baseFingerprint ?? (await settleOnAbort(computeGameDataFingerprintAsync(homebrewBase), signal))
   if (
     !(change.kind === 'collection' && change.change.kind === 'source-credits') &&
-    (reconciled.supportValidation?.basis !== validationBasis ||
+    (reconciled.supportValidation?.version !== 10 ||
+      reconciled.supportValidation.basis !== validationBasis ||
       change.kind !== 'collection' ||
       change.change.kind.startsWith('restore-'))
   ) {

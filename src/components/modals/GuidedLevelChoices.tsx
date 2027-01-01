@@ -207,6 +207,7 @@ export function GuidedLevelChoices({
                   feat,
                   gameData,
                   calculation.lookups.primary,
+                  calculation.abilityScores.total,
                 )
               )
             })
@@ -266,6 +267,7 @@ export function GuidedLevelChoices({
             feats,
             calculation.classChoices.catalogs,
             calculation.lookups.primary,
+            calculation.abilityScores.total,
           ).complete)))
   const showSpells = spellStatus.available || !!hasSeparateSpellEdits
   const available = actionable.length > 0 || hasAsi || showSpells || replacementSlots.length > 0
@@ -628,6 +630,7 @@ export function GuidedLevelChoices({
                                 feats,
                                 calculation.classChoices.catalogs,
                                 calculation.lookups.primary,
+                                calculation.abilityScores.total,
                               ).complete,
                           ))
                       }

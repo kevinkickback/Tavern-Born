@@ -8,11 +8,14 @@ import {
   prepareLibraryDownload,
   prepareUnsupportedCharacterDownload,
 } from '@/lib/character/characterTransfer'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
 import {
   collectHomebrewDependencies,
   createHomebrewTransferNotice,
 } from '@/lib/character/homebrewTransfer'
 import { validateCharacterData } from '@/store/characterStore'
+import type { Character } from '@/types/character'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
 
@@ -289,4 +292,104 @@ test('receipt-only deleted content exports its identity without bodies and rejec
       })),
     ),
   ).toThrow('more homebrew file references')
+})
+
+test('feat option picks retain a cross-pack dependency and a deleted option receipt', () => {
+  const character = makeCharacterFixture({
+    specialFeats: [
+      {
+        id: 'training',
+        description: '',
+        name: 'Training',
+        source: 'FEAT',
+        options: { optionalFeatures: ['Footwork|OPTIONS'], deriveGrantsFromHomebrew: true },
+      },
+    ],
+  })
+  const pack = {
+    id: 'options',
+    filename: 'options.json',
+    document: '{}',
+    sources: [{ id: 'OPTIONS', name: 'Options', version: '1' }],
+  }
+  const dependencies = collectHomebrewDependencies([character], [pack])
+  expect(dependencies?.[0]).toEqual([
+    { sources: [{ id: 'OPTIONS', version: '1' }], digest: expect.any(String) },
+  ])
+  const receipt = { sources: [{ id: 'OPTIONS', version: 'old' }], digest: 'b'.repeat(64) }
+  const retired = {
+    family: 'optionalfeature' as const,
+    name: 'Footwork',
+    source: 'OPTIONS',
+    receipt,
+  }
+  expect(collectHomebrewDependencies([character], [], [retired])).toEqual([[receipt]])
+  const downloaded = prepareCharacterDownload(character, [pack])
+  expect(
+    decodeCharacterImport(downloaded.text, downloaded.filename).characters[0].homebrew,
+  ).toEqual(dependencies?.[0])
+})
+
+test('inactive addressed spell choices retain their portable dependency and deleted spell receipt', () => {
+  const activeBlock = 'a'.repeat(64)
+  const opening = makeCharacterFixture()
+  const acquired = applyCharacterCommandResult(
+    opening,
+    replaceBonusFeatSelectionsCommand(opening, opening.provenance, [
+      { name: 'Magic', source: 'FEAT' },
+    ]),
+  )
+  const character: Character = {
+    ...acquired,
+    specialFeats: [
+      {
+        ...acquired.specialFeats![0],
+        id: 'magic',
+        description: '',
+        name: 'Magic',
+        source: 'FEAT',
+        options: {
+          deriveGrantsFromHomebrew: true,
+          homebrewSpellSelections: {
+            activeBlock,
+            blocks: [
+              { id: activeBlock, spellcastingAbility: 'wis', choices: [] },
+              {
+                id: 'b'.repeat(64),
+                label: 'Old package',
+                spellcastingAbility: 'int',
+                choices: [{ id: 'c'.repeat(64), spells: ['Lost Spell|OPTIONS'] }],
+              },
+            ],
+          },
+        },
+      },
+    ],
+  }
+  const pack = {
+    id: 'options',
+    filename: 'options.json',
+    document: '{}',
+    sources: [{ id: 'OPTIONS', name: 'Options', version: '1' }],
+  }
+  const file = prepareCharacterDownload(character, [pack])
+  const decoded = decodeCharacterImport(file.text, file.filename).characters[0]
+  expect(decoded.homebrew).toEqual([
+    { sources: [{ id: 'OPTIONS', version: '1' }], digest: expect.any(String) },
+  ])
+  expect(decoded.character).toMatchObject({
+    specialFeats: [
+      {
+        options: {
+          homebrewSpellSelections: character.specialFeats![0].options!.homebrewSpellSelections,
+        },
+      },
+    ],
+  })
+  const imported = prepareCharacterImport(file.text, file.filename, validateCharacterData)
+  expect(imported.failures).toEqual([])
+  expect(imported.characters).toHaveLength(1)
+  const receipt = { sources: [{ id: 'OPTIONS', version: 'old' }], digest: 'd'.repeat(64) }
+  const retired = { family: 'spell' as const, name: 'Lost Spell', source: 'OPTIONS', receipt }
+  expect(collectHomebrewDependencies([character], [], [retired])).toEqual([[receipt]])
 })

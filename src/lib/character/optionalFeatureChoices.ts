@@ -7,6 +7,7 @@ import type { OptionalFeatureLike } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import type { OptionalFeatureFollowUpSelection } from '@/types/feat'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
+import { isHomebrewFeatEnabled } from './homebrewFeatAbility'
 import { isPlainSpellReference } from './managedClassSpellIdentity'
 import { getInvocationSpellFollowUp } from './optionalFeatureInvocationFollowUps'
 
@@ -20,7 +21,12 @@ export function getFeatOptionalFeatureOptions(
     feature.source &&
     !feature.homebrewChoice &&
     getFeatureTypes(feature).includes(featureType) &&
-    permitsClassRuleSource(character, feature.source) &&
+    permitsClassRuleSource(character, feature.source, catalogs?.sourceCatalog) &&
+    (!catalogs?.sourceCatalog?.some(
+      (book) =>
+        book.homebrewInternal && book.abbreviation.toLowerCase() === feature.source?.toLowerCase(),
+    ) ||
+      isHomebrewFeatEnabled(character, feature.source, catalogs?.sourceCatalog)) &&
     (feature.prerequisite === undefined ||
       feature.prerequisite === null ||
       (Array.isArray(feature.prerequisite) &&
@@ -43,7 +49,11 @@ export function getFeatOptionalFeatureOptions(
   return rows
     .filter(
       ({ reference }) =>
-        isPlainSpellReference(reference) && counts.get(getSpellReferenceKey(reference)) === 1,
+        isPlainSpellReference(reference) &&
+        counts.get(getSpellReferenceKey(reference)) === 1 &&
+        (catalogs?.optionalFeatureCandidates?.get(
+          `optionalFeature|${getSpellReferenceKey(reference)}`,
+        )?.length ?? 1) === 1,
     )
     .sort(
       (left, right) =>

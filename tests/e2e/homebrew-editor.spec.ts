@@ -60,17 +60,35 @@ test('creates standalone entries, reopens local work, saves independently and ma
   await form.getByRole('button', { name: 'Add class', exact: true }).click()
   await form.locator('summary').filter({ hasText: 'Authors and credits' }).click()
   await form.getByLabel('Authors', { exact: true }).fill('First author\nSecond author')
+  await form.locator('summary').filter({ hasText: 'Source citation' }).click()
+  const oversizedPage = '9'.repeat(400)
+  await form.getByLabel('Page or section', { exact: true }).fill(oversizedPage)
+  await workspace.getByRole('tab', { name: 'JSON', exact: true }).click()
+  expect(
+    JSON.parse(await workspace.getByRole('textbox', { name: 'Entry JSON text' }).inputValue())
+      .spell[0].page,
+  ).toBe(oversizedPage)
+  await workspace.getByRole('tab', { name: 'Preview', exact: true }).click()
+  await form.getByLabel('Page or section', { exact: true }).fill('24')
+  await expect(preview).toContainText('p. 24')
+  await form.getByLabel('Page or section', { exact: true }).fill('Revised Spells')
+  await expect(preview).toContainText('Revised Spells')
+
   await workspace.getByRole('tab', { name: 'JSON', exact: true }).click()
   const creditsJson = workspace.getByRole('textbox', { name: 'Entry JSON text' })
   const credited = JSON.parse(await creditsJson.inputValue())
   expect(credited._meta.sources[0].authors).toEqual(['First author', 'Second author'])
   credited._meta.sources[0].authors = ['Revised author']
+  expect(credited.spell[0].page).toBe('Revised Spells')
+  credited.spell[0].page = '12–14'
   await creditsJson.fill(JSON.stringify(credited, null, 2))
   await expect(form.getByLabel('Authors', { exact: true })).toHaveValue('Revised author')
+  await expect(form.getByLabel('Page or section', { exact: true })).toHaveValue('12–14')
   await workspace.getByRole('tab', { name: 'Preview', exact: true }).click()
   await waitForHomebrewWork(page)
   await page.reload()
   await expect(name).toHaveValue('Lantern Spark')
+  await expect(form.getByLabel('Page or section', { exact: true })).toHaveValue('12–14')
   await waitForHomebrewWork(page)
   await form.getByRole('button', { name: 'New spell', exact: true }).click()
   const leave = page.getByRole('alertdialog', { name: 'Save this spell before leaving?' })
@@ -741,4 +759,172 @@ test('keeps both typed feats visible with consistent bundle counts and working h
   await expect(
     entries.getByRole('button', { name: 'Edit Whip Aficionado', exact: true }),
   ).toBeVisible()
+})
+
+test('edits armor prerequisite alternatives in forms and JSON without losing weapon or other requirements', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1450, height: 950 })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'armor-prerequisite-editor',
+    characters: [],
+    gameData: makeGameDataFixture(),
+  })
+  await page.reload()
+  await page
+    .getByRole('navigation', { name: 'Primary workspaces' })
+    .getByRole('button', { name: 'Homebrew', exact: true })
+    .click()
+  await page
+    .getByRole('complementary', { name: 'Homebrew navigation' })
+    .getByRole('link', { name: 'Feats', exact: true })
+    .click()
+  const editor = page.getByRole('region', { name: 'Homebrew editor' })
+  await editor.getByRole('button', { name: 'New feat', exact: true }).click()
+  const form = editor.locator('[data-slot=split-pane-left]')
+  await form.getByLabel('Name', { exact: true }).fill('Armored Sentinel')
+  await form.getByLabel('Rules text', { exact: true }).fill('An armor prerequisite editor test.')
+  await form.getByLabel('Minimum character level', { exact: true }).fill('4')
+  await form.locator('summary').filter({ hasText: 'Additional requirements' }).click()
+  await form.getByRole('button', { name: 'Add proficiency alternative', exact: true }).click()
+  await chooseSelectOption(
+    form.getByRole('combobox', { name: 'Armor proficiency alternative 1', exact: true }),
+    'Medium armor',
+  )
+  await chooseSelectOption(
+    form.getByRole('combobox', { name: 'Weapon proficiency alternative 1', exact: true }),
+    'Martial weapons',
+  )
+  await form.getByRole('button', { name: 'Add proficiency alternative', exact: true }).click()
+  await editor.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const json = editor.getByRole('textbox', { name: 'Entry JSON text' })
+  await expect
+    .poll(async () => JSON.parse(await json.inputValue()).feat[0].prerequisite)
+    .toEqual([
+      { level: 4, proficiency: [{ armor: 'medium', weapon: 'martial' }, { armor: 'shield' }] },
+    ])
+  const document = JSON.parse(await json.inputValue())
+  document.feat[0].prerequisite[0].proficiency[0].armor = 'heavy'
+  await json.fill(JSON.stringify(document, null, 2))
+  await expect(
+    form.getByRole('combobox', { name: 'Armor proficiency alternative 1', exact: true }),
+  ).toContainText('Heavy armor')
+  await editor.getByRole('tab', { name: 'Preview', exact: true }).click()
+  await form.getByRole('button', { name: 'Remove proficiency alternative 2', exact: true }).click()
+  await waitForHomebrewWork(page)
+  await page.reload()
+  await expect(
+    form.getByRole('combobox', { name: 'Armor proficiency alternative 1', exact: true }),
+  ).toContainText('Heavy armor')
+  await expect(
+    form.getByRole('combobox', { name: 'Weapon proficiency alternative 1', exact: true }),
+  ).toContainText('Martial weapons')
+  await expect(form.getByLabel('Minimum character level', { exact: true })).toHaveValue('4')
+  await expect(editor.locator('[data-slot=split-pane-right]')).toContainText(
+    'heavy armor and martial weapons',
+  )
+  await applyHomebrewEntry(page, 'Add feat')
+  await page.reload()
+  await editor.getByRole('tab', { name: 'JSON', exact: true }).click()
+  await expect
+    .poll(async () => JSON.parse(await json.inputValue()).feat[0].prerequisite)
+    .toEqual([{ level: 4, proficiency: [{ armor: 'heavy', weapon: 'martial' }] }])
+})
+
+test('authors classless spells and edits variant source conditions with descriptive references', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 1050, height: 780 })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'spell-availability',
+    characters: [],
+    gameData: makeGameDataFixture({
+      classes: [makeClassFixture({ source: 'XPHB' })],
+      sources: [{ abbreviation: 'XPHB', name: 'Player’s Handbook', group: 'core' }],
+    }),
+  })
+  await page.reload()
+  await page
+    .getByRole('navigation', { name: 'Primary workspaces' })
+    .getByRole('button', { name: 'Homebrew', exact: true })
+    .click()
+  await page.getByRole('button', { name: 'New spell', exact: true }).click()
+  const workspace = page.getByRole('region', { name: 'Homebrew editor' })
+  const form = workspace.locator('[data-slot=split-pane-left]')
+  await form.getByLabel('Name', { exact: true }).fill('Open Lantern')
+  await form.getByLabel('Rules text', { exact: true }).fill('A lantern shines.')
+  await applyHomebrewEntry(page, 'Add spell')
+  await form.getByRole('button', { name: 'Add reference', exact: true }).click()
+  await form.getByLabel('Reference 1 name', { exact: true }).fill('Lantern Keeper')
+  await form.getByLabel('Reference 1 source', { exact: true }).fill('OtherWorkshop')
+  await chooseSelectOption(
+    form.getByRole('combobox', { name: 'List type', exact: true }),
+    'Variant class list',
+  )
+  await chooseSelectOption(
+    form.getByRole('combobox', { name: 'Required source', exact: true }),
+    'Player’s Handbook',
+  )
+  await form.getByRole('combobox', { name: 'Search class printings' }).fill('Wizard')
+  await page.getByRole('option', { name: 'Wizard (XPHB)', exact: true }).click()
+  await form.getByRole('button', { name: 'Add class', exact: true }).click()
+  await workspace
+    .getByRole('tablist', { name: 'Workspace pane' })
+    .getByRole('tab', { name: 'Preview', exact: true })
+    .click()
+  await workspace
+    .getByRole('tablist', { name: 'Homebrew preview' })
+    .getByRole('tab', { name: 'JSON', exact: true })
+    .click()
+  const json = workspace.getByRole('textbox', { name: 'Entry JSON text' })
+  const authored = JSON.parse(await json.inputValue()).spell[0]
+  expect(authored.classes.fromClassListVariant).toEqual([
+    { name: 'Wizard', source: 'XPHB', definedInSource: 'XPHB' },
+  ])
+  expect(authored.feats).toEqual([{ name: 'Lantern Keeper', source: 'OtherWorkshop' }])
+  authored.backgrounds = [{ name: 'Lightkeeper', source: 'OtherWorkshop' }]
+  const document = JSON.parse(await json.inputValue())
+  document.spell[0] = authored
+  await json.fill(JSON.stringify(document, null, 2))
+  await workspace
+    .getByRole('tablist', { name: 'Homebrew preview' })
+    .getByRole('tab', { name: 'Preview', exact: true })
+    .click()
+  await workspace
+    .getByRole('tablist', { name: 'Workspace pane' })
+    .getByRole('tab', { name: 'Editor', exact: true })
+    .click()
+  await applyHomebrewEntry(page, 'Save changes')
+  await page.reload()
+  await expect(form.getByLabel('Name', { exact: true })).toHaveValue('Open Lantern')
+  await chooseSelectOption(
+    form.getByRole('combobox', { name: 'List type', exact: true }),
+    'Variant class list',
+  )
+  await expect(form.getByText('Wizard (XPHB) · requires XPHB', { exact: true })).toBeVisible()
+  await chooseSelectOption(
+    form.getByRole('combobox', { name: 'Reference type', exact: true }),
+    'Backgrounds',
+  )
+  await expect(form.getByLabel('Reference 1 name', { exact: true })).toHaveValue('Lightkeeper')
+  await form
+    .getByRole('button', { name: 'Remove Wizard (XPHB) · requires XPHB', exact: true })
+    .click()
+  await applyHomebrewEntry(page, 'Save changes')
+  await workspace
+    .getByRole('tablist', { name: 'Workspace pane' })
+    .getByRole('tab', { name: 'Preview', exact: true })
+    .click()
+  await workspace
+    .getByRole('tablist', { name: 'Homebrew preview' })
+    .getByRole('tab', { name: 'JSON', exact: true })
+    .click()
+  const classless = JSON.parse(await json.inputValue()).spell[0]
+  expect(classless.classes?.fromClassListVariant).toBeUndefined()
+  expect(classless.feats).toEqual(authored.feats)
+  expect(classless.backgrounds).toEqual(authored.backgrounds)
+  await page.screenshot({ path: testInfo.outputPath('spell-availability.png') })
 })

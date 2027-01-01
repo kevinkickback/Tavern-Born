@@ -7,14 +7,10 @@ import { rulesPreviewCardClass } from '@/components/editor/RulesPreviewShell'
 import { Button } from '@/components/ui/button'
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { asObject } from '@/lib/5etools/parsers/shared'
-import {
-  isFormRecord,
-  readFirstRecord,
-  readFormArray,
-  readInvocationSpell,
-  readStringList,
-} from '@/lib/homebrew/formProjection'
+import { formatSourcePage } from '@/lib/5etools/sourceCitation'
+import { readFormArray, readInvocationSpell, readStringList } from '@/lib/homebrew/formProjection'
 import type { GameData } from '@/types/5etools'
+import { PrerequisiteFields } from './CharacterOptionFields'
 import {
   ChoiceField,
   FieldGroup,
@@ -30,9 +26,15 @@ type Row = Record<string, unknown>
 const types = [
   ['MV:B', 'Battle Master maneuver'],
   ['EI', 'Eldritch Invocation'],
+  ['FS:F', 'Fighter Fighting Style'],
+  ['MM', 'Metamagic'],
+  ['PB', 'Pact Boon'],
+  ['AI', 'Artificer Infusion'],
 ] as const
 const typeOf = (row: Row) =>
-  Array.isArray(row.featureType) && row.featureType[0] === 'EI' ? 'EI' : 'MV:B'
+  Array.isArray(row.featureType) && typeof row.featureType[0] === 'string'
+    ? row.featureType[0]
+    : 'MV:B'
 const minimum = (row: Row) => {
   const level = first(row.prerequisite).level
   return typeof level === 'number' ? level : Number(asObject(level).level ?? 1)
@@ -55,17 +57,7 @@ export function OptionalFeatureEditor({
 }) {
   const type = typeOf(row)
   const featureTypes = readStringList(row.featureType)
-  const typeEditable =
-    featureTypes !== undefined &&
-    featureTypes.length <= 1 &&
-    featureTypes.every((value) => types.some(([key]) => key === value))
-  const prerequisite = readFirstRecord(row.prerequisite)
-  const level = prerequisite?.level
-  const minimumEditable =
-    prerequisite !== undefined &&
-    (level === undefined ||
-      typeof level === 'number' ||
-      (isFormRecord(level) && (level.level === undefined || typeof level.level === 'number')))
+  const typeEditable = featureTypes !== undefined && featureTypes.length <= 1
   const invocation = readInvocationSpell(row.additionalSpells)
   const reference = invocation?.reference ?? ''
   const entryProjection = readFormArray(row.entries)
@@ -81,17 +73,6 @@ export function OptionalFeatureEditor({
       entries: next ? [...prose, clause(next)] : prose,
     })
   }
-  const setMinimum = (value: string) => {
-    if (!minimumEditable || !prerequisite) return
-    const next = { ...prerequisite }
-    if (!value) delete next.level
-    else next.level = isFormRecord(level) ? { ...level, level: Number(value) } : Number(value)
-    const requirements = [
-      ...(Object.keys(next).length ? [next] : []),
-      ...(Array.isArray(row.prerequisite) ? row.prerequisite.slice(1) : []),
-    ]
-    patch({ prerequisite: requirements.length ? requirements : undefined })
-  }
 
   return (
     <div className="space-y-4">
@@ -106,7 +87,10 @@ export function OptionalFeatureEditor({
         <ChoiceField
           label="Option type"
           value={type}
-          options={types}
+          options={[
+            ...types,
+            ...(!types.some(([key]) => key === type) ? [[type, type] as const] : []),
+          ]}
           disabled={locked || !typeEditable}
           onChange={(next) =>
             patch({
@@ -117,18 +101,22 @@ export function OptionalFeatureEditor({
             })
           }
         />
-        {!typeEditable && <JsonFieldNotice label="Option types" />}
+        {featureTypes === undefined && <JsonFieldNotice label="Option types" />}
         <TextField
-          label="Minimum class level"
-          value={minimum(row) || ''}
-          numeric
-          min={1}
-          max={20}
-          disabled={locked || !minimumEditable}
-          onChange={setMinimum}
+          label="Option type codes (comma separated)"
+          value={featureTypes?.join(', ') ?? ''}
+          disabled={locked || featureTypes === undefined}
+          onChange={(value) =>
+            patch({
+              featureType: value
+                .split(',')
+                .map((value) => value.trim())
+                .filter(Boolean),
+            })
+          }
         />
-        {!minimumEditable && <JsonFieldNotice label="Class level prerequisites" />}
       </FieldGroup>
+      {!locked && <PrerequisiteFields row={row} patch={patch} levelLabel="Minimum class level" />}
       {type === 'EI' && (!locked || row.additionalSpells !== undefined) && (
         <FieldGroup label="At-will spell">
           {spellEditable && written && (
@@ -180,7 +168,12 @@ export function DraftOptionalFeaturePreview({ row }: { row: Row }) {
     <article className={rulesPreviewCardClass}>
       <GenericRulesPreviewContent
         title={str(row.name) || 'Untitled class option'}
-        subtitle={`${typeOf(row) === 'EI' ? 'Eldritch Invocation' : 'Battle Master maneuver'} · Level ${minimum(row)}`}
+        subtitle={[
+          `${types.find(([key]) => key === typeOf(row))?.[1] ?? typeOf(row)} · Level ${minimum(row)}`,
+          formatSourcePage(row.page),
+        ]
+          .filter(Boolean)
+          .join(' • ')}
         scrollable={false}
       >
         <GameContent

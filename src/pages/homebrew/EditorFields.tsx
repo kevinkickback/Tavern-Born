@@ -29,6 +29,7 @@ import { RACE_SIZE_LABELS } from '@/lib/calculations/raceUtils'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import type { EditorFamily } from '@/lib/homebrew/editorDraft'
+import { readAuthoredFeatSpellDrafts } from '@/lib/homebrew/featSpellAuthoring'
 import {
   isFormRecord,
   readBackgroundAbilityPool,
@@ -227,7 +228,7 @@ export function ChoiceField({
   )
 }
 
-function Toggle({
+export function Toggle({
   label,
   checked,
   onChange,
@@ -302,7 +303,12 @@ export function RulesText({
   const [text, setText] = useState<{ value: string; entries: string | undefined }>()
   const lookup = useRawRecursiveLookup()
   const errors = useHomebrewFieldIssues(label, issuePath)
-  const entries = row.entries
+  const managedSpells = readAuthoredFeatSpellDrafts(row)
+  const originalEntries = row.entries
+  const entries =
+    managedSpells.length > 0 && Array.isArray(originalEntries)
+      ? originalEntries.filter((_, index) => !managedSpells.some((draft) => draft.index === index))
+      : originalEntries
   if (
     entries !== undefined &&
     (!Array.isArray(entries) || entries.some((entry) => typeof entry !== 'string'))
@@ -321,8 +327,12 @@ export function RulesText({
         : ''
   const change = (next: string) => {
     const paragraphs = next.split('\n').filter((entry) => entry.trim())
-    const entries = paragraphs.length ? paragraphs : undefined
-    setText({ value: next, entries: JSON.stringify(entries) })
+    const proseEntries = paragraphs.length || managedSpells.length ? paragraphs : undefined
+    const entries =
+      managedSpells.length > 0 && Array.isArray(originalEntries)
+        ? [...paragraphs, ...managedSpells.map((draft) => originalEntries[draft.index])]
+        : proseEntries
+    setText({ value: next, entries: JSON.stringify(proseEntries) })
     patch({ entries })
   }
   const insert = (tag: string) => {
@@ -410,14 +420,18 @@ function SpellFields({
   const components = asObject(row.components)
   const material = asObject(components.m)
   const classes = asObject(row.classes)
-  const selected = Array.isArray(classes.fromClassList) ? classes.fromClassList : []
+  const [classChannel, setClassChannel] = useState<'fromClassList' | 'fromClassListVariant'>(
+    'fromClassList',
+  )
+  const [definingSource, setDefiningSource] = useState('')
+  const selected = Array.isArray(classes[classChannel]) ? classes[classChannel] : []
   const timingEditable = readSingleRecord(row.time) !== undefined
   const durationEditable =
     readSingleRecord(row.duration) !== undefined &&
     (duration.duration === undefined || isFormRecord(duration.duration))
   const classesEditable =
     (row.classes === undefined || isFormRecord(row.classes)) &&
-    readFormArray(classes.fromClassList) !== undefined
+    readFormArray(classes[classChannel]) !== undefined
   const subschools = readStringList(row.subschools)
   const classSearchId = useId()
   const [classSearch, setClassSearch] = useState('')
@@ -441,10 +455,16 @@ function SpellFields({
     ...new Set(classOptions.map(({ source }) => classSourceKey(source))),
   ].sort()
   const selectedKeys = new Set(
-    selected.map((entry) => {
-      const { name, source } = asObject(entry)
-      return classPrintingKey(str(name), str(source))
-    }),
+    selected
+      .filter(
+        (entry) =>
+          str(asObject(entry).definedInSource).trim().toUpperCase() ===
+          definingSource.trim().toUpperCase(),
+      )
+      .map((entry) => {
+        const { name, source } = asObject(entry)
+        return classPrintingKey(str(name), str(source))
+      }),
   )
   const remainingClasses = classOptions.filter(
     ({ name, source }) =>
@@ -458,7 +478,18 @@ function SpellFields({
   function addClasses(printings: { name: string; source: string }[]) {
     if (!classesEditable) return false
     if (!printings.length || printings.length > classRoom) return false
-    patch({ classes: { ...classes, fromClassList: [...selected, ...printings] } })
+    patch({
+      classes: {
+        ...classes,
+        [classChannel]: [
+          ...selected,
+          ...printings.map((printing) => ({
+            ...printing,
+            ...(definingSource.trim() && { definedInSource: definingSource.trim() }),
+          })),
+        ],
+      },
+    })
     setClassSearch('')
     return true
   }
@@ -693,13 +724,56 @@ function SpellFields({
         )}
       </FieldGroup>
       <FieldGroup label="Availability">
+        <p className="text-muted-foreground">
+          No class list is required. A spell without one is available through explicit grants and
+          other eligible choices.
+        </p>
+        <div className="grid gap-3 @min-[24rem]:grid-cols-2">
+          <ChoiceField
+            label="List type"
+            value={classChannel}
+            options={[
+              ['fromClassList', 'Class list'],
+              ['fromClassListVariant', 'Variant class list'],
+            ]}
+            onChange={(value) => setClassChannel(value as typeof classChannel)}
+          />
+          <ChoiceField
+            label="Required source"
+            value={definingSource}
+            options={[
+              ['', 'No additional source'],
+              ...[
+                ...(catalog?.sources ?? []),
+                ...((catalog?.sources ?? []).some(
+                  (source) => source.abbreviation.toUpperCase() === str(row.source).toUpperCase(),
+                ) || !str(row.source)
+                  ? []
+                  : [{ abbreviation: str(row.source), name: str(row.source) }]),
+              ]
+                .filter(
+                  (source) =>
+                    !('homebrewSourceIds' in source && source.homebrewSourceIds) &&
+                    getSourceCompatibility(source, edition).compatible,
+                )
+                .map((source) => [source.abbreviation, source.name] as const),
+            ]}
+            onChange={setDefiningSource}
+          />
+        </div>
+        {definingSource.toUpperCase() === 'TCE' && (
+          <p className="text-muted-foreground">
+            Classic class spell-list extensions also require adoption of that class’s optional
+            expanded spell list.
+          </p>
+        )}
         {!classesEditable && <JsonFieldNotice label="Class printings" />}
         <fieldset disabled={!classesEditable} className="min-w-0 space-y-3">
           {!!selected.length && (
             <ul className="divide-y divide-border">
               {selected.map((value, index) => {
                 const entry = asObject(value)
-                const label = `${str(entry.name)} (${str(entry.source)})`
+                const label = `${str(entry.name)} (${str(entry.source)})${entry.definedInSource ? ` · requires ${str(entry.definedInSource)}` : ''}`
                 return (
                   <li key={label} className="flex min-h-8 items-center justify-between gap-2">
                     <span>{label}</span>
@@ -711,7 +785,7 @@ function SpellFields({
                         patch({
                           classes: {
                             ...classes,
-                            fromClassList:
+                            [classChannel]:
                               selected.length === 1
                                 ? undefined
                                 : selected.filter((_, i) => i !== index),
@@ -787,7 +861,137 @@ function SpellFields({
           )}
         </fieldset>
       </FieldGroup>
+      <SpellAssociationFields row={row} patch={patch} />
     </>
+  )
+}
+
+function SpellAssociationFields({ row, patch }: { row: Row; patch: RowPatch }) {
+  const [family, setFamily] = useState('feats')
+  const [selection, setSelection] = useState(0)
+  const values = Array.isArray(row[family]) ? row[family] : []
+  const update = (index: number, fields: Row) =>
+    patch({
+      [family]: values.map((value, position) =>
+        position === index ? { ...asObject(value), ...fields } : value,
+      ),
+    })
+  return (
+    <FieldGroup label="Related content">
+      <p className="text-muted-foreground">
+        These references describe where a spell is mentioned. Spell grants belong on the granting
+        content.
+      </p>
+      <ChoiceField
+        label="Reference type"
+        value={family}
+        options={[
+          ['feats', 'Feats'],
+          ['races', 'Species'],
+          ['backgrounds', 'Backgrounds'],
+          ['optionalfeatures', 'Class options'],
+        ]}
+        onChange={(value) => {
+          setFamily(value)
+          setSelection(0)
+        }}
+      />
+      {!!values.length && (
+        <ChoiceField
+          label="Reference"
+          value={String(Math.min(selection, values.length - 1))}
+          options={values.map(
+            (value, index) =>
+              [
+                String(index),
+                `${index + 1}. ${str(asObject(value).name) || 'Unnamed reference'}`,
+              ] as const,
+          )}
+          onChange={(value) => setSelection(Number(value))}
+        />
+      )}
+      {values
+        .slice(
+          Math.min(selection, Math.max(0, values.length - 1)),
+          Math.min(selection, Math.max(0, values.length - 1)) + 1,
+        )
+        .map((value) => {
+          const index = Math.min(selection, values.length - 1)
+          const reference = asObject(value)
+          return (
+            <div key={family} className="grid gap-3 border-t border-border pt-3">
+              <div className="grid gap-3 @min-[24rem]:grid-cols-2">
+                <TextField
+                  label={`Reference ${index + 1} name`}
+                  value={str(reference.name)}
+                  onChange={(name) => update(index, { name })}
+                />
+                <TextField
+                  label={`Reference ${index + 1} source`}
+                  value={str(reference.source)}
+                  onChange={(source) => update(index, { source })}
+                />
+                {family === 'races' && (
+                  <>
+                    <TextField
+                      label="Base species name"
+                      value={str(reference.baseName)}
+                      onChange={(value) => update(index, { baseName: value || undefined })}
+                    />
+                    <TextField
+                      label="Base species source"
+                      value={str(reference.baseSource)}
+                      onChange={(value) => update(index, { baseSource: value || undefined })}
+                    />
+                  </>
+                )}
+                {family === 'optionalfeatures' && (
+                  <TextField
+                    label="Feature types (comma separated)"
+                    value={
+                      Array.isArray(reference.featureType) ? reference.featureType.join(', ') : ''
+                    }
+                    onChange={(value) =>
+                      update(index, {
+                        featureType: value.trim()
+                          ? value.split(',').map((part) => part.trim())
+                          : undefined,
+                      })
+                    }
+                  />
+                )}
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-label={`Remove reference ${index + 1}`}
+                onClick={() =>
+                  patch({
+                    [family]:
+                      values.length === 1
+                        ? undefined
+                        : values.filter((_, position) => position !== index),
+                  })
+                }
+              >
+                Remove reference
+              </Button>
+            </div>
+          )
+        })}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          patch({ [family]: [...values, { name: '', source: '' }] })
+          setSelection(values.length)
+        }}
+      >
+        Add reference
+      </Button>
+    </FieldGroup>
   )
 }
 
@@ -1049,21 +1253,6 @@ function FeatFields({ row, patch, locked }: { row: Row; patch: RowPatch; locked:
   const choice = asObject(ability.choose)
   const from = Array.isArray(choice.from) ? choice.from : []
   const increase = ability.choose ? 'choice' : row.ability ? 'fixed' : ''
-  const prerequisiteProjection = readFirstRecord(row.prerequisite)
-  const prerequisite = prerequisiteProjection ?? {}
-  const minimumProjection = readFirstRecord(prerequisite.ability)
-  const minimumScores = minimumProjection ?? {}
-  const updatePrerequisite = (next: Row) => {
-    if (!prerequisiteProjection) return
-    const value = Object.fromEntries(
-      Object.entries({ ...prerequisite, ...next }).filter(([, value]) => value !== undefined),
-    )
-    const alternatives = [
-      ...(Object.keys(value).length ? [value] : []),
-      ...(Array.isArray(row.prerequisite) ? row.prerequisite.slice(1) : []),
-    ]
-    patch({ prerequisite: alternatives.length ? alternatives : undefined })
-  }
 
   return (
     <>
@@ -1080,65 +1269,6 @@ function FeatFields({ row, patch, locked }: { row: Row; patch: RowPatch; locked:
         onChange={(repeatable) => patch({ repeatable: repeatable || undefined })}
       />
       <DefenseFields row={row} patch={patch} />
-      <FieldGroup label="Prerequisites">
-        {!prerequisiteProjection ? (
-          <JsonFieldNotice label="Prerequisites" />
-        ) : (
-          <>
-            {((Array.isArray(row.prerequisite) && row.prerequisite.length > 1) ||
-              (Array.isArray(prerequisite.ability) && prerequisite.ability.length > 1)) && (
-              <p className="text-sm text-muted-foreground">
-                These fields edit the first prerequisite and ability alternative. Other alternatives
-                are kept in JSON.
-              </p>
-            )}
-            <TextField
-              label="Minimum character level"
-              value={num(prerequisite.level)}
-              min={1}
-              max={20}
-              numeric
-              disabled={prerequisite.level !== undefined && typeof prerequisite.level !== 'number'}
-              onChange={(value) => updatePrerequisite({ level: cashField(value) })}
-            />
-            <Toggle
-              label="Requires spellcasting"
-              checked={prerequisite.spellcasting === true}
-              onChange={(checked) => updatePrerequisite({ spellcasting: checked || undefined })}
-            />
-            {minimumProjection ? (
-              <div className="grid grid-cols-2 gap-3 @min-[36rem]:grid-cols-3">
-                {ABILITY_ABBREV_ORDER.map((key) => (
-                  <TextField
-                    key={key}
-                    label={`Minimum ${ABILITY_ABBREV_TO_TITLE[key]}`}
-                    value={num(minimumScores[key])}
-                    numeric
-                    min={1}
-                    max={30}
-                    onChange={(value) => {
-                      const scores = { ...minimumScores }
-                      if (value === '') delete scores[key]
-                      else scores[key] = Number(value)
-                      const alternatives = [
-                        ...(Object.keys(scores).length ? [scores] : []),
-                        ...(Array.isArray(prerequisite.ability)
-                          ? prerequisite.ability.slice(1)
-                          : []),
-                      ]
-                      updatePrerequisite({
-                        ability: alternatives.length ? alternatives : undefined,
-                      })
-                    }}
-                  />
-                ))}
-              </div>
-            ) : (
-              <JsonFieldNotice label="Ability prerequisites" />
-            )}
-          </>
-        )}
-      </FieldGroup>
       <FieldGroup label="Ability score increase">
         {bonus ? (
           <>
@@ -1244,11 +1374,13 @@ export function LinesField({
   values,
   onChange,
   hint,
+  disabled = false,
 }: {
   label: string
   values: string[]
   onChange: (lines: string[]) => void
   hint: string
+  disabled?: boolean
 }) {
   const id = useId()
   const [text, setText] = useState(() => values.join('\n'))
@@ -1277,6 +1409,7 @@ export function LinesField({
         aria-describedby={`${id}-hint`}
         value={text}
         rows={2}
+        disabled={disabled}
         onChange={(event) => {
           const value = event.target.value
           setText(value)

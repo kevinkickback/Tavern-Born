@@ -13,6 +13,8 @@ export function HomebrewFormIssues({
 }
 const fields: Record<string, string[]> = {
   Name: ['name'],
+  'Source citation': ['page'],
+  'Page or section': ['page'],
   'Spell level': ['level'],
   School: ['school'],
   'Rules text': ['entries'],
@@ -21,6 +23,14 @@ const fields: Record<string, string[]> = {
   Components: ['components'],
   Availability: ['classes'],
   Prerequisites: ['prerequisite'],
+  'Class option grant': ['optionalfeatureProgression'],
+  'Class option progression': ['optionalfeatureProgression'],
+  'Proficiency grants': [
+    'skillProficiencies',
+    'toolProficiencies',
+    'languageProficiencies',
+    'expertise',
+  ],
   'Ability score increase': ['ability'],
   'Movement and senses': ['speed', 'darkvision'],
   Defenses: ['resist', 'immune', 'conditionImmune'],

@@ -160,7 +160,20 @@ const collectionSchema = z.strictObject({
     .optional(),
   legacySourceBundles: z.record(z.string(), id).optional(),
   supportValidation: z
-    .strictObject({ version: z.literal(2), basis: z.string().regex(/^[a-f0-9]{64}$/) })
+    .strictObject({
+      version: z.union([
+        z.literal(2),
+        z.literal(3),
+        z.literal(4),
+        z.literal(5),
+        z.literal(6),
+        z.literal(7),
+        z.literal(8),
+        z.literal(9),
+        z.literal(10),
+      ]),
+      basis: z.string().regex(/^[a-f0-9]{64}$/),
+    })
     .optional(),
   spellValidation: z
     .strictObject({ version: z.literal(1), basis: z.string().regex(/^[a-f0-9]{64}$/) })
