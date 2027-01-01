@@ -279,7 +279,7 @@ export function RulesText({
 }) {
   const id = useId()
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const [text, setText] = useState<string>()
+  const [text, setText] = useState<{ value: string; entries: string | undefined }>()
   const lookup = useRawRecursiveLookup()
   const errors = useHomebrewFieldIssues(label, issuePath)
   const entries = row.entries
@@ -293,11 +293,17 @@ export function RulesText({
       </p>
     )
   }
-  const value = text ?? (Array.isArray(entries) ? entries.join('\n') : '')
+  const value =
+    text && text.entries === JSON.stringify(entries)
+      ? text.value
+      : Array.isArray(entries)
+        ? entries.join('\n')
+        : ''
   const change = (next: string) => {
-    setText(next)
     const paragraphs = next.split('\n').filter((entry) => entry.trim())
-    patch({ entries: paragraphs.length ? paragraphs : undefined })
+    const entries = paragraphs.length ? paragraphs : undefined
+    setText({ value: next, entries: JSON.stringify(entries) })
+    patch({ entries })
   }
   const insert = (tag: string) => {
     const input = inputRef.current
@@ -1011,7 +1017,11 @@ function FeatFields({ row, patch, locked }: { row: Row; patch: RowPatch; locked:
     const value = Object.fromEntries(
       Object.entries({ ...prerequisite, ...next }).filter(([, value]) => value !== undefined),
     )
-    patch({ prerequisite: Object.keys(value).length ? [value] : undefined })
+    const alternatives = [
+      ...(Object.keys(value).length ? [value] : []),
+      ...(Array.isArray(row.prerequisite) ? row.prerequisite.slice(1) : []),
+    ]
+    patch({ prerequisite: alternatives.length ? alternatives : undefined })
   }
 
   return (
@@ -1030,6 +1040,13 @@ function FeatFields({ row, patch, locked }: { row: Row; patch: RowPatch; locked:
       />
       <DefenseFields row={row} patch={patch} />
       <FieldGroup label="Prerequisites">
+        {((Array.isArray(row.prerequisite) && row.prerequisite.length > 1) ||
+          (Array.isArray(prerequisite.ability) && prerequisite.ability.length > 1)) && (
+          <p className="text-sm text-muted-foreground">
+            These fields edit the first prerequisite and ability alternative. Other alternatives are
+            kept in JSON.
+          </p>
+        )}
         <TextField
           label="Minimum character level"
           value={num(prerequisite.level)}
@@ -1056,7 +1073,11 @@ function FeatFields({ row, patch, locked }: { row: Row; patch: RowPatch; locked:
                 const scores = { ...minimumScores }
                 if (value === '') delete scores[key]
                 else scores[key] = Number(value)
-                updatePrerequisite({ ability: Object.keys(scores).length ? [scores] : undefined })
+                const alternatives = [
+                  ...(Object.keys(scores).length ? [scores] : []),
+                  ...(Array.isArray(prerequisite.ability) ? prerequisite.ability.slice(1) : []),
+                ]
+                updatePrerequisite({ ability: alternatives.length ? alternatives : undefined })
               }}
             />
           ))}
@@ -1261,12 +1282,25 @@ function OriginProficiencyFields({
   patch: RowPatch
   edition: '2014' | '2024'
 }) {
-  const setProficiencies = (key: string, names: string[]) =>
-    patch({
-      [key]: names.length
-        ? [Object.fromEntries(names.map((name) => [name.toLowerCase(), true]))]
-        : undefined,
-    })
+  const setProficiencies = (key: string, names: string[]) => {
+    const retained = Object.fromEntries(
+      Object.entries(first(row[key])).filter(([, value]) => value !== true),
+    )
+    const retainedNames = new Set(Object.keys(retained).map(normalizeOwnerIdentity))
+    const value = {
+      ...Object.fromEntries(
+        names
+          .filter((name) => !retainedNames.has(normalizeOwnerIdentity(name)))
+          .map((name) => [name.toLowerCase(), true]),
+      ),
+      ...retained,
+    }
+    const layers = [
+      ...(Object.keys(value).length ? [value] : []),
+      ...(Array.isArray(row[key]) ? row[key].slice(1) : []),
+    ]
+    patch({ [key]: layers.length ? layers : undefined })
+  }
   return (
     <FieldGroup label="Proficiencies">
       <GrantListField

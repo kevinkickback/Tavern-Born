@@ -30,9 +30,9 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
 
 const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
-  // Homebrew lifecycle, exact JSON and casting recovery measured 8594.4 KiB on Node 24.
-  // The bounded casting rendering guard is reviewed; other limits remain unchanged.
-  rendererCode: 8595 * KIB,
+  // Homebrew lifecycle, exact JSON and form preservation measured 8595.1 KiB on Node 24.
+  // The bounded preservation corrections are reviewed; other limits remain unchanged.
+  rendererCode: 8596 * KIB,
   largestLazyScript: 900 * KIB,
 })
 

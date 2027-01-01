@@ -469,7 +469,7 @@ describe('Class spell Finish and current-state adapter', () => {
     expect(screen.getByRole('button', { name: 'Prepare Shield', pressed: false })).toBeTruthy()
   })
 
-  test('Level Up cancels a pending single swap and can undo a finished draft swap', async () => {
+  function renderLevelUpSingleSwap() {
     const owner = { name: 'Sorcerer', source: 'XPHB', levels: 3 }
     const character = authorManagedClassSpellFixture(
       makeCharacterFixture({
@@ -528,7 +528,20 @@ describe('Class spell Finish and current-state adapter', () => {
       fireEvent.click(picker.getByRole('button', { name: 'Confirm' }))
       return within(await screen.findByRole('dialog', { name: dialogName }))
     }
+    return {
+      character,
+      draft,
+      open,
+      replacementDialog,
+      outgoing,
+      selectOutgoing,
+      chooseReplacement,
+    }
+  }
 
+  test('Level Up cancels a pending single swap and reopens without a selection', async () => {
+    const { character, draft, open, replacementDialog, outgoing, chooseReplacement } =
+      renderLevelUpSingleSwap()
     open()
     const dialog = replacementDialog()
     expect(dialog.getAllByRole('combobox')).toHaveLength(1)
@@ -544,6 +557,13 @@ describe('Class spell Finish and current-state adapter', () => {
 
     open()
     expect(outgoing().textContent).toBe('Select a spell')
+    expect(useCharacterStore.getState().activeCharacter).toBe(character)
+  })
+
+  test('Level Up cancels an undo edit and restores a finished draft swap', async () => {
+    const { character, draft, open, replacementDialog, selectOutgoing, chooseReplacement } =
+      renderLevelUpSingleSwap()
+    open()
     fireEvent.click((await chooseReplacement()).getByRole('button', { name: 'Finish' }))
     const swapped = draft.getState().activeCharacter!
     expect(swapped.spells.spellProfiles[0].spellsKnown).toContain('Scorching Ray|XPHB')
@@ -603,9 +623,13 @@ describe('Class spell Finish and current-state adapter', () => {
       install(original)
       useGameDataStore.setState({ gameData: data })
       render(<Flow level={2} />)
-      fireEvent.change(screen.getByLabelText('Psionic Spells replacement'), {
-        target: { value: '0' },
-      })
+      const selectReplacement = async (name: string) => {
+        fireEvent.keyDown(screen.getByRole('combobox', { name: 'Psionic Spells replacement' }), {
+          key: 'Enter',
+        })
+        fireEvent.keyDown(await screen.findByRole('option', { name }), { key: 'Enter' })
+      }
+      await selectReplacement('Replace Arms of Hadar')
       const row = screen.getByRole('group', { name: /Psionic Spells/ })
       fireEvent.click(within(row).getByRole('button', { name: /^Choose spell$/ }))
       expect(screen.getByRole('dialog', { name: 'Choose a replacement spell' })).toBeTruthy()
@@ -629,9 +653,7 @@ describe('Class spell Finish and current-state adapter', () => {
       const reopen = () =>
         fireEvent.click(screen.getByRole('button', { name: 'Reopen spell choices' }))
       reopen()
-      fireEvent.change(screen.getByLabelText('Psionic Spells replacement'), {
-        target: { value: '1' },
-      })
+      await selectReplacement('Replace Dissonant Whispers')
       expect(screen.getByRole('button', { name: 'Apply spell choices' })).toHaveProperty(
         'disabled',
         true,
