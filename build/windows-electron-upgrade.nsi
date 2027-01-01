@@ -85,6 +85,12 @@ Section
   StrCpy $StandardSetup ""
   ${GetParameters} $0
   ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  ${IfNot} ${Errors}
+    StrCpy $StandardSetup " --tauri-update"
+    Goto start_receiver
+  ${EndIf}
+  ClearErrors
   ${GetOptions} $0 "--updated" $1
   ${If} ${Errors}
     IfSilent standard_silent standard_interactive

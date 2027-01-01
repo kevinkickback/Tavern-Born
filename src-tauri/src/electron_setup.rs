@@ -600,24 +600,34 @@ pub(crate) fn is_machine_native_install(running: &Path) -> bool {
 
 /// Automatic Setup updates are scoped to a verified current-user installation.
 pub(crate) fn require_current_user_update_scope() -> io::Result<()> {
-    let running = std::env::current_exe()?;
-    let install = RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_INSTALL_KEY)?;
-    let uninstall = RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_UNINSTALL_KEY)?;
-    if machine_install_owns_path(install.as_ref(), uninstall.as_ref(), &running)? {
+    let installed = verified_current_user_update_executable()?;
+    if installed != dunce::canonicalize(std::env::current_exe()?)? {
         return Err(invalid());
     }
+    Ok(())
+}
+
+/// Setup runs from a temporary payload and verifies the registered executable separately.
+pub(crate) fn verified_current_user_update_executable() -> io::Result<PathBuf> {
     let install = RegistryKey::read(HKEY_CURRENT_USER, TAURI_INSTALL_KEY)?.ok_or_else(invalid)?;
     let uninstall =
         RegistryKey::read(HKEY_CURRENT_USER, TAURI_UNINSTALL_KEY)?.ok_or_else(invalid)?;
     let directory = install.string("")?;
     let directory = Path::new(&directory);
     let version = uninstall.string("DisplayVersion")?;
-    if !check_receiver_registration(&uninstall, directory, &version)?
-        || dunce::canonicalize(directory.join(TAURI_EXECUTABLE))? != dunce::canonicalize(running)?
-    {
+    let executable = directory.join(TAURI_EXECUTABLE);
+    verify_receiver_install(&uninstall, directory, &version, &executable)?;
+
+    let machine_install = RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_INSTALL_KEY)?;
+    let machine_uninstall = RegistryKey::read(HKEY_LOCAL_MACHINE, TAURI_UNINSTALL_KEY)?;
+    if machine_install_owns_path(
+        machine_install.as_ref(),
+        machine_uninstall.as_ref(),
+        &executable,
+    )? {
         return Err(invalid());
     }
-    Ok(())
+    dunce::canonicalize(executable)
 }
 
 // Either native machine registration can reserve the path during installation.
