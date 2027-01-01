@@ -93,6 +93,78 @@ async function chooseJson(
   })
 }
 
+test('selected species export retains its local spell pool and guards deletion until the owner is removed', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  const spells = [
+    { ...homebrewPackFixture.spell[0], level: 0 },
+    { ...homebrewPackFixture.spell[0], name: 'Other Spark', level: 0 },
+  ]
+  const race = {
+    name: 'Signalfolk',
+    source: homebrewSource,
+    size: ['M'],
+    speed: 30,
+    entries: ['Signal traits.'],
+    additionalSpells: [{ ability: 'int', known: { 1: [{ choose: 'level=0|class=Wizard' }] } }],
+  }
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'semantic-homebrew-dependencies',
+    characters: [],
+    gameData: makeGameDataFixture({
+      classes: [makeClassFixture({ source: 'XPHB' })],
+      sources: [{ abbreviation: 'XPHB', name: 'Core', group: 'core' }],
+      itemTypes: [{ abbreviation: 'G', source: 'XPHB', name: 'Adventuring Gear' }],
+    }),
+  })
+  await page.goto('/#/homebrew/library')
+  await page.reload()
+  const library = page.getByRole('region', { name: 'My homebrew' })
+  await chooseJson(
+    page,
+    library.getByRole('button', { name: 'Import', exact: true }),
+    JSON.stringify({ ...homebrewPackFixture, spell: spells, race: [race] }),
+  )
+  const importing = page.getByRole('dialog', { name: 'Review homebrew import' })
+  await importing.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect(importing).toBeHidden()
+  await library.getByRole('tab', { name: 'Individual Entries', exact: true }).click()
+  const entries = library.getByRole('list', { name: 'Homebrew entries' })
+  const species = entries
+    .getByRole('listitem')
+    .filter({ has: page.locator('[data-entry-name]', { hasText: /^Signalfolk$/ }) })
+  const spell = entries
+    .getByRole('listitem')
+    .filter({ has: page.locator('[data-entry-name]', { hasText: /^Cinder Signal$/ }) })
+  await spell.getByRole('button', { name: 'Delete Cinder Signal', exact: true }).click()
+  const deleting = page.getByRole('alertdialog', { name: 'Delete this entry?', exact: true })
+  await expect(deleting).toContainText('Signalfolk')
+  await expect(deleting.getByRole('button', { name: 'Delete entry', exact: true })).toBeDisabled()
+  await deleting.getByRole('button', { name: 'Keep entry', exact: true }).click()
+  const downloading = page.waitForEvent('download')
+  await species.getByRole('button', { name: 'Export entry Signalfolk', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Export Signalfolk', exact: true })
+    .getByRole('button', { name: 'Export saved versions', exact: true })
+    .click()
+  const output = JSON.parse(await readFile((await (await downloading).path())!, 'utf8'))
+  expect(output.race).toEqual([race])
+  expect(output.spell).toEqual(spells)
+  await species.getByRole('button', { name: 'Delete Signalfolk', exact: true }).click()
+  await deleting.getByRole('button', { name: 'Delete entry', exact: true }).click()
+  await expect(deleting).toBeHidden()
+  await spell.getByRole('button', { name: 'Delete Cinder Signal', exact: true }).click()
+  await expect(deleting.getByRole('button', { name: 'Delete entry', exact: true })).toBeEnabled()
+  await deleting.getByRole('button', { name: 'Delete entry', exact: true }).click()
+  await expect(deleting).toBeHidden()
+  await page.reload()
+  await expect(entries).not.toContainText('Signalfolk')
+  await expect(entries).not.toContainText('Cinder Signal')
+  await expect(entries).toContainText('Other Spark')
+})
+
 test('migrates an unsafe legacy original and downloads exact bytes while rejecting rounded wrapped imports', async ({
   page,
 }) => {

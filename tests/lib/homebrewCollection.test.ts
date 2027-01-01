@@ -1,9 +1,11 @@
 import { expect, test } from 'vitest'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
+import { prepareHomebrewPack } from '@/lib/5etools/homebrewPack'
 import { projectHomebrewBundles } from '@/lib/homebrew/bundleActivation'
 import { createHomebrewExport } from '@/lib/homebrew/collectionExport'
 import {
   applyHomebrewCollectionChange,
+  createHomebrewDependencyResolver,
   finalizeHomebrewCollection,
   homebrewCollection,
   reconcileHomebrewEntries,
@@ -14,9 +16,14 @@ import {
   startHomebrewEntry,
 } from '@/lib/homebrew/entryWorkflow'
 import { getHomebrewEntries, homebrewPackDocument } from '@/lib/homebrew/libraryEntries'
+import { prepareHomebrewChange } from '@/lib/homebrew/prepareHomebrewChange'
 import { readHomebrewLibrary, serializeHomebrewLibrary } from '@/lib/storage/homebrewLibrary'
 import type { HomebrewLibrary, InstalledHomebrewPack } from '@/types/homebrew'
-import { makeGameDataFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
+import {
+  makeClassFixture,
+  makeGameDataFixture,
+  makeSpellFixture,
+} from '../fixtures/gameDataFixtures'
 import { homebrewPackFixture, homebrewSource } from '../fixtures/homebrewPackFixture'
 
 const pack: InstalledHomebrewPack = {
@@ -26,6 +33,263 @@ const pack: InstalledHomebrewPack = {
   sources: [{ id: homebrewSource, name: 'Workshop', version: '1.0.0' }],
 }
 const legacy: HomebrewLibrary = { revision: 'old', packs: [pack] }
+
+const dependencyBase = () =>
+  makeGameDataFixture({
+    classes: [makeClassFixture({ source: 'XPHB' })],
+    sources: [{ abbreviation: 'XPHB', name: 'Core', group: 'core' }],
+    itemTypes: [{ abbreviation: 'G', source: 'XPHB', name: 'Adventuring Gear' }],
+  })
+
+async function installDependencyDocument(document: unknown) {
+  const base = dependencyBase()
+  const installed = await prepareHomebrewChange(
+    base,
+    base,
+    {
+      homebrewLibrary: { revision: null, packs: [] },
+      homebrewBlocked: {},
+      change: {
+        kind: 'install',
+        filename: 'dependencies.json',
+        document: JSON.stringify(document),
+        allowMixed: true,
+      },
+    },
+    new AbortController().signal,
+  )
+  const reopened = readHomebrewLibrary(serializeHomebrewLibrary(installed.library))
+  expect(reopened).not.toBeNull()
+  return homebrewCollection(reopened!)
+}
+
+test('species semantic fixed and explicit spell pools survive selected-child export and strict reimport', async () => {
+  const spell = {
+    ...homebrewPackFixture.spell[0],
+    level: 0,
+    entries: [`See {@item Canvas Wrap|${homebrewSource}}.`],
+  }
+  const race = {
+    name: 'Signalfolk',
+    source: homebrewSource,
+    size: ['M'],
+    speed: 30,
+    entries: ['Signal traits.'],
+    additionalSpells: [{ ability: 'int', known: { 1: [`${spell.name}|${homebrewSource}#c`] } }],
+  }
+  const child = {
+    name: 'Signal Child',
+    source: homebrewSource,
+    raceName: race.name,
+    raceSource: homebrewSource,
+    entries: ['Signal child traits.'],
+    additionalSpells: [
+      {
+        ability: 'wis',
+        known: { 1: [{ choose: { from: [`${spell.name}#c|${homebrewSource}`], count: 1 } }] },
+      },
+    ],
+  }
+  const collection = await installDependencyDocument({
+    ...homebrewPackFixture,
+    spell: [spell],
+    race: [race],
+    subrace: [child],
+  })
+  const root = collection.entries.find(({ family }) => family === 'subrace')!
+  const output = createHomebrewExport(collection, [root.id, root.id], {
+    id: 'child',
+    name: 'Child',
+    description: '',
+  })
+  expect(output).toMatchObject({
+    spell: [spell],
+    race: [race],
+    subrace: [child],
+    item: homebrewPackFixture.item,
+  })
+  const plan = planHomebrewImport(
+    JSON.stringify(output),
+    'child.json',
+    { revision: null, packs: [] },
+    false,
+  )
+  expect(plan.bundleIdentities).toHaveLength(1)
+  const base = dependencyBase()
+  const imported = await prepareHomebrewChange(
+    base,
+    base,
+    {
+      homebrewLibrary: { revision: null, packs: [] },
+      homebrewBlocked: {},
+      change: { kind: 'import', ...plan },
+    },
+    new AbortController().signal,
+  )
+  const reopened = readHomebrewLibrary(serializeHomebrewLibrary(imported.library))!
+  expect(reopened).not.toBeNull()
+  const entries = homebrewCollection(reopened).entries
+  expect(
+    entries
+      .filter(({ approved }) => approved)
+      .map(({ family }) => family)
+      .sort(),
+  ).toEqual(['item', 'race', 'spell', 'subrace'])
+  expect(reopened.bundles?.find(({ id }) => id === 'child')?.entryIds).toEqual([
+    entries.find(({ family }) => family === 'subrace')!.id,
+  ])
+})
+
+test('species filter dependencies preserve all eligible local choices and release only after clearing the declaration', async () => {
+  const spell = { ...homebrewPackFixture.spell[0], level: 0 }
+  const spells = [
+    spell,
+    { ...spell, name: 'Other Spark' },
+    { ...spell, name: 'Higher Spark', level: 1 },
+    {
+      ...spell,
+      name: 'Wrong Class',
+      classes: { fromClassList: [{ name: 'Cleric', source: 'XPHB' }] },
+    },
+    { ...spell, name: 'Reference Spark' },
+  ]
+  const race = {
+    name: 'Signalfolk',
+    source: homebrewSource,
+    size: ['M'],
+    speed: 30,
+    entries: ['Signal traits.'],
+    additionalSpells: [{ ability: 'int', known: { 1: [{ choose: 'level=0|class=Wizard' }] } }],
+  }
+  let collection = await installDependencyDocument({
+    ...homebrewPackFixture,
+    spell: spells,
+    race: [race],
+  })
+  collection = finalizeHomebrewCollection({
+    ...collection,
+    entries: collection.entries.map((entry) =>
+      (entry.row as { name: string }).name === 'Reference Spark'
+        ? { ...entry, approved: false }
+        : entry,
+    ),
+  })
+  const root = collection.entries.find(({ family }) => family === 'race')!
+  const providers = collection.entries.filter(({ row }) =>
+    [spell.name, 'Other Spark'].includes((row as { name: string }).name),
+  )
+  expect(createHomebrewDependencyResolver(collection)(root)).toEqual(providers.map(({ id }) => id))
+  const output = createHomebrewExport(collection, [root.id]) as { spell: unknown[] }
+  expect(output.spell).toEqual(spells.slice(0, 2))
+  const preview = prepareHomebrewPack(JSON.stringify(output), dependencyBase(), [], undefined, true)
+  expect(preview.ok).toBe(true)
+  if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+  expect(preview.partial?.selection.race).toEqual([0])
+  expect(() =>
+    applyHomebrewCollectionChange(collection, { kind: 'delete-entry', id: providers[0].id }),
+  ).toThrow(/dependent entries first: Signalfolk/)
+  const batch = applyHomebrewCollectionChange(collection, {
+    kind: 'create-bundle',
+    bundle: {
+      id: 'all',
+      name: 'All',
+      description: '',
+      entryIds: [root.id, ...providers.map(({ id }) => id)],
+      referenceOriginIds: [],
+    },
+  })
+  expect(
+    applyHomebrewCollectionChange(batch, {
+      kind: 'delete-bundle',
+      id: 'all',
+      deleteEntries: true,
+    }).entries.some(({ id }) => id === root.id),
+  ).toBe(false)
+  const cleared = finalizeHomebrewCollection({
+    ...collection,
+    entries: collection.entries.map((entry) =>
+      entry.id === root.id ? { ...entry, row: { ...race, additionalSpells: [] } } : entry,
+    ),
+  })
+  expect(
+    createHomebrewDependencyResolver(cleared)(cleared.entries.find(({ id }) => id === root.id)!),
+  ).toEqual([])
+  const removed = applyHomebrewCollectionChange(cleared, {
+    kind: 'delete-entry',
+    id: providers[0].id,
+  })
+  expect(readHomebrewLibrary(serializeHomebrewLibrary(removed))).not.toBeNull()
+  expect(removed.entries.some(({ id }) => id === providers[1].id)).toBe(true)
+})
+
+test('background category dependencies export the admitted Origin feat pool without unrelated rows', async () => {
+  const feat = {
+    name: 'Signal Origin',
+    source: homebrewSource,
+    category: 'O',
+    entries: ['Signal origin.'],
+  }
+  const feats = [
+    feat,
+    { ...feat, name: 'Other Origin' },
+    { ...feat, name: 'General Option', category: 'G' },
+    { ...feat, name: 'Reference Origin' },
+  ]
+  const background = {
+    name: 'Port Reporter',
+    source: homebrewSource,
+    ability: [{ choose: { weighted: { from: ['int', 'wis', 'cha'], weights: [2, 1] } } }],
+    feats: [{ anyFromCategory: { category: ['O'], count: 1 } }],
+    entries: ['Port reporter.'],
+  }
+  let collection = await installDependencyDocument({
+    _meta: homebrewPackFixture._meta,
+    feat: feats,
+    background: [background],
+  })
+  collection = finalizeHomebrewCollection({
+    ...collection,
+    entries: collection.entries.map((entry) =>
+      (entry.row as { name: string }).name === 'Reference Origin'
+        ? { ...entry, approved: false }
+        : entry,
+    ),
+  })
+  const root = collection.entries.find(({ family }) => family === 'background')!
+  const providers = collection.entries.filter(({ row }) =>
+    [feat.name, 'Other Origin'].includes((row as { name: string }).name),
+  )
+  expect(createHomebrewDependencyResolver(collection)(root)).toEqual(providers.map(({ id }) => id))
+  const output = createHomebrewExport(collection, [root.id]) as { feat: unknown[] }
+  expect(output.feat).toEqual(feats.slice(0, 2))
+  const preview = prepareHomebrewPack(JSON.stringify(output), dependencyBase(), [], undefined, true)
+  expect(preview.ok).toBe(true)
+  if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+  expect(preview.partial?.selection.background).toEqual([0])
+  expect(() =>
+    applyHomebrewCollectionChange(collection, { kind: 'delete-entry', id: providers[0].id }),
+  ).toThrow(/dependent entries first: Port Reporter/)
+  const cleared = finalizeHomebrewCollection({
+    ...collection,
+    entries: collection.entries.map((entry) =>
+      entry.id === root.id
+        ? {
+            ...entry,
+            row: { ...background, feats: [{ [`${feat.name}|${homebrewSource}`]: true }] },
+          }
+        : entry,
+    ),
+  })
+  expect(
+    createHomebrewDependencyResolver(cleared)(cleared.entries.find(({ id }) => id === root.id)!),
+  ).toEqual([providers[0].id])
+  expect(
+    applyHomebrewCollectionChange(cleared, {
+      kind: 'delete-entry',
+      id: providers[1].id,
+    }).entries.some(({ id }) => id === providers[0].id),
+  ).toBe(true)
+})
 
 test('wrapped imports reject unsafe numeric tokens before rounding while standalone imports retain bytes', () => {
   const document = JSON.stringify({

@@ -30,9 +30,9 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
 
 const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
-  // Homebrew preservation and exact validation navigation measured 8599.3 KiB on Node 24.
+  // Homebrew semantic dependency closure measured 8601.971 KiB on Node 24.
   // The bounded correction surfaces are reviewed; other limits remain unchanged.
-  rendererCode: 8600 * KIB,
+  rendererCode: 8602 * KIB,
   largestLazyScript: 900 * KIB,
 })
 

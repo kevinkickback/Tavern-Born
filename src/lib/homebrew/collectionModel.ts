@@ -10,9 +10,13 @@ export { entryIdentity } from './entryIdentity'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { asObject } from '@/lib/5etools/parsers/shared'
+import { parseRaceSpellBlocks } from '@/lib/5etools/raceSpells'
+import { parseSpellReference } from '@/lib/calculations/spellIdentity'
+import { isSpellOnClassList } from '@/lib/calculations/spellUtils'
 import { homebrewPackFamilies } from '@/lib/homebrewPackPresentation'
+import { parseFeatGrantBlocks } from '@/lib/provenance/applyFeatAndOptionalFeatureGrants'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
-import type { GameData } from '@/types/5etools'
+import type { GameData, RaceAdditionalSpells, Spell5e } from '@/types/5etools'
 import {
   type HomebrewBundle,
   type HomebrewEntryFamily,
@@ -851,6 +855,70 @@ function entryReferences(value: unknown, context: HomebrewEntryFamily, output: E
   }
 }
 
+/** Current admitted choice grammars contain dependencies without literal source-qualified UIDs. */
+function semanticReferences(
+  entry: HomebrewLibraryEntry,
+  local: readonly HomebrewLibraryEntry[],
+  output: EntryReference[],
+) {
+  const owner = asObject(entry.row)
+  if (typeof owner.source !== 'string') return
+  const source = normalizeOwnerIdentity(owner.source)
+  const candidates = (family: HomebrewEntryFamily) =>
+    local.filter(
+      (other) =>
+        other.family === family &&
+        normalizeOwnerIdentity(asObject(other.row).source as string | undefined) === source,
+    )
+  const spellReference = (reference: string) => {
+    const { name, source } = parseSpellReference(reference)
+    if (name && source) output.push({ family: 'spell', name, source })
+  }
+  if (
+    (entry.family === 'race' || entry.family === 'subrace') &&
+    Array.isArray(owner.additionalSpells)
+  ) {
+    try {
+      const blocks = parseRaceSpellBlocks(owner.additionalSpells as RaceAdditionalSpells[], true)
+      for (const block of blocks) {
+        for (const grant of block.grants) spellReference(grant.spellName)
+        for (const choice of block.choices) {
+          for (const reference of choice.pool ?? []) spellReference(reference)
+          if (!choice.filter) continue
+          const filter = choice.filter
+          for (const other of candidates('spell')) {
+            const spell = other.row as Spell5e
+            if (
+              spell.level === filter.level &&
+              (!filter.classes.length ||
+                filter.classes.some((name) => isSpellOnClassList(spell, name)))
+            )
+              output.push({ family: 'spell', name: spell.name, source: spell.source })
+          }
+        }
+      }
+    } catch {
+      // Reference-only originals retain the generic exact references and their untouched JSON.
+    }
+  }
+  if (entry.family === 'background' && Array.isArray(owner.feats)) {
+    for (const grant of parseFeatGrantBlocks(owner.feats)) {
+      if (
+        grant.type !== 'chooseFromCategory' ||
+        grant.count !== 1 ||
+        grant.categories.length !== 1 ||
+        grant.categories[0] !== 'O'
+      )
+        continue
+      for (const other of candidates('feat')) {
+        const feat = asObject(other.row)
+        if (feat.category === 'O')
+          output.push({ family: 'feat', name: feat.name as string, source: feat.source as string })
+      }
+    }
+  }
+}
+
 /** Resolve dependencies against one immutable library snapshot; parse each legacy feature origin once. */
 export function createHomebrewDependencyResolver(library: HomebrewLibrary) {
   const current = homebrewCollection(library)
@@ -859,6 +927,7 @@ export function createHomebrewDependencyResolver(library: HomebrewLibrary) {
   const printingKey = (family: HomebrewEntryFamily, name: string, source: string) =>
     JSON.stringify([family, normalizeOwnerIdentity(name), normalizeOwnerIdentity(source)])
   const providers = new Map<string, HomebrewLibraryEntry[]>()
+  const approvedByOrigin = new Map<string, HomebrewLibraryEntry[]>()
   for (const entry of current.entries) {
     const row = asObject(entry.row)
     const source = row.source ?? asObject(row.inherits).source
@@ -868,6 +937,11 @@ export function createHomebrewDependencyResolver(library: HomebrewLibrary) {
     const matches = providers.get(key) ?? []
     matches.push(entry)
     providers.set(key, matches)
+    if (entry.approved) {
+      const local = approvedByOrigin.get(entry.originId) ?? []
+      local.push(entry)
+      approvedByOrigin.set(entry.originId, local)
+    }
   }
   const order = new Map(current.entries.map(({ id }, index) => [id, index]))
   const resolved = new Map<string, string[]>()
@@ -880,6 +954,7 @@ export function createHomebrewDependencyResolver(library: HomebrewLibrary) {
     delete referenceDocument.name
     delete referenceDocument.source
     entryReferences(referenceDocument, entry.family, references)
+    semanticReferences(entry, approvedByOrigin.get(entry.originId) ?? [], references)
     let document: Record<string, unknown> = {}
     if (!entry.features && (entry.family === 'class' || entry.family === 'subclass') && origin) {
       document = documents.get(origin.id) ?? objectDocument(origin)
