@@ -4,7 +4,7 @@ import { createEmptyGameData } from '@/lib/5etools/emptyGameData'
 import { DataFilter } from '@/lib/5etools/filters'
 import { buildLegacySubclassChoiceCatalogs } from '@/lib/5etools/legacySubclassChoices'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
-import { filterCharacterItems } from '@/lib/5etools/playerItemAvailability'
+import { filterCharacterItems, isPublicCoreItem } from '@/lib/5etools/playerItemAvailability'
 import {
   buildDirectReprintReferences,
   buildSuppressedKeys,
@@ -115,9 +115,9 @@ export function filterGameData(
           expandSourceSelectors(allowedSources, originSystem, sources),
           sources,
         )
-      : allowedSources && expandSourceSelectors(allowedSources, originSystem ?? '2014', sources)
+      : allowedSources && expandSourceSelectors(allowedSources, originSystem, sources)
 
-  if (!compatibleAllowedSources || compatibleAllowedSources.length === 0) {
+  if (!allowedSources?.length) {
     return cacheFilteredData(unfilteredData, cacheKey, {
       ...gameData,
       races,
@@ -148,6 +148,53 @@ export function filterGameData(
   const legacyRaceKeys = originSystem === '2024' ? XPHB_LEGACY_RACE_KEYS : undefined
   const legacyFeatKeys = originSystem === '2024' ? XPHB_LEGACY_FEAT_KEYS : undefined
   const legacySubclassKeys = originSystem === '2024' ? XPHB_LEGACY_SUBCLASS_KEYS : undefined
+
+  // Lower-level filters treat [] as unrestricted; a rejected nonempty policy must not.
+  if (!compatibleAllowedSources?.length) {
+    const retainedFeats = DataFilter.filterFeats(
+      feats.filter((row) => legacyFeatKeys?.has(`${row.name}|${row.source}`)),
+      { suppressedKeys },
+    )
+    const publicItems = (rows: GameData['items']) =>
+      originSystem
+        ? DataFilter.filterItems(
+            rows.filter((row) => isPublicCoreItem(row, originSystem)),
+            {
+              suppressedKeys,
+            },
+          )
+        : []
+    return cacheFilteredData(unfilteredData, cacheKey, {
+      ...gameData,
+      races: DataFilter.filterRaces(
+        races.filter((row) => legacyRaceKeys?.has(`${row.name}|${row.source}`)),
+        { suppressedKeys },
+      ),
+      classes: [],
+      legacySubclassChoices: buildLegacySubclassChoiceCatalogs(gameData, []),
+      backgrounds: [],
+      spells: [],
+      feats:
+        originSystem === '2024'
+          ? projectFeatSpellReprints(
+              retainedFeats,
+              gameData.lookups?.spellsByKey ?? buildSpellLookup(spells),
+            )
+          : retainedFeats,
+      psionics: [],
+      items: publicItems(items),
+      itemsBase: publicItems(itemsBase),
+      itemMasteries: [],
+      classFeatures: [],
+      optionalfeatures: [],
+      languages: [],
+      creatures: creatures.filter(
+        (row) =>
+          row.source.toUpperCase() === (originSystem === '2024' ? 'XMM' : 'MM') &&
+          !suppressedKeys?.has(`${row.name}|${row.source}`),
+      ),
+    })
+  }
 
   const filteredClasses = DataFilter.filterClasses(classes, {
     sources: compatibleAllowedSources,

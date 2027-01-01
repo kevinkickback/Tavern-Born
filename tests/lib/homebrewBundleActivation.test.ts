@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { createEmptyGameData } from '@/lib/5etools/emptyGameData'
 import { filterCharacterGameData, filterGameData } from '@/lib/5etools/filterGameData'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { asObject } from '@/lib/5etools/parsers/shared'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
 import {
   catalogChangedSources,
@@ -20,6 +21,7 @@ import { getCatalogCharacterReadiness } from '@/lib/readiness/catalogCharacterRe
 import { normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
 import { readHomebrewLibrary, serializeHomebrewLibrary } from '@/lib/storage/homebrewLibrary'
 import type { HomebrewLibrary } from '@/types/homebrew'
+import { makeClassFixture } from '../fixtures/gameDataFixtures'
 
 function fixture() {
   const spells = ['A', 'B'].map((name) => ({
@@ -67,6 +69,142 @@ function fixture() {
   data.lookups = buildGameDataLookups(data)
   return { data, library }
 }
+
+test('generic source requests preserve omitted edition and cache boundaries without adding character core sources', () => {
+  const { data } = fixture()
+  const sources = ['PHB', 'XPHB', 'TCE', 'External']
+  const catalog = {
+    ...data,
+    spells: sources.map((source) => ({ ...data.spells[0], name: source, source })),
+  }
+  const requested = [' xphb ']
+  const generic = filterGameData(catalog, { allowedSources: requested })
+  expect(generic.spells.map((row) => row.source)).toEqual(['XPHB'])
+  expect(
+    filterGameData(catalog, { allowedSources: ['XPHB'], originSystem: '2014' }).spells,
+  ).toEqual([])
+  expect(filterGameData(catalog, { allowedSources: ['XPHB'] })).toBe(generic)
+  expect(
+    filterGameData(catalog, { allowedSources: ['External'] }).spells.map((row) => row.source),
+  ).toEqual(['External'])
+  expect(filterGameData(catalog, { allowedSources: ['Missing'] }).spells).toEqual([])
+  expect(filterGameData(catalog, {}).spells).toHaveLength(4)
+  expect(filterGameData(catalog, { allowedSources: [] }).spells).toHaveLength(4)
+  expect(
+    filterCharacterGameData(catalog, { allowedSources: [] }).spells.map((row) => row.source),
+  ).toEqual(['PHB'])
+  const replaced = { ...catalog, spells: [{ ...catalog.spells[1], name: 'Replacement' }] }
+  expect(filterGameData(replaced, { allowedSources: ['XPHB'] }).spells[0].name).toBe('Replacement')
+  expect(requested).toEqual([' xphb '])
+  expect(catalog.spells.map((row) => row.source)).toEqual(sources)
+})
+
+test('omitted-edition admission retains revised exact bundle roots and legacy aliases without admitting siblings', () => {
+  const { data, library } = fixture()
+  const revised: HomebrewLibrary = {
+    ...library,
+    origins: library.origins!.map((origin) => {
+      const document = JSON.parse(origin.document)
+      document._meta.edition = 'one'
+      return { ...origin, document: JSON.stringify(document) }
+    }),
+    entries: library.entries!.map((entry) => ({
+      ...entry,
+      row: { ...asObject(entry.row), edition: 'one' },
+    })),
+  }
+  const projected = projectHomebrewBundles({ ...data, sources: [] }, revised)
+  expect(projected.sources.find((row) => row.abbreviation === 'CUSTOM')?.minimumRuleset).toBe(
+    '2024',
+  )
+  const selected = { allowedSources: ['HB-BUNDLE:X'] }
+  expect(filterGameData(projected, selected).spells.map((row) => row.name)).toEqual(['A'])
+  expect(filterGameData(projected, { ...selected, originSystem: '2014' }).spells).toEqual([])
+  expect(
+    filterGameData(projected, { ...selected, originSystem: '2024' }).spells.map((row) => row.name),
+  ).toEqual(['A'])
+  expect(filterGameData(projected, { allowedSources: ['CUSTOM'] }).spells).toEqual([])
+  expect(filterGameData(projected, { allowedSources: [] }).spells).toEqual([])
+  expect(filterGameData(projected, {}).spells.map((row) => row.name)).toEqual(['A', 'B'])
+  const aliased = projectHomebrewBundles(
+    { ...data, sources: [] },
+    { ...revised, legacySourceBundles: { CUSTOM: 'x' } },
+  )
+  expect(
+    filterGameData(aliased, { allowedSources: [' custom '] }).spells.map((row) => row.name),
+  ).toEqual(['A'])
+  expect(filterGameData(projected, selected).spells.map((row) => row.name)).toEqual(['A'])
+})
+
+test.each([
+  {
+    edition: '2014' as const,
+    requested: ['XPHB'],
+    legacy: false,
+    item: 'Classic SRD',
+    monster: 'MM',
+  },
+  {
+    edition: '2024' as const,
+    requested: ['PHB'],
+    legacy: true,
+    item: 'Revised SRD',
+    monster: 'XMM',
+  },
+  { edition: undefined, requested: [' '], legacy: false, item: undefined, monster: 'MM' },
+])('a nonempty rejected source policy keeps only established exceptions for $edition', ({
+  edition,
+  requested,
+  legacy,
+  item,
+  monster,
+}) => {
+  const row = { name: 'Unselected', source: 'TCE' }
+  const data = {
+    ...createEmptyGameData(),
+    races: [row, { name: 'Half-Elf', source: 'PHB' }],
+    classes: [makeClassFixture({ source: 'TCE' })],
+    feats: [row, { name: 'Linguist', source: 'PHB' }],
+    backgrounds: [row],
+    spells: [{ ...fixture().data.spells[0], source: 'TCE' }],
+    psionics: [{ ...row, type: 'D' }],
+    classFeatures: [{ ...row, className: 'Wizard', classSource: 'TCE', level: 1, entries: [] }],
+    optionalfeatures: [row],
+    languages: [row],
+    itemMasteries: [{ ...row, entries: [] }],
+    items: [
+      { ...row, type: 'G' },
+      { name: 'Classic SRD', source: 'DMG', type: 'G', srd: true },
+      { name: 'Revised SRD', source: 'XDMG', type: 'G', srd52: true },
+    ],
+    itemsBase: [{ ...row, type: 'G' }],
+    creatures: ['MM', 'XMM', 'TCE'].map((source) => ({ ...row, source })),
+    organizations: [{ ...row, description: 'Reference' }],
+    actions: [{ name: 'Reference', source: 'TCE' }],
+    sources: [{ abbreviation: 'TCE', name: 'Tasha', group: 'supplement' }],
+  }
+  const view = filterGameData(data, { allowedSources: requested, originSystem: edition })
+  for (const family of [
+    'classes',
+    'backgrounds',
+    'spells',
+    'psionics',
+    'classFeatures',
+    'optionalfeatures',
+    'languages',
+    'itemMasteries',
+    'itemsBase',
+  ] as const) {
+    expect(view[family], family).toEqual([])
+  }
+  expect(view.races.map((row) => row.name)).toEqual(legacy ? ['Half-Elf'] : [])
+  expect(view.feats.map((row) => row.name)).toEqual(legacy ? ['Linguist'] : [])
+  expect(view.items.map((row) => row.name)).toEqual(item ? [item] : [])
+  expect(view.creatures.map((row) => row.source)).toEqual([monster])
+  expect(view.organizations).toBe(data.organizations)
+  expect(view.actions).toBe(data.actions)
+  expect(view.sources).toBe(data.sources)
+})
 
 test('bundle admission isolates same-source siblings, unions overlapping membership and retains raw descriptions without mechanical fallback', () => {
   const { data, library } = fixture()

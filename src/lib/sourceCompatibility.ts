@@ -53,7 +53,7 @@ export function getSourceCompatibility(
 
 export function normalizeAllowedSources(
   allowedSources: readonly string[],
-  originSystem: OriginSystem,
+  originSystem: OriginSystem | undefined,
   sourceCatalog: readonly SourceBook[] = [],
 ): string[] {
   const catalogByAbbreviation = new Map(
@@ -67,7 +67,7 @@ export function normalizeAllowedSources(
     const abbreviation = catalogByAbbreviation.get(original)?.legacyBundleSelector ?? original
     if (!abbreviation || seen.has(abbreviation)) continue
     const source = catalogByAbbreviation.get(abbreviation) ?? abbreviation
-    if (!getSourceCompatibility(source, originSystem).compatible) continue
+    if (originSystem && !getSourceCompatibility(source, originSystem).compatible) continue
     seen.add(abbreviation)
     normalized.push(abbreviation)
   }
@@ -129,7 +129,7 @@ export function getPlayablePlaytestPresetSources(
 /** Resolve user selectors to original printing sources for route checks only. Exact entry admission is separate. */
 export function expandSourceSelectors(
   allowedSources: readonly string[],
-  originSystem: OriginSystem,
+  originSystem: OriginSystem | undefined,
   sourceCatalog: readonly SourceBook[] = [],
 ): string[] {
   const normalized = normalizeAllowedSources(allowedSources, originSystem, sourceCatalog)

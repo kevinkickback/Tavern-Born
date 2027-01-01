@@ -142,7 +142,7 @@ export function projectHomebrewBundles(data: GameData, library: HomebrewLibrary)
 function createAdmission(
   data: GameData,
   allowedSources: readonly string[],
-  edition: '2014' | '2024',
+  edition: '2014' | '2024' | undefined,
 ) {
   const policy = data.homebrewActivation
   const selectors = normalizeAllowedSources(allowedSources, edition, data.sources)
@@ -153,6 +153,7 @@ function createAdmission(
   )
   const ownerAllowed = (key: string) => policy?.owners[key]?.some((id) => enabled.has(id)) === true
   const compatible = (row: unknown) => {
+    if (!edition) return true
     const value = asObject(row)
     const source = String(value.source ?? asObject(value.inherits).source).toUpperCase()
     return (
@@ -214,7 +215,7 @@ export function homebrewEntryAvailability(
 export function admitHomebrewEntries(
   data: GameData,
   allowedSources: string[] | undefined,
-  edition: '2014' | '2024' = '2014',
+  edition?: '2014' | '2024',
 ): GameData {
   if (!data.homebrewActivation || allowedSources === undefined) return data
   const { permit, isHomebrew, compatible, ownerAllowed } = createAdmission(
