@@ -29,6 +29,11 @@ import { RACE_SIZE_LABELS } from '@/lib/calculations/raceUtils'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import type { EditorFamily } from '@/lib/homebrew/editorDraft'
+import {
+  readBackgroundAbilityPool,
+  readFlatEquipment,
+  readSpeciesAbility,
+} from '@/lib/homebrew/formProjection'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { getRuleTagExamples } from '@/lib/renderer/ruleTagExamples'
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
@@ -1406,8 +1411,7 @@ function BackgroundFields({
       </p>
     )
   }
-  const weighted = asObject(asObject(first(row.ability).choose).weighted)
-  const abilities = Array.isArray(weighted.from) ? weighted.from : []
+  const abilities = readBackgroundAbilityPool(row.ability)
   const feat = first(row.feats)
   const featUid = feat.anyFromCategory ? playerChoosesOriginFeat : (Object.keys(feat)[0] ?? '')
   const featOptions =
@@ -1415,10 +1419,8 @@ function BackgroundFields({
   const selectedFeat = featOptions.find(
     ([id]) => normalizeOwnerIdentity(id) === normalizeOwnerIdentity(featUid),
   )
-  const equipmentBlock = first(row.startingEquipment)._
-  const equipment = Array.isArray(equipmentBlock) ? equipmentBlock : []
-  const items = equipment.filter((item): item is string => typeof item === 'string')
-  const coins = equipment.find((item) => typeof asObject(item).value === 'number')
+  const equipment = readFlatEquipment(row.startingEquipment)
+  const items = equipment?.items ?? []
   const updateEquipment = (gear: string[], value: number | undefined) => {
     const contents = value === undefined ? gear : [...gear, { value }]
     patch({ startingEquipment: contents.length ? [{ _: contents }] : undefined })
@@ -1429,30 +1431,52 @@ function BackgroundFields({
       {edition === '2024' ? (
         <FieldGroup label="2024 origin grants">
           <FieldGroup label="Eligible ability scores">
-            <p className="text-sm text-muted-foreground">
-              Choose at least three abilities. The player can assign +2 and +1 or three +1
-              increases.
-            </p>
-            <div className="grid grid-cols-2 gap-2 @min-[30rem]:grid-cols-3">
-              {ABILITY_ABBREV_ORDER.map((ability) => (
-                <Toggle
-                  key={ability}
-                  label={ABILITY_ABBREV_TO_TITLE[ability]}
-                  checked={abilities.includes(ability)}
-                  onChange={(checked) => {
-                    const from = checked
-                      ? [...abilities, ability]
-                      : abilities.filter((key) => key !== ability)
-                    patch({
-                      ability: [
-                        [2, 1],
-                        [1, 1, 1],
-                      ].map((weights) => ({ choose: { weighted: { from, weights } } })),
-                    })
-                  }}
-                />
-              ))}
-            </div>
+            {abilities ? (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  Choose at least three eligible abilities.
+                </p>
+                <div className="grid grid-cols-2 gap-2 @min-[30rem]:grid-cols-3">
+                  {ABILITY_ABBREV_ORDER.map((ability) => (
+                    <Toggle
+                      key={ability}
+                      label={ABILITY_ABBREV_TO_TITLE[ability]}
+                      checked={abilities.includes(ability)}
+                      onChange={(checked) => {
+                        const distributions =
+                          Array.isArray(row.ability) && row.ability.length
+                            ? row.ability
+                            : [
+                                [2, 1],
+                                [1, 1, 1],
+                              ].map((weights) => ({ choose: { weighted: { from: [], weights } } }))
+                        patch({
+                          ability: distributions.map((entry) => {
+                            const group = asObject(entry)
+                            const choose = asObject(group.choose)
+                            const weighted = asObject(choose.weighted)
+                            const current = Array.isArray(weighted.from) ? weighted.from : []
+                            const from = checked
+                              ? current.includes(ability)
+                                ? current
+                                : [...current, ability]
+                              : current.filter((key) => key !== ability)
+                            return {
+                              ...group,
+                              choose: { ...choose, weighted: { ...weighted, from } },
+                            }
+                          }),
+                        })
+                      }}
+                    />
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Ability score alternatives are kept in JSON. Edit them there.
+              </p>
+            )}
           </FieldGroup>
           <ChoiceField
             label="Origin feat"
@@ -1490,20 +1514,28 @@ function BackgroundFields({
         )
       )}
       <FieldGroup label="Starting equipment">
-        <LinesField
-          label="Starting items"
-          values={items}
-          hint="Enter one item per line with its source, such as Rope|XPHB."
-          onChange={(gear) => updateEquipment(gear, cashField(String(num(asObject(coins).value))))}
-        />
-        <TextField
-          label="Starting money (cp)"
-          value={num(asObject(coins).value)}
-          min={0}
-          max={1000000}
-          numeric
-          onChange={(value) => updateEquipment(items, cashField(value))}
-        />
+        {equipment ? (
+          <>
+            <LinesField
+              label="Starting items"
+              values={items}
+              hint="Enter one item per line with its source, such as Rope|XPHB."
+              onChange={(gear) => updateEquipment(gear, equipment.money)}
+            />
+            <TextField
+              label="Starting money (cp)"
+              value={equipment.money ?? ''}
+              min={0}
+              max={1000000}
+              numeric
+              onChange={(value) => updateEquipment(items, cashField(value))}
+            />
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Structured starting equipment is kept in JSON. Edit it there.
+          </p>
+        )}
       </FieldGroup>
     </>
   )
@@ -1556,7 +1588,8 @@ function SpeciesFields({
 }) {
   const sizes = stringValues(row.size)
   const speed = typeof row.speed === 'number' ? { walk: row.speed } : asObject(row.speed)
-  const ability = first(row.ability)
+  const alternatives = readSpeciesAbility(row.ability)
+  const ability = alternatives?.first ?? {}
   return (
     <>
       <FieldGroup label="Size">
@@ -1636,24 +1669,42 @@ function SpeciesFields({
       <OriginProficiencyFields row={row} patch={patch} edition={edition} />
       {edition === '2014' ? (
         <FieldGroup label="Ability score adjustments">
-          <div className="grid gap-3 @min-[24rem]:grid-cols-2">
-            {ABILITY_ABBREV_ORDER.map((key) => (
-              <TextField
-                key={key}
-                label={`${ABILITY_ABBREV_TO_TITLE[key]} adjustment`}
-                value={num(ability[key])}
-                min={-4}
-                max={4}
-                numeric
-                onChange={(value) => {
-                  const next = { ...ability }
-                  if (Number(value)) next[key] = Number(value)
-                  else delete next[key]
-                  patch({ ability: Object.keys(next).length ? [next] : undefined })
-                }}
-              />
-            ))}
-          </div>
+          {alternatives ? (
+            <>
+              {!!alternatives.rest.length && (
+                <p className="text-sm text-muted-foreground">
+                  These fields edit the first ability alternative. Other alternatives are kept in
+                  JSON.
+                </p>
+              )}
+              <div className="grid gap-3 @min-[24rem]:grid-cols-2">
+                {ABILITY_ABBREV_ORDER.map((key) => (
+                  <TextField
+                    key={key}
+                    label={`${ABILITY_ABBREV_TO_TITLE[key]} adjustment`}
+                    value={num(ability[key])}
+                    min={-4}
+                    max={4}
+                    numeric
+                    onChange={(value) => {
+                      const next = { ...ability }
+                      if (Number(value)) next[key] = Number(value)
+                      else delete next[key]
+                      const remaining = [
+                        ...(Object.keys(next).length ? [next] : []),
+                        ...alternatives.rest,
+                      ]
+                      patch({ ability: remaining.length ? remaining : undefined })
+                    }}
+                  />
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Ability score alternatives are kept in JSON. Edit them there.
+            </p>
+          )}
         </FieldGroup>
       ) : (
         row.ability !== undefined && (

@@ -18,18 +18,11 @@ import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { readHomebrewCastingDraft } from '@/lib/5etools/homebrewClassCastingSchema'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { classDraftFeatures } from '@/lib/homebrew/classDraftModel'
+import { readClassEquipment, readPrimaryAbility } from '@/lib/homebrew/formProjection'
 import type { GameData } from '@/types/5etools'
 import { MAX_HOMEBREW_CLASS_FEATURES } from '@/types/homebrew'
 import { ClassCastingFields } from './ClassCastingFields'
-import {
-  ChoiceField,
-  FieldGroup,
-  first,
-  LinesField,
-  RulesText,
-  str,
-  TextField,
-} from './EditorFields'
+import { ChoiceField, FieldGroup, LinesField, RulesText, str, TextField } from './EditorFields'
 
 type Row = Record<string, unknown>
 const abilities = [
@@ -84,17 +77,10 @@ export function ClassEditorFields({
   const opener = useRef<HTMLButtonElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const saves = Array.isArray(row.proficiency) ? row.proficiency : []
-  const primary = Object.keys(
-    asObject(Array.isArray(row.primaryAbility) ? row.primaryAbility[0] : undefined),
-  )[0]
+  const primary = readPrimaryAbility(row.primaryAbility)
   const proficiencies = asObject(row.startingProficiencies)
-  const kit = first(asObject(row.startingEquipment).defaultData)._
-  const gear = Array.isArray(kit)
-    ? kit.filter((entry): entry is string => typeof entry === 'string')
-    : []
-  const money = Array.isArray(kit)
-    ? kit.find((entry) => typeof asObject(entry).value === 'number')
-    : undefined
+  const kit = readClassEquipment(row.startingEquipment)
+  const gear = kit?.items ?? []
   const updateKit = (items: string[], copper: unknown) => {
     const contents = typeof copper === 'number' ? [...items, { value: copper }] : items
     patch({
@@ -152,15 +138,21 @@ export function ClassEditorFields({
             disabled={locked}
             onChange={(faces) => patch({ ...row, hd: { number: 1, faces: Number(faces) } })}
           />
-          <ChoiceField
-            label="Primary ability"
-            value={primary ?? ''}
-            options={[['', 'None'], ...abilities]}
-            disabled={locked}
-            onChange={(ability) =>
-              patch({ ...row, primaryAbility: ability ? [{ [ability]: true }] : undefined })
-            }
-          />
+          {primary ? (
+            <ChoiceField
+              label="Primary ability"
+              value={primary.ability}
+              options={[['', 'None'], ...abilities]}
+              disabled={locked}
+              onChange={(ability) =>
+                patch({ ...row, primaryAbility: ability ? [{ [ability]: true }] : undefined })
+              }
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Primary ability groups are kept in JSON. Edit them there.
+            </p>
+          )}
           {[0, 1].map((index) => (
             <ChoiceField
               key={index}
@@ -226,20 +218,28 @@ export function ClassEditorFields({
             ))}
           </FieldGroup>
           <FieldGroup label="Starting equipment">
-            <LinesField
-              label="Starting items"
-              values={gear}
-              hint="Enter one item per line with its exact source, such as Rope|PHB. You can also use items from this bundle's source."
-              onChange={(items) => updateKit(items, asObject(money).value)}
-            />
-            <TextField
-              label="Starting money (cp)"
-              value={String(asObject(money).value ?? '')}
-              numeric
-              min={0}
-              max={1000000}
-              onChange={(value) => updateKit(gear, value === '' ? undefined : Number(value))}
-            />
+            {kit ? (
+              <>
+                <LinesField
+                  label="Starting items"
+                  values={gear}
+                  hint="Enter one item per line with its exact source, such as Rope|PHB. You can also use items from this bundle's source."
+                  onChange={(items) => updateKit(items, kit.money)}
+                />
+                <TextField
+                  label="Starting money (cp)"
+                  value={kit.money ?? ''}
+                  numeric
+                  min={0}
+                  max={1000000}
+                  onChange={(value) => updateKit(gear, value === '' ? undefined : Number(value))}
+                />
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Structured starting equipment is kept in JSON. Edit it there.
+              </p>
+            )}
           </FieldGroup>
         </>
       )}

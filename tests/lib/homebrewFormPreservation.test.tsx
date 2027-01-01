@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test } from 'vitest'
 import type { EditorFamily } from '@/lib/homebrew/editorDraft'
+import { ClassEditorFields } from '@/pages/homebrew/ClassEditorFields'
 import { EditorFields, RulesText } from '@/pages/homebrew/EditorFields'
 
 afterEach(cleanup)
@@ -13,24 +14,37 @@ function Form({
   family,
   initial,
   changed,
+  edition = '2014',
 }: {
   family: EditorFamily
   initial: Row
   changed: (row: Row) => void
+  edition?: '2014' | '2024'
 }) {
   const [row, setRow] = useState(initial)
+  const patch = (patch: Row) => {
+    const next = { ...row, ...patch }
+    changed(next)
+    setRow(next)
+  }
+  if (family === 'class')
+    return (
+      <ClassEditorFields
+        row={row}
+        document={{ class: [row] }}
+        edition={edition}
+        locked={false}
+        patch={patch}
+      />
+    )
   return (
     <EditorFields
       family={family}
       row={row}
       lockedName={false}
-      edition="2014"
+      edition={edition}
       draftFeats={[]}
-      patch={(patch) => {
-        const next = { ...row, ...patch }
-        changed(next)
-        setRow(next)
-      }}
+      patch={patch}
     />
   )
 }
@@ -61,6 +75,128 @@ test('rules text follows JSON replacement while retaining blank lines from its o
   expect(screen.queryByRole('textbox', { name: 'Rules text' })).toBeNull()
   view.rerender(<RulesText row={{ entries: ['Plain again'] }} patch={changed} edition="2014" />)
   expect(input()).toHaveProperty('value', 'Plain again')
+})
+
+test('species adjustment edits and clearing preserve alternative rows and their choices', () => {
+  let latest: Row = {}
+  const choice = { from: ['int', 'wis'], count: 1, amount: 1 }
+  render(
+    <Form
+      family="race"
+      initial={{
+        name: 'Careful Kin',
+        source: 'ReviewHB',
+        size: ['M'],
+        speed: 30,
+        ability: [{ str: 2 }, { dex: 2, choose: choice }],
+      }}
+      changed={(row) => {
+        latest = row
+      }}
+    />,
+  )
+  fireEvent.change(screen.getByLabelText('Strength adjustment'), { target: { value: '1' } })
+  expect(latest.ability).toEqual([{ str: 1 }, { dex: 2, choose: choice }])
+  fireEvent.change(screen.getByLabelText('Strength adjustment'), { target: { value: '' } })
+  expect(latest.ability).toEqual([{ dex: 2, choose: choice }])
+  fireEvent.change(screen.getByLabelText('Dexterity adjustment'), { target: { value: '1' } })
+  expect(latest.ability).toEqual([{ dex: 1, choose: choice }])
+})
+
+test('background pool edits preserve a single distribution and can undo an eligible ability edit', () => {
+  let latest: Row = {}
+  const original = [{ choose: { weighted: { from: ['str', 'dex', 'con'], weights: [2, 1] } } }]
+  render(
+    <Form
+      family="background"
+      edition="2024"
+      initial={{ name: 'Careful Origin', source: 'ReviewHB', ability: original }}
+      changed={(row) => {
+        latest = row
+      }}
+    />,
+  )
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Wisdom$/ }))
+  expect(latest.ability).toEqual([
+    { choose: { weighted: { from: ['str', 'dex', 'con', 'wis'], weights: [2, 1] } } },
+  ])
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Wisdom$/ }))
+  expect(latest.ability).toEqual(original)
+})
+
+test('rich background pools and equipment remain in JSON through an unrelated form edit', () => {
+  let latest: Row = {}
+  const ability = [
+    { choose: { weighted: { from: ['str', 'dex', 'con'], weights: [2, 1] } } },
+    { choose: { weighted: { from: ['int', 'wis', 'cha'], weights: [1, 1, 1] } } },
+  ]
+  const startingEquipment = [
+    {
+      a: [{ item: 'Rope|PHB', quantity: 2 }],
+      b: [{ special: 'Letter', quantity: 2 }, { value: 10 }],
+    },
+  ]
+  render(
+    <Form
+      family="background"
+      edition="2024"
+      initial={{ name: 'Careful Origin', source: 'ReviewHB', ability, startingEquipment }}
+      changed={(row) => {
+        latest = row
+      }}
+    />,
+  )
+  expect(screen.queryByRole('checkbox', { name: /^Strength$/ })).toBeNull()
+  expect(screen.queryByLabelText('Starting money (cp)')).toBeNull()
+  expect(screen.getByText(/Ability score alternatives are kept in JSON/)).toBeTruthy()
+  expect(screen.getByText(/Structured starting equipment is kept in JSON/)).toBeTruthy()
+  expect(latest).toEqual({})
+  fireEvent.change(screen.getByRole('textbox', { name: /^Name$/ }), {
+    target: { value: 'Revised origin' },
+  })
+  expect(latest.ability).toBe(ability)
+  expect(latest.startingEquipment).toBe(startingEquipment)
+})
+
+test('class primary and equipment guards follow JSON replacement without passive writes', () => {
+  let latest: Row = {}
+  const primaryAbility = [{ str: true, dex: true }, { int: true }]
+  const startingEquipment = {
+    defaultData: [{ _: [{ special: 'Letter', quantity: 2 }, { value: 10 }] }],
+  }
+  const rich = { name: 'Careful Adept', source: 'ReviewHB', primaryAbility, startingEquipment }
+  const fields = (row: Row) => (
+    <ClassEditorFields
+      row={row}
+      document={{ class: [row] }}
+      edition="2014"
+      locked={false}
+      patch={(next) => {
+        latest = next
+      }}
+    />
+  )
+  const view = render(fields(rich))
+  expect(screen.queryByRole('combobox', { name: 'Primary ability' })).toBeNull()
+  expect(screen.queryByLabelText('Starting items')).toBeNull()
+  expect(screen.getByText(/Primary ability groups are kept in JSON/)).toBeTruthy()
+  expect(screen.getByText(/Structured starting equipment is kept in JSON/)).toBeTruthy()
+  expect(latest).toEqual({})
+  view.rerender(
+    fields({
+      ...rich,
+      primaryAbility: [{ str: true }],
+      startingEquipment: { defaultData: [{ _: ['Unfinished', { value: -1 }] }] },
+    }),
+  )
+  expect(screen.getByRole('combobox', { name: 'Primary ability' })).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Starting money (cp)'), { target: { value: '20' } })
+  expect(latest.startingEquipment).toEqual({ defaultData: [{ _: ['Unfinished', { value: 20 }] }] })
+  latest = {}
+  view.rerender(fields(rich))
+  expect(screen.queryByRole('combobox', { name: 'Primary ability' })).toBeNull()
+  expect(screen.queryByLabelText('Starting items')).toBeNull()
+  expect(latest).toEqual({})
 })
 
 test('feat scalar edits and clearing retain other prerequisite clauses and ability alternatives', () => {
