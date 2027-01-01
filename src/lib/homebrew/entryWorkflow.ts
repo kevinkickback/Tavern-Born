@@ -29,6 +29,20 @@ import { directSubclassDraftFeatures } from './subclassDraftModel'
 
 type Row = Record<string, unknown>
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Existing editor identities keep their exact representation; imports match separately. */
+function requireExistingIdentity(before: Row, row: Row) {
+  if (
+    ['name', 'source', 'className', 'classSource', 'shortName', 'raceName', 'raceSource'].some(
+      (key) => before[key] !== row[key],
+    ) ||
+    (before.source ?? asObject(before.inherits).source) !==
+      (row.source ?? asObject(row.inherits).source)
+  )
+    throw new Error(
+      'Existing entry identity is fixed. Create a new entry for a different identity.',
+    )
+}
 /** JSON preview is scoped to the selected row; sibling entries remain in the saved work. */
 export function serializeHomebrewEntry(draft: EditorDraft, family: EditorFamily, index: number) {
   const row = editorRows(draft.document, family)[index]
@@ -126,6 +140,8 @@ export function applyHomebrewEntryJson(
   const previous = asObject(editorRows(draft.document, family)[index])
   const row = asObject(rows[0])
   if (row.source !== previous.source) throw new Error('Keep the entry’s source identity unchanged.')
+  const baseline = editorRows(draft.baseDocument ?? {}, family)[index]
+  if (baseline !== undefined) requireExistingIdentity(asObject(baseline), row)
   let next = writeEditorRow(draft, family, index, row)
   next = {
     ...next,
@@ -396,10 +412,7 @@ export function materializeHomebrewEntry(
       throw new Error(
         'This entry changed elsewhere. Your work is saved locally; reopen its current version before saving.',
       )
-    if (before.name !== row.name || before.source !== row.source)
-      throw new Error(
-        'Existing entry names and sources are fixed. Create a new entry for a different identity.',
-      )
+    requireExistingIdentity(before, row)
   }
   if (homebrewSourceCreditsChanged(baseline ?? {}, draft.document, row)) {
     next = {

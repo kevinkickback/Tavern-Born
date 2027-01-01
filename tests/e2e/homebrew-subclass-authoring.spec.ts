@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test'
+import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
 import { makeRaceFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
+import { homebrewSource } from '../fixtures/homebrewPackFixture'
 import {
   applyHomebrewEntry,
   createHomebrewBundle,
@@ -12,6 +14,160 @@ import {
 } from './helpers/homebrew'
 import { chooseSelectOption } from './helpers/select'
 import { openCharacterFromHome, readPersistedCharacters, seedAppState } from './helpers/startup'
+
+test('existing subclass JSON cannot change its parent and remains recoverable through save and discard', async ({
+  page,
+}) => {
+  const character = makeCharacterFixture({
+    name: 'Identity Keeper',
+    originSystem: '2024',
+    raceSource: 'XPHB',
+    backgroundSource: 'XPHB',
+    classProgression: [
+      {
+        name: 'Cleric',
+        source: 'XPHB',
+        levels: 6,
+      },
+    ],
+  })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'subclass-identity-recovery',
+    currentCache: true,
+    characters: [character],
+    gameData: {
+      ...composeGameDataLayers([
+        makeBundledClassCastingLayer('class/class-cleric.json'),
+        makeBundledClassCastingLayer('class/class-wizard.json'),
+      ]),
+      races: [makeRaceFixture({ source: 'XPHB' })],
+      backgrounds: [{ name: character.background, source: 'XPHB', edition: 'one' }],
+    },
+  })
+  await page.evaluate(() => history.replaceState(null, '', '#/homebrew/library'))
+  await page.reload()
+  const nav = page.getByRole('navigation', { name: 'Primary workspaces' })
+  const sourceDocument = {
+    _tavernBorn: { bundle: { version: 1, name: 'Identity Workshop', description: '' } },
+    _meta: {
+      sources: [
+        { json: homebrewSource, full: 'Identity Workshop', abbreviation: 'IW', version: '1' },
+      ],
+      edition: 'one',
+    },
+    subclass: [
+      {
+        name: 'Prismatic Domain',
+        shortName: 'Prismatic',
+        source: homebrewSource,
+        className: 'Cleric',
+        classSource: 'XPHB',
+        subclassFeatures: [
+          `Prism Ward|Cleric|XPHB|Prismatic|${homebrewSource}|3|${homebrewSource}`,
+        ],
+      },
+    ],
+    subclassFeature: [
+      {
+        name: 'Prism Ward',
+        source: homebrewSource,
+        className: 'Cleric',
+        classSource: 'XPHB',
+        subclassShortName: 'Prismatic',
+        subclassSource: homebrewSource,
+        level: 3,
+        entries: ['Your original prism remains.'],
+      },
+    ],
+  }
+  const picked = page.waitForEvent('filechooser')
+  await page
+    .getByRole('region', { name: 'My homebrew' })
+    .getByRole('button', { name: 'Import', exact: true })
+    .click()
+  await (await picked).setFiles({
+    name: 'identity.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(sourceDocument)),
+  })
+  const review = page.getByRole('dialog', { name: 'Review homebrew import' })
+  await review.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect(page.getByRole('list', { name: 'Homebrew content packs' })).toContainText(
+    'Identity Workshop',
+  )
+  await page.getByRole('tab', { name: 'Individual Entries', exact: true }).click()
+  const entries = page.getByRole('list', { name: 'Homebrew entries' })
+  await expect(
+    entries.getByRole('button', { name: 'Edit Prismatic Domain', exact: true }),
+  ).toBeVisible()
+  await nav.getByRole('button', { name: 'Characters', exact: true }).click()
+  await openCharacterFromHome(page, character.name)
+  await page.goto('/#/sources?view=homebrew')
+  await page
+    .getByRole('region', { name: 'Homebrew content packs for this character' })
+    .getByRole('button', { name: /Identity Workshop/ })
+    .click()
+  await nav.getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  await page
+    .getByRole('region', { name: 'Level 3 options' })
+    .getByRole('button', { name: 'Choose cleric subclass', exact: true })
+    .click()
+  const picker = page.getByRole('dialog')
+  await picker.getByRole('button', { name: /^Prismatic Domain/ }).click()
+  await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Prismatic Domain', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  await nav.getByRole('button', { name: 'Homebrew', exact: true }).click()
+  await entries.getByRole('button', { name: 'Edit Prismatic Domain', exact: true }).click()
+  const workspace = page.getByRole('region', { name: 'Homebrew editor' })
+  const editor = workspace.locator('[data-slot=split-pane-left]')
+  const preview = workspace.locator('[data-slot=split-pane-right]')
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const input = preview.getByRole('textbox', { name: 'Entry JSON text', exact: true })
+  const baseline = JSON.parse(await input.inputValue())
+  const changed = structuredClone(baseline)
+  changed.subclass[0].className = 'Wizard'
+  changed.subclass[0].subclassFeatures = changed.subclass[0].subclassFeatures.map((ref: string) =>
+    ref.replace('|Cleric|', '|Wizard|'),
+  )
+  changed.subclassFeature[0].className = 'Wizard'
+  const rejected = JSON.stringify(changed, null, 2)
+  await input.fill(rejected)
+  await expect(editor.getByRole('combobox', { name: 'Parent class printing' })).toHaveText(/Cleric/)
+  await saveHomebrewDraft(page)
+  await page.reload()
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  await expect(input).toHaveValue(rejected)
+  await workspace.getByRole('button', { name: 'Entry actions', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Discard changes', exact: true }).click()
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Discard changes', exact: true })
+    .click()
+  await expect(editor.getByRole('combobox', { name: 'Parent class printing' })).toHaveText(/Cleric/)
+  baseline.subclassFeature[0].entries = ['Your updated prism remains.']
+  await input.fill(JSON.stringify(baseline, null, 2))
+  await applyHomebrewEntry(page, 'Save changes')
+  await nav.getByRole('button', { name: 'Characters', exact: true }).click()
+  await page.reload()
+  await openCharacterFromHome(page, character.name)
+  await nav.getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  await page
+    .getByRole('region', { name: 'Level 3 options' })
+    .getByRole('button', { name: 'Prismatic Domain', exact: true })
+    .click()
+  await expect(page.getByText('Your updated prism remains.', { exact: true })).toBeVisible()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.classProgression[0]).toMatchObject({
+    name: 'Cleric',
+    subclass: 'Prismatic Domain',
+    subclassSource: homebrewSource,
+  })
+})
 
 test('authors a subclass and restores its exact features and prepared spells after a full reload', async ({
   page,

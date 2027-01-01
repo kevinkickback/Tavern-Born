@@ -5,6 +5,7 @@ import {
   applyHomebrewCollectionChange,
   finalizeHomebrewCollection,
   homebrewCollection,
+  reconcileHomebrewEntries,
 } from '@/lib/homebrew/collectionModel'
 import {
   discardEditorDraft,
@@ -37,6 +38,7 @@ import type { InstalledHomebrewPack } from '@/types/homebrew'
 import { MAX_HOMEBREW_PACK_BYTES } from '@/types/homebrew'
 import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
 import { homebrewPackFixture, homebrewSource } from '../fixtures/homebrewPackFixture'
+import { shieldTemplate } from '../fixtures/magicVariantFixtures'
 
 const base = makeGameDataFixture({
   classes: [makeClassFixture({ source: 'XPHB' })],
@@ -364,11 +366,22 @@ test('entry JSON edits update only the selected row and preserve sibling data an
     sources: [{ id: homebrewSource, name: 'Workshop', version: '1' }],
   })
   const text = JSON.parse(serializeHomebrewEntry(draft, 'spell', 0))
-  text.spell[0].name = 'Revised Cinder'
+  text.spell[0].entries = ['Revised rules for Cinder Signal.']
   const next = applyHomebrewEntryJson(draft, 'spell', 0, JSON.stringify(text))
-  expect(editorRows(next.document, 'spell')[0]).toMatchObject({ name: 'Revised Cinder' })
+  expect(editorRows(next.document, 'spell')[0]).toMatchObject({ entries: text.spell[0].entries })
   expect(editorRows(next.document, 'spell')[1]).toEqual(document.spell[1])
   expect(next.document._meta).toEqual(draft.document._meta)
+  expect(() =>
+    applyHomebrewEntryJson(
+      draft,
+      'spell',
+      0,
+      JSON.stringify({
+        ...text,
+        spell: [{ ...text.spell[0], name: 'Revised Cinder' }],
+      }),
+    ),
+  ).toThrow(/identity/)
   expect(() => applyHomebrewEntryJson(draft, 'spell', 0, '{')).toThrow()
   expect(() =>
     applyHomebrewEntryJson(
@@ -538,6 +551,188 @@ test('legacy sibling raw buffers survive splitting and shifted-row removal witho
   const reopened = (await readEditorDrafts()).find(({ id }) => id === shifted.id)!
   expect(editorEntryWork(reopened, 'spell', 0)?.json?.text).toBe('{ second')
   await discardEditorDraft(draft.id)
+})
+
+function subclassIdentityDocument(className = 'Wizard', shortName = 'Harbor') {
+  return {
+    ...homebrewPackFixture,
+    subclass: [
+      {
+        name: 'Harbor School',
+        source: homebrewSource,
+        shortName,
+        className,
+        classSource: 'XPHB',
+        subclassFeatures: [
+          `Harbor Ward|${className}|XPHB|${shortName}|${homebrewSource}|3|${homebrewSource}`,
+        ],
+      },
+    ],
+    subclassFeature: [
+      {
+        name: 'Harbor Ward',
+        source: homebrewSource,
+        className,
+        classSource: 'XPHB',
+        subclassShortName: shortName,
+        subclassSource: homebrewSource,
+        level: 3,
+        entries: ['The original ward.'],
+      },
+    ],
+  }
+}
+
+test('existing subclass reparent JSON stays recoverable while promotion and exports retain its identity', async () => {
+  const original = { ...pack(), document: JSON.stringify(subclassIdentityDocument()) }
+  const library = applyHomebrewCollectionChange(
+    homebrewCollection({ revision: 'saved', packs: [original] }),
+    {
+      kind: 'duplicate-bundle',
+      id: original.id,
+    },
+  )
+  const draft = resumeHomebrewEntry(original, 'subclass', 0, [], library)
+  const json = JSON.parse(serializeHomebrewEntry(draft, 'subclass', 0))
+  const moved = subclassIdentityDocument('Cleric')
+  const text = JSON.stringify({
+    ...json,
+    subclass: moved.subclass,
+    subclassFeature: moved.subclassFeature,
+  })
+  const next = writeHomebrewEntryJson(draft, 'subclass', 0, text)
+  expect(editorEntryWork(next, 'subclass', 0)?.json).toEqual({ text, unapplied: true })
+  expect(next.document).toEqual(draft.document)
+  try {
+    await saveEditorDraft(next)
+    const reopened = (await readEditorDrafts()).find(({ id }) => id === draft.id)!
+    expect(editorEntryWork(reopened, 'subclass', 0)?.json?.text).toBe(text)
+    expect(reopened.entryId).toBe(draft.entryId)
+    expect(reopened.bundleIds).toHaveLength(2)
+    const preFixWork = { ...draft, document: moved }
+    expect(() => materializeHomebrewEntry(preFixWork, 'subclass', 0, library)).toThrow(/identity/)
+    expect(() => applyHomebrewEntryJson(preFixWork, 'subclass', 0, text)).toThrow(/identity/)
+    const restored = resumeHomebrewEntry(original, 'subclass', 0, [], library)
+    const valid = JSON.parse(serializeHomebrewEntry(restored, 'subclass', 0))
+    valid.subclassFeature[0].entries = ['A legitimate rules update.']
+    const candidate = materializeHomebrewEntry(
+      applyHomebrewEntryJson(restored, 'subclass', 0, JSON.stringify(valid)),
+      'subclass',
+      0,
+      library,
+    )
+    expect(candidate.existing).toBe(true)
+    const saved = finalizeHomebrewCollection(
+      reconcileHomebrewEntries(
+        library,
+        [
+          {
+            ...original,
+            document: JSON.stringify(candidate.draft.document),
+          },
+        ],
+        { originId: original.id, family: 'subclass', index: candidate.index, id: draft.entryId! },
+      ),
+    )
+    expect(saved.entries.find(({ family }) => family === 'subclass')?.id).toBe(draft.entryId)
+    expect(saved.bundles.every(({ entryIds }) => entryIds.includes(draft.entryId!))).toBe(true)
+    expect(candidate.draft.document.subclassFeature).toEqual(valid.subclassFeature)
+    expect(createHomebrewExport(library, [draft.entryId!])).toMatchObject({
+      subclass: subclassIdentityDocument().subclass,
+      subclassFeature: subclassIdentityDocument().subclassFeature,
+    })
+    expect(library.bundles.every(({ entryIds }) => entryIds.includes(draft.entryId!))).toBe(true)
+    expect(library.packs[0].document).toBe(original.document)
+  } finally {
+    await discardEditorDraft(draft.id)
+  }
+})
+
+test.each([
+  { boundary: 'feature-owner short name', document: subclassIdentityDocument('Wizard', 'Tide') },
+  {
+    boundary: 'exact spelling despite normalized matching',
+    document: subclassIdentityDocument(' wizard '),
+  },
+])('existing subclass JSON preserves $boundary', ({ document }) => {
+  const original = { ...pack(), document: JSON.stringify(subclassIdentityDocument()) }
+  const library = homebrewCollection({ revision: 'saved', packs: [original] })
+  const draft = resumeHomebrewEntry(original, 'subclass', 0, [], library)
+  const json = JSON.parse(serializeHomebrewEntry(draft, 'subclass', 0))
+  const text = JSON.stringify({
+    ...json,
+    subclass: document.subclass,
+    subclassFeature: document.subclassFeature,
+  })
+  expect(() => applyHomebrewEntryJson(draft, 'subclass', 0, text)).toThrow(/identity/)
+  expect(() => materializeHomebrewEntry({ ...draft, document }, 'subclass', 0, library)).toThrow(
+    /identity/,
+  )
+})
+
+test('existing subspecies cannot move to a different parent under the saved entry ID', () => {
+  const row = {
+    name: 'Tide Child',
+    source: homebrewSource,
+    raceName: 'Reedfolk',
+    raceSource: homebrewSource,
+    entries: ['Tidal senses.'],
+  }
+  const original = {
+    ...pack(),
+    document: JSON.stringify({ ...homebrewPackFixture, subrace: [row] }),
+  }
+  const library = homebrewCollection({ revision: 'saved', packs: [original] })
+  const draft = resumeHomebrewEntry(original, 'subrace', 0, [], library)
+  const json = JSON.parse(serializeHomebrewEntry(draft, 'subrace', 0))
+  json.subrace[0].raceName = 'Otherfolk'
+  expect(() => applyHomebrewEntryJson(draft, 'subrace', 0, JSON.stringify(json))).toThrow(
+    /identity/,
+  )
+  expect(() =>
+    materializeHomebrewEntry(
+      writeEditorRow(draft, 'subrace', 0, json.subrace[0]),
+      'subrace',
+      0,
+      library,
+    ),
+  ).toThrow(/identity/)
+})
+
+test('native recipe inherited source remains identity while inherited mechanics can be edited', () => {
+  const original = {
+    ...pack(),
+    sources: [{ id: 'DMG', name: 'Native recipe', version: '1' }],
+    document: JSON.stringify({
+      _meta: { sources: [{ json: 'DMG', full: 'Native recipe', version: '1' }] },
+      magicvariant: [shieldTemplate],
+    }),
+  }
+  const library = homebrewCollection({ revision: 'saved', packs: [original] })
+  const draft = resumeHomebrewEntry(original, 'magicvariant', 0, [], library)
+  const json = JSON.parse(serializeHomebrewEntry(draft, 'magicvariant', 0))
+  json.magicvariant[0].inherits.source = 'XDMG'
+  expect(() => applyHomebrewEntryJson(draft, 'magicvariant', 0, JSON.stringify(json))).toThrow(
+    /identity/,
+  )
+  expect(() =>
+    materializeHomebrewEntry(
+      writeEditorRow(draft, 'magicvariant', 0, json.magicvariant[0]),
+      'magicvariant',
+      0,
+      library,
+    ),
+  ).toThrow(/identity/)
+  json.magicvariant[0].inherits.source = 'DMG'
+  json.magicvariant[0].inherits.bonusAc = '+2'
+  expect(() =>
+    materializeHomebrewEntry(
+      applyHomebrewEntryJson(draft, 'magicvariant', 0, JSON.stringify(json)),
+      'magicvariant',
+      0,
+      library,
+    ),
+  ).not.toThrow()
 })
 
 test('valid JSON that violates entry identity stays unapplied and cannot change the usable version', async () => {
