@@ -8,16 +8,12 @@ import { useGameDataStore } from '@/store/gameDataStore'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterStoreFixtures'
 import { makeFixedCharacterFixture } from '../fixtures/fixedProficiencyFixtures'
+import { mockSelectionViewport } from '../fixtures/selectionViewport'
 
 beforeEach(() => {
   resetCharacterStore()
   useCharacterStore.setState({ isActiveCharacterDirty: false })
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    return this.hasAttribute('data-selection-scroll-container') ? 600 : 100
-  })
-  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+  mockSelectionViewport()
 })
 afterEach(() => {
   cleanup()

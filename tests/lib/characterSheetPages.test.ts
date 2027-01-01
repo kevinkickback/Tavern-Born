@@ -215,24 +215,16 @@ describe('optional PDF pages', () => {
     expect(fetchBytes).toHaveBeenCalledTimes(3)
   })
 
-  test.each([
-    '2014-official',
-    '2014-custom',
-  ] as const)('%s assembles core, companion, spells, then editable MPMB notes', async (id) => {
-    const doc = await generate(id, { companion: true, spells: true, notes: true })
-    const coreCount = id === '2014-official' ? 2 : 4
-    expect(doc.getPageCount()).toBe(coreCount + 3)
+  test('official 2014 assembles core, companion, spells, then editable MPMB notes', async () => {
+    const doc = await generate('2014-official', { companion: true, spells: true, notes: true })
+    expect(doc.getPageCount()).toBe(5)
     const pageIndex = (name: string) => {
       const widget = doc.getForm().getField(name).acroField.getWidgets()[0]
       return doc.getPages().findIndex((page) => page.ref === widget.P())
     }
-    expect(
-      pageIndex(id === '2014-official' ? 'Companion1__companion name' : 'P4.AScomp.Comp.Desc.Name'),
-    ).toBe(coreCount)
-    expect(
-      pageIndex(id === '2014-official' ? 'Spellcasting Class 2' : 'WotC__Spellcasting Class 2'),
-    ).toBe(coreCount + 1)
-    expect(pageIndex('P5.ASnotes.Notes.Left')).toBe(coreCount + 2)
+    expect(pageIndex('Companion1__companion name')).toBe(2)
+    expect(pageIndex('Spellcasting Class 2')).toBe(3)
+    expect(pageIndex('P5.ASnotes.Notes.Left')).toBe(4)
     expect(
       doc
         .getForm()
@@ -246,19 +238,6 @@ describe('optional PDF pages', () => {
     expect(saved.getForm().getTextField('P5.ASnotes.Notes.Right').getText()).toBe('Next adventure')
   }, 30_000)
 
-  test('MPMB can include a blank official spell page, then omit it entirely', async () => {
-    const included = await generate('2014-custom', { spells: true, notes: false })
-    expect(included.getPageCount()).toBe(5)
-    expect(included.getForm().getFieldMaybe('WotC__Spellcasting Class 2')).toBeDefined()
-    const omitted = await generate('2014-custom', { spells: false, notes: false })
-    expect(omitted.getPageCount()).toBe(4)
-    expect(
-      omitted
-        .getForm()
-        .getFields()
-        .some((field) => field.getName().startsWith('WotC__')),
-    ).toBe(false)
-  }, 90_000)
   test('does not add spell pages before a class gains casting', () => {
     const character = createEmptyCharacter({
       classProgression: [{ name: 'Ranger', source: 'PHB', levels: 1 }],
@@ -423,16 +402,30 @@ describe('optional PDF pages', () => {
   )
 
   test.each([
-    [undefined, 5, false, true],
-    [{ companion: false, notes: false }, 4, false, false],
-    [{ companion: true, notes: false }, 5, true, false],
-    [{ companion: true, notes: true }, 6, true, true],
+    [undefined, 5, false, true, false],
+    [{ companion: false, notes: false }, 4, false, false, false],
+    [{ companion: true, notes: false }, 5, true, false, false],
+    [{ companion: true, notes: true }, 6, true, true, false],
+    [{ spells: true, notes: false }, 5, false, false, true],
+    [{ companion: true, spells: true, notes: true }, 7, true, true, true],
   ] as const)(
     'MPMB removes only omitted pages and their fields (%j)',
-    async (pages, count, companion, notes) => {
+    async (pages, count, companion, notes, spells) => {
       const output = await generate('2014-custom', pages)
       expect(output.getPageCount()).toBe(count)
       const form = output.getForm()
+      expect(form.getFieldMaybe('WotC__Spellcasting Class 2') !== undefined).toBe(spells)
+      expect(form.getFields().some((field) => field.getName().startsWith('WotC__'))).toBe(spells)
+      expect(form.getFields().some((field) => field.getName().startsWith('TB_'))).toBe(false)
+      if (companion && spells && notes) {
+        const pageIndex = (name: string) => {
+          const widget = form.getField(name).acroField.getWidgets()[0]
+          return output.getPages().findIndex((page) => page.ref === widget.P())
+        }
+        expect(pageIndex('P4.AScomp.Comp.Desc.Name')).toBe(4)
+        expect(pageIndex('WotC__Spellcasting Class 2')).toBe(5)
+        expect(pageIndex('P5.ASnotes.Notes.Left')).toBe(6)
+      }
       expect(form.getFields().some((field) => field.getName().startsWith('P4.AScomp.'))).toBe(
         companion,
       )
@@ -454,9 +447,21 @@ describe('optional PDF pages', () => {
         }
       }
       form.getTextField('PC Name').setText('Still editable')
-      expect(
-        (await PDFDocument.load(await output.save())).getForm().getTextField('PC Name').getText(),
-      ).toBe('Still editable')
+      if (notes) {
+        form.getTextField('P5.ASnotes.Notes.Left').setText('Session notes')
+        form.getTextField('P5.ASnotes.Notes.Right').setText('Next adventure')
+      }
+      const reopened = await PDFDocument.load(await output.save())
+      expect(reopened.getForm().getTextField('PC Name').getText()).toBe('Still editable')
+      expect(reopened.getPageCount()).toBe(count)
+      if (notes) {
+        expect(reopened.getForm().getTextField('P5.ASnotes.Notes.Left').getText()).toBe(
+          'Session notes',
+        )
+        expect(reopened.getForm().getTextField('P5.ASnotes.Notes.Right').getText()).toBe(
+          'Next adventure',
+        )
+      }
     },
     30_000,
   )

@@ -98,6 +98,7 @@ async function pdfText(
 ) {
   const pdf = await generateTestCharacterSheet(view, template, {
     text: { descriptions, overflow: 'notes' },
+    pages: { spells: false, companion: false },
   })
   const form = (await PDFDocument.load(pdf)).getForm()
   const fields = form.getFields().filter((field) => field instanceof PDFTextField)

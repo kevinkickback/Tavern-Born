@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test } from 'vitest'
 import { useEquipment } from '@/hooks/character/useEquipment'
 import { computeEffectiveCharacterArmorClass } from '@/lib/calculations/armorClass'
 import { useCharacterStore } from '@/store/characterStore'
-import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeCharacterFixture, makeProficienciesFixture } from '../fixtures/characterFixtures'
 
 function resetCharacterStore() {
   useCharacterStore.setState({
@@ -30,15 +30,7 @@ describe('useEquipment hook', () => {
         wisdom: 10,
         charisma: 10,
       },
-      proficiencies: {
-        armor: ['light armor'],
-        weapons: [],
-        tools: [],
-        skills: [],
-        expertise: [],
-        languages: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture({ armor: ['light armor'] }),
       equipment: [
         {
           id: 'armor-1',
@@ -96,15 +88,7 @@ describe('useEquipment hook', () => {
         wisdom: 10,
         charisma: 10,
       },
-      proficiencies: {
-        armor: ['heavy armor', 'shields'],
-        weapons: [],
-        tools: [],
-        skills: [],
-        expertise: [],
-        languages: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture({ armor: ['heavy armor', 'shields'] }),
       equipment: [
         {
           id: 'armor-2',
@@ -150,15 +134,7 @@ describe('useEquipment hook', () => {
   test('enforces restrictions for legacy armor records that only have a type code', () => {
     const character = makeCharacterFixture({
       id: 'equip-hook-legacy-armor',
-      proficiencies: {
-        armor: [],
-        weapons: [],
-        tools: [],
-        skills: [],
-        expertise: [],
-        languages: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture(),
       equipment: [
         {
           id: 'legacy-armor',

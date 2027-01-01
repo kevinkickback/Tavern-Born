@@ -1,10 +1,10 @@
 import { renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, test } from 'vitest'
-
 import { useRitualCasting } from '@/hooks/character/useRitualCasting'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
 function resetStores() {
   useCharacterStore.setState({ characters: [], activeCharacterId: null, activeCharacter: null })
@@ -12,31 +12,8 @@ function resetStores() {
 }
 
 function makeMinimalGameData(classes: unknown[]) {
-  return {
-    classes,
-    races: [],
-    backgrounds: [],
-    spells: [],
-    feats: [],
-    items: [],
-    itemsBase: [],
-    itemProperties: [],
-    itemTypes: [],
-    classFeatures: [],
-    actions: [],
-    conditions: [],
-    deities: [],
-    skills: [],
-    senses: [],
-    languages: [],
-    optionalfeatures: [],
-    variantrules: [],
-    trapHazards: [],
-    rewards: [],
-    cultsBoons: [],
-    organizations: [],
-    sources: [],
-  }
+  // These class stubs intentionally expose only ritual-casting metadata.
+  return makeGameDataFixture({ classes: classes as never })
 }
 
 function ritualClass(name: string) {
@@ -64,7 +41,7 @@ function seedCharacterAndData(
     activeCharacterId: character.id,
     activeCharacter: character,
   })
-  useGameDataStore.setState({ gameData: makeMinimalGameData(classes) as never })
+  useGameDataStore.setState({ gameData: makeMinimalGameData(classes) })
 
   return character
 }
@@ -73,7 +50,7 @@ describe('useRitualCasting', () => {
   beforeEach(resetStores)
 
   test('returns false when no active character', () => {
-    useGameDataStore.setState({ gameData: makeMinimalGameData([]) as never })
+    useGameDataStore.setState({ gameData: makeMinimalGameData([]) })
     const { result } = renderHook(() => useRitualCasting())
     expect(result.current).toBe(false)
   })

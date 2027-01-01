@@ -108,7 +108,8 @@ test.each([
 
 test('loading raw data, source-less customs and existing blocking placeholders remain distinct', () => {
   const c = setup([shield])
-  const primary = { itemLookup: new Map() }
+  // An absent lookup is unknown; an explicitly empty Map is a verified empty catalog above.
+  const primary = {}
   for (const unknown of [
     createCharacterCalculationContext(c, primary),
     createCharacterCalculationContext(c, primary, undefined),

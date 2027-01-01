@@ -270,3 +270,17 @@ export function readPersistedCharacters(page: Page): Promise<unknown[]> {
       }),
   )
 }
+
+/** Fail exactly the next character write, then restore the real IndexedDB operation for retry. */
+export async function failNextCharacterWrite(page: Page) {
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'character-storage') {
+        IDBObjectStore.prototype.put = put
+        throw new DOMException('Injected write failure', 'QuotaExceededError')
+      }
+      return put.call(this, value, key)
+    }
+  })
+}

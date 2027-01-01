@@ -13,19 +13,13 @@ import {
   pruneFeatureOptionDeclaration,
   selectFeatureOption,
 } from '../fixtures/featureOptionFixtures'
-
 import { openBuildChoice, openOverviewSetupLink } from '../fixtures/overviewSetup'
+import { mockSelectionViewport } from '../fixtures/selectionViewport'
 
 beforeEach(() => {
   resetCharacterStore()
   useCharacterStore.setState({ isActiveCharacterDirty: false })
-  // jsdom has no layout; preserve the real shared modal and give its virtual viewport geometry.
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    return this.hasAttribute('data-selection-scroll-container') ? 600 : 100
-  })
-  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+  mockSelectionViewport()
 })
 afterEach(() => {
   cleanup()

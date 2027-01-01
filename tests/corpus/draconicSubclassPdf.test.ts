@@ -20,6 +20,7 @@ import {
 import type { CharacterCommandResult } from '@/lib/character/commands/commandResult'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import {
+  type CharacterSheetViewModel,
   createCharacterSheetViewModel,
   withoutSheetDescriptions,
 } from '@/lib/pdf/characterSheetViewModel'
@@ -30,6 +31,29 @@ import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 import { generateTestCharacterSheet } from '../fixtures/pdfTemplates'
+
+async function readSheet(
+  layout: CharacterSheetTemplateId,
+  input: CharacterSheetViewModel,
+  options: Parameters<typeof generateTestCharacterSheet>[2] = {},
+) {
+  const bytes = await generateTestCharacterSheet(input, layout, {
+    ...options,
+    pages: { ...options.pages, spells: false, companion: false },
+  })
+  const fields = (await PDFDocument.load(bytes)).getForm().getFields()
+  const text = (rows: PDFTextField[]) =>
+    rows
+      .map((row) => row.getText() ?? '')
+      .join(' ')
+      .replace(/\s+/g, ' ')
+  const rows = fields.filter((field) => field instanceof PDFTextField)
+  return {
+    full: text(rows),
+    notes: text(rows.filter((row) => /Notes\.(Left|Right)$/.test(row.getName()))),
+    core: text(rows.filter((row) => !/Notes\.(Left|Right)$/.test(row.getName()))),
+  }
+}
 
 const target = 'subclass-feature|dragon companion|sorcerer|xphb|draconic|xphb|18|xphb'
 const gain = 'class-feature|subclass feature|sorcerer|xphb|18|xphb'
@@ -214,37 +238,31 @@ test.each(stacks)('the exact earned Dragon Companion reaches the sheet (%s)', as
   // The catalog affects projection. The two PDF layouts consume the same projected fields.
   if (stack === 'composed') return
 
+  // At level 18 the same actor also has Dragon Wings; share each physical settings state.
+  const wings = draconicActionPrintings.find((row) => row.source === 'XPHB')!
+  const printableRules = [...rules, ...wings.rules]
   for (const layout of ['2024-official', '2024-custom'] as const) {
-    const read = async (input = view) => {
-      const bytes = await generateTestCharacterSheet(input, layout, {
-        text: { descriptions: 'full', overflow: 'notes' },
-      })
-      const fields = (await PDFDocument.load(bytes)).getForm().getFields()
-      return fields.flatMap((field) =>
-        field instanceof PDFTextField
-          ? [{ name: field.getName(), value: field.getText() ?? '' }]
-          : [],
-      )
-    }
-    const text = (rows: { value: string }[]) =>
-      rows
-        .map((row) => row.value)
-        .join(' ')
-        .replace(/\s+/g, ' ')
-    const full = text(await read())
+    const read = (input = view, descriptions: 'full' | 'names' = 'full') =>
+      readSheet(layout, input, { text: { descriptions, overflow: 'notes' } })
+    const full = (await read()).full
     expect(full.match(/Dragon Companion:/g)).toHaveLength(1)
-    for (const rule of rules) expect(full).toMatch(rule)
+    for (const rule of printableRules) expect(full).toMatch(rule)
+    const names = (await read(view, 'names')).full
+    for (const name of ['Dragon Companion', wings.name]) expect(names).toContain(name)
+    for (const rule of printableRules) expect(names).not.toMatch(rule)
+    const crowded = [
+      'Long field journal. '.repeat(340),
+      'Long travel journal. '.repeat(230),
+      view.classFeaturesSummary2014,
+    ].join('\n\n')
     const overflow = await read({
       ...view,
-      classFeaturesSummary2014: [
-        'Long field journal. '.repeat(340),
-        'Long travel journal. '.repeat(230),
-        view.classFeaturesSummary2014,
-      ].join('\n\n'),
+      classFeaturesSummary2014: crowded,
+      featuresSummary: crowded,
     })
-    const notes = text(overflow.filter((row) => /Notes\.(Left|Right)$/.test(row.name)))
+    const notes = overflow.notes
     expect(notes.match(/Dragon Companion:/g)).toHaveLength(1)
-    for (const rule of rules) expect(notes).toMatch(rule)
+    for (const rule of printableRules) expect(notes).toMatch(rule)
   }
 }, 120_000)
 
@@ -615,48 +633,30 @@ test.each(
     const compact = withoutSheetDescriptions(view).classFeaturesSummary2014
     expect(compact).toContain(name)
     for (const rule of rules) expect(compact).not.toMatch(rule)
-    // Exercise document settings once per applicable layout, using the bundled catalog.
-    if (stack === 'composed') continue
+    // Presence at level 18 also includes classic Wings. Revised Wings shares the Companion
+    // exports above; keep every early-level and source-state projection check in this loop.
+    if (stack === 'composed' || name !== 'Draconic Presence') continue
+    const printings = draconicActionPrintings.filter((row) => row.source === source)
+    const printableRules = printings.flatMap((row) => row.rules)
 
-    const action: CharacterAction = {
-      id: 'manual-draconic-action',
+    const actions: CharacterAction[] = printings.map(({ name, kind }) => ({
+      id: `manual-${name}`,
       name,
       kind,
-      description: 'Independent class action note.',
+      description: `Independent ${name} action note`,
       source: { kind: 'manual', name },
       active: true,
-    }
-    const read = async (
-      layout: CharacterSheetTemplateId,
-      input = view,
-      options: Parameters<typeof generateTestCharacterSheet>[2] = {},
-    ) => {
-      const bytes = await generateTestCharacterSheet(input, layout, options)
-      const fields = (await PDFDocument.load(bytes)).getForm().getFields()
-      const text = (rows: PDFTextField[]) =>
-        rows
-          .map((row) => row.getText() ?? '')
-          .join(' ')
-          .replace(/\s+/g, ' ')
-      const rows = fields.filter((field) => field instanceof PDFTextField)
-      return {
-        full: text(rows),
-        notes: text(rows.filter((row) => /Notes\.(Left|Right)$/.test(row.getName()))),
-        core: text(rows.filter((row) => !/Notes\.(Left|Right)$/.test(row.getName()))),
-      }
-    }
+    }))
     for (const layout of layouts) {
-      const full = await read(layout, view, { text: { overflow: 'notes' } })
-      for (const rule of rules) expect(full.full).toMatch(rule)
-      if (name === 'Dragon Wings') {
-        const names = await read(layout, view, {
-          text: { descriptions: 'names', overflow: 'notes' },
-        })
-        expect(names.full).toContain(name)
-        for (const rule of rules) expect(names.full).not.toMatch(rule)
-      }
-      if (layout === '2014-official' && name === 'Draconic Presence') {
-        const defaultSheet = await read(layout)
+      const full = await readSheet(layout, view, { text: { overflow: 'notes' } })
+      for (const rule of printableRules) expect(full.full).toMatch(rule)
+      const names = await readSheet(layout, view, {
+        text: { descriptions: 'names', overflow: 'notes' },
+      })
+      for (const printing of printings) expect(names.full).toContain(printing.name)
+      for (const rule of printableRules) expect(names.full).not.toMatch(rule)
+      if (layout === '2014-official') {
+        const defaultSheet = await readSheet(layout, view)
         for (const rule of rules) expect(defaultSheet.core).toMatch(rule)
       }
       if (layout !== '2014-custom') {
@@ -665,42 +665,49 @@ test.each(
           'Long travel journal. '.repeat(230),
           view.classFeaturesSummary2014,
         ].join('\n\n')
-        const continuation = await read(
+        const continuation = await readSheet(
           layout,
           { ...view, classFeaturesSummary2014: crowded, featuresSummary: crowded },
           { text: { overflow: 'notes' } },
         )
-        for (const rule of rules) expect(continuation.notes).toMatch(rule)
+        for (const rule of printableRules) expect(continuation.notes).toMatch(rule)
         continue
       }
-      const manual = sheet({ ...earned, manualActions: [action] })
-      const defaults = await read(layout, manual)
-      expect(defaults.notes).toContain('Independent class action note')
-      expect(defaults.core).toContain(name)
-      const deselected = { [kind]: [action.id] }
-      const actionOverflow = await read(layout, manual, {
+      const manual = sheet({ ...earned, manualActions: actions })
+      const defaults = await readSheet(layout, manual)
+      for (const action of actions) {
+        expect(defaults.notes).toContain(action.description)
+        expect(defaults.core).toContain(action.name)
+      }
+      const deselected = {
+        action: actions.filter((row) => row.kind === 'action').map((row) => row.id),
+        'bonus-action': actions.filter((row) => row.kind === 'bonus-action').map((row) => row.id),
+      }
+      const actionOverflow = await readSheet(layout, manual, {
         content: deselected,
         text: { overflow: 'notes' },
       })
-      expect(actionOverflow.notes).toContain('Independent class action note')
+      for (const action of actions) expect(actionOverflow.notes).toContain(action.description)
       for (const output of [full, defaults, actionOverflow]) {
-        for (const rule of rules) expect(output.notes).toMatch(rule)
-        expect(output.full.match(new RegExp(rules[0], 'gi'))).toHaveLength(1)
+        for (const rule of printableRules) expect(output.notes).toMatch(rule)
+        for (const printing of printings)
+          expect(output.full.match(new RegExp(printing.rules[0], 'gi'))).toHaveLength(1)
       }
-      const withoutActionNotes = await read(layout, manual, {
+      const withoutActionNotes = await readSheet(layout, manual, {
         content: deselected,
         pages: { notes: false },
       })
-      for (const rule of rules) expect(withoutActionNotes.core).toMatch(rule)
-      const ellipsis = await read(layout, manual, { content: deselected })
-      for (const rule of rules) expect(ellipsis.core).toMatch(rule)
-      if (!native) throw new Error('Missing the earned native action')
-      const sameId = await read(
-        layout,
-        sheet({ ...earned, manualActions: [{ ...action, id: native.id }] }),
-      )
-      expect(sameId.notes).toContain('Independent class action note')
-      for (const rule of rules) expect(sameId.core).toMatch(rule)
+      for (const rule of printableRules) expect(withoutActionNotes.core).toMatch(rule)
+      const ellipsis = await readSheet(layout, manual, { content: deselected })
+      for (const rule of printableRules) expect(ellipsis.core).toMatch(rule)
+      const collisions = actions.map((action) => {
+        const native = view.actions.find((row) => row.name === action.name)
+        if (!native) throw new Error(`Missing the earned ${action.name} action`)
+        return { ...action, id: native.id }
+      })
+      const sameId = await readSheet(layout, sheet({ ...earned, manualActions: collisions }))
+      for (const action of actions) expect(sameId.notes).toContain(action.description)
+      for (const rule of printableRules) expect(sameId.core).toMatch(rule)
     }
   }
   if (stack === 'composed') {

@@ -10,6 +10,7 @@ import { validateStep } from '@/components/character/wizard/validation'
 import { WizardVariantOptions } from '@/components/character/wizard/WizardVariantOptions'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Race5e } from '@/types/5etools'
+import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
 function resetGameDataStore() {
   useGameDataStore.setState({
@@ -35,31 +36,7 @@ describe('wizard 2024 origin-system ability display', () => {
     }
 
     useGameDataStore.setState({
-      gameData: {
-        races: [race],
-        classes: [],
-        backgrounds: [],
-        spells: [],
-        feats: [],
-        items: [],
-        itemsBase: [],
-        itemProperties: [],
-        itemTypes: [],
-        classFeatures: [],
-        actions: [],
-        conditions: [],
-        deities: [],
-        skills: [],
-        senses: [],
-        languages: [],
-        optionalfeatures: [],
-        variantrules: [],
-        trapHazards: [],
-        rewards: [],
-        cultsBoons: [],
-        organizations: [],
-        sources: [],
-      },
+      gameData: makeGameDataFixture({ races: [race] }),
       hasHydrated: true,
       isLoading: false,
     })

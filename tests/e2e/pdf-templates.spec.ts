@@ -3,7 +3,7 @@ import path from 'node:path'
 import { PDFDocument, PDFName, PDFRawStream } from '@cantoo/pdf-lib'
 import { expect, type Locator, type Page, test } from '@playwright/test'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
-import { characterPersistenceSchema } from '@/types/characterSchema'
+import { characterPersistenceSchema, readSavedCharacter } from '@/types/characterSchema'
 import { makeManagedClassSpellFixtures } from '../fixtures/managedClassSpellFixtures'
 import {
   ensureStartupPromptResolved,
@@ -11,6 +11,14 @@ import {
   seedAppState,
   selectCharacterFromHome,
 } from './helpers/startup'
+
+function readCharacterFixture(name: string) {
+  const saved = readSavedCharacter(
+    JSON.parse(fs.readFileSync(path.resolve('tests/fixtures', name + '.tbc'), 'utf8')),
+  )
+  if (!saved.success) throw saved.error
+  return saved.data
+}
 
 interface TemplateCase {
   accessibleName: string
@@ -190,6 +198,12 @@ async function exportTemplate(page: Page, template: TemplateCase, outputDirector
     ).toContain('Cleric')
   }
   if (template.id === '2014-custom') {
+    expect(
+      output.getForm().getButton('Symbol').acroField.getWidgets()[0].getRectangle().width,
+    ).toBe(0)
+    expect(output.getForm().getDropdown('Background_Faction.Text').getSelected()).toEqual([
+      'The Harpers',
+    ])
     expect(output.getForm().getTextField('Attack.1.Description').getText()).toBe('Versatile 1d10')
     expect(output.getForm().getTextField('Attack.2.Description').getText()).toBe(
       'Ammunition, Heavy, Two-Handed',
@@ -220,7 +234,9 @@ test('MPMB preview and download honor the three image modes', async ({ page }, i
     }
     return [makeImage(31, '#d02040'), makeImage(37, '#28a8d0')]
   })
-  const fixture = JSON.parse(fs.readFileSync('tests/fixtures/equipment-e2e.tbc', 'utf8'))
+  const fixture = readCharacterFixture('equipment-e2e')
+  const organizationName = 'The Lantern Circle'
+  const organizationDescription = 'The circle keeps a light for travelers.'
   const character = characterPersistenceSchema.parse({
     ...fixture,
     portrait,
@@ -228,6 +244,9 @@ test('MPMB preview and download honor the three image modes', async ({ page }, i
       ...fixture.details,
       organizationSelectionKey: '__custom__',
       organizationCustomImage: emblem,
+      organizationCustomName: organizationName,
+      organizationCustomDescription: organizationDescription,
+      allies: [{ id: 'lantern-guide', name: 'Mira', relationship: 'Guide', description: '' }],
     },
   })
   await seedAppState(page, {
@@ -250,6 +269,11 @@ test('MPMB preview and download honor the three image modes', async ({ page }, i
       .getRectangle()
     return { x: (x + width / 2) / bounds.width, y: 1 - (y + height / 2) / bounds.height }
   })
+  const originalSymbol = template
+    .getForm()
+    .getButton('Symbol')
+    .acroField.getWidgets()[0]
+    .getRectangle()
   for (const [label, filename] of [
     ['Color images', 'color'],
     ['Greyscale images', 'grayscale'],
@@ -340,6 +364,17 @@ test('MPMB preview and download honor the three image modes', async ({ page }, i
       return [object.dict.get(PDFName.of('Width'))?.toString()]
     })
     expect(addedImages.sort()).toEqual(filename === 'none' ? [] : ['31', '37'])
+    if (filename === 'color') {
+      const title = form.getDropdown('Background_Faction.Text')
+      expect(title.getSelected()).toEqual([organizationName])
+      const allies = form.getTextField('Background_Organisation.Left').getText()
+      expect(allies).toContain(organizationDescription)
+      expect(allies).toContain('Mira (Guide)')
+      expect(allies).not.toContain(organizationName)
+      expect(title.acroField.getWidgets()[0].getRectangle().y).toBeGreaterThan(
+        originalSymbol.y + originalSymbol.height,
+      )
+    }
     expect(form.getTextField('PC Name').getText()).toBe(character.name)
     expect(form.getTextField('PC Name').isReadOnly()).toBe(false)
   }
@@ -356,9 +391,7 @@ for (const edition of ['2014', '2024'] as const) {
     page,
   }) => {
     const source = edition === '2014' ? 'PHB' : 'XPHB'
-    const fixture = characterPersistenceSchema.parse(
-      JSON.parse(fs.readFileSync('tests/fixtures/equipment-e2e.tbc', 'utf8')),
-    )
+    const fixture = readCharacterFixture('equipment-e2e')
     const character = characterPersistenceSchema.parse({
       ...fixture,
       name: 'Combined Spellcasting Test',
@@ -437,9 +470,7 @@ for (const edition of ['2014', '2024'] as const) {
 test('@focused keeps all Beyond character pages and remembers the standalone spell sheet', async ({
   page,
 }, info) => {
-  const fixture = characterPersistenceSchema.parse(
-    JSON.parse(fs.readFileSync('tests/fixtures/equipment-e2e.tbc', 'utf8')),
-  )
+  const fixture = readCharacterFixture('equipment-e2e')
   const character = characterPersistenceSchema.parse({
     ...fixture,
     name: 'Beyond Preview',
@@ -542,14 +573,7 @@ test('@focused exports every official and custom character-sheet template', asyn
     }
   })
   const characters = (['2014', '2024'] as const).map((edition) =>
-    characterPersistenceSchema.parse(
-      JSON.parse(
-        fs.readFileSync(
-          path.resolve(`tests/fixtures/full-coverage-character-${edition}.tbc`),
-          'utf8',
-        ),
-      ),
-    ),
+    readCharacterFixture(`full-coverage-character-${edition}`),
   )
   const casting = makeManagedClassSpellFixtures()
   const targets = new Set([

@@ -214,7 +214,7 @@ test.each([
   ])
 })
 
-test('an explicit mixed tool pool spends each declared category only once', () => {
+function mixedToolCharacter(selected: string[]) {
   const original = makeCharacterFixture()
   const choice = {
     id: '["background","urban bounty hunter","scag",null,"tools","choose:0"]',
@@ -222,10 +222,15 @@ test('an explicit mixed tool pool spends each declared category only once', () =
     sourceTag: makeSourceTag('background', 'Urban Bounty Hunter', 'placeholder', 'SCAG'),
     chooseCount: 2,
     optionPool: ['gaming set', 'musical instrument', "Thieves' Tools"],
-    selected: ['Drum'],
+    selected,
     status: 'partially-resolved' as const,
   }
   const character = { ...original, provenance: { ...original.provenance, choices: [choice] } }
+  return { character, choice }
+}
+
+test('an explicit mixed tool pool spends each declared category only once', () => {
+  const { character, choice } = mixedToolCharacter(['Drum'])
   expect(
     resolveConcreteToolChoiceCommand(character, choice, 'Flute', true, toolPools).provenanceUpdate,
   ).toBe(character.provenance)
@@ -236,17 +241,7 @@ test('an explicit mixed tool pool spends each declared category only once', () =
 })
 
 test('retained item classification can fill a branch without widening new options', () => {
-  const original = makeCharacterFixture()
-  const choice = {
-    id: '["background","urban bounty hunter","scag",null,"tools","choose:0"]',
-    domain: 'tools' as const,
-    sourceTag: makeSourceTag('background', 'Urban Bounty Hunter', 'placeholder', 'SCAG'),
-    chooseCount: 2,
-    optionPool: ['gaming set', 'musical instrument', "Thieves' Tools"],
-    selected: ['Bandore'],
-    status: 'partially-resolved' as const,
-  }
-  const character = { ...original, provenance: { ...original.provenance, choices: [choice] } }
+  const { character, choice } = mixedToolCharacter(['Bandore'])
   const retained = {
     ...toolPools,
     tool: [...toolPools.tool, 'Bandore'],

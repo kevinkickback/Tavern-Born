@@ -12,6 +12,7 @@ import { makeClassFixture } from '../fixtures/gameDataFixtures'
 import { makeManagedClassSpellBrowserFixtures } from '../fixtures/managedClassSpellBrowserFixtures'
 import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
 import {
+  failNextCharacterWrite,
   MINIMAL_GAME_DATA,
   readPersistedCharacters,
   seedAppState,
@@ -211,7 +212,7 @@ const PROGRESSION_GAME_DATA_BASE: GameData = {
       source: 'XPHB',
       type: 'M',
       weaponCategory,
-      mastery: [mastery + '|XPHB'],
+      mastery: [`${mastery}|XPHB`],
     })),
   ],
   itemMasteries: [
@@ -460,18 +461,18 @@ async function chooseSpellGain(
       name: /^(Choose spells|Change spells|Manage rituals|Choose replacement spell)$/,
     })
     .click()
-  const draft = page.getByRole('dialog', { name: className + ' spells at level ' + plan.level })
+  const draft = page.getByRole('dialog', { name: `${className} spells at level ${plan.level}` })
   for (const [kind, names] of [
     ['Cantrip', plan.cantrips ?? []],
     ['Spell', plan.spells],
   ] as const) {
     for (const [ordinal, name] of names.entries()) {
       await draft
-        .getByRole('group', { name: kind + ' ' + (ordinal + 1), exact: true })
+        .getByRole('group', { name: `${kind} ${ordinal + 1}`, exact: true })
         .getByRole('button', { name: 'Choose', exact: true })
         .click()
       const picker = page.getByRole('dialog', {
-        name: 'Choose ' + kind.toLowerCase() + ' ' + (ordinal + 1),
+        name: `Choose ${kind.toLowerCase()} ${ordinal + 1}`,
         exact: true,
       })
       await picker.getByRole('textbox', { name: /Search/ }).fill(name)
@@ -959,7 +960,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   const confirm = mastery.getByRole('button', { name: 'Confirm', exact: true })
   const pickWeapon = async (name: string) => {
     await mastery.getByRole('textbox', { name: /Search/ }).fill(name)
-    await mastery.getByRole('button', { name: new RegExp('^' + name + '\\b') }).click()
+    await mastery.getByRole('button', { name: new RegExp(`^${name}\\b`) }).click()
   }
   await masteryButton.click()
   for (const weapon of MASTERY_WEAPONS.slice(0, 4)) await pickWeapon(weapon)
@@ -982,16 +983,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await expect(choiceRow('Spell changes')).not.toContainText('Still to choose')
   await wizard.getByRole('button', { name: 'Apply level', exact: true }).click()
   expect(await saved()).toEqual(before)
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put
-    IDBObjectStore.prototype.put = function (value, key) {
-      if (key === 'character-storage') {
-        IDBObjectStore.prototype.put = put
-        throw new DOMException('Injected write failure', 'QuotaExceededError')
-      }
-      return put.call(this, value, key)
-    }
-  })
+  await failNextCharacterWrite(page)
   const save = header.getByRole('button', { name: 'Save character' })
   await save.click()
   await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()

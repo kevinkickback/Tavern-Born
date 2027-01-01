@@ -29,17 +29,13 @@ import { makeCannyFixture, selectCanny } from '../fixtures/cannyFixtures'
 import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterStoreFixtures'
 import { manualExpertiseFixtureGrant } from '../fixtures/manualProficiency'
 import { makeOptionalClassSourceData } from '../fixtures/optionalClassFeatureFixtures'
+import { mockSelectionViewport } from '../fixtures/selectionViewport'
 import { chooseWorkbenchOption } from '../fixtures/workbenchChoiceFixtures'
 
 beforeEach(() => {
   resetCharacterStore()
   useCharacterStore.setState({ isActiveCharacterDirty: false })
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    return this.hasAttribute('data-selection-scroll-container') ? 600 : 100
-  })
-  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+  mockSelectionViewport()
 })
 afterEach(() => {
   cleanup()

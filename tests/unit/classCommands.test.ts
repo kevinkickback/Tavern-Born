@@ -27,7 +27,7 @@ import { emptyProvenance } from '@/store/characterStore'
 import type { Item5e } from '@/types/5etools'
 import type { Character, CharacterClassChoiceSelection } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
-import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeCharacterFixture, makeProficienciesFixture } from '../fixtures/characterFixtures'
 import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
 function applyChange(character: Character, result: ReturnType<typeof applyClassProgressionUpdate>) {
@@ -127,15 +127,7 @@ describe('Class Commands', () => {
   test('selectBaseClass updates top-level class fields and progression', () => {
     const character = makeCharacterFixture({
       classProgression: [],
-      proficiencies: {
-        armor: [],
-        weapons: [],
-        tools: [],
-        languages: [],
-        skills: [],
-        expertise: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture(),
     })
 
     const ledger = character.provenance ?? emptyProvenance()
@@ -205,15 +197,7 @@ describe('Class Commands', () => {
   test('addMulticlass adds a second class entry', () => {
     const character = makeCharacterFixture({
       classProgression: [{ name: 'Wizard', source: 'PHB', levels: 3 }],
-      proficiencies: {
-        armor: [],
-        weapons: ['dagger'],
-        tools: [],
-        languages: [],
-        skills: [],
-        expertise: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture({ weapons: ['dagger'] }),
     })
 
     const ledger = character.provenance ?? emptyProvenance()
@@ -243,15 +227,7 @@ describe('Class Commands', () => {
   test('multiclass proficiencies use declared gains and keep tool choices pending', () => {
     const character = makeCharacterFixture({
       classProgression: [{ name: 'Wizard', source: 'XPHB', levels: 2 }],
-      proficiencies: {
-        armor: [],
-        weapons: [],
-        tools: [],
-        languages: [],
-        skills: [],
-        expertise: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture(),
     })
     const result = addMulticlass(character, character.provenance, 'Scout', {
       name: 'Scout',
@@ -834,15 +810,7 @@ describe('Class Commands', () => {
           ],
         },
       ],
-      proficiencies: {
-        armor: [],
-        weapons: [],
-        tools: [],
-        skills: ['arcana'],
-        expertise: [],
-        languages: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture({ skills: ['arcana'] }),
     })
     const ledger = {
       ...(character.provenance ?? emptyProvenance()),
@@ -895,15 +863,11 @@ describe('Class Commands', () => {
         { name: 'Wizard', source: 'PHB', levels: 3 },
         { name: 'Fighter', source: 'PHB', levels: 1 },
       ],
-      proficiencies: {
+      proficiencies: makeProficienciesFixture({
         armor: ['shields'],
-        weapons: [],
-        tools: [],
         languages: ['Elvish'],
         skills: ['athletics'],
-        expertise: [],
-        savingThrows: [],
-      },
+      }),
       spells: {
         ...makeCharacterFixture().spells,
         spellProfiles: [
@@ -961,15 +925,7 @@ describe('Class Commands', () => {
         { name: 'Wizard', source: 'PHB', levels: 3 },
         { name: 'Fighter', source: 'PHB', levels: 1 },
       ],
-      proficiencies: {
-        armor: ['shields'],
-        weapons: [],
-        tools: [],
-        languages: [],
-        skills: [],
-        expertise: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture({ armor: ['shields'] }),
     })
     const ledger = {
       ...(character.provenance ?? emptyProvenance()),

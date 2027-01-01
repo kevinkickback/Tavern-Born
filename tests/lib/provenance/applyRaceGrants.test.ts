@@ -122,38 +122,32 @@ describe('provenance/applyRaceGrants', () => {
     ).toBeDefined()
   })
 
-  test('synthesizes +2/+1 lineage ability choices by default', () => {
-    const ledger = applyRaceGrants(
-      {
-        name: 'Reborn',
-        source: 'VRGR',
-        lineage: 'VRGR',
-      },
+  test.each([
+    [
+      'synthesizes +2/+1 lineage ability choices by default',
       undefined,
-      emptyProvenance(),
-    )
-
-    const abilityChoices = ledger.choices.filter((choice) => choice.domain === 'abilityBonuses')
-    expect(abilityChoices).toHaveLength(2)
-    expect(abilityChoices[0]).toMatchObject({ chooseCount: 1, amount: 2 })
-    expect(abilityChoices[1]).toMatchObject({ chooseCount: 1, amount: 1 })
-  })
-
-  test('synthesizes +1/+1/+1 lineage ability choices when block 1 is selected', () => {
-    const ledger = applyRaceGrants(
-      {
-        name: 'Reborn',
-        source: 'VRGR',
-        lineage: 'VRGR',
-      },
-      undefined,
-      emptyProvenance(),
-      undefined,
+      [
+        { chooseCount: 1, amount: 2 },
+        { chooseCount: 1, amount: 1 },
+      ],
+    ],
+    [
+      'synthesizes +1/+1/+1 lineage ability choices when block 1 is selected',
       1,
+      [{ chooseCount: 3, amount: 1 }],
+    ],
+  ] as const)('%s', (_name, block, expected) => {
+    const ledger = applyRaceGrants(
+      { name: 'Reborn', source: 'VRGR', lineage: 'VRGR' },
+      undefined,
+      emptyProvenance(),
+      undefined,
+      block,
     )
-
-    const abilityChoices = ledger.choices.filter((choice) => choice.domain === 'abilityBonuses')
-    expect(abilityChoices).toHaveLength(1)
-    expect(abilityChoices[0]).toMatchObject({ chooseCount: 3, amount: 1 })
+    const choices = ledger.choices.filter((choice) => choice.domain === 'abilityBonuses')
+    expect(choices).toHaveLength(expected.length)
+    for (const [index, shape] of expected.entries()) {
+      expect(choices[index]).toMatchObject(shape)
+    }
   })
 })

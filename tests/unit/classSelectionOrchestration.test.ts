@@ -4,7 +4,7 @@ import { applyClassSelectionCommand } from '@/lib/character/commands/classComman
 import { addGrant, applyClassGrants, makeSourceTag } from '@/lib/provenance'
 import { emptyProvenance } from '@/store/characterStore'
 import type { Item5e } from '@/types/5etools'
-import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeCharacterFixture, makeProficienciesFixture } from '../fixtures/characterFixtures'
 
 const EMPTY_LOOKUP = new Map<string, Item5e>()
 
@@ -12,15 +12,11 @@ describe('applyClassSelectionCommand', () => {
   test('selecting a subclass preserves base-class grants and provenance', () => {
     const character = makeCharacterFixture({
       classProgression: [{ name: 'Fighter', source: 'PHB', levels: 3 }],
-      proficiencies: {
+      proficiencies: makeProficienciesFixture({
         armor: ['light armor'],
         weapons: ['martial weapons'],
-        tools: [],
-        skills: [],
-        expertise: [],
-        languages: [],
         savingThrows: ['strength', 'constitution'],
-      },
+      }),
     })
     const ledger = addGrant(
       emptyProvenance(),
@@ -59,15 +55,7 @@ describe('applyClassSelectionCommand', () => {
   test('adds armor proficiencies for a new class', () => {
     const character = makeCharacterFixture({
       classProgression: [],
-      proficiencies: {
-        armor: [],
-        weapons: [],
-        tools: [],
-        skills: [],
-        expertise: [],
-        languages: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture(),
     })
     const ledger = emptyProvenance()
 
@@ -120,15 +108,12 @@ describe('applyClassSelectionCommand', () => {
   test('removes old class proficiencies when switching class', () => {
     const character = makeCharacterFixture({
       classProgression: [{ name: 'Fighter', source: 'PHB', levels: 1 }],
-      proficiencies: {
+      proficiencies: makeProficienciesFixture({
         armor: ['light armor', 'medium armor'],
         weapons: ['simple weapons'],
-        tools: [],
-        skills: [],
-        expertise: [],
         languages: ['Common'],
         savingThrows: ['strength', 'constitution'],
-      },
+      }),
     })
 
     // Build a ledger that records Fighter's armor/weapon grants
@@ -181,15 +166,7 @@ describe('applyClassSelectionCommand', () => {
     const character = makeCharacterFixture({
       classProgression: [{ name: 'Rogue', source: 'PHB', levels: 1 }],
       hitDiceUsed: { 'rogue|phb': 1 },
-      proficiencies: {
-        armor: [],
-        weapons: [],
-        tools: [],
-        skills: ['stealth'],
-        expertise: ['stealth'],
-        languages: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture({ skills: ['stealth'], expertise: ['stealth'] }),
     })
     const ledger = addGrant(
       emptyProvenance(),
@@ -218,15 +195,7 @@ describe('applyClassSelectionCommand', () => {
     const character = makeCharacterFixture({
       classProgression: [],
       equipment: [],
-      proficiencies: {
-        armor: [],
-        weapons: [],
-        tools: [],
-        skills: [],
-        expertise: [],
-        languages: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture(),
     })
     const ledger = emptyProvenance()
 
@@ -307,15 +276,7 @@ describe('applyClassSelectionCommand', () => {
           attuned: false,
         },
       ],
-      proficiencies: {
-        armor: [],
-        weapons: [],
-        tools: [],
-        skills: [],
-        expertise: [],
-        languages: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture(),
     })
     const ledger = emptyProvenance()
 
@@ -334,15 +295,7 @@ describe('applyClassSelectionCommand', () => {
   test('returns a provenance update', () => {
     const character = makeCharacterFixture({
       classProgression: [],
-      proficiencies: {
-        armor: [],
-        weapons: [],
-        tools: [],
-        skills: [],
-        expertise: [],
-        languages: [],
-        savingThrows: [],
-      },
+      proficiencies: makeProficienciesFixture(),
     })
     const ledger = emptyProvenance()
     const cls = { name: 'Wizard', source: 'PHB', startingProficiencies: {} }

@@ -51,51 +51,31 @@ describe('title-bar-safe overlay positioning', () => {
   })
 
   test('places rules previews beside their trigger before async positioning resolves', () => {
-    expect(
+    const position = (left: number) =>
       getAnchoredPreviewFallbackPosition(
-        { left: 300, top: 180, width: 80, height: 24 },
+        { left, top: 180, width: 80, height: 24 },
         { width: 320, height: 240 },
         { width: 1280, height: 720 },
         40,
         'right-start',
         8,
-      ),
-    ).toEqual({ left: 388, top: 180 })
-
-    expect(
-      getAnchoredPreviewFallbackPosition(
-        { left: 1080, top: 180, width: 80, height: 24 },
-        { width: 320, height: 240 },
-        { width: 1280, height: 720 },
-        40,
-        'right-start',
-        8,
-      ),
-    ).toEqual({ left: 752, top: 180 })
+      )
+    expect(position(300)).toEqual({ left: 388, top: 180 })
+    expect(position(1080)).toEqual({ left: 752, top: 180 })
   })
 
   test('places root previews above or below their trigger without entering the title bar', () => {
-    expect(
+    const position = (top: number) =>
       getAnchoredPreviewFallbackPosition(
-        { left: 120, top: 400, width: 100, height: 24 },
+        { left: 120, top, width: 100, height: 24 },
         { width: 320, height: 200 },
         { width: 1280, height: 720 },
         40,
         'top-start',
         4,
-      ),
-    ).toEqual({ left: 120, top: 196 })
-
-    expect(
-      getAnchoredPreviewFallbackPosition(
-        { left: 120, top: 60, width: 100, height: 24 },
-        { width: 320, height: 200 },
-        { width: 1280, height: 720 },
-        40,
-        'top-start',
-        4,
-      ),
-    ).toEqual({ left: 120, top: 88 })
+      )
+    expect(position(400)).toEqual({ left: 120, top: 196 })
+    expect(position(60)).toEqual({ left: 120, top: 88 })
   })
 
   test('places a deeper preview away from a pinned ancestor', () => {

@@ -45,7 +45,13 @@ test.each(
   const vm = createCurrentCharacterSheetViewModel(f.character, input)
   expect(vm.skillByName.get(skill)?.modifier).toBe(expected)
   const view = descriptions ? vm : withoutSheetDescriptions(vm)
-  const form = (await PDFDocument.load(await generateTestCharacterSheet(view, template))).getForm()
+  const form = (
+    await PDFDocument.load(
+      await generateTestCharacterSheet(view, template, {
+        pages: { spells: false, companion: false, notes: false },
+      }),
+    )
+  ).getForm()
   expect(form.getTextField(field).getText()).toBe(`+${expected}`)
   const lost = createCurrentCharacterSheetViewModel(f.character, {
     ...input,
@@ -71,7 +77,13 @@ test.each(
   const vm = createCurrentCharacterSheetViewModel(f.character, input)
   expect(vm.toolExpertiseSummary).toContain('Double your proficiency bonus')
   const view = descriptions ? vm : withoutSheetDescriptions(vm)
-  const form = (await PDFDocument.load(await generateTestCharacterSheet(view, template))).getForm()
+  const form = (
+    await PDFDocument.load(
+      await generateTestCharacterSheet(view, template, {
+        pages: { spells: false, companion: false, notes: false },
+      }),
+    )
+  ).getForm()
   expect(
     form.getTextField(template === '2014-custom' ? 'Extra.Notes' : 'Text_56').getText(),
   ).toContain(template === '2014-custom' ? 'Tool Expertise: Dice Set' : 'Dice Set (Expertise)')
