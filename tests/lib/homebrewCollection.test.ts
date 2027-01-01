@@ -467,6 +467,46 @@ test('editing a shared entry retains one identity and every membership', () => {
   })
 })
 
+test.each([
+  {
+    name: 'reordered duplicate identities prefer equal bodies before the unique remaining edit',
+    before: ['one', 'two', 'one'],
+    after: ['two', 'one', 'edited'],
+    owners: [1, 0, 2],
+  },
+  {
+    name: 'an ambiguous changed body gets a new ID without consuming either original',
+    before: ['one', 'two'],
+    after: ['edited', 'two', 'one'],
+    owners: [null, 1, 0],
+  },
+  {
+    name: 'identical duplicate bodies consume each previous ID only once in order',
+    before: ['one', 'one'],
+    after: ['one', 'one'],
+    owners: [0, 1],
+  },
+])('entry reconciliation: $name', ({ before, after, owners }) => {
+  const document = (rules: string[], status: string) =>
+    JSON.stringify({
+      _meta: { ...homebrewPackFixture._meta, status },
+      spell: rules.map((text) => ({ ...homebrewPackFixture.spell[0], entries: [text] })),
+    })
+  const original = { ...pack, document: document(before, 'ready') }
+  const initial = homebrewCollection({ revision: 'before', packs: [original] })
+  const priorIds = initial.entries.map(({ id }) => id)
+  const edited = reconcileHomebrewEntries(initial, [
+    { ...original, document: document(after, 'wip') },
+  ])
+  expect(edited.entries.map(({ row }) => (row as { entries: string[] }).entries[0])).toEqual(after)
+  for (const [index, owner] of owners.entries()) {
+    if (owner === null) expect(priorIds).not.toContain(edited.entries[index].id)
+    else expect(edited.entries[index].id).toBe(priorIds[owner])
+  }
+  expect(new Set(edited.entries.map(({ id }) => id)).size).toBe(after.length)
+  expect(initial.entries.map(({ id }) => id)).toEqual(priorIds)
+})
+
 test('entry export excludes unrelated rows and group export deduplicates shared members', () => {
   const initial = homebrewCollection(legacy)
   const spell = initial.entries.find(({ family }) => family === 'spell')!
