@@ -1,10 +1,11 @@
 import { Crop, Image, Images, Trash, X } from '@phosphor-icons/react'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { PortraitCardPreview } from '@/components/character/PortraitCardPreview'
 import { Button } from '@/components/ui/button'
 import { ImageFramingSliders } from '@/components/ui/ImageFramingSliders'
 import { ImageChoiceTile, ImageUploadTile } from '@/components/ui/ImagePickerTiles'
 import { SplitPane } from '@/components/ui/SplitPane'
+import { handleTabListKeyDown } from '@/components/ui/tabKeyboardNavigation'
 import { WorkspacePaneHeader } from '@/components/workspace'
 import { readCharacterImage } from '@/lib/characterImageUpload'
 import { runCharacterEdit } from '@/lib/pendingCharacterEdits'
@@ -70,6 +71,7 @@ export function PortraitPicker({
   onPdfTransformChange,
   identity,
 }: PortraitPickerProps) {
+  const previewId = useId()
   const selectionVersionRef = useRef(0)
   const mountedRef = useRef(false)
   const [previewCollapsed, setPreviewCollapsed] = useState(false)
@@ -259,27 +261,37 @@ export function PortraitPicker({
         )}
       >
         {onPreviewModeChange && (
-          <fieldset
+          <div
+            role="tablist"
             aria-label="Preview mode"
-            className="ml-auto grid shrink-0 grid-cols-2 gap-0.5 rounded-md border border-border bg-workspace-detail p-0.5"
+            onKeyDown={handleTabListKeyDown}
+            className="ml-auto inline-flex h-full shrink-0 items-stretch gap-4"
           >
             {portraitPreviewModes.map(({ value, label }) => (
-              <Button
+              <button
                 key={value}
+                id={`${previewId}-${value}`}
                 type="button"
-                size="sm"
-                variant="ghost"
-                aria-pressed={previewMode === value}
-                className="h-7 px-2 text-xs text-muted-foreground aria-pressed:bg-primary/15 aria-pressed:text-primary aria-pressed:shadow-xs"
+                role="tab"
+                aria-controls={previewId}
+                aria-selected={previewMode === value}
+                tabIndex={previewMode === value ? 0 : -1}
+                className="workspace-pane-tab focus-visible:outline-primary focus-visible:-outline-offset-2"
                 onClick={() => onPreviewModeChange(value)}
               >
                 {label}
-              </Button>
+              </button>
             ))}
-          </fieldset>
+          </div>
         )}
       </WorkspacePaneHeader>
       <div
+        id={previewId}
+        {...(onPreviewModeChange && {
+          role: 'tabpanel',
+          'aria-labelledby': `${previewId}-${previewMode}`,
+          tabIndex: 0,
+        })}
         data-slot="portrait-preview-content"
         className={cn(
           'grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-4',

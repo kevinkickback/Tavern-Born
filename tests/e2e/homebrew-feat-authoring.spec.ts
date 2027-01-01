@@ -1,0 +1,169 @@
+import { expect, test } from '@playwright/test'
+import { characterPersistenceSchema } from '@/types/characterSchema'
+import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
+import {
+  applyHomebrewEntry,
+  createHomebrewBundle,
+  newHomebrewEntry,
+  waitForHomebrewWork,
+} from './helpers/homebrew'
+import { chooseSelectOption } from './helpers/select'
+import { openCharacterFromHome, readPersistedCharacters, seedAppState } from './helpers/startup'
+
+test('authors a playable feat, installs it, and keeps its exact selected bonus after reopening', async ({
+  page,
+}) => {
+  const character = makeCharacterFixture({
+    name: 'Workshop Feat Tester',
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
+    originSystem: '2024',
+  })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'authored-feats',
+    characters: [character],
+    gameData: makeGameDataFixture({
+      classes: [makeClassFixture({ name: 'Fighter', source: 'XPHB' })],
+      sources: [{ name: 'Player’s Handbook', abbreviation: 'XPHB', group: 'core' }],
+    }),
+  })
+  await page.reload()
+  const nav = page.getByRole('navigation', { name: 'Primary workspaces' })
+  await nav.getByRole('button', { name: 'Homebrew', exact: true }).click()
+  await createHomebrewBundle(page, 'Workshop Feats', 'WF', '2024')
+  const homebrewNav = page.getByRole('complementary', { name: 'Homebrew navigation' })
+  await homebrewNav.getByRole('link', { name: 'Feats', exact: true }).click()
+  const workspace = page.getByRole('region', { name: 'Homebrew editor' })
+  const editor = workspace.locator('[data-slot=split-pane-left]')
+  const preview = workspace.locator('[data-slot=split-pane-right]')
+
+  await newHomebrewEntry(page, 'New feat')
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Workshop Focus')
+  await chooseSelectOption(editor.getByRole('combobox', { name: 'Feat category' }), 'General')
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Increase type' }),
+    'Choose one ability',
+  )
+  await editor.getByLabel('Increase amount').fill('2')
+  await editor.getByLabel('Minimum character level').fill('1')
+  await editor.getByLabel('Minimum Intelligence').fill('31')
+  await editor
+    .getByRole('textbox', { name: 'Rules text' })
+    .fill('Keep your {@b focus} under pressure.')
+
+  await workspace.getByRole('button', { name: 'Add feat' }).click()
+  await expect(preview.getByRole('alert')).toContainText('select the abilities')
+  await editor.getByRole('checkbox', { name: 'Intelligence', exact: true }).check()
+  await editor.getByRole('checkbox', { name: 'Wisdom', exact: true }).check()
+  await workspace.getByRole('button', { name: 'Add feat' }).click()
+  await expect(preview.getByRole('alert')).toContainText('minimum ability score as a whole number')
+  await editor.getByLabel('Minimum Intelligence').fill('10')
+  await expect(preview.getByRole('heading', { name: 'Workshop Focus' })).toBeVisible()
+  await expect(preview.getByText('focus', { exact: true })).toHaveJSProperty('tagName', 'STRONG')
+  await expect(preview.getByText(/Level 1\+ and Intelligence 10\+/)).toBeVisible()
+  await expect(preview.getByText(/\+2 to one of Intelligence, Wisdom/)).toBeVisible()
+
+  await waitForHomebrewWork(page)
+  await page.reload()
+  await expect(editor.getByRole('checkbox', { name: 'Wisdom', exact: true })).toBeChecked()
+  await preview.getByRole('tab', { name: 'JSON' }).click()
+  const json = JSON.parse(
+    await preview.getByRole('textbox', { name: 'Entry JSON text' }).inputValue(),
+  )
+  const homebrewSourceId = json._meta.sources[0].json
+  expect(json.feat).toEqual([
+    {
+      name: 'Workshop Focus',
+      source: homebrewSourceId,
+      category: 'G',
+      prerequisite: [{ level: 1, ability: [{ int: 10 }] }],
+      ability: [{ choose: { from: ['int', 'wis'], amount: 2 } }],
+      entries: ['Keep your {@b focus} under pressure.'],
+    },
+  ])
+  await applyHomebrewEntry(page, 'Add feat')
+  await expect(editor.getByRole('textbox', { name: 'Name', exact: true })).toBeDisabled()
+  await expect(editor.getByText(/Installed feat mechanics are locked/)).toBeVisible()
+
+  await page.goto('/#/')
+  await openCharacterFromHome(page, character.name)
+  await nav.getByRole('button', { name: 'Rules', exact: true }).click()
+  await page.getByRole('link', { name: 'Additional Content', exact: true }).click()
+  await page.getByRole('tab', { name: 'Homebrew', exact: true }).click()
+  await page
+    .getByRole('region', { name: 'Homebrew content packs for this character' })
+    .getByRole('button', { name: /Workshop Feats/ })
+    .click()
+
+  await nav.getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('link', { name: 'Feats', exact: true }).click()
+  const addFeat = page.getByRole('button', { name: 'Add feat', exact: true })
+  if (await addFeat.isVisible()) {
+    await addFeat.click()
+    await page
+      .getByRole('dialog', { name: 'Add feat', exact: true })
+      .getByRole('button', { name: 'Add bonus feats' })
+      .click()
+  } else {
+    await page.getByRole('button', { name: 'Add bonus feats' }).click()
+  }
+  const picker = page.getByRole('dialog', { name: 'Add bonus feats', exact: true })
+  await picker.getByRole('textbox', { name: /search/i }).fill('Workshop Focus')
+  await picker.locator('button[aria-pressed]').filter({ hasText: 'Workshop Focus' }).click()
+  await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+
+  const options = page.getByRole('dialog', { name: 'Configure: Workshop Focus' })
+  if (!(await options.isVisible()))
+    await page.getByRole('button', { name: 'Complete setup' }).click()
+  await options.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await options.getByRole('button', { name: 'Finish', exact: true }).click()
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  await expect
+    .poll(async () => {
+      const characters = characterPersistenceSchema
+        .array()
+        .parse(await readPersistedCharacters(page))
+      return characters.find(({ id }) => id === character.id)?.specialFeats
+    })
+    .toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'Workshop Focus',
+          source: homebrewSourceId,
+          options: expect.objectContaining({
+            abilityScore: 'wis',
+            deriveAbilityFromHomebrew: true,
+          }),
+        }),
+      ]),
+    )
+
+  await nav.getByRole('button', { name: 'Homebrew', exact: true }).click()
+  await page
+    .getByRole('list', { name: 'Homebrew entries' })
+    .getByRole('button', { name: 'Edit Workshop Focus', exact: true })
+    .click()
+  await editor.getByRole('textbox', { name: 'Rules text' }).fill('Keep your focus under pressure.')
+  await applyHomebrewEntry(page, 'Save changes')
+
+  await page.goto('/#/')
+  await openCharacterFromHome(page, character.name)
+  await nav.getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('link', { name: 'Ability Scores', exact: true }).click()
+  const wisdom = page.getByRole('button', { name: 'Show wisdom details', exact: true })
+  await expect(wisdom.getByText('Total 12', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Feats', exact: true }).click()
+  await page.getByRole('button', { name: 'Select Workshop Focus' }).click()
+  await expect(page.getByText('Keep your focus under pressure.', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Edit feat options' }).click()
+  await page
+    .getByRole('alertdialog', { name: 'Edit feat setup?' })
+    .getByRole('button', { name: 'Continue', exact: true })
+    .click()
+  await expect(options.getByRole('button', { name: 'Wisdom', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+})

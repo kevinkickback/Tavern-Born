@@ -64,7 +64,11 @@ export function describeActionMechanics(action: CharacterAction, formatAttack = 
 }
 
 export function projectCharacterCombatStats(calculationContext: CharacterCalculationContext) {
-  const { character, classes: resolvedClasses, raceResolution } = calculationContext
+  const {
+    effectiveCharacter: character,
+    classes: resolvedClasses,
+    raceResolution,
+  } = calculationContext
   const effectiveAbilityScores = calculationContext.abilityScores.total
   const level = getTotalCharacterLevel(character) || 1
   const proficiencyBonus = getProficiencyBonus(level)

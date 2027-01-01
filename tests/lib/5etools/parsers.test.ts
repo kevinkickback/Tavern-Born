@@ -11,6 +11,7 @@ import {
   parseSpells,
 } from '@/lib/5etools/parsers'
 import { extractProficiencyBlockNames } from '@/lib/5etools/proficiencyBlockNames'
+import { getRaceTraits } from '@/lib/calculations/raceUtils'
 import type { Class5e, Race5e } from '@/types/5etools'
 
 describe('5etools/parsers', () => {
@@ -23,7 +24,13 @@ describe('5etools/parsers', () => {
     expect(races[0]?.subraces?.map((s) => s.name)).toEqual(['High Elf'])
   })
 
-  test('normalizes presentation entries only when structured race fields replace them', () => {
+  test('uses structured race fields in place of repeated prose and preserves explicit features', () => {
+    const speedFeature = {
+      type: 'entries',
+      name: 'Speed',
+      entries: ['You leave no tracks on riverbanks.'],
+      data: { isFeature: true },
+    }
     const [race] = parseRaces({
       race: [
         {
@@ -35,6 +42,7 @@ describe('5etools/parsers', () => {
             { type: 'entries', name: 'Age', entries: ['Age text.'] },
             { type: 'entries', name: 'Size', entries: ['Size text.'] },
             { type: 'entries', name: 'Speed', entries: ['Speed text.'] },
+            speedFeature,
             { type: 'entries', name: 'Darkvision', entries: ['Darkvision text.'] },
           ],
         },
@@ -43,7 +51,12 @@ describe('5etools/parsers', () => {
 
     expect(race?.presentationEntries).toEqual([
       { type: 'entries', name: 'Age', entries: ['Age text.'] },
+      speedFeature,
       { type: 'entries', name: 'Darkvision', entries: ['Darkvision text.'] },
+    ])
+    expect(getRaceTraits(race).map(({ name, entries }) => ({ name, entries }))).toEqual([
+      { name: 'Speed', entries: ['You leave no tracks on riverbanks.'] },
+      { name: 'Darkvision', entries: ['Darkvision text.'] },
     ])
   })
 

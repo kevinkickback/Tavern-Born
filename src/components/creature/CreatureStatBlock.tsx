@@ -54,9 +54,12 @@ export function CreatureStatBlock({ creature, renderRule, compact }: CreatureSta
   return (
     <section
       aria-label={`${creature.name} stat block`}
-      className="overflow-hidden rounded-lg border border-primary/35 bg-card shadow-sm"
+      className={cn(
+        'overflow-hidden',
+        !compact && 'rounded-lg border border-primary/35 bg-card shadow-sm',
+      )}
     >
-      <div className="h-1 bg-primary" />
+      {!compact && <div className="h-1 bg-primary" />}
       <div className={cn('space-y-4', compact ? 'p-2.5' : 'p-4 sm:p-5')}>
         {statBlock.subtitle && (
           <p className="border-b border-primary/30 pb-3 text-sm italic text-muted-foreground">
@@ -152,7 +155,7 @@ export function CreatureStatBlock({ creature, renderRule, compact }: CreatureSta
           </div>
         )}
       </div>
-      <div className="h-1 bg-primary" />
+      {!compact && <div className="h-1 bg-primary" />}
     </section>
   )
 }

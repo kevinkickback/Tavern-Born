@@ -85,7 +85,7 @@ export function replaySorcererBonusSpellReplacements(
   const current = new Map<number, ManagedClassSpellChoice>()
   const statuses = new Map<ManagedClassSpellChoice, string | undefined>()
   const entry = getCurrentOwner(character, slot, context)
-  const allowed = sources(character)
+  const allowed = sources(character, context?.catalogs?.sourceCatalog)
   const choices = (character.managedClassSpellChoices ?? [])
     .filter(
       ({ slot: candidate }) =>
@@ -142,7 +142,7 @@ export function getSorcererBonusSpellReplacementPool(
     slot[3],
     knowsOrdinary,
   )
-  const allowed = sources(character)
+  const allowed = sources(character, context?.catalogs?.sourceCatalog)
   const spells =
     rule && prior.entry
       ? [...targets.values()].filter(

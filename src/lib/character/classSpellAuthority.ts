@@ -29,7 +29,7 @@ import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import type { Spell5e, Subclass5e } from '@/types/5etools'
 import type { AbilityScores, Character, CharacterClassEntry, SpellProfile } from '@/types/character'
-import type { ClassSpellOwner } from '@/types/classCasting'
+import type { ClassSpellOwner, HomebrewClassCasting } from '@/types/classCasting'
 import type { ClassSpellRoute } from '@/types/spellRoutes'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import type { FeatOptionClassGain } from './featOptionProgression'
@@ -58,9 +58,16 @@ const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.s
 const spellSections = OPTIONAL_CLASS_SECTION_RULES.sections.filter((row) =>
   row.members.every(([kind]) => kind === 'spell'),
 )
-export const sources = (character: Character) =>
+export const sources = (
+  character: Character,
+  sourceCatalog?: readonly import('@/types/5etools').SourceBook[],
+) =>
   character.allowedSources?.length
-    ? new Set(getEffectiveSources(character.allowedSources, character.originSystem).map(norm))
+    ? new Set(
+        getEffectiveSources(character.allowedSources, character.originSystem, sourceCatalog).map(
+          norm,
+        ),
+      )
     : undefined
 export const permitted = (allowed: ReadonlySet<string> | undefined, source: string) =>
   !allowed || allowed.has(norm(source))
@@ -74,7 +81,7 @@ function routeAllowed(
   context: ManagedClassSpellContext,
   allowOptional: boolean,
 ) {
-  const allowed = sources(character)
+  const allowed = sources(character, context?.catalogs?.sourceCatalog)
   if (
     route[3] !== listOwner[0] ||
     route[4] !== listOwner[1] ||
@@ -170,15 +177,40 @@ export function hasCurrentClassSpellListRoute(
     expandedAtGain?: ReadonlyMap<string, number>
     /** Exact feature already certified for the current class choice or preparation. */
     castingFeature?: string
+    /** Direct class casting already checked against the current catalog and feature. */
+    authoredCasting?: HomebrewClassCasting
     acquisitionLevel?: number
   } = {},
 ) {
-  const allowed = sources(character)
+  const allowed = sources(character, context?.catalogs?.sourceCatalog)
   if (!permitted(allowed, spell.source)) return false
   const owner: ClassSpellOwner = options.owner ?? ['class', norm(entry.name), norm(entry.source)]
   const checked = auditSpellRouteMultiplicity([spell])[0]
   if (options.directOnly && checked.classSpellRouteDiagnostics?.length !== 0) return false
   const routes = checked.classSpellRouteSource ? (checked.classSpellRoutes ?? []) : []
+  const authored = options.authoredCasting
+  if (authored && hasUniqueSpellRouteSource(checked) && permitted(allowed, owner[2])) {
+    const key = getSpellReferenceKey(checked.name, checked.source)
+    if (authored.spellList?.some((reference) => getSpellReferenceKey(reference) === key))
+      return true
+    if (authored.listBase) {
+      const list: [string, string] = [norm(authored.listBase.name), norm(authored.listBase.source)]
+      const exact = context.catalogs?.classes?.filter(
+        (row) =>
+          norm(row.name) === list[0] &&
+          norm(row.source) === list[1] &&
+          !row.sourceIdentityConflict &&
+          !row.installedHomebrew,
+      )
+      if (
+        exact?.length === 1 &&
+        routes.some((route) =>
+          routeAllowed(character, ['class', ...list], list, route, context, false),
+        )
+      )
+        return true
+    }
+  }
   const lists = options.requestedTarget
     ? DECLARED_CASTING_LISTS[options.requestedTarget]
     : undefined
@@ -314,8 +346,9 @@ export function hasBardMagicalSecretsRoute(
   character: Character,
   spell: Spell5e,
   source: 'phb' | 'xphb',
+  context?: ManagedClassSpellContext,
 ) {
-  const allowed = sources(character)
+  const allowed = sources(character, context?.catalogs?.sourceCatalog)
   const checked = auditSpellRouteMultiplicity([spell])[0]
   return (
     checked.classSpellRouteSource?.input.targetOccurrences.length === 1 &&
@@ -332,7 +365,7 @@ export function hasBardMagicalSecretsRoute(
 }
 
 export function currentClasses(character: Character, context?: ManagedClassSpellContext) {
-  const allowed = sources(character)
+  const allowed = sources(character, context?.catalogs?.sourceCatalog)
   const catalog = context?.catalogs?.classes ?? []
   return catalog
     .filter(

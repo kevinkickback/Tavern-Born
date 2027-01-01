@@ -78,6 +78,7 @@ test('a creature reference shows core stats and actions with nested rule referen
   const preview = page.getByRole('dialog', { name: 'Stone Wolf preview' })
   const stats = preview.getByRole('region', { name: 'Stone Wolf stat block' })
   await expect(stats).toContainText('Armor Class')
+  await expect(stats).toHaveCSS('border-top-width', '0px')
   await expect(stats).toContainText('19 (3d8 + 6)')
   await expect(stats.getByRole('heading', { name: 'Actions' })).toBeAttached()
   await preview.getByTitle('Pin tooltip').click()

@@ -21,12 +21,14 @@ import {
   type ResourceObservation,
 } from '@/lib/5etools/resourceReader'
 import { settleOnAbort } from '@/lib/abortable'
-import { computeGameDataFingerprint } from '@/lib/storage/dataCache'
+import type { GameData } from '@/types/5etools'
+import { computeGameDataFingerprint } from './catalogFingerprint'
 
 export function createCatalogWorkerRunner(send: (message: CatalogWorkerMessage) => void) {
   const tasks = new Map<string, AbortController>()
   const reads = new Map<number, { id: string; resolve: (reply: CatalogReply) => void }>()
   const prepared = new Map<string, PreparedCatalog>()
+  const homebrew = new Map<string, { base: GameData; effective: GameData }>()
   let readId = 0
 
   function getCandidate(id: string) {
@@ -72,6 +74,35 @@ export function createCatalogWorkerRunner(send: (message: CatalogWorkerMessage) 
     }
 
     switch (command.kind) {
+      case 'homebrew-fingerprint': {
+        const accepted = homebrew.get(command.workerId)
+        if (!accepted) throw new Error('This homebrew preparation expired. Try again.')
+        return computeGameDataFingerprint(accepted.effective)
+      }
+      case 'homebrew-warm':
+        await import('@/lib/homebrew/prepareHomebrewChange')
+        signal.throwIfAborted()
+        return null
+      case 'homebrew-base':
+        homebrew.set(id, { base: command.base, effective: command.effective })
+        return null
+      case 'homebrew-change': {
+        const accepted = homebrew.get(command.workerId)
+        if (!accepted) throw new Error('This homebrew preparation expired. Try again.')
+        const { prepareHomebrewChange } = await import('@/lib/homebrew/prepareHomebrewChange')
+        signal.throwIfAborted()
+        const result = await prepareHomebrewChange(
+          accepted.base,
+          accepted.effective,
+          command.input,
+          signal,
+        )
+        signal.throwIfAborted()
+        if (homebrew.get(command.workerId) !== accepted)
+          throw new Error('This homebrew preparation expired. Try again.')
+        homebrew.set(id, { base: accepted.base, effective: result.data })
+        return result
+      }
       case 'prepare': {
         const candidate = command.verifiedRevision
           ? await checkCatalogRevision(
@@ -140,6 +171,7 @@ export function createCatalogWorkerRunner(send: (message: CatalogWorkerMessage) 
     if (message.kind === 'drop') {
       tasks.get(message.id)?.abort()
       prepared.delete(message.id)
+      homebrew.delete(message.id)
       return
     }
     if (message.kind === 'read-result') {
@@ -147,7 +179,7 @@ export function createCatalogWorkerRunner(send: (message: CatalogWorkerMessage) 
       if (pending?.id === message.id) pending.resolve(message.reply)
       return
     }
-    if (tasks.has(message.id) || prepared.has(message.id)) return
+    if (tasks.has(message.id) || prepared.has(message.id) || homebrew.has(message.id)) return
     const controller = new AbortController()
     tasks.set(message.id, controller)
     void run(message.id, message.command, controller.signal)

@@ -1,0 +1,459 @@
+import { type FormEvent, useRef, useState } from 'react'
+import { GameContent } from '@/components/editor/GameContent'
+import {
+  GenericRulesPreviewContent,
+  rulesPreviewProseClass,
+} from '@/components/editor/GenericRulesPreviewContent'
+import { rulesPreviewCardClass } from '@/components/editor/RulesPreviewShell'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { asObject } from '@/lib/5etools/parsers/shared'
+import { classDraftFeatures } from '@/lib/homebrew/classDraftModel'
+import type { GameData } from '@/types/5etools'
+import type { HomebrewClassCasting } from '@/types/classCasting'
+import { MAX_HOMEBREW_CLASS_FEATURES } from '@/types/homebrew'
+import { ClassCastingFields } from './ClassCastingFields'
+import {
+  ChoiceField,
+  FieldGroup,
+  first,
+  LinesField,
+  RulesText,
+  str,
+  TextField,
+} from './EditorFields'
+
+type Row = Record<string, unknown>
+const abilities = [
+  ['str', 'Strength'],
+  ['dex', 'Dexterity'],
+  ['con', 'Constitution'],
+  ['int', 'Intelligence'],
+  ['wis', 'Wisdom'],
+  ['cha', 'Charisma'],
+] as const
+const dieOptions = ['6', '8', '10', '12'].map((faces) => [faces, `d${faces}`] as const)
+const levels = Array.from({ length: 20 }, (_, index) => String(index + 1))
+const text = (row: Row) => `${str(row.name)} · Level ${String(row.level)}`
+
+export function ClassEditorFields({
+  row,
+  document,
+  edition,
+  catalog,
+  locked,
+  patch,
+}: {
+  row: Row
+  document: Row
+  edition: '2014' | '2024'
+  catalog?: GameData
+  locked: boolean
+  patch: (row: Row, features?: Row[]) => void
+}) {
+  const features = classDraftFeatures(document, row).map(
+    ({ row, gainSubclassFeature }): Row & { gainSubclassFeature: boolean } => ({
+      ...row,
+      gainSubclassFeature,
+    }),
+  )
+  const [selected, setSelected] = useState(0)
+  const [form, setForm] = useState<{ index: number; name: string; level: string }>()
+  const [error, setError] = useState('')
+  const dialogTitle = useRef<HTMLHeadingElement>(null)
+  const [nameInput, setNameInput] = useState<string>()
+  const feature = features[selected]
+  const casting = row.homebrewCasting as HomebrewClassCasting | undefined
+  const opener = useRef<HTMLButtonElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const saves = Array.isArray(row.proficiency) ? row.proficiency : []
+  const primary = Object.keys(
+    asObject(Array.isArray(row.primaryAbility) ? row.primaryAbility[0] : undefined),
+  )[0]
+  const proficiencies = asObject(row.startingProficiencies)
+  const kit = first(asObject(row.startingEquipment).defaultData)._
+  const gear = Array.isArray(kit)
+    ? kit.filter((entry): entry is string => typeof entry === 'string')
+    : []
+  const money = Array.isArray(kit)
+    ? kit.find((entry) => typeof asObject(entry).value === 'number')
+    : undefined
+  const updateKit = (items: string[], copper: unknown) => {
+    const contents = typeof copper === 'number' ? [...items, { value: copper }] : items
+    patch({
+      ...row,
+      startingEquipment: contents.length ? { defaultData: [{ _: contents }] } : undefined,
+    })
+  }
+
+  function saveFeature(event: FormEvent) {
+    event.preventDefault()
+    if (!form) return
+    const name = form.name.trim()
+    const level = Number(form.level)
+    if (!name || name.includes('|') || !levels.includes(form.level)) {
+      setError('Enter a feature name without a vertical bar and choose a level from 1 to 20.')
+      return
+    }
+    if (
+      features.some(
+        (entry, index) =>
+          index !== form.index &&
+          entry.level === level &&
+          str(entry.name).toLowerCase() === name.toLowerCase(),
+      )
+    ) {
+      setError('A feature with that name already exists at this level.')
+      return
+    }
+    const next = [...features]
+    next[form.index] = { ...(next[form.index] ?? { gainSubclassFeature: false }), name, level }
+    patch(row, next)
+    setSelected(form.index)
+    setForm(undefined)
+  }
+
+  return (
+    <div className="space-y-4">
+      <TextField
+        label="Name"
+        value={nameInput ?? str(row.name)}
+        maxLength={128}
+        disabled={locked}
+        onChange={(name) => {
+          setNameInput(name)
+          if (name.trim() && !name.includes('|')) patch({ ...row, name: name.trim() })
+        }}
+        onBlur={() => setNameInput(undefined)}
+      />
+      <FieldGroup label="Class basics">
+        <div className="grid gap-3 @min-[24rem]:grid-cols-2">
+          <ChoiceField
+            label="Hit die"
+            value={String(asObject(row.hd).faces ?? 8)}
+            options={dieOptions}
+            disabled={locked}
+            onChange={(faces) => patch({ ...row, hd: { number: 1, faces: Number(faces) } })}
+          />
+          <ChoiceField
+            label="Primary ability"
+            value={primary ?? ''}
+            options={[['', 'None'], ...abilities]}
+            disabled={locked}
+            onChange={(ability) =>
+              patch({ ...row, primaryAbility: ability ? [{ [ability]: true }] : undefined })
+            }
+          />
+          {[0, 1].map((index) => (
+            <ChoiceField
+              key={index}
+              label={index === 0 ? 'First saving throw' : 'Second saving throw'}
+              value={str(saves[index])}
+              options={[['', 'Choose an ability'], ...abilities]}
+              disabled={locked}
+              onChange={(ability) => {
+                const proficiency = [str(saves[0]), str(saves[1])]
+                proficiency[index] = ability
+                patch({ ...row, proficiency })
+              }}
+            />
+          ))}
+        </div>
+      </FieldGroup>
+      {!locked && (
+        <>
+          <FieldGroup label="Starting proficiencies">
+            {(
+              [
+                [
+                  'armor',
+                  [
+                    ['light', 'Light armor'],
+                    ['medium', 'Medium armor'],
+                    ['heavy', 'Heavy armor'],
+                    ['shield', 'Shields'],
+                  ],
+                ],
+                [
+                  'weapons',
+                  [
+                    ['simple', 'Simple weapons'],
+                    ['martial', 'Martial weapons'],
+                  ],
+                ],
+              ] as const
+            ).map(([group, options]) => (
+              <div key={group} className="flex flex-wrap gap-3">
+                {options.map(([value, label]) => {
+                  const current = Array.isArray(proficiencies[group]) ? proficiencies[group] : []
+                  return (
+                    <label key={value} className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={current.includes(value)}
+                        onChange={(event) => {
+                          const next = event.target.checked
+                            ? [...current, value]
+                            : current.filter((item) => item !== value)
+                          patch({
+                            ...row,
+                            startingProficiencies: { ...proficiencies, [group]: next },
+                          })
+                        }}
+                      />
+                      {label}
+                    </label>
+                  )
+                })}
+              </div>
+            ))}
+          </FieldGroup>
+          <FieldGroup label="Starting equipment">
+            <LinesField
+              label="Starting items"
+              values={gear}
+              hint="Enter one item per line with its exact source, such as Rope|PHB. You can also use items from this bundle's source."
+              onChange={(items) => updateKit(items, asObject(money).value)}
+            />
+            <TextField
+              label="Starting money (cp)"
+              value={String(asObject(money).value ?? '')}
+              numeric
+              min={0}
+              max={1000000}
+              onChange={(value) => updateKit(gear, value === '' ? undefined : Number(value))}
+            />
+          </FieldGroup>
+        </>
+      )}
+      <ClassCastingFields
+        value={casting}
+        catalog={catalog}
+        edition={edition}
+        source={str(row.source)}
+        locked={locked}
+        missingFeature={
+          !!casting &&
+          features.length < MAX_HOMEBREW_CLASS_FEATURES &&
+          !features.some(
+            (feature) =>
+              str(feature.name).toLowerCase() === 'spellcasting' && feature.level === casting.level,
+          )
+        }
+        addFeature={() => {
+          if (!casting || features.length >= MAX_HOMEBREW_CLASS_FEATURES) return
+          patch(row, [
+            ...features,
+            {
+              name: 'Spellcasting',
+              level: casting.level,
+              entries: [
+                'You can cast spells using the progression and spell list described for this class.',
+              ],
+            },
+          ])
+          setSelected(features.length)
+        }}
+        onChange={(homebrewCasting) => patch({ ...row, homebrewCasting })}
+      />
+      <FieldGroup label="Class features">
+        <div className="flex flex-wrap gap-2">
+          {!locked && (
+            <Button
+              ref={addButton}
+              size="sm"
+              variant="outline"
+              disabled={
+                !str(row.name).trim() ||
+                str(row.name).includes('|') ||
+                features.length >= MAX_HOMEBREW_CLASS_FEATURES
+              }
+              onClick={(event) => {
+                opener.current = event.currentTarget
+                setError('')
+                setForm({ index: features.length, name: '', level: '1' })
+              }}
+            >
+              Add feature
+            </Button>
+          )}
+          {!locked && feature && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={(event) => {
+                  opener.current = event.currentTarget
+                  setError('')
+                  setForm({
+                    index: selected,
+                    name: str(feature.name),
+                    level: String(feature.level),
+                  })
+                }}
+              >
+                Edit feature
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  patch(
+                    row,
+                    features.filter((_, index) => index !== selected),
+                  )
+                  setSelected(Math.max(0, selected - 1))
+                  addButton.current?.focus()
+                }}
+              >
+                Remove feature
+              </Button>
+            </>
+          )}
+        </div>
+        {feature && (
+          <>
+            {!locked && (
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={feature.gainSubclassFeature}
+                  onChange={(event) =>
+                    patch(
+                      row,
+                      features.map((entry, index) =>
+                        index === selected
+                          ? { ...entry, gainSubclassFeature: event.target.checked }
+                          : entry,
+                      ),
+                    )
+                  }
+                />
+                Grants a subclass feature at this level
+              </label>
+            )}
+            <ChoiceField
+              label="Feature"
+              value={String(selected)}
+              options={features.map((entry, index) => [String(index), text(entry)] as const)}
+              onChange={(value) => setSelected(Number(value))}
+            />
+            <RulesText
+              key={text(feature)}
+              label="Feature rules text"
+              row={feature}
+              edition={edition}
+              patch={(change) =>
+                patch(
+                  row,
+                  features.map((entry, index) =>
+                    index === selected ? { ...entry, ...change } : entry,
+                  ),
+                )
+              }
+            />
+          </>
+        )}
+      </FieldGroup>
+      <Dialog
+        open={!!form}
+        onOpenChange={(open) => {
+          if (!open) setForm(undefined)
+        }}
+      >
+        {form && (
+          <DialogContent
+            initialFocusRef={dialogTitle}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              opener.current?.focus()
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle ref={dialogTitle} tabIndex={-1} className="outline-none">
+                {form.index === features.length ? 'Add class feature' : 'Edit class feature'}
+              </DialogTitle>
+              <DialogDescription>Choose when this class earns the feature.</DialogDescription>
+            </DialogHeader>
+            <form onSubmit={saveFeature} className="space-y-4">
+              <TextField
+                label="Feature name"
+                value={form.name}
+                onChange={(name) => setForm({ ...form, name })}
+                maxLength={128}
+                required
+              />
+              <ChoiceField
+                label="Feature level"
+                value={form.level}
+                onChange={(level) => setForm({ ...form, level })}
+                options={levels}
+              />
+              {error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
+              )}
+              <DialogFooter>
+                <Button type="submit">Save feature</Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        )}
+      </Dialog>
+    </div>
+  )
+}
+
+export function DraftClassPreview({ row, document }: { row: Row; document: Row }) {
+  const lookup = useRawRecursiveLookup()
+  const features = classDraftFeatures(document, row)
+    .map(({ row }) => row)
+    .sort((left, right) => Number(left.level) - Number(right.level))
+  const casting = row.homebrewCasting as HomebrewClassCasting | undefined
+  return (
+    <div className={rulesPreviewCardClass}>
+      <GenericRulesPreviewContent
+        title={str(row.name) || 'Untitled class'}
+        subtitle={`d${String(asObject(row.hd).faces ?? 8)} Hit Die`}
+        scrollable={false}
+      >
+        <div className="space-y-3">
+          {casting && (
+            <section className={rulesPreviewProseClass}>
+              <h3 className="font-semibold">Casting progression</h3>
+              <p>
+                Starts at level {casting.level} ·{' '}
+                {abilities.find(([ability]) => ability === casting.ability)?.[1]} ·{' '}
+                {casting.mode === 'daily'
+                  ? 'Prepared spells'
+                  : casting.mode === 'spellbook'
+                    ? 'Spellbook'
+                    : 'Spells known'}
+              </p>
+              {casting.listBase && (
+                <p>
+                  Base spell list {casting.listBase.name} ({casting.listBase.source})
+                </p>
+              )}
+            </section>
+          )}
+          {features.map((entry) => (
+            <section key={text(entry)} className={rulesPreviewProseClass}>
+              <h3 className="font-semibold">{text(entry)}</h3>
+              <GameContent entry={entry.entries} recursiveLookup={lookup} />
+            </section>
+          ))}
+        </div>
+      </GenericRulesPreviewContent>
+    </div>
+  )
+}

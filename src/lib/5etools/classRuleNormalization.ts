@@ -474,6 +474,7 @@ export function normalizeClassRules(
     | 'sourceIdentityConflict'
     | 'classTableGroups'
     | 'classFeatures'
+    | 'installedHomebrew'
     | 'optionalfeatureProgression'
   >,
   refs: readonly ClassFeatureReference[],
@@ -494,10 +495,13 @@ export function normalizeClassRules(
     .filter((level): level is number => typeof level === 'number')
     .filter((level, index, levels) => levels.indexOf(level) === index)
     .sort((left, right) => left - right)
-  const ritualCasting = refs.some(
-    (ref) => /ritual casting/i.test(ref.name) || /ritual/.test(featureText(ref)),
-  )
-  const normalizedChoices = normalizeClassChoices(classData, refs)
+  // The bounded Homebrew class projection admits feature prose and no casting rules.
+  const ritualCasting =
+    !classData.installedHomebrew &&
+    refs.some((ref) => /ritual casting/i.test(ref.name) || /ritual/.test(featureText(ref)))
+  const normalizedChoices = classData.installedHomebrew
+    ? { choices: [], diagnostics: [] }
+    : normalizeClassChoices(classData, refs)
 
   return {
     resources,

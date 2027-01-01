@@ -31,7 +31,7 @@ export function SpellNameTooltip({
   return (
     <RulesPreviewButton
       descriptor={descriptor}
-      className="max-w-full cursor-help truncate border-b border-dotted border-muted-foreground/60 bg-transparent p-0 text-left text-sm hover:border-accent"
+      className="max-w-full truncate bg-transparent p-0 text-left text-sm"
     >
       {displayName}
     </RulesPreviewButton>

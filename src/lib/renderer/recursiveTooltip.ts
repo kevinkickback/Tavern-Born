@@ -665,12 +665,24 @@ export function getRecursiveTooltipData(
 
   return {
     title: entity.name ?? reference.name,
-    subtitle: `${previewKindLabels[kind]}${entity.source ? ` • ${entity.source}` : ''}${entity.page ? ` p. ${entity.page}` : ''}`,
+    subtitle:
+      normalizedKind === 'items'
+        ? getItemPreviewSubtitle(entity as Item5e)
+        : `${previewKindLabels[kind]}${entity.source ? ` • ${entity.source}` : ''}${entity.page ? ` p. ${entity.page}` : ''}`,
     html:
       (normalizedKind === 'items' || normalizedKind === 'psionics') && previewEntries?.length
         ? previewEntries.map(getEntryWithHoverTitles).join('')
         : getPreviewHtml(previewEntries),
   }
+}
+
+export function getItemPreviewSubtitle(item: Item5e) {
+  const label = item.wondrous ? 'Wondrous item' : item.primaryItemTypeText?.name || 'Item'
+  const rarity = item.rarity && item.rarity !== 'none' ? `, ${item.rarity}` : ''
+  const attunement = item.reqAttune
+    ? ` (requires attunement${item.reqAttune === true ? '' : ` ${item.reqAttune}`})`
+    : ''
+  return `${label}${rarity}${attunement}${item.source ? ` • ${item.source}` : ''}${item.page ? ` p. ${item.page}` : ''}`
 }
 
 export function getItemPreviewEntries(
@@ -733,15 +745,13 @@ export function getItemGroupPreviewEntry(
 }
 
 export function markRecursiveTooltipReferences(html: string): string {
-  return html
-    .replace(/<span([^>]*)>/g, (match, attributes: string) => {
-      if (!/\sdata-hover-type="[^"]+"/.test(attributes)) return match
-      const title = /\stitle="([^"]+)"/.exec(attributes)?.[1]
-      if (!title) return match
-      const withoutTitle = attributes.replace(/\stitle="[^"]+"/, '')
-      return `<span${withoutTitle} data-recursive-title="${title}" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false">`
-    })
-    .replace(/\scursor-help/g, ' cursor-help underline decoration-dotted underline-offset-2')
+  return html.replace(/<span([^>]*)>/g, (match, attributes: string) => {
+    if (!/\sdata-hover-type="[^"]+"/.test(attributes)) return match
+    const title = /\stitle="([^"]+)"/.exec(attributes)?.[1]
+    if (!title) return match
+    const withoutTitle = attributes.replace(/\stitle="[^"]+"/, '')
+    return `<span${withoutTitle} data-recursive-title="${title}" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false">`
+  })
 }
 
 export function getEntryWithHoverTitles(entry: unknown): string {

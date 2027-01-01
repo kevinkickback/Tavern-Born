@@ -10,6 +10,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { getClassLevelSpellReplacement } from '@/lib/5etools/classCastingRules'
 import { getClassicSorcererReplacementRule } from '@/lib/5etools/classicSorcererBonusSpells'
 import { getClericArcanaSpellRule } from '@/lib/5etools/clericArcanaSpells'
@@ -99,8 +106,8 @@ export function ManagedClassSpellsDialog({
   // The opening snapshot owns expected lifetimes until Finish or Cancel.
   const [opening] = useState(() => character)
   const bonusSpellId = useId()
-  const bonusOutgoingSelect = useRef<HTMLSelectElement>(null)
-  const outgoingSelects = useRef<Record<string, HTMLSelectElement | null>>({})
+  const bonusOutgoingSelect = useRef<HTMLButtonElement>(null)
+  const outgoingSelects = useRef<Record<string, HTMLButtonElement | null>>({})
   const [finish] = useState(() => onFinish)
   const [draft, setDraft] = useState(() => {
     const offered = acquisitionSlots ?? editSlots
@@ -486,63 +493,76 @@ export function ManagedClassSpellsDialog({
           </DialogHeader>
           <div className="max-h-[60vh] space-y-3 overflow-y-auto">
             {[...levelReplacementGroups].map(([label, options]) => (
-              <label
-                key={label}
-                className="block space-y-1 rounded-lg border p-3 text-sm font-medium"
-              >
+              <div key={label} className="space-y-1 rounded-lg border p-3 text-sm font-medium">
                 <span>{label}</span>
-                <select
-                  className="w-full rounded border bg-background p-2 text-sm"
-                  ref={(select) => {
-                    outgoingSelects.current[label] = select
-                  }}
-                  value={outgoingSlots[label] ?? ''}
-                  onChange={(event) => changeOutgoing(label, event.currentTarget.value)}
+                <Select
+                  value={outgoingSlots[label] || (canKeepOriginalSpell ? '__keep__' : '')}
+                  onValueChange={(value) =>
+                    changeOutgoing(label, value === '__keep__' ? '' : value)
+                  }
                 >
-                  <option value="" disabled={!canKeepOriginalSpell}>
-                    {canKeepOriginalSpell ? 'Keep original spell' : 'Select a spell'}
-                  </option>
-                  {options.map(({ slot }) => {
-                    const swap = getClassLevelSpellReplacement(slot)
-                    if (!swap) return null
-                    const { name, source } = parseSpellReference(swap.outgoing)
-                    const printed = Object.values(context?.spellsByKey ?? {}).find(
-                      (spell) => getSpellReferenceKey(spell.name, spell.source) === swap.outgoing,
-                    )
-                    const id = managedClassSpellId(slot)
-                    return (
-                      <option key={id} value={id}>
-                        {printed?.name ?? name} ({source?.toUpperCase()})
-                      </option>
-                    )
-                  })}
-                </select>
-              </label>
+                  <SelectTrigger
+                    aria-label={label}
+                    className="w-full"
+                    ref={(trigger) => {
+                      outgoingSelects.current[label] = trigger
+                    }}
+                  >
+                    <SelectValue placeholder="Select a spell" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {canKeepOriginalSpell && (
+                      <SelectItem value="__keep__">Keep original spell</SelectItem>
+                    )}
+                    {options.map(({ slot }) => {
+                      const swap = getClassLevelSpellReplacement(slot)
+                      if (!swap) return null
+                      const { name, source } = parseSpellReference(swap.outgoing)
+                      const printed = Object.values(context?.spellsByKey ?? {}).find(
+                        (spell) => getSpellReferenceKey(spell.name, spell.source) === swap.outgoing,
+                      )
+                      const id = managedClassSpellId(slot)
+                      return (
+                        <SelectItem key={id} value={id}>
+                          {printed?.name ?? name} ({source?.toUpperCase()})
+                        </SelectItem>
+                      )
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
             ))}
             {replacementOptions.length > 0 && (
               <div className="space-y-1 rounded-lg border p-3">
                 <label className="block text-sm font-medium" htmlFor={bonusSpellId}>
                   {replacementOptions[0].feature} replacement
                 </label>
-                <select
-                  id={bonusSpellId}
-                  ref={bonusOutgoingSelect}
-                  className="w-full rounded border bg-background p-2 text-sm"
-                  value={replacementOrdinal ?? ''}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value
-                    changeBonusOutgoing(value === '' ? undefined : Number(value))
-                  }}
+                <Select
+                  value={
+                    replacementOrdinal === undefined
+                      ? canKeepOriginalSpell
+                        ? '__keep__'
+                        : ''
+                      : String(replacementOrdinal)
+                  }
+                  onValueChange={(value) =>
+                    changeBonusOutgoing(value === '__keep__' ? undefined : Number(value))
+                  }
                 >
-                  <option value="" disabled={!canKeepOriginalSpell}>
-                    {canKeepOriginalSpell ? 'Keep original spell' : 'Select a spell'}
-                  </option>
-                  {replacementOptions.map(({ ordinal, name }) => (
-                    <option key={ordinal} value={ordinal}>
-                      Replace {name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id={bonusSpellId} ref={bonusOutgoingSelect} className="w-full">
+                    <SelectValue placeholder="Select a spell" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {canKeepOriginalSpell && (
+                      <SelectItem value="__keep__">Keep original spell</SelectItem>
+                    )}
+                    {replacementOptions.map(({ ordinal, name }) => (
+                      <SelectItem key={ordinal} value={String(ordinal)}>
+                        Replace {name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             )}
             {rows.map((row, index) => {

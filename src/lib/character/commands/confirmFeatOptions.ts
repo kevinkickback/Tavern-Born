@@ -188,7 +188,11 @@ export function confirmFeatOptionsCommand(
   if (
     homebrew &&
     Object.keys(selections).length &&
-    (!isHomebrewFeatEnabled(character, printing.source) ||
+    (!isHomebrewFeatEnabled(
+      character,
+      printing.source,
+      lookups?.sourceCatalog ?? catalogs?.sourceCatalog,
+    ) ||
       Object.keys(selections).some((key) => key !== 'abilityScore') ||
       !getHomebrewFeatAbilityChoice(printing, selections.abilityScore))
   )

@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useItemPropertyLookup } from '@/hooks/data/useGameData'
-import { filterGameData } from '@/lib/5etools/filterGameData'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { getCatalogCharacterReadiness } from '@/lib/readiness/catalogCharacterReadiness'
-import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import type { GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
 
@@ -27,8 +26,8 @@ function characterNeedsAttention(
   if (cached !== undefined) return cached
 
   const { originSystem, allowedSources, variantRules } = character
-  const filtered = filterGameData(catalog, {
-    allowedSources: allowedSources ? getEffectiveSources(allowedSources, originSystem) : undefined,
+  const filtered = filterCharacterGameData(catalog, {
+    allowedSources,
     originSystem,
     preferNewerPrintings: variantRules?.preferNewerPrintings,
   })

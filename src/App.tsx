@@ -32,6 +32,7 @@ import { useAppUpdatePreference } from '@/hooks/useAppUpdatePreference'
 import { useInstallAppUpdate } from '@/hooks/useInstallAppUpdate'
 import { BUILD_CHOICES_PATH } from '@/lib/character/buildChoices'
 import { COMPANIONS_PATH } from '@/lib/navigation/companionNavigation'
+import { hasPendingHomebrewWork } from '@/lib/storage/pendingHomebrewWork'
 import { setAccentTheme, setAppearanceTheme } from '@/lib/themeManager'
 import { OverviewRoute } from '@/pages/build/overview/OverviewRoute'
 import { CompendiumRoute, preloadCompendium } from '@/pages/compendium/CompendiumRoute'
@@ -111,6 +112,11 @@ const CompanionsPage = lazy(() =>
 )
 const FeatsPage = lazy(() =>
   import('@/pages/feats/FeatsPage').then((module) => ({ default: module.FeatsPage })),
+)
+const HomebrewEditorPage = lazy(() =>
+  import('@/pages/homebrew/HomebrewEditorPage').then(({ HomebrewEditorPage }) => ({
+    default: HomebrewEditorPage,
+  })),
 )
 const HomePage = lazy(() =>
   import('@/pages/HomePage').then((module) => ({ default: module.RoutedHomePage })),
@@ -230,6 +236,16 @@ function CloseConfirmDialog() {
 }
 
 function AppWorkspace() {
+  useEffect(() => {
+    const protectHomebrew = (event: BeforeUnloadEvent) => {
+      if (hasPendingHomebrewWork()) {
+        event.preventDefault()
+        event.returnValue = ''
+      }
+    }
+    window.addEventListener('beforeunload', protectHomebrew)
+    return () => window.removeEventListener('beforeunload', protectHomebrew)
+  }, [])
   useDataInit()
   useAppUpdatePreference()
 
@@ -462,6 +478,8 @@ function AppWorkspace() {
               />
               <Route element={workspaceRoute}>
                 <Route path="/" element={<HomePage showCompatibilityDialog={startupComplete} />} />
+                <Route path="/homebrew" element={<Navigate to="/homebrew/library" replace />} />
+                <Route path="/homebrew/:family" element={<HomebrewEditorPage />} />
                 <Route
                   path="/settings"
                   element={

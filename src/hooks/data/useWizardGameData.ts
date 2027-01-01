@@ -51,7 +51,9 @@ export function useWizardGameData({
 
   const races = useMemo(() => {
     if (!effectiveSources || effectiveSources.length === 0) return filteredData.races
-    const allowed = new Set(effectiveSources.map((source) => source.toUpperCase()))
+    const allowed = new Set(
+      getEffectiveSources(effectiveSources, originSystem || '2014', filteredData.sources),
+    )
     const entities = filteredData.races.flatMap((race) => [race, ...(race.subraces ?? [])])
     const suppressed =
       preferNewerPrintings || originSystem === '2024'
@@ -94,11 +96,12 @@ export function useWizardGameData({
   )
   const rawLookups = useMemo(
     () => ({
-      classesByKey: rawClassLookup,
-      racesByKey: rawRaceLookup,
-      backgroundsByKey: rawBackgroundLookup,
+      classesByKey: filteredData.homebrewMechanicalLookups?.classesByKey ?? rawClassLookup,
+      racesByKey: filteredData.homebrewMechanicalLookups?.racesByKey ?? rawRaceLookup,
+      backgroundsByKey:
+        filteredData.homebrewMechanicalLookups?.backgroundsByKey ?? rawBackgroundLookup,
     }),
-    [rawClassLookup, rawRaceLookup, rawBackgroundLookup],
+    [rawClassLookup, rawRaceLookup, rawBackgroundLookup, filteredData.homebrewMechanicalLookups],
   )
 
   const resolveRace = useCallback(
@@ -115,15 +118,21 @@ export function useWizardGameData({
     [filteredLookups, rawLookups],
   )
   const spellLookups = useMemo(
-    () => ({ spellsByKey: buildSpellLookup(filteredData.spells), rawSpellsByKey: rawSpellLookup }),
-    [filteredData.spells, rawSpellLookup],
+    () => ({
+      spellsByKey: buildSpellLookup(filteredData.spells),
+      rawSpellsByKey: filteredData.homebrewMechanicalLookups?.spellsByKey ?? rawSpellLookup,
+    }),
+    [filteredData.spells, filteredData.homebrewMechanicalLookups, rawSpellLookup],
   )
   const creationLookups = useMemo(
     () => ({
       ...spellLookups,
       classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(filteredData),
       startingEquipment: {
-        rawItems: [...(rawData?.items ?? []), ...(rawData?.itemsBase ?? [])],
+        rawItems: filteredData.homebrewMechanicalLookups?.startingEquipmentItems ?? [
+          ...(rawData?.items ?? []),
+          ...(rawData?.itemsBase ?? []),
+        ],
         availableItems: [...filteredData.items, ...filteredData.itemsBase],
         classes,
         backgrounds: filteredData.backgrounds,

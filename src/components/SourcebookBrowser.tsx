@@ -2,6 +2,13 @@ import { MagnifyingGlass } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { SourcebookChoice } from '@/components/SourcebookChoice'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import { IMPLICIT_SOURCES } from '@/lib/sourcePresets'
 import { cn } from '@/lib/utils'
@@ -44,7 +51,7 @@ export function SourcebookBrowser({
   const selected = new Set(allowedSources)
   const sourcesByGroup = new Map<string, SourceBook[]>()
   for (const source of sources) {
-    const group = IMPLICIT_SOURCES.has(source.abbreviation) ? 'core' : source.group
+    const group = IMPLICIT_SOURCES.has(source.abbreviation) ? 'core' : source.group || 'other'
     const books = sourcesByGroup.get(group) ?? []
     books.push(source)
     sourcesByGroup.set(group, books)
@@ -95,28 +102,31 @@ export function SourcebookBrowser({
               </button>
             )}
           </div>
-          <select
-            aria-label="Sourcebook category"
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-            className="h-9 max-w-full rounded-md border border-border bg-workspace-pane px-2 text-sm focus-visible:outline-ring"
-          >
-            <option value="all">All sourcebooks</option>
-            {categories.map((group) => (
-              <option key={group} value={group}>
-                {groupLabels.get(group) ?? group}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Sourcebook selection filter"
+          <Select value={category} onValueChange={setCategory}>
+            <SelectTrigger aria-label="Sourcebook category" className="max-w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All sourcebooks</SelectItem>
+              {categories.map((group) => (
+                <SelectItem key={group} value={group}>
+                  {groupLabels.get(group) ?? group}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
             value={filterSelected ? 'selected' : 'all'}
-            onChange={(event) => setSelectedOnly(event.target.value === 'selected')}
-            className="h-9 max-w-full rounded-md border border-border bg-workspace-pane px-2 text-sm focus-visible:outline-ring"
+            onValueChange={(value) => setSelectedOnly(value === 'selected')}
           >
-            <option value="all">Show all</option>
-            <option value="selected">Selected only</option>
-          </select>
+            <SelectTrigger aria-label="Sourcebook selection filter" className="max-w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Show all</SelectItem>
+              <SelectItem value="selected">Selected only</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       )}
       <section

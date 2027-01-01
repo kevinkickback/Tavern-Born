@@ -50,7 +50,7 @@ import {
   splitCompanionRuleName,
 } from '@/lib/character/companionRules'
 import { type CompanionOwnerRules, resolveCompanionOwnerRule } from '@/lib/character/companionStats'
-import { resolveRecursiveEntity } from '@/lib/renderer/recursiveTooltip'
+import { getRuleTagExamples } from '@/lib/renderer/ruleTagExamples'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import {
   COMPANION_RULE_DESCRIPTION_MAX_LENGTH,
@@ -132,24 +132,6 @@ function isEditedPresetRule(row: RuleRow) {
   return row.original && !sameRule(row.entry, row.original)
 }
 
-const ruleTagExamples = [
-  ['Attack type', '{@atk mw}'],
-  ['Attack bonus', '{@hit 5}'],
-  ['Hit label', '{@h}'],
-  ['Damage', '{@damage 1d6 + 2}'],
-  ['Dice', '{@dice 1d4}'],
-  ['Save DC', '{@dc 13}'],
-  ['Recharge', '{@recharge 5}'],
-] as const
-
-const referenceExamples = [
-  ['Condition', 'condition', 'conditions', 'prone', 'PHB', 'XPHB'],
-  ['Spell', 'spell', 'spells', 'Guidance', 'PHB', 'XPHB'],
-  ['Skill', 'skill', 'skills', 'Perception', 'PHB', 'XPHB'],
-  ['Item', 'item', 'items', 'Potion of Healing', 'DMG', 'XDMG'],
-  ['Creature', 'creature', 'creatures', 'Wolf', 'MM', 'XMM'],
-] as const
-
 function RuleTagHelp({
   originSystem,
   onInsert,
@@ -178,19 +160,7 @@ function RuleTagHelp({
       if (parent.getAttribute('role') === 'dialog') break
     }
   }, [])
-  const references = referenceExamples.map(([label, tag, collection, name, legacy, current]) => {
-    const sources = originSystem === '2024' ? [current, legacy] : [legacy, current]
-    const source = sources.find((id) =>
-      resolveRecursiveEntity<unknown>(lookup[collection], name, id),
-    )
-    return [label, `{@${tag} ${name}|${source ?? sources[0]}}`] as const
-  })
-  const examples = [
-    ...ruleTagExamples,
-    ...references,
-    ['Bold', '{@b Important}'],
-    ['Italic', '{@i Optional}'],
-  ] as const
+  const examples = getRuleTagExamples(originSystem, lookup)
 
   return (
     <details ref={detailsRef} className="companion-rule-tag-help">

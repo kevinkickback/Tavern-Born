@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -7,6 +7,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { getWeaponInscriptionSetup } from '@/lib/5etools/weaponInscribedSpells'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { setWeaponInscription } from '@/lib/character/commands/weaponInscriptionCommands'
@@ -32,6 +39,7 @@ export function WeaponInscriptionControl({
   entry: CharacterClassEntry
   catalogs: ClassChoiceFeatureCatalogs
 }) {
+  const fieldId = useId()
   const [edit, setEdit] = useState<EditState>()
   const setup = getWeaponInscriptionSetup(character, entry, catalogs)
   if (!setup) return null
@@ -113,39 +121,49 @@ export function WeaponInscriptionControl({
           </DialogHeader>
           {edit && current && (
             <div className="grid gap-3">
-              <label className="grid gap-1 text-sm">
-                Rune
-                <select
-                  className="rounded border border-border bg-background p-2"
-                  value={edit.rune}
-                  onChange={(event) => setEdit({ ...edit, rune: event.target.value })}
+              <div className="grid gap-1 text-sm">
+                <label htmlFor={`${fieldId}-rune`}>Rune</label>
+                <Select
+                  value={`:${edit.rune}`}
+                  onValueChange={(rune) => setEdit({ ...edit, rune: rune.slice(1) })}
                 >
-                  <option value="">Choose a rune</option>
-                  {current.runes.map((rune) => (
-                    <option key={rune}>{rune}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-1 text-sm">
-                Melee weapon
-                <select
-                  className="rounded border border-border bg-background p-2"
-                  value={edit.weaponId}
-                  onChange={(event) => setEdit({ ...edit, weaponId: event.target.value })}
+                  <SelectTrigger id={`${fieldId}-rune`} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value=":">Choose a rune</SelectItem>
+                    {current.runes.map((rune) => (
+                      <SelectItem key={rune} value={`:${rune}`}>
+                        {rune}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-1 text-sm">
+                <label htmlFor={`${fieldId}-weapon`}>Melee weapon</label>
+                <Select
+                  value={`:${edit.weaponId}`}
+                  onValueChange={(weaponId) => setEdit({ ...edit, weaponId: weaponId.slice(1) })}
                 >
-                  <option value="">Choose a weapon</option>
-                  {weapons.map((weapon, index) => {
-                    const sameName = weapons.filter((other) => other.name === weapon.name)
-                    return (
-                      <option key={weapon.id} value={weapon.id}>
-                        {weapon.name}
-                        {sameName.length > 1 &&
-                          ` (${weapon.source}, ${weapons.slice(0, index + 1).filter((other) => other.name === weapon.name).length})`}
-                      </option>
-                    )
-                  })}
-                </select>
-              </label>
+                  <SelectTrigger id={`${fieldId}-weapon`} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value=":">Choose a weapon</SelectItem>
+                    {weapons.map((weapon, index) => {
+                      const sameName = weapons.filter((other) => other.name === weapon.name)
+                      return (
+                        <SelectItem key={weapon.id} value={`:${weapon.id}`}>
+                          {weapon.name}
+                          {sameName.length > 1 &&
+                            ` (${weapon.source}, ${weapons.slice(0, index + 1).filter((other) => other.name === weapon.name).length})`}
+                        </SelectItem>
+                      )
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
               {!weapons.length && (
                 <p className="text-sm text-muted-foreground">
                   Add a melee weapon in Equipment first.

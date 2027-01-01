@@ -118,7 +118,11 @@ function buildOptionalClassFeatureActivity(
   const enabled = character.variantRules?.optionalClassFeatures === true
   const allowed = character.allowedSources?.length
     ? new Set(
-        getEffectiveSources(character.allowedSources, character.originSystem ?? '2014').map(norm),
+        getEffectiveSources(
+          character.allowedSources,
+          character.originSystem ?? '2014',
+          catalogs?.sourceCatalog,
+        ).map(norm),
       )
     : undefined
   const invalid = new Set(

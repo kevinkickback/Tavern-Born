@@ -47,11 +47,13 @@ export function getCachedCharacterCalculationContext(
   filteredData: GameData,
   rawLookupSet: GameData['lookups'],
 ): CharacterCalculationContext {
+  rawLookupSet = filteredData.homebrewMechanicalLookups ?? rawLookupSet
   const cached = calculationCache.get(character)?.get(filteredData)
   if (cached && cached.rawLookups === rawLookupSet) return cached.result
 
   const primaryLookups = {
     ...getPrimaryLookups(filteredData),
+    sourceCatalog: filteredData.sources,
     itemTypeByAbbr: rawLookupSet?.itemTypeByAbbr,
   }
   const rawLookups = {

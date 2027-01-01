@@ -1,0 +1,448 @@
+import { expect, test } from 'vitest'
+import { asObject } from '@/lib/5etools/parsers/shared'
+import {
+  applyHomebrewCollectionChange,
+  finalizeHomebrewCollection,
+  homebrewCollection,
+} from '@/lib/homebrew/collectionModel'
+import {
+  discardEditorDraft,
+  editInstalledPack,
+  editorRows,
+  readEditorDrafts,
+  saveEditorDraft,
+  validateEditorDraft,
+  writeEditorRow,
+} from '@/lib/homebrew/editorDraft'
+import {
+  applyHomebrewEntryJson,
+  materializeHomebrewEntry,
+  remainingHomebrewWork,
+  resumeHomebrewEntry,
+  serializeHomebrewEntry,
+  startHomebrewEntry,
+} from '@/lib/homebrew/entryWorkflow'
+import { getHomebrewEntries } from '@/lib/homebrew/libraryEntries'
+import { getHomebrewSourceCredits, withHomebrewSourceCredits } from '@/lib/homebrew/sourceCredits'
+import { flushHomebrewWork, hasPendingHomebrewWork } from '@/lib/storage/pendingHomebrewWork'
+import type { InstalledHomebrewPack } from '@/types/homebrew'
+import { MAX_HOMEBREW_PACK_BYTES } from '@/types/homebrew'
+import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
+import { homebrewPackFixture, homebrewSource } from '../fixtures/homebrewPackFixture'
+
+const base = makeGameDataFixture({
+  classes: [makeClassFixture({ source: 'XPHB' })],
+  sources: [{ abbreviation: 'XPHB', group: 'core', name: 'Player’s Handbook' }],
+  itemTypes: [{ abbreviation: 'G', source: 'XPHB', name: 'Adventuring Gear' }],
+})
+const pack = (document = homebrewPackFixture): InstalledHomebrewPack => ({
+  id: 'workshop',
+  filename: 'workshop.json',
+  document: JSON.stringify(document),
+  sources: [{ id: homebrewSource, name: 'Oakfield Workshop', version: '1.0.0' }],
+})
+
+test('personal entries share a durable edition source and add independently through the real importer', async () => {
+  const first = startHomebrewEntry(
+    'spell',
+    homebrewPackFixture.spell[0],
+    'one',
+    { revision: null, packs: [] },
+    [],
+  )
+  const second = startHomebrewEntry(
+    'item',
+    homebrewPackFixture.item[0],
+    'one',
+    { revision: null, packs: [] },
+    [first],
+  )
+  await saveEditorDraft(first)
+  const reopened = (await readEditorDrafts()).find(({ id }) => id === first.id)!
+  expect(asObject(reopened.document._meta).sources).toEqual(asObject(second.document._meta).sources)
+  const firstCandidate = materializeHomebrewEntry(reopened, 'spell', 0, {
+    revision: null,
+    packs: [],
+  })
+  const result = validateEditorDraft(firstCandidate.draft, base, base, {
+    revision: null,
+    packs: [],
+  })
+  expect(result).toHaveProperty('document')
+  if (!('document' in result) || !result.document) throw new Error('Personal spell was rejected')
+  const document = asObject(JSON.parse(result.document))
+  expect(document.item).toBeUndefined()
+  const source = asObject((asObject(document._meta).sources as unknown[])[0])
+  const installed: InstalledHomebrewPack = {
+    id: 'personal',
+    filename: 'personal.json',
+    document: result.document,
+    selection: result.preview.partial?.selection,
+    sources: [{ id: String(source.json), name: String(source.full), version: '1.0.0' }],
+  }
+  const archivedCopy: InstalledHomebrewPack = {
+    ...installed,
+    id: 'archived-duplicate',
+    installed: false,
+    displayName: 'My Homebrew (copy)',
+  }
+  const secondCandidate = materializeHomebrewEntry(second, 'item', 0, {
+    revision: 'saved',
+    packs: [archivedCopy, installed],
+  })
+  expect(secondCandidate.target?.id).toBe('personal')
+  expect(
+    getHomebrewEntries([archivedCopy, installed], [second]).find(
+      ({ draft }) => draft?.id === second.id,
+    )?.bundleId,
+  ).toBe('personal')
+  expect(() =>
+    materializeHomebrewEntry(second, 'item', 0, { revision: 'archived', packs: [archivedCopy] }),
+  ).toThrow('Import')
+  expect(() =>
+    materializeHomebrewEntry(second, 'item', 0, {
+      revision: 'conflict',
+      packs: [installed, { ...installed, id: 'other-active' }],
+    }),
+  ).toThrow('conflicts')
+  expect(editorRows(secondCandidate.draft.document, 'spell')).toHaveLength(1)
+  expect(editorRows(secondCandidate.draft.document, 'item')).toHaveLength(1)
+  const secondResult = validateEditorDraft(secondCandidate.draft, base, base, {
+    revision: 'saved',
+    packs: [installed],
+  })
+  expect(secondResult, JSON.stringify(secondResult)).toHaveProperty('document')
+  const classic = startHomebrewEntry('spell', {}, 'classic', { revision: null, packs: [] }, [
+    first,
+    second,
+  ])
+  expect(asObject(classic.document._meta).sources).not.toEqual(
+    asObject(first.document._meta).sources,
+  )
+})
+
+test('saving one entry preserves unrelated library additions and keeps unfinished sibling edits pending', () => {
+  const original = pack()
+  let work: ReturnType<typeof editInstalledPack> = resumeHomebrewEntry(original, 'spell', 0, [], {
+    revision: 'editing',
+    packs: [original],
+  })
+  work = writeEditorRow(work, 'spell', 0, {
+    ...homebrewPackFixture.spell[0],
+    entries: ['Updated spark.'],
+  })
+  work = writeEditorRow(work, 'item', 0, {
+    ...homebrewPackFixture.item[0],
+    entries: ['Unfinished canvas edit.'],
+  })
+  const latest = pack({
+    ...homebrewPackFixture,
+    spell: [
+      ...homebrewPackFixture.spell,
+      { ...homebrewPackFixture.spell[0], name: 'Other author’s spell' },
+    ],
+  })
+  const library = { revision: 'other-write', packs: [latest] }
+  const candidate = materializeHomebrewEntry(work, 'spell', 0, library)
+  expect(candidate.draft.document).toMatchObject({
+    spell: [{ entries: ['Updated spark.'] }, { name: 'Other author’s spell' }],
+    item: [{ entries: ['A square of heavy canvas.'] }],
+  })
+  const installed = { ...latest, document: JSON.stringify(candidate.draft.document) }
+  const remaining = remainingHomebrewWork(work, 'spell', 0, {
+    revision: 'applied',
+    packs: [installed],
+  })
+  expect(remaining).toHaveLength(1)
+  expect(remaining[0].entry).toEqual({ family: 'item', index: 0 })
+  expect(remaining[0].document.item).toMatchObject([{ entries: ['Unfinished canvas edit.'] }])
+  const entries = getHomebrewEntries([installed], remaining)
+  expect(entries.filter(({ name }) => name === 'Cinder Signal')).toMatchObject([
+    { status: 'In library' },
+  ])
+  expect(entries.filter(({ name }) => name === 'Canvas Wrap')).toMatchObject([
+    { status: 'Changes pending' },
+  ])
+})
+
+test.each([
+  'row',
+  'approval',
+  'source',
+  'archived',
+  'deleted',
+] as const)('rejects changed %s basis while retaining original local work', (boundary) => {
+  const original = pack()
+  const work = writeEditorRow(
+    resumeHomebrewEntry(original, 'spell', 0, [], { revision: 'editing', packs: [original] }),
+    'spell',
+    0,
+    {
+      ...homebrewPackFixture.spell[0],
+      entries: ['Pending.'],
+    },
+  )
+  const latest = { ...original }
+  if (boundary === 'row')
+    latest.document = JSON.stringify({
+      ...homebrewPackFixture,
+      spell: [{ ...homebrewPackFixture.spell[0], entries: ['Another edit.'] }],
+    })
+  if (boundary === 'source')
+    latest.document = JSON.stringify({
+      ...homebrewPackFixture,
+      _meta: {
+        ...homebrewPackFixture._meta,
+        sources: [{ ...homebrewPackFixture._meta.sources[0], version: '2' }],
+      },
+    })
+  if (boundary === 'approval') latest.selection = { spell: [], item: [0] }
+  if (boundary === 'archived') latest.installed = false
+  expect(() =>
+    materializeHomebrewEntry(work, 'spell', 0, {
+      revision: 'new',
+      packs: boundary === 'deleted' ? [] : [latest],
+    }),
+  ).toThrow()
+  expect(work.document.spell).toMatchObject([{ entries: ['Pending.'] }])
+})
+
+test('class feature text applies only to its exact owner and leaves other feature records untouched', () => {
+  const owner = {
+    name: 'Harbor Mage',
+    source: homebrewSource,
+    classFeatures: [`Training|Harbor Mage|${homebrewSource}|1|${homebrewSource}`],
+  }
+  const features = [
+    {
+      name: 'Training',
+      className: 'Harbor Mage',
+      classSource: homebrewSource,
+      source: homebrewSource,
+      level: 1,
+      entries: ['Original.'],
+    },
+    {
+      name: 'Training',
+      className: 'Other Mage',
+      classSource: homebrewSource,
+      source: homebrewSource,
+      level: 1,
+      entries: ['Other owner.'],
+    },
+  ]
+  const document = { ...homebrewPackFixture, class: [owner], classFeature: features }
+  const original = { ...pack(), document: JSON.stringify(document) }
+  const work = writeEditorRow(
+    resumeHomebrewEntry(original, 'class', 0, [], { revision: 'editing', packs: [original] }),
+    'class',
+    0,
+    owner,
+  )
+  work.document = {
+    ...work.document,
+    classFeature: [{ ...features[0], entries: ['Updated owner.'] }, features[1]],
+  }
+  const candidate = materializeHomebrewEntry(work, 'class', 0, {
+    revision: 'same',
+    packs: [original],
+  })
+  expect(candidate.draft.document.classFeature).toEqual([
+    features[1],
+    { ...features[0], entries: ['Updated owner.'] },
+  ])
+})
+
+test('oversized failed work stays reachable, blocks exit, and can be discarded without saving it first', async () => {
+  const work = startHomebrewEntry(
+    'spell',
+    { ...homebrewPackFixture.spell[0], entries: ['x'.repeat(MAX_HOMEBREW_PACK_BYTES)] },
+    'one',
+    { revision: null, packs: [] },
+    [],
+  )
+  await expect(saveEditorDraft(work)).rejects.toThrow('size limit')
+  expect((await readEditorDrafts()).find(({ id }) => id === work.id)).toBe(work)
+  expect(hasPendingHomebrewWork()).toBe(true)
+  await expect(flushHomebrewWork()).rejects.toThrow('could not be saved')
+  await discardEditorDraft(work.id)
+  expect((await readEditorDrafts()).some(({ id }) => id === work.id)).toBe(false)
+  expect(hasPendingHomebrewWork()).toBe(false)
+})
+
+test('splitting work after saving one entry retains a conflicting sibling base without blocking cleanup', () => {
+  const original = pack()
+  let work = writeEditorRow(
+    resumeHomebrewEntry(original, 'spell', 0, [], { revision: 'editing', packs: [original] }),
+    'spell',
+    0,
+    {
+      ...homebrewPackFixture.spell[0],
+      entries: ['My spell.'],
+    },
+  )
+  work = writeEditorRow(work, 'item', 0, { ...homebrewPackFixture.item[0], entries: ['My item.'] })
+  const latest = pack({
+    ...homebrewPackFixture,
+    item: [{ ...homebrewPackFixture.item[0], entries: ['External item edit.'] }],
+  })
+  const candidate = materializeHomebrewEntry(work, 'spell', 0, {
+    revision: 'external',
+    packs: [latest],
+  })
+  const committed = { ...latest, document: JSON.stringify(candidate.draft.document) }
+  const library = { revision: 'committed', packs: [committed] }
+  const remaining = remainingHomebrewWork(work, 'spell', 0, library)
+  expect(remaining).toHaveLength(1)
+  expect(remaining[0].baseDocument).toEqual(work.baseDocument)
+  expect(remaining[0].changed.spell).toEqual([])
+  expect(() => materializeHomebrewEntry(remaining[0], 'item', 0, library)).toThrow('older work')
+  expect(remainingHomebrewWork(remaining[0], 'item', 0, library)).toEqual([])
+})
+
+test('new entries in a bundle keep their independent source and edition when other member sources change', () => {
+  const original = pack()
+  const work = startHomebrewEntry(
+    'spell',
+    homebrewPackFixture.spell[0],
+    'one',
+    { revision: 'base', packs: [original] },
+    [],
+    original.id,
+  )
+  const changed = pack({
+    ...homebrewPackFixture,
+    _meta: { ...homebrewPackFixture._meta, edition: 'classic' },
+  })
+  expect(() =>
+    materializeHomebrewEntry(work, 'spell', work.entry!.index, {
+      revision: 'changed',
+      packs: [changed],
+    }),
+  ).not.toThrow()
+  expect(work.bundleIds).toEqual([original.id])
+  expect(work.target).toBeUndefined()
+})
+
+test('editor JSON contains only the selected current entry, leaving imported siblings intact', () => {
+  const document = {
+    ...homebrewPackFixture,
+    spell: [
+      homebrewPackFixture.spell[0],
+      { ...homebrewPackFixture.spell[0], name: 'Sibling Signal' },
+    ],
+  }
+  const draft = editInstalledPack({
+    id: 'import',
+    filename: 'bundle.json',
+    sources: [{ id: homebrewSource, name: 'Bundle', version: '1' }],
+    document: JSON.stringify(document),
+  })
+  const json = JSON.parse(serializeHomebrewEntry(draft, 'spell', 1))
+  expect(json).toEqual({ _meta: document._meta, spell: [document.spell[1]] })
+  expect(draft.document.spell).toHaveLength(2)
+  expect(serializeHomebrewEntry(draft, 'spell', 9)).toBe('')
+})
+
+test('entry JSON edits update only the selected row and preserve sibling data and source metadata', () => {
+  const document = {
+    ...homebrewPackFixture,
+    spell: [...homebrewPackFixture.spell, { ...homebrewPackFixture.spell[0], name: 'Sibling' }],
+  }
+  const draft = editInstalledPack({
+    id: 'json',
+    filename: 'entry.json',
+    document: JSON.stringify(document),
+    sources: [{ id: homebrewSource, name: 'Workshop', version: '1' }],
+  })
+  const text = JSON.parse(serializeHomebrewEntry(draft, 'spell', 0))
+  text.spell[0].name = 'Revised Cinder'
+  const next = applyHomebrewEntryJson(draft, 'spell', 0, JSON.stringify(text))
+  expect(editorRows(next.document, 'spell')[0]).toMatchObject({ name: 'Revised Cinder' })
+  expect(editorRows(next.document, 'spell')[1]).toEqual(document.spell[1])
+  expect(next.document._meta).toEqual(draft.document._meta)
+  expect(() => applyHomebrewEntryJson(draft, 'spell', 0, '{')).toThrow()
+  expect(() =>
+    applyHomebrewEntryJson(
+      draft,
+      'spell',
+      0,
+      JSON.stringify({ ...text, spell: [...text.spell, document.spell[1]] }),
+    ),
+  ).toThrow('exactly one')
+  expect(() =>
+    applyHomebrewEntryJson(draft, 'spell', 0, JSON.stringify({ ...text, _meta: {} })),
+  ).toThrow('metadata unchanged')
+  expect(() =>
+    applyHomebrewEntryJson(
+      draft,
+      'spell',
+      0,
+      JSON.stringify({ ...text, spell: [{ ...text.spell[0], source: 'Other' }] }),
+    ),
+  ).toThrow('source identity')
+})
+
+test('source credits edit the selected source only, retain reference-only rows and reject stale metadata', () => {
+  const document = {
+    ...homebrewPackFixture,
+    _meta: {
+      ...homebrewPackFixture._meta,
+      sources: [
+        {
+          json: 'OtherWorkshop',
+          full: 'Other Workshop',
+          abbreviation: 'OW2',
+          version: '1.0.0',
+          authors: ['Other author'],
+        },
+        { ...homebrewPackFixture._meta.sources[0], authors: ['Original author'] },
+      ],
+    },
+    spell: [{ ...homebrewPackFixture.spell[0], unsupportedMechanic: { keep: true } }],
+  }
+  const original = {
+    ...pack(document),
+    sources: [{ id: 'OtherWorkshop', name: 'Other Workshop', version: '1.0.0' }, ...pack().sources],
+    selection: { spell: [], item: [0] },
+  }
+  const library = finalizeHomebrewCollection(
+    homebrewCollection({ revision: 'credits', packs: [original] }),
+  )
+  const work = resumeHomebrewEntry(original, 'spell', 0, [], library)
+  const json = JSON.parse(serializeHomebrewEntry(work, 'spell', 0))
+  json._meta.sources[1].authors = ['New author']
+  json._meta.sources[1].convertedBy = ['A contributor']
+  const edited = applyHomebrewEntryJson(work, 'spell', 0, JSON.stringify(json))
+  const candidate = materializeHomebrewEntry(edited, 'spell', 0, library)
+  const validation = validateEditorDraft(candidate.draft, base, base, library)
+  expect(validation, JSON.stringify(validation)).toHaveProperty('sourceCreditsOnly')
+  if (!('sourceCreditsOnly' in validation) || !validation.sourceCreditsOnly)
+    throw new Error('Expected credits-only review')
+  const entry = library.entries.find(({ family }) => family === 'spell')!
+  const saved = applyHomebrewCollectionChange(library, {
+    kind: 'source-credits',
+    id: entry.id,
+    credits: validation.sourceCreditsOnly,
+  })
+  expect(saved.entries).toEqual(library.entries)
+  expect(saved.bundles).toEqual(library.bundles)
+  expect(saved.packs[0].selection).toEqual(original.selection)
+  const updated = JSON.parse(saved.packs[0].document)
+  expect(updated.spell).toEqual(document.spell)
+  expect(updated._meta.sources[0]).toEqual(document._meta.sources[0])
+  expect(updated._meta.sources[1].authors).toEqual(['New author'])
+  const cleared = withHomebrewSourceCredits(updated, document.spell[0], {})
+  expect(getHomebrewSourceCredits(cleared, document.spell[0])).toEqual({})
+  expect(() => materializeHomebrewEntry(edited, 'spell', 0, saved)).toThrow(
+    'source or edition changed',
+  )
+  json._meta.sources[0].authors = ['Unrelated change']
+  expect(() => applyHomebrewEntryJson(work, 'spell', 0, JSON.stringify(json))).toThrow(
+    'metadata unchanged',
+  )
+  delete json._meta.sources[0].authors
+  json._meta.sources[0].authors = ['Other author']
+  json._meta.sources[1].dateReleased = 'not a date'
+  expect(() => applyHomebrewEntryJson(work, 'spell', 0, JSON.stringify(json))).toThrow()
+})

@@ -195,7 +195,9 @@ function resolveSlot(
           inheritedSavant ? context?.catalogs?.classCastingSources : undefined,
         )
       : undefined
-  const rule = baseCasting ? baseCasting.rule : getManagedClassSpellRule(slot)?.rule
+  const rule = baseCasting
+    ? baseCasting.rule
+    : getManagedClassSpellRule(slot, context?.catalogs?.classCastingSources)?.rule
   if (!rule) return 'The saved class spell ownership is invalid.'
   if (!entry || entry.levels < gainLevel || entry.levels < rule.declaration.level)
     return 'This spell choice is not earned by the selected class or subclass.'
@@ -227,7 +229,7 @@ function resolveSlot(
           slot[1],
           slot[3],
         )
-  const allowed = sources(character)
+  const allowed = sources(character, context?.catalogs?.sourceCatalog)
   if (
     !authority ||
     ![
@@ -406,17 +408,20 @@ function hasDefaultManagedSpellRoute(
       ) === true
     )
   }
-  if (state.lore) return hasBardMagicalSecretsRoute(character, spell, state.lore.source)
-  if (state.secrets === 'phb') return hasBardMagicalSecretsRoute(character, spell, state.secrets)
+  if (state.lore) return hasBardMagicalSecretsRoute(character, spell, state.lore.source, context)
+  if (state.secrets === 'phb')
+    return hasBardMagicalSecretsRoute(character, spell, state.secrets, context)
   return (
     hasCurrentClassSpellListRoute(character, state.entry, spell, context ?? {}, {
       owner: slot[0],
       requestedTarget: slot[2],
       expandedAtGain: state.expandedAtGain,
       castingFeature: state.authority.declaration.feature.name,
+      authoredCasting: state.authority.effective.homebrewCasting,
       acquisitionLevel: state.gainLevel,
     }) ||
-    (state.secrets === 'xphb' && hasBardMagicalSecretsRoute(character, spell, state.secrets))
+    (state.secrets === 'xphb' &&
+      hasBardMagicalSecretsRoute(character, spell, state.secrets, context))
   )
 }
 
@@ -558,7 +563,7 @@ function getClassicPactRitualProjection(
   const available =
     spell?.meta?.ritual &&
     isAvailableFixedSpell(spell, 'leveled', grant.target) &&
-    permitsClassRuleSource(character, spell.source)
+    permitsClassRuleSource(character, spell.source, context?.catalogs?.sourceCatalog)
   return {
     grant: {
       ...grant,
@@ -623,7 +628,7 @@ function getSpellbookSpecialtyPool(
     entry.levels >= slot[3] &&
     context?.catalogs &&
     cls.length === 1 &&
-    permitted(sources(character), rule.source) &&
+    permitted(sources(character, context?.catalogs?.sourceCatalog), rule.source) &&
     isCurrentSpellbookSpecialty(slot, cls[0], context.catalogs)
   const spells = current
     ? learned.flatMap(({ choice, spell }) =>
@@ -705,7 +710,7 @@ function getFeaturePreparedSpellPool(
     rule && rule.target === slot[2] && rule.level === slot[3] && slot[4] < rule.count
       ? rule
       : undefined
-  const allowed = sources(character)
+  const allowed = sources(character, context?.catalogs?.sourceCatalog)
   const candidates = current ? Object.values(context?.spellsByKey ?? {}) : []
   const targets = reference
     ? new Set([reference])
@@ -1194,7 +1199,7 @@ export function getManagedClassSpellPool(
       schools: undefined,
       privileged: false,
     }
-  const allowed = sources(character)
+  const allowed = sources(character, context?.catalogs?.sourceCatalog)
   const targets = new Map<string, Spell5e | undefined>()
   const optionalFixed = getOptionalClassFixedSpellNamesAtGain(character, slot, context?.catalogs)
   const directPrepared =
@@ -1263,7 +1268,7 @@ export function projectManagedClassSpellState(
     : sourceContext
   const invalid = getInvalidManagedClassSpellPaths(character).length > 0
   const stripped = stripManagedClassSpellState(character)
-  const allowed = sources(character)
+  const allowed = sources(character, context?.catalogs?.sourceCatalog)
   const classes = currentClasses(character, context)
   const directPrepared = getDirectClassPreparedSpellGrants(character, classes, context?.catalogs)
   const classMap = new Map(classes.map((row) => [toClassProfileId(row.name, row.source), row]))

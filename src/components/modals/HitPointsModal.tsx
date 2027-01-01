@@ -13,6 +13,13 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -552,17 +559,20 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
                 <div className="mt-2 grid gap-3 rounded-md border border-border p-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor={newModeId}>How often does it apply?</Label>
-                    <select
-                      id={newModeId}
+                    <Select
                       value={newMode}
-                      onChange={(event) =>
-                        setNewMode(event.target.value as HitPointAdjustment['mode'])
+                      onValueChange={(value) =>
+                        setNewMode(value === 'per-level' ? 'per-level' : 'flat')
                       }
-                      className="h-[var(--control-height-md)] w-full rounded-md border border-border-strong bg-surface-raised/55 px-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                     >
-                      <option value="flat">Once</option>
-                      <option value="per-level">At every character level</option>
-                    </select>
+                      <SelectTrigger id={newModeId} className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="flat">Once</SelectItem>
+                        <SelectItem value="per-level">At every character level</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor={`${newModeId}-note`}>Note (optional)</Label>

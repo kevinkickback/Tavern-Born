@@ -203,11 +203,19 @@ describe('Rules Additional Content panel layout', () => {
     const selection = screen.getByRole('combobox', { name: 'Sourcebook selection filter' })
     const selectedBooks = () => useCharacterStore.getState().activeCharacter?.allowedSources
 
-    await user.selectOptions(category, 'setting')
+    category.focus()
+    await user.keyboard('{Enter}')
+    const setting = await screen.findByRole('option', { name: 'Setting Books' })
+    setting.focus()
+    await user.keyboard('{Enter}')
     await user.type(search, ' wow ')
     expect(screen.getByRole('button', { name: /World of Warcraft/ })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Forge of the Artificer/ })).toBeNull()
-    await user.selectOptions(selection, 'selected')
+    selection.focus()
+    await user.keyboard('{Enter}')
+    const selectedOnly = await screen.findByRole('option', { name: 'Selected only' })
+    selectedOnly.focus()
+    await user.keyboard('{Enter}')
     expect(screen.getByRole('status').textContent).toBe('No books match these filters.')
     expect(selectedBooks()).toEqual(['XGE'])
 

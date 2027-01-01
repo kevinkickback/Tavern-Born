@@ -1443,7 +1443,11 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
         const match = feats.filter((row) => getFeatSelectionKey(row) === getFeatSelectionKey(feat))
         if (
           !activeCharacter ||
-          !isHomebrewFeatEnabled(activeCharacter, feat.source) ||
+          !isHomebrewFeatEnabled(
+            activeCharacter,
+            feat.source,
+            calculation?.classChoices.catalogs?.sourceCatalog,
+          ) ||
           match.length !== 1 ||
           !match[0].installedHomebrew ||
           match[0].sourceIdentityConflict ||
@@ -1457,7 +1461,17 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       }
       onFinish(buildSelections())
     }
-  }, [canAdvance, isLast, canConfirmDraft, activeCharacter, feat, feats, buildSelections, onFinish])
+  }, [
+    canAdvance,
+    isLast,
+    canConfirmDraft,
+    activeCharacter,
+    feat,
+    feats,
+    buildSelections,
+    onFinish,
+    calculation?.classChoices.catalogs?.sourceCatalog,
+  ])
 
   const handleOpenChange = useCallback(
     (isOpen: boolean) => {

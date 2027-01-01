@@ -32,6 +32,12 @@ import { getClassFeatureIdentity, getClassFeatureReferenceLevel } from './classF
 import { createDeclarationSourceAccess, type DeclarationCatalog } from './declarationSourceAccess'
 import { getCurrentDirectClassFeature } from './directClassFeatureSource'
 import {
+  getHomebrewCastingProof,
+  homebrewCastingFields,
+  makeHomebrewCastingRule,
+  readHomebrewCastingAddress,
+} from './homebrewClassCasting'
+import {
   decodeOptionalDeclaration,
   exactOptionalDeclarationReference,
   type OptionalDeclarationOwner,
@@ -425,6 +431,54 @@ export function getCurrentClassCastingProducer(
   target: string,
   level: number,
 ): CurrentClassCastingProducer | undefined {
+  const authored = readHomebrewCastingAddress(owner, target)
+  if (authored) {
+    const casting = getHomebrewCastingProof(owner, proofs(catalog))
+    if (
+      !casting ||
+      authored.level !== level ||
+      authored.mode !== casting.mode ||
+      casting.level !== level
+    )
+      return undefined
+    const rows = (catalog.classes ?? []).filter(
+      (row) => JSON.stringify(getCastingParentOwner(row)) === JSON.stringify(owner),
+    )
+    const [effective] = rows
+    if (
+      rows.length !== 1 ||
+      !effective.installedHomebrew ||
+      optionalDeclarationDigest(effective.homebrewCasting) !== optionalDeclarationDigest(casting) ||
+      optionalDeclarationDigest(effective.spellSlotProgression) !==
+        optionalDeclarationDigest(casting.slots) ||
+      Object.entries(homebrewCastingFields(casting)).some(
+        ([key, value]) =>
+          optionalDeclarationDigest((effective as unknown as Record<string, unknown>)[key]) !==
+          optionalDeclarationDigest(value),
+      )
+    )
+      return undefined
+    const featureTarget = `class-feature|spellcasting|${owner[1]}|${owner[2]}|${level}|${owner[2]}`
+    if (catalog.ambiguousClassFeatureTargets?.has(featureTarget)) return undefined
+    const feature = getCurrentDirectClassFeature(effective, catalog, featureTarget)
+    const reference = effective.classFeatureRefs?.find(
+      (row) => getClassFeatureIdentity(row) === featureTarget,
+    )
+    if (!feature || !reference) return undefined
+    const rule = makeHomebrewCastingRule(owner, casting)
+    return {
+      rule,
+      effective,
+      declaration: {
+        classData: effective,
+        parent: effective as unknown as Record<string, unknown>,
+        reference,
+        feature,
+        level,
+        certificate: rule.declaration,
+      },
+    }
+  }
   const parent = getClassCastingCopyParent(owner, proofs(catalog))
   if (!parent) return getNativeClassCastingProducer(catalog, owner, target, level)
   const ownerKey = JSON.stringify(owner)
@@ -690,7 +744,9 @@ export function mergeClassCastingSources(
     const incoming = proofs(layer)
       .filter(
         (row) =>
-          (row.kind === 'casting-parent' || row.kind === 'casting-copy') &&
+          (row.kind === 'casting-parent' ||
+            row.kind === 'casting-copy' ||
+            row.kind === 'homebrew-casting') &&
           replaced.has(row.target),
       )
       .map((row) =>

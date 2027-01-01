@@ -68,7 +68,13 @@ export function validateSourceReferences(
     const [playtest] = knownPlaytestSources([
       (owner && entry.subclass ? entry.subclassSource : entry.source) ?? '',
     ])
-    if (owner && (!playtest || getSelectedSubclassData(owner, entry))) continue
+    const homebrewSubclass = calculation.lookups.primary.sourceCatalog?.some(
+      (source) =>
+        source.homebrewInternal &&
+        source.abbreviation.toUpperCase() === entry.subclassSource?.toUpperCase(),
+    )
+    if (owner && ((!playtest && !homebrewSubclass) || getSelectedSubclassData(owner, entry)))
+      continue
     if (playtest) {
       const label = owner ? entry.subclass : entry.name
       issues.push(

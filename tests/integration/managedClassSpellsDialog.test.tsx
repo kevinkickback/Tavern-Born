@@ -512,15 +512,13 @@ describe('Class spell Finish and current-state adapter', () => {
     const open = () => fireEvent.click(screen.getByRole('button', { name: 'Choose spell' }))
     const dialogName = 'Sorcerer spells at level 3'
     const replacementDialog = () => within(screen.getByRole('dialog', { name: dialogName }))
-    const selectOutgoing = (name: string) => {
-      const dialog = replacementDialog()
-      const { value } = dialog.getByRole<HTMLOptionElement>('option', { name })
-      fireEvent.change(dialog.getByRole('combobox', { name: 'Replace a spell' }), {
-        target: { value },
-      })
+    const outgoing = () => replacementDialog().getByRole('combobox', { name: 'Replace a spell' })
+    const selectOutgoing = async (name: string) => {
+      fireEvent.keyDown(outgoing(), { key: 'Enter' })
+      fireEvent.keyDown(await screen.findByRole('option', { name }), { key: 'Enter' })
     }
     const chooseReplacement = async () => {
-      selectOutgoing('Magic Missile (XPHB)')
+      await selectOutgoing('Magic Missile (XPHB)')
       fireEvent.click(replacementDialog().getByRole('button', { name: 'Choose spell' }))
       const picker = within(screen.getByRole('dialog', { name: 'Choose a replacement spell' }))
       fireEvent.change(picker.getByRole('textbox', { name: /Search/ }), {
@@ -534,8 +532,10 @@ describe('Class spell Finish and current-state adapter', () => {
     open()
     const dialog = replacementDialog()
     expect(dialog.getAllByRole('combobox')).toHaveLength(1)
-    expect(dialog.getByRole('option', { name: 'Shield (XPHB)' })).toBeTruthy()
-    expect(dialog.queryByRole('option', { name: 'Keep original spell' })).toBeNull()
+    fireEvent.keyDown(outgoing(), { key: 'Enter' })
+    expect(await screen.findByRole('option', { name: 'Shield (XPHB)' })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: 'Keep original spell' })).toBeNull()
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' })
     const pending = await chooseReplacement()
     expect(pending.getByText('Scorching Ray (XPHB)')).toBeTruthy()
     expect(pending.queryByRole('button', { name: /^Clear\b/ })).toBeNull()
@@ -543,23 +543,20 @@ describe('Class spell Finish and current-state adapter', () => {
     expect(draft.getState().activeCharacter).toBe(character)
 
     open()
-    expect(replacementDialog().getByRole('combobox', { name: 'Replace a spell' })).toHaveProperty(
-      'value',
-      '',
-    )
+    expect(outgoing().textContent).toBe('Select a spell')
     fireEvent.click((await chooseReplacement()).getByRole('button', { name: 'Finish' }))
     const swapped = draft.getState().activeCharacter!
     expect(swapped.spells.spellProfiles[0].spellsKnown).toContain('Scorching Ray|XPHB')
     open()
     expect(replacementDialog().getByText('Scorching Ray (XPHB)')).toBeTruthy()
     expect(replacementDialog().queryByRole('button', { name: /^Clear\b/ })).toBeNull()
-    selectOutgoing('Shield (XPHB)')
-    selectOutgoing('Keep original spell')
+    await selectOutgoing('Shield (XPHB)')
+    await selectOutgoing('Keep original spell')
     fireEvent.click(replacementDialog().getByRole('button', { name: 'Cancel' }))
     expect(draft.getState().activeCharacter).toBe(swapped)
 
     open()
-    selectOutgoing('Keep original spell')
+    await selectOutgoing('Keep original spell')
     fireEvent.click(replacementDialog().getByRole('button', { name: 'Finish' }))
     const restored = draft.getState().activeCharacter!
     expect(restored.spells.spellProfiles[0].spellsKnown).toContain('Magic Missile|XPHB')

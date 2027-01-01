@@ -200,7 +200,7 @@ export function getFeatPrerequisiteEvidence(
   }: FeatEvidenceContext = {},
 ): FeatEvidence {
   if (!character) return {}
-  const allowed = sources(character)
+  const allowed = sources(character, catalogs?.sourceCatalog)
   const rawClassRows = Object.values(rawClasses ?? {}).filter((cls): cls is Class5e => !!cls)
   const featureChecks = {
     'fighting style': (gains: readonly CharacterClassEntry[]) =>
@@ -391,6 +391,7 @@ export function getFeatPrerequisiteEvidence(
           { ...character, classProgression: [...progression] },
           catalogs?.classes,
           catalogs?.itemsBase,
+          catalogs?.sourceCatalog,
         )
       : undefined,
     hasSpellcastingFeature:

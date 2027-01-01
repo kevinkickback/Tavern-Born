@@ -68,6 +68,7 @@ export function getDeclaredSubclassStaticFeatures(
     matches?.length !== 1 ||
     !subclass ||
     typeof subclass.shortName !== 'string' ||
+    subclass.installedHomebrew ||
     subclass.sourceIdentityConflict ||
     !findClassReference(cls, [{ name: subclass.className, source: subclass.classSource }])
   )
@@ -269,11 +270,13 @@ export function getSourceDeclaredSubclassSheetFeatures(
   character: Character,
   entry: CharacterClassEntry,
   catalogs: ClassChoiceFeatureCatalogs,
+  owner: 'native' | 'homebrew' = 'native',
 ) {
   const current = getEarnedSubclassFeatureSource(character, entry, catalogs)
-  if (!current) return []
+  if (!current || !!current.subclass.installedHomebrew !== (owner === 'homebrew')) return []
   const earned = current.features.filter(
-    ({ refs }) => refs.length !== 1 || refs[0] !== current.subclass.introFeatureRef,
+    ({ refs }) =>
+      owner === 'homebrew' || refs.length !== 1 || refs[0] !== current.subclass.introFeatureRef,
   )
   const printed = new Set(earned.map(({ target }) => target))
   const declaredEntries = (
@@ -309,7 +312,7 @@ export function getSourceDeclaredSubclassSheetFeatures(
           norm(leaf.className) !== norm(feature.className) ||
           norm(leaf.subclassShortName) !== norm(feature.subclassShortName) ||
           ![leaf.classSource, leaf.subclassSource, leaf.source].every((source) =>
-            permitsClassRuleSource(character, source),
+            permitsClassRuleSource(character, source, catalogs.sourceCatalog),
           )
         )
           return withoutGroup
@@ -376,7 +379,7 @@ export function getInheritedSubclassStaticFeatures(
     .filter(
       (feature) =>
         norm(feature.source) === norm(entry.subclassSource) ||
-        permitsClassRuleSource(character, feature.source),
+        permitsClassRuleSource(character, feature.source, catalogs.sourceCatalog),
     )
     .map((feature) => ({
       ...feature,

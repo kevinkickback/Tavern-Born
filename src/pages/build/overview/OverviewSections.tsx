@@ -51,16 +51,19 @@ export function OverviewSections({
     const names = new Map(
       catalog.map((source) => [source.abbreviation.trim().toUpperCase(), source.name]),
     )
-    return getEffectiveSources(character.allowedSources ?? [], character.originSystem, catalog).map(
-      (id) => ({
+    const internal = new Set(
+      catalog.filter((source) => source.homebrewInternal).map((source) => source.abbreviation),
+    )
+    return getEffectiveSources(character.allowedSources ?? [], character.originSystem, catalog)
+      .filter((id) => !internal.has(id))
+      .map((id) => ({
         id,
         name:
           usingIncludedSrd && id === getImplicitSource(character.originSystem)
             ? 'Included SRD'
             : (names.get(id) ?? id),
         unavailable: !!gameData && !names.has(id),
-      }),
-    )
+      }))
   }, [character, gameData, usingIncludedSrd])
 
   return (

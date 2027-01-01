@@ -11,6 +11,7 @@ import type { GameData, Race5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeSpellFixture } from '../fixtures/gameDataFixtures'
 import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
+import { chooseSelectOption } from './helpers/select'
 import {
   ensureStartupPromptResolved,
   MINIMAL_GAME_DATA,
@@ -948,16 +949,16 @@ test('Content search and scrolling retain source choices in compact Creator', as
   const selectionFilter = wizard.getByRole('combobox', { name: 'Sourcebook selection filter' })
   const title = wizard.getByRole('heading', { name: 'Choose sourcebooks', exact: true })
   await expect(title.locator('..').getByText('1 selected')).toBeVisible()
-  await selectionFilter.selectOption('selected')
+  await chooseSelectOption(selectionFilter, 'Selected only')
   await search.fill('')
   await expect(region.getByRole('button')).toHaveCount(1)
   const category = wizard.getByRole('combobox', { name: 'Sourcebook category' })
-  await category.selectOption('supplement')
+  await chooseSelectOption(category, 'Supplements')
   await expect(wizard.getByText('No books match these filters.')).toBeVisible()
-  await category.selectOption('other')
+  await chooseSelectOption(category, 'Other Sources')
   await expect(source).toHaveAttribute('aria-pressed', 'true')
-  await category.selectOption('all')
-  await selectionFilter.selectOption('all')
+  await chooseSelectOption(category, 'All sourcebooks')
+  await chooseSelectOption(selectionFilter, 'Show all')
   await search.fill('missing source')
   await expect(
     wizard.getByRole('status').filter({ hasText: 'No sources match your search.' }),

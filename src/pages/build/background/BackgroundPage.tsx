@@ -373,7 +373,7 @@ export function BuildBackgroundPage() {
                             type="button"
                             aria-pressed={isSelected}
                             onClick={() => handleBackground(bg.name, bg.source)}
-                            className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                            className="flex items-center gap-3 min-w-0 flex-1 text-left after:absolute after:inset-0 after:content-['']"
                           >
                             <div
                               aria-hidden="true"

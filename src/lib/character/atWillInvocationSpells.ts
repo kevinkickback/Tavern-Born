@@ -34,7 +34,7 @@ export function getAtWillInvocationSpellStatuses(
   if (!character.classChoiceSelections?.some(({ choiceId }) => isInvocationPoolId(choiceId)))
     return []
 
-  const allowed = sources(character)
+  const allowed = sources(character, catalogs?.sourceCatalog)
   return getEffectiveClassChoiceFeatureRoutes(
     character,
     catalogs,

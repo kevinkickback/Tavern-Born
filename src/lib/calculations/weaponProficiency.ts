@@ -140,6 +140,7 @@ export function getWeaponProficiencyCategories(
   character: Character,
   classes: readonly Class5e[] | undefined,
   weapons: readonly Item5e[] = [],
+  sourceCatalog?: readonly import('@/types/5etools').SourceBook[],
 ) {
   const proficiencies = getCurrentWeaponProficiencies(character, classes)
   const categories = new Set<string>()
@@ -152,7 +153,7 @@ export function getWeaponProficiencyCategories(
       weapon.weapon &&
       weapon.weaponCategory &&
       !weapon.sourceIdentityConflict &&
-      permitsClassRuleSource(character, weapon.source) &&
+      permitsClassRuleSource(character, weapon.source, sourceCatalog) &&
       isProficientWithWeapon(proficiencies, weapon)
     )
       categories.add(normalized(weapon.weaponCategory))

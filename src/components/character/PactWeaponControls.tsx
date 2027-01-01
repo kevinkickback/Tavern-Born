@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -7,6 +7,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { DAMAGE_TYPE_LABELS } from '@/lib/5etools/constants'
 import { formatSpellReference, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
@@ -32,6 +39,7 @@ function PactWeaponControl({
   owner: PactOwner
 }) {
   const saved = character.pactWeapons?.find((row) => row.owner === owner.id)
+  const fieldId = useId()
   const [edit, setEdit] = useState<{
     expected?: PactWeaponSelection
     kind: PactWeaponSelection['kind']
@@ -132,42 +140,51 @@ function PactWeaponControl({
           </DialogHeader>
           {edit && options && (
             <div className="grid gap-3">
-              <label className="grid gap-1 text-sm">
-                Weapon source
-                <select
+              <div className="grid gap-1 text-sm">
+                <label htmlFor={`${fieldId}-source`}>Weapon source</label>
+                <Select
                   value={edit.kind}
-                  onChange={(event) => {
-                    const kind = event.target.value === 'bonded' ? 'bonded' : 'conjured'
-                    selectWeapon(kind, '')
-                  }}
+                  onValueChange={(value) =>
+                    selectWeapon(value === 'bonded' ? 'bonded' : 'conjured', '')
+                  }
                 >
-                  <option value="conjured">Conjure a weapon</option>
-                  <option value="bonded">Bond an inventory weapon</option>
-                </select>
-              </label>
-              <label className="grid gap-1 text-sm">
-                Weapon
-                <select
-                  value={edit.weapon}
-                  onChange={(event) => selectWeapon(edit.kind, event.target.value)}
+                  <SelectTrigger id={`${fieldId}-source`} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="conjured">Conjure a weapon</SelectItem>
+                    <SelectItem value="bonded">Bond an inventory weapon</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-1 text-sm">
+                <label htmlFor={`${fieldId}-weapon`}>Weapon</label>
+                <Select
+                  value={`:${edit.weapon}`}
+                  onValueChange={(value) => selectWeapon(edit.kind, value.slice(1))}
                 >
-                  <option value="">Choose a weapon</option>
-                  {edit.kind === 'conjured'
-                    ? options.forms.map((weapon) => {
-                        const key = formatSpellReference(weapon.name, weapon.source)
-                        return (
-                          <option key={key} value={key}>
-                            {weapon.name} ({weapon.source})
-                          </option>
-                        )
-                      })
-                    : options.bonds.map(({ equipment, printing }, index) => (
-                        <option key={equipment.id} value={equipment.id}>
-                          {printing.name} ({printing.source}, inventory item {index + 1})
-                        </option>
-                      ))}
-                </select>
-              </label>
+                  <SelectTrigger id={`${fieldId}-weapon`} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value=":">Choose a weapon</SelectItem>
+                    {edit.kind === 'conjured'
+                      ? options.forms.map((weapon) => {
+                          const key = formatSpellReference(weapon.name, weapon.source)
+                          return (
+                            <SelectItem key={key} value={`:${key}`}>
+                              {weapon.name} ({weapon.source})
+                            </SelectItem>
+                          )
+                        })
+                      : options.bonds.map(({ equipment, printing }, index) => (
+                          <SelectItem key={equipment.id} value={`:${equipment.id}`}>
+                            {printing.name} ({printing.source}, inventory item {index + 1})
+                          </SelectItem>
+                        ))}
+                  </SelectContent>
+                </Select>
+              </div>
               {edit.kind === 'bonded' && !options.bonds.length && (
                 <p className="text-sm text-muted-foreground">
                   Add an eligible magic weapon as a single inventory item.
@@ -186,22 +203,27 @@ function PactWeaponControl({
                 </label>
               )}
               {owner.rule.damageTypes.length > 0 && (
-                <label className="grid gap-1 text-sm">
-                  Damage type
-                  <select
-                    value={edit.damageType ?? ''}
-                    onChange={(event) =>
-                      setEdit({ ...edit, damageType: event.target.value || undefined })
+                <div className="grid gap-1 text-sm">
+                  <label htmlFor={`${fieldId}-damage`}>Damage type</label>
+                  <Select
+                    value={edit.damageType ?? '__default__'}
+                    onValueChange={(value) =>
+                      setEdit({ ...edit, damageType: value === '__default__' ? undefined : value })
                     }
                   >
-                    <option value="">Normal weapon damage</option>
-                    {owner.rule.damageTypes.map((type) => (
-                      <option key={type} value={type}>
-                        {DAMAGE_TYPE_LABELS[type]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <SelectTrigger id={`${fieldId}-damage`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__default__">Normal weapon damage</SelectItem>
+                      {owner.rule.damageTypes.map((type) => (
+                        <SelectItem key={type} value={type}>
+                          {DAMAGE_TYPE_LABELS[type]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               )}
               <div className="flex justify-between gap-2">
                 {saved && (

@@ -4,15 +4,14 @@ import { useArmorClass } from '@/hooks/character/useArmorClass'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useHitPoints } from '@/hooks/character/useHitPoints'
 import { useSkills } from '@/hooks/character/useSkills'
-import { createProgressiveChunk } from '@/hooks/ui/createProgressiveChunk'
 import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { useCharacterStore } from '@/store/characterStore'
 import { OverviewSectionsPlaceholder } from './OverviewSkeleton'
 import { OverviewSummary } from './OverviewSummary'
+import { useOverviewSections } from './overviewChunks'
 import './overview.css'
 
 type OverviewSectionsModule = typeof import('./OverviewSections')
-const useOverviewSections = createProgressiveChunk(() => import('./OverviewSections'))
 
 function OverviewDetails(props: ComponentProps<OverviewSectionsModule['OverviewSections']>) {
   const sections = useOverviewSections()

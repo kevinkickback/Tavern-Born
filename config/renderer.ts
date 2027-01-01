@@ -6,10 +6,28 @@ import { normalizePath, type Rollup, transformWithEsbuild, type UserConfig } fro
 
 const projectRoot = process.env.PROJECT_ROOT || resolve(import.meta.dirname, '..')
 
-export function createRendererConfig() {
+export function createRendererConfig(root = projectRoot) {
   return {
     plugins: [react(), tailwindcss()],
-    resolve: { alias: { '@': resolve(projectRoot, 'src') } },
+    // Module workers can load Homebrew preparation on demand without growing the core worker.
+    worker: {
+      format: 'es' as const,
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (/\/src\/lib\/5etools\/[^/]+\.generated\.(?:ts|json)$/.test(normalizePath(id)))
+              return 'catalog-worker-rules'
+          },
+        },
+      },
+    },
+    resolve: { alias: { '@': resolve(root, 'src') } },
+    server: {
+      watch: {
+        // Ignore this checkout's scratch tree, not an ancestor containing the checkout.
+        ignored: [`${normalizePath(resolve(root, '.tmp'))}/**`],
+      },
+    },
   }
 }
 
@@ -28,8 +46,8 @@ const onRendererBuildWarning: Rollup.WarningHandlerWithDefault = (warning, warn)
   warn(warning)
 }
 
-export function createDesktopRendererConfig() {
-  const renderer = createRendererConfig()
+export function createDesktopRendererConfig(root = projectRoot) {
+  const renderer = createRendererConfig(root)
   return {
     ...renderer,
     plugins: [
@@ -63,11 +81,6 @@ export function createDesktopRendererConfig() {
     ],
     // The desktop build resolves embedded assets relative to index.html.
     base: './',
-    server: {
-      watch: {
-        ignored: ['**/.tmp/**'],
-      },
-    },
     build: {
       modulePreload: { polyfill: false },
       chunkSizeWarningLimit: 600,

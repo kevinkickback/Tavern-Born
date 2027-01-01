@@ -52,7 +52,7 @@ export function useEquipment(): EquipmentState {
   const editSession = useCharacterStore((s) => s.editSession)
   const updateCharacter = useCharacterStore((s) => s.updateCharacter)
   const calculationContext = useCharacterCalculationContext(character)
-  const armorTraining = calculationContext?.character.proficiencies.armor
+  const armorTraining = calculationContext?.effectiveCharacter.proficiencies.armor
   const itemLookup = useGameDataStore((s) => s.gameData?.lookups?.itemLookup)
   const sourceData = useGameDataStore((s) => s.gameData)
   const attunementLimit = calculationContext?.equipment.attunementLimit ?? MAX_ATTUNEMENT_SLOTS

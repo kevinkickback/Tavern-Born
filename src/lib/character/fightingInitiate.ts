@@ -50,9 +50,12 @@ export function getFightingInitiateOptions(
   if (
     !rule ||
     !permitsClassRuleSource(character, feat.source) ||
-    !getWeaponProficiencyCategories(character, catalogs?.classes, catalogs?.itemsBase).has(
-      rule.weaponCategory,
-    )
+    !getWeaponProficiencyCategories(
+      character,
+      catalogs?.classes,
+      catalogs?.itemsBase,
+      catalogs?.sourceCatalog,
+    ).has(rule.weaponCategory)
   )
     return []
   const ownedStyles = new Set(

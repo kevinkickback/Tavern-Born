@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { GAME_DATA_CACHE_SCHEMA_VERSION } from '@/lib/storage/dataCache'
+import { computeGameDataFingerprint, GAME_DATA_CACHE_SCHEMA_VERSION } from '@/lib/storage/dataCache'
 import type { DataSourceConfig, GameData } from '@/types/5etools'
 
 export const MINIMAL_GAME_DATA: GameData = {
@@ -30,6 +30,7 @@ export const MINIMAL_GAME_DATA: GameData = {
 
 interface AppStateSeed {
   sourcePath: string
+  currentCache?: boolean
   dataSourceConfig?: DataSourceConfig
   gameData?: GameData
   characters?: unknown[]
@@ -44,6 +45,7 @@ export async function seedAppState(
   page: Page,
   {
     sourcePath,
+    currentCache = false,
     dataSourceConfig,
     gameData = MINIMAL_GAME_DATA,
     characters,
@@ -55,6 +57,7 @@ export async function seedAppState(
   await expect(page.getByTestId('app-loading-overlay')).toBeHidden({ timeout: 10_000 })
 
   const now = new Date().toISOString()
+  const generation = currentCache ? crypto.randomUUID() : undefined
   // Persist source data, not runtime Maps serialized as plain objects by page.evaluate.
   // The app rebuilds lookup indexes when it restores the seed.
   const { lookups: _runtimeLookups, ...cacheData } = gameData
@@ -128,6 +131,8 @@ export async function seedAppState(
           const tx = db.transaction('keyval', 'readwrite')
           const store = tx.objectStore('keyval')
           store.put(cacheSeed, 'tb:game-data-cache')
+          if ('generation' in cacheSeed && cacheSeed.generation)
+            store.put(cacheSeed.generation, 'tb:game-data-cache-generation')
           store.put(configSeed, 'game-data-storage')
           if (characterSeed) store.put(characterSeed, 'character-storage')
           tx.oncomplete = () => {
@@ -141,6 +146,10 @@ export async function seedAppState(
     {
       cacheSeed: {
         data: cacheData,
+        ...(currentCache && {
+          generation,
+          contentFingerprint: computeGameDataFingerprint(gameData),
+        }),
         cacheSchemaVersion: GAME_DATA_CACHE_SCHEMA_VERSION,
         cachedAt: now,
         sourceSnapshot,

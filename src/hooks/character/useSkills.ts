@@ -25,7 +25,7 @@ export function useSkills(): SkillsState {
 
   const level = useMemo(() => getTotalCharacterLevel(activeCharacter), [activeCharacter])
   const calculationContext = useCharacterCalculationContext(activeCharacter)
-  const effectiveCharacter = calculationContext?.character ?? activeCharacter
+  const effectiveCharacter = calculationContext?.effectiveCharacter ?? activeCharacter
   const abilityModifiers = useMemo(() => {
     if (calculationContext) return calculationContext.abilityScores.modifiers
     return Object.fromEntries(

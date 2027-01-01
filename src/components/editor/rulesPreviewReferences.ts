@@ -7,8 +7,8 @@ import {
   type RecursiveLookup,
   resolveRecursiveSpell,
 } from '@/lib/renderer/recursiveTooltip'
-import type { Spell5e } from '@/types/5etools'
 import type { RulesPreviewDescriptor } from './rulesPreviewState'
+import type { PreviewSpell } from './SpellPreviewContent'
 
 const sharedPreviewLookups = new WeakMap<RecursiveLookup, RecursiveLookup>()
 
@@ -80,7 +80,7 @@ export function getRulesPreviewDescriptor(
 }
 
 export function getSpellPreviewDescriptor(
-  spell: Spell5e,
+  spell: PreviewSpell,
   recursiveLookup: RecursiveLookup,
   sourceContext?: string,
 ): RulesPreviewDescriptor {

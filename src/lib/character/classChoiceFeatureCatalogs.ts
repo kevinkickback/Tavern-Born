@@ -32,6 +32,7 @@ import type { ClassCastingSourceProof } from '@/types/classCasting'
 import { getFeatureOwnerKey } from './classChoiceIdentity'
 
 export interface ClassChoiceFeatureCatalogs {
+  sourceCatalog?: readonly import('@/types/5etools').SourceBook[]
   legacySubclassChoices?: GameData['legacySubclassChoices']
   psionics?: readonly import('@/types/5etools').Psionic5e[]
   classes?: readonly Class5e[]
@@ -50,7 +51,7 @@ export interface ClassChoiceFeatureCatalogs {
   itemPropertyByAbbr?: Readonly<Record<string, string>>
   itemTypeByAbbr?: Readonly<Record<string, string>>
   featExpertiseFeats?: readonly Feat5e[]
-  featOriginLookups?: Pick<EntityLookupSet, 'racesByKey' | 'backgroundsByKey'>
+  featOriginLookups?: Pick<EntityLookupSet, 'racesByKey' | 'backgroundsByKey' | 'sourceCatalog'>
   optionalFeatures?: readonly OptionalFeatureLike[]
   spells?: readonly Spell5e[]
   optionalFeatureCandidates?: ReadonlyMap<string, readonly OptionalFeatureLike[]>
@@ -67,6 +68,7 @@ export interface ClassChoiceFeatureCatalogs {
 
 export type ScopedClassChoiceFeatureCatalogs = Pick<
   ClassChoiceFeatureCatalogs,
+  | 'sourceCatalog'
   | 'classFeatures'
   | 'legacySubclassChoices'
   | 'psionics'
@@ -119,6 +121,7 @@ export function scopeClassChoiceFeatureCatalogs(
     classFeatures: catalogs.classFeatures,
     skills: catalogs.skills,
     languages: catalogs.languages,
+    sourceCatalog: catalogs.sourceCatalog,
     classes: catalogs.classes,
     ...(catalogs.creatures ? { creatures: catalogs.creatures } : {}),
     optionalClassFeatureSources: catalogs.optionalClassFeatureSources,
@@ -161,6 +164,7 @@ export function buildClassChoiceFeatureCatalogs(
     Partial<
       Pick<
         GameData,
+        | 'sources'
         | 'skills'
         | 'legacySubclassChoices'
         | 'psionics'
@@ -206,6 +210,7 @@ export function buildClassChoiceFeatureCatalogs(
   }
   return {
     legacySubclassChoices: data.legacySubclassChoices ?? [],
+    sourceCatalog: data.sources,
     classes: data.classes,
     ...(data.creatures ? { creatures: data.creatures } : {}),
     psionics: data.psionics ?? [],
@@ -230,6 +235,7 @@ export function buildClassChoiceFeatureCatalogs(
     ),
     featExpertiseFeats: data.feats ?? [],
     featOriginLookups: {
+      sourceCatalog: data.sources,
       racesByKey: buildRaceLookup(data.races ?? []),
       backgroundsByKey: buildBackgroundLookup(data.backgrounds ?? []),
     },

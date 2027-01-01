@@ -1,3 +1,4 @@
+import type { HomebrewPreparationInput } from '@/lib/homebrew/prepareHomebrewChange'
 import type {
   BundledDataSourceConfig,
   CatalogResourceProof,
@@ -21,6 +22,10 @@ export type CatalogCommand =
       allowPartial?: boolean
       folderGrant?: string
     }
+  | { kind: 'homebrew-warm' }
+  | { kind: 'homebrew-fingerprint'; workerId: string }
+  | { kind: 'homebrew-base'; base: GameData; effective: GameData }
+  | { kind: 'homebrew-change'; workerId: string; input: HomebrewPreparationInput }
   | { kind: 'bundled'; config: BundledDataSourceConfig }
   | { kind: 'repair'; data: GameData; contentFingerprint?: string }
   | { kind: 'compare'; workerId: string; prior: CatalogComparisonBasis }

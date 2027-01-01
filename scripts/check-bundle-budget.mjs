@@ -30,8 +30,9 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
 
 const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
-  // Workspace polish and homebrew validation measure 8169.8 KiB on Node 24.
-  rendererCode: 8170 * KIB,
+  // Shared Homebrew worker preparation adds ~102 KiB; measured 8531.5 KiB on Node 24.
+  // Reviewed with the split production worker; assets and other limits remain unchanged.
+  rendererCode: 8534 * KIB,
   largestLazyScript: 900 * KIB,
 })
 

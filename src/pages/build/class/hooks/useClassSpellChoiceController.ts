@@ -158,7 +158,7 @@ export function getClassSpellGainsByLevel(
           ? getFeatureOwnerKey(owner[1], owner[2], owner[3], owner[4])
           : undefined,
       )
-    const finite = getManagedClassSpellRule(slot)
+    const finite = getManagedClassSpellRule(slot, scoped?.classCastingSources)
     const authority =
       scoped && finite && domain !== 'feature-cantrip' && domain !== 'feature-prepared'
         ? getClassCastingGainAuthority(

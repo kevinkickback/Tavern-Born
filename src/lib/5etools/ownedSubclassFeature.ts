@@ -186,7 +186,7 @@ export function getEarnedSubclassFeatureSource(
 ) {
   if (
     !entry.subclass ||
-    !permitsClassRuleSource(character, entry.subclassSource) ||
+    !permitsClassRuleSource(character, entry.subclassSource, catalogs?.sourceCatalog) ||
     !catalogs?.subclassTargets
   )
     return undefined
@@ -207,7 +207,7 @@ export function getEarnedSubclassFeatureSource(
           !!decoded &&
           'subclassSource' in decoded &&
           [decoded.classSource, decoded.subclassSource, decoded.source].every((source) =>
-            permitsClassRuleSource(character, source),
+            permitsClassRuleSource(character, source, catalogs?.sourceCatalog),
           )
         )
       }),

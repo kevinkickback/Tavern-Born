@@ -116,7 +116,7 @@ export function getDailyClassSpellAccess(
       rule.declaration.level,
       entry.levels,
     )
-  const allowed = sources(character)
+  const allowed = sources(character, context?.catalogs?.sourceCatalog)
   if (
     !current ||
     ![
@@ -172,13 +172,14 @@ export function projectDailyClassSpellIntent(
       )
       const reason = !access
         ? 'Restore the current source for this class and its casting feature.'
-        : !spell || !permitted(sources(current), spell.source)
+        : !spell || !permitted(sources(current, context?.catalogs?.sourceCatalog), spell.source)
           ? 'Restore the exact prepared spell printing.'
           : !Number.isInteger(spell.level) || spell.level < 1 || spell.level > access.maxSpellLevel
             ? 'This spell is outside the level available to this class.'
             : !fixed &&
                 !hasCurrentClassSpellListRoute(current, access.entry, spell, context ?? {}, {
                   castingFeature: access.declaration.feature.name,
+                  authoredCasting: access.effective.homebrewCasting,
                 })
               ? 'Restore this class spell list, its optional feature selection, or an independent spell-list grant.'
               : undefined

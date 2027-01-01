@@ -11,6 +11,7 @@ import type {
   ClassFeature,
   Condition5e,
   Feat5e,
+  GameData,
   Item5e,
   Organization5e,
   Race5e,
@@ -100,14 +101,22 @@ export function useItemTextContext(): ItemTextContext {
   )
 }
 
+const itemPropertyLookups = new WeakMap<
+  GameData['itemProperties'],
+  { base: unknown; result: Readonly<Record<string, string>> }
+>()
+
 export function useItemPropertyLookup(): Readonly<Record<string, string>> {
   const itemProperties = useGameDataStore((state) => state.gameData?.itemProperties)
   const cachedLookup = useGameDataStore((state) => state.gameData?.lookups?.itemPropertyByAbbr)
 
   return useMemo(() => {
     if (!itemProperties?.length) return cachedLookup ?? EMPTY_STRING_LOOKUP
-    const parsedLookup = buildItemPropertyLookup(itemProperties)
-    return { ...cachedLookup, ...parsedLookup }
+    const cached = itemPropertyLookups.get(itemProperties)
+    if (cached && cached.base === cachedLookup) return cached.result
+    const result = { ...cachedLookup, ...buildItemPropertyLookup(itemProperties) }
+    itemPropertyLookups.set(itemProperties, { base: cachedLookup, result })
+    return result
   }, [itemProperties, cachedLookup])
 }
 

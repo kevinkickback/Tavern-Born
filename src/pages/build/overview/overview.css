@@ -96,7 +96,7 @@
   }
 
   .overview-rules-preview {
-    @apply max-w-full cursor-help text-left text-sm underline decoration-dotted decoration-muted-foreground/60 underline-offset-4 hover:decoration-accent;
+    @apply max-w-full text-left text-sm;
   }
 
   .overview-attention[data-tone="required"] {

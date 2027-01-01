@@ -301,7 +301,8 @@ export function projectCharacterSpellcasting(
   calculationContext: CharacterCalculationContext,
   spellsByKey: Readonly<Record<string, Spell5e>>,
 ) {
-  const character = calculationContext.character
+  spellsByKey = calculationContext.lookups.raw.spellsByKey ?? spellsByKey
+  const character = calculationContext.effectiveCharacter
   const effectiveAbilityScores = calculationContext.abilityScores.total
   const spellcastingDetails = calculationContext.classCasting.details
   const { featCastings } = calculationContext
