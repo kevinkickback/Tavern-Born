@@ -14,6 +14,12 @@ import generated from './classCastingRuntime.generated'
 import type { CastingProducerRule } from './classCastingStructure'
 import { getClassicSorcererReplacementRule } from './classicSorcererBonusSpells'
 import { getClericArcanaSpellRule } from './clericArcanaSpells'
+import {
+  getHomebrewCastingProof,
+  isHomebrewCastingSlot,
+  makeHomebrewCastingRule,
+  readHomebrewCastingAddress,
+} from './homebrewClassCasting'
 import { isArcaneDabblerSlot } from './mysticArcaneDabbler'
 import { OPTIONAL_NATIVE_ROOTS } from './optionalClassNativeRules'
 import { getSavantSpellbookGain } from './savantSpellbookRules'
@@ -130,6 +136,8 @@ export function getClassCastingProducersForOwner(
   owner: ClassSpellOwner,
   sources?: readonly ClassCastingSourceProof[],
 ) {
+  const authored = isCatalogCastingCopyOwner(owner) && getHomebrewCastingProof(owner, sources)
+  if (authored) return [makeHomebrewCastingRule(owner, authored)]
   const parent = getClassCastingCopyParent(owner, sources) ?? owner
   const copiedTargets =
     sources && parent !== owner
@@ -171,8 +179,9 @@ function getRetainedClassCastingRule(owner: ClassSpellOwner, target: string) {
 
 export function isCatalogDerivedClassSpellSlot(slot: ManagedClassSpellSlot) {
   return (
-    !getClassCastingProducersForOwner(slot[0]).some((row) => row.declaration.target === slot[2]) &&
-    !!getManagedClassSpellRule(slot)
+    isHomebrewCastingSlot(slot) ||
+    (!getClassCastingProducersForOwner(slot[0]).some((row) => row.declaration.target === slot[2]) &&
+      !!getManagedClassSpellRule(slot))
   )
 }
 
@@ -180,10 +189,13 @@ export function isSavedDailyCastingTarget(
   entry: Pick<CharacterClassEntry, 'name' | 'source'>,
   target: string,
 ) {
-  return (
-    getRetainedClassCastingRule(['class', norm(entry.name), norm(entry.source)], target)
-      ?.preparation?.mode === 'daily'
+  const owner: ClassSpellOwner = ['class', norm(entry.name), norm(entry.source)]
+  if (
+    isCatalogCastingCopyOwner(owner) &&
+    readHomebrewCastingAddress(owner, target)?.mode === 'daily'
   )
+    return true
+  return getRetainedClassCastingRule(owner, target)?.preparation?.mode === 'daily'
 }
 
 // Pinned 5etools class filters collapse the two standard class printings into one filter item.
@@ -213,7 +225,10 @@ export const DECLARED_CASTING_LISTS: Readonly<
   ],
 }
 
-export function getManagedClassSpellRule(slot: ManagedClassSpellSlot) {
+export function getManagedClassSpellRule(
+  slot: ManagedClassSpellSlot,
+  sources?: readonly ClassCastingSourceProof[],
+) {
   if (!Array.isArray(slot) || slot.length !== 5) return undefined
   const [owner, domain, target, level, ordinal] = slot
   if (
@@ -226,7 +241,14 @@ export function getManagedClassSpellRule(slot: ManagedClassSpellSlot) {
     return undefined
   if (!['class-cantrip', 'class-known', 'class-spellbook', 'class-arcanum'].includes(domain))
     return undefined
-  const rule = getRetainedClassCastingRule(owner, target)
+  const authored =
+    isHomebrewCastingSlot(slot) &&
+    isCatalogCastingCopyOwner(owner) &&
+    getHomebrewCastingProof(owner, sources)
+  const rule = authored
+    ? makeHomebrewCastingRule(owner, authored)
+    : getRetainedClassCastingRule(owner, target)
+  if (authored && rule?.declaration.target !== target) return undefined
   const gain = rule?.domains[domain]?.find((row) => row.level === level)
   return rule && gain && Number.isInteger(ordinal) && ordinal >= 0 && ordinal < gain.count
     ? { rule, gain }
@@ -294,6 +316,11 @@ export function getClassLevelSpellReplacement(slot: ManagedClassSpellSlot) {
 
 /** Admission checks the feature protocol structurally; it never grants current authority. */
 export const isManagedClassSpellSlot = (slot: ManagedClassSpellSlot) =>
+  (Array.isArray(slot) &&
+    slot.length === 5 &&
+    Array.isArray(slot[0]) &&
+    isCatalogCastingCopyOwner(slot[0]) &&
+    isHomebrewCastingSlot(slot)) ||
   !!getManagedClassSpellRule(slot) ||
   !!getBardLoreSpellRule(slot) ||
   !!getClericArcanaSpellRule(slot) ||

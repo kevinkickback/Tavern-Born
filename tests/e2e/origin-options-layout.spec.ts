@@ -60,7 +60,10 @@ test('keeps the selected Race and Background in view when Options grow', async (
       return list.scrollTop
     })
 
-    await selected.click()
+    // The source badge and padded edge belong to the same selection target as the label.
+    const bounds = await row.boundingBox()
+    if (!bounds) throw new Error('Origin row is not visible')
+    await page.mouse.click(bounds.x + bounds.width - 4, bounds.y + bounds.height / 2)
     await expect(selected).toHaveAttribute('aria-pressed', 'true')
     await expect(options).toBeVisible()
     await expect

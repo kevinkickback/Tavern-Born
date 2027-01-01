@@ -311,7 +311,10 @@ export function SpellsPage() {
                   entry,
                   spell,
                   context ?? {},
-                  { castingFeature: daily.declaration.feature.name },
+                  {
+                    castingFeature: daily.declaration.feature.name,
+                    authoredCasting: daily.effective.homebrewCasting,
+                  },
                 ))),
       )
       map.set(

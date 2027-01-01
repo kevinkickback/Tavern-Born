@@ -1,17 +1,88 @@
-import { renderHook } from '@testing-library/react'
-import { afterEach, describe, expect, test } from 'vitest'
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { createElement } from 'react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { useRawRecursiveLookup, useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { associateItemTypeEntries } from '@/lib/5etools/itemTypeEntries'
+import { HomebrewEntryPreview } from '@/pages/homebrew/HomebrewEntryPreview'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Creature5e, Item5e, Subclass5e } from '@/types/5etools'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
+const preview = vi.hoisted(() => ({
+  openPreview: vi.fn(),
+  pinPreview: vi.fn(),
+  cancelClose: vi.fn(),
+  scheduleClose: vi.fn(),
+}))
+vi.mock('@/components/editor/RulesPreviewManager', () => ({ useRulesPreview: () => preview }))
+
 describe('useRecursiveLookup', () => {
   afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
     useGameDataStore.setState({ gameData: null })
     useCharacterStore.setState({ activeCharacter: null, activeCharacterId: null, characters: [] })
+  })
+
+  test('global Homebrew nested item prose is independent of unrelated character source changes', () => {
+    const item = associateItemTypeEntries(
+      [
+        {
+          name: 'Catalog Relic',
+          source: 'PHB',
+          type: 'G|PHB',
+          entries: ['Distinct catalog relic body.'],
+        },
+      ],
+      [
+        {
+          source: 'XGE',
+          appliesTo: 'G|PHB',
+          name: 'Supplemental gear rule',
+          entries: ['Distinct supplementary rule.'],
+        },
+      ],
+      [],
+    )[0]
+    const catalog = makeGameDataFixture({ items: [item] })
+    useGameDataStore.setState({ gameData: catalog })
+    const character = makeCharacterFixture({ allowedSources: ['PHB'], originSystem: '2014' })
+    useCharacterStore.setState({
+      activeCharacter: character,
+      activeCharacterId: character.id,
+      characters: [character],
+    })
+    const row = {
+      name: 'Harbor Focus',
+      source: 'Workshop',
+      entries: ['Use {@item Catalog Relic|PHB}.'],
+    }
+    const props = {
+      family: 'feat' as const,
+      row,
+      document: { feat: [row] },
+      edition: '2014' as const,
+      catalog,
+    }
+    const view = render(createElement(HomebrewEntryPreview, props))
+    const descriptor = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Catalog Relic' }))
+      return preview.pinPreview.mock.calls[preview.pinPreview.mock.calls.length - 1][0]
+    }
+    const original = descriptor().html
+    expect(original).toContain('Distinct catalog relic body.')
+    expect(original).toContain('Distinct supplementary rule.')
+    useCharacterStore.setState({
+      activeCharacter: { ...character, allowedSources: ['PHB', 'XGE'] },
+    })
+    view.rerender(createElement(HomebrewEntryPreview, props))
+    expect(descriptor().html).toBe(original)
+    useCharacterStore.setState({ activeCharacter: character })
+    view.rerender(createElement(HomebrewEntryPreview, props))
+    expect(descriptor().html).toBe(original)
   })
 
   test('indexes base items by source-qualified and name-only keys', () => {

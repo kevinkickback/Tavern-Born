@@ -218,11 +218,19 @@ export function getEarnedSubclassSpellGrants(
         (!character ||
           subclass.homebrewSubclassCopySources.some(
             (source) =>
-              !character.allowedSources?.some((allowed) => norm(allowed) === norm(source)),
+              !permitsClassRuleSource(character, source, landContext?.catalogs?.sourceCatalog),
           ))) ||
       (character &&
-        (!permitsClassRuleSource(character, classData.source) ||
-          !character.allowedSources?.some((source) => norm(source) === norm(subclass.source))))
+        (!permitsClassRuleSource(
+          character,
+          classData.source,
+          landContext?.catalogs?.sourceCatalog,
+        ) ||
+          !permitsClassRuleSource(
+            character,
+            subclass.source,
+            landContext?.catalogs?.sourceCatalog,
+          )))
     )
       return []
     return subclass.homebrewSubclassSpells

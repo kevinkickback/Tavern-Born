@@ -15,6 +15,7 @@ interface LocalJob {
 }
 
 interface WorkerJob {
+  retainedProjection?: boolean
   local?: LocalJob
   parent?: { id: string; job: WorkerJob }
   reads: Set<number>
@@ -68,7 +69,11 @@ export function installWebCatalogWorker(native: NativeCatalog) {
     if (!current(instance, message.id, job)) return
     if (job.parent && !current(instance, job.parent.id, job.parent.job)) {
       localError(instance, message.id, job, 'This catalog preview expired. Check the source again.')
-    } else send(message)
+    } else {
+      // A completed Homebrew projection owns its snapshot independently of its old parent.
+      if (job.retainedProjection) job.parent = undefined
+      send(message)
+    }
   }
 
   async function readNative(
@@ -132,7 +137,10 @@ export function installWebCatalogWorker(native: NativeCatalog) {
     const { id, command } = message
     if (instance.jobs.has(id) || instance.jobs.size >= 8)
       throw new Error('Too many active catalog requests.')
-    const job: WorkerJob = { reads: new Set() }
+    const job: WorkerJob = {
+      reads: new Set(),
+      retainedProjection: command.kind === 'homebrew-change',
+    }
     let authorization: Promise<void> | undefined
     if (command.kind === 'prepare' && command.config.type === 'local') {
       job.local = { id, root: command.config.path }
@@ -142,7 +150,12 @@ export function installWebCatalogWorker(native: NativeCatalog) {
         command.folderGrant,
         command.config.localRootId,
       )
-    } else if (command.kind === 'compare' || command.kind === 'take') {
+    } else if (
+      command.kind === 'compare' ||
+      command.kind === 'take' ||
+      command.kind === 'homebrew-change' ||
+      command.kind === 'homebrew-fingerprint'
+    ) {
       const candidate = instance.jobs.get(command.workerId)
       if (!candidate) throw new Error('This catalog preview expired. Check the source again.')
       job.parent = { id: command.workerId, job: candidate }

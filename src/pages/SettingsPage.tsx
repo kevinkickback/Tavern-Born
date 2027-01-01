@@ -4,7 +4,6 @@ import { AboutPanel } from '@/components/settings/AboutPanel'
 import { AppearancePanel } from '@/components/settings/AppearancePanel'
 import { DataSourceConfigurator } from '@/components/settings/DataSourceConfigurator'
 import { GeneralPanel, type GeneralPanelProps } from '@/components/settings/GeneralPanel'
-import { HomebrewPanel } from '@/components/settings/HomebrewPanel'
 import { KeyboardShortcutsPanel } from '@/components/settings/KeyboardShortcutsPanel'
 import { WorkspaceBody, WorkspacePage } from '@/components/workspace'
 import { getSettingsSection } from '@/lib/navigation/settingsNavigation'
@@ -44,14 +43,7 @@ export function SettingsPage({ pendingUpdate, deferredUpdateNotice }: GeneralPan
             />
           )}
           {activePanel.id === 'appearance' && <AppearancePanel />}
-          {activePanel.id === 'data' && (
-            <div className="space-y-6 divide-y-2 divide-border">
-              <DataSourceConfigurator />
-              <div className="pt-4">
-                <HomebrewPanel />
-              </div>
-            </div>
-          )}
+          {activePanel.id === 'data' && <DataSourceConfigurator />}
           {isShortcuts && <KeyboardShortcutsPanel />}
           {activePanel.id === 'about' && <AboutPanel />}
         </div>

@@ -8,7 +8,10 @@ import {
   prepareLibraryDownload,
   prepareUnsupportedCharacterDownload,
 } from '@/lib/character/characterTransfer'
-import { createHomebrewTransferNotice } from '@/lib/character/homebrewTransfer'
+import {
+  collectHomebrewDependencies,
+  createHomebrewTransferNotice,
+} from '@/lib/character/homebrewTransfer'
 import { validateCharacterData } from '@/store/characterStore'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
@@ -267,4 +270,23 @@ describe('character transfer', () => {
       text: JSON.stringify(original, null, 2),
     })
   })
+})
+
+test('receipt-only deleted content exports its identity without bodies and rejects an unreadable oversized manifest', () => {
+  const character = makeUsedCharacter()
+  const receipt = { sources: [{ id: 'TEST', version: '1' }], digest: 'a'.repeat(64) }
+  const missing = { family: 'race' as const, name: character.race, source: 'TEST', receipt }
+  expect(collectHomebrewDependencies([character], [], [missing, missing])).toEqual([[receipt]])
+  const file = prepareCharacterDownload(character, [], [missing])
+  expect(decodeCharacterImport(file.text, file.filename).characters[0].homebrew).toEqual([receipt])
+  expect(() =>
+    collectHomebrewDependencies(
+      [character],
+      [],
+      Array.from({ length: 17 }, (_, index) => ({
+        ...missing,
+        receipt: { ...receipt, digest: index.toString(16).padStart(64, '0') },
+      })),
+    ),
+  ).toThrow('more homebrew file references')
 })

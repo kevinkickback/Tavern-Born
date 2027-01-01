@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { normalizeOwnerIdentity as norm } from '@/lib/provenance/normalization'
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { GameData } from '@/types/5etools'
-import { MAX_HOMEBREW_ENTITIES_PER_FAMILY, MAX_HOMEBREW_PACK_BYTES } from '@/types/homebrew'
+import { MAX_HOMEBREW_PACK_BYTES } from '@/types/homebrew'
 import { resolveCopiedRecords } from './copyResolution'
 import { asObject } from './parsers/shared'
 
@@ -116,9 +116,7 @@ export function prepareHomebrewOriginCopies(
   base: GameData,
   edition: 'classic' | 'one',
 ) {
-  const candidates = (selected ?? rows.map((_, i) => i))
-    .filter((i) => rows[i]?._copy !== undefined)
-    .slice(0, MAX_HOMEBREW_ENTITIES_PER_FAMILY)
+  const candidates = (selected ?? rows.map((_, i) => i)).filter((i) => rows[i]?._copy !== undefined)
   if (!candidates.length) return rows
   const local = index(rows)
   const catalog = index(kind === 'race' ? base.races : base.backgrounds)

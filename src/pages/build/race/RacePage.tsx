@@ -86,6 +86,7 @@ import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
 import { BuildDetailHeader } from '@/pages/build/BuildDetailHeader'
 import { useCharacterStore } from '@/store/characterStore'
+import { useGameDataStore } from '@/store/gameDataStore'
 import type { Feat5e, Race5e, Spell5e } from '@/types/5etools'
 import type { FeatOptionSelections } from '@/types/character'
 
@@ -192,6 +193,8 @@ export function BuildRacePage() {
     if (!calculationContext) return undefined
     const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'race', {
       retainedToolPools,
+      effective: calculationContext.effectiveCharacter,
+      authority: useGameDataStore.getState().gameData ?? undefined,
     })
     const hasLoadedOwner = (sourceType: string | undefined) =>
       Boolean(sourceType === 'race' ? selectedRace : selectedSubrace)
@@ -417,7 +420,7 @@ export function BuildRacePage() {
                               }
                             }}
                             aria-pressed={isSelected}
-                            className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                            className="flex items-center gap-3 min-w-0 flex-1 text-left after:absolute after:inset-0 after:content-['']"
                           >
                             <div
                               aria-hidden="true"

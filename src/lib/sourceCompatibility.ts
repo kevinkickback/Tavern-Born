@@ -53,7 +53,7 @@ export function getSourceCompatibility(
 
 export function normalizeAllowedSources(
   allowedSources: readonly string[],
-  originSystem: OriginSystem,
+  originSystem: OriginSystem | undefined,
   sourceCatalog: readonly SourceBook[] = [],
 ): string[] {
   const catalogByAbbreviation = new Map(
@@ -63,10 +63,11 @@ export function normalizeAllowedSources(
   const seen = new Set<string>()
 
   for (const rawSource of allowedSources) {
-    const abbreviation = normalizeSource(rawSource)
+    const original = normalizeSource(rawSource)
+    const abbreviation = catalogByAbbreviation.get(original)?.legacyBundleSelector ?? original
     if (!abbreviation || seen.has(abbreviation)) continue
     const source = catalogByAbbreviation.get(abbreviation) ?? abbreviation
-    if (!getSourceCompatibility(source, originSystem).compatible) continue
+    if (originSystem && !getSourceCompatibility(source, originSystem).compatible) continue
     seen.add(abbreviation)
     normalized.push(abbreviation)
   }
@@ -86,11 +87,19 @@ export function normalizeSelectableAllowedSources(
 ): string[] {
   const nonSelectableSources = new Set(
     sourceCatalog
-      .filter((source) => source.hasCharacterOptions === false)
+      .filter(
+        (source) => source.hasCharacterOptions === false && source.homebrewSourceIds === undefined,
+      )
       .map((source) => normalizeSource(source.abbreviation)),
   )
   return normalizeAllowedSources(
-    allowedSources.filter((source) => !nonSelectableSources.has(normalizeSource(source))),
+    allowedSources
+      .map(
+        (source) =>
+          sourceCatalog.find((row) => normalizeSource(row.abbreviation) === normalizeSource(source))
+            ?.legacyBundleSelector ?? source,
+      )
+      .filter((source) => !nonSelectableSources.has(normalizeSource(source))),
     originSystem,
     sourceCatalog,
   )
@@ -117,14 +126,38 @@ export function getPlayablePlaytestPresetSources(
   }
 }
 
+/** Resolve user selectors to original printing sources for route checks only. Exact entry admission is separate. */
+export function expandSourceSelectors(
+  allowedSources: readonly string[],
+  originSystem: OriginSystem | undefined,
+  sourceCatalog: readonly SourceBook[] = [],
+): string[] {
+  const normalized = normalizeAllowedSources(allowedSources, originSystem, sourceCatalog)
+  const expanded = [
+    ...new Set([
+      ...normalized,
+      ...normalized.flatMap(
+        (id) =>
+          sourceCatalog.find((source) => normalizeSource(source.abbreviation) === id)
+            ?.homebrewSourceIds ?? [],
+      ),
+    ]),
+  ]
+  return normalizeAllowedSources(
+    expanded,
+    originSystem,
+    sourceCatalog.filter((row) => !row.homebrewInternal),
+  )
+}
+
 export function getEffectiveSources(
   allowedSources: readonly string[],
   originSystem: OriginSystem,
   sourceCatalog: readonly SourceBook[] = [],
 ): string[] {
-  const normalized = normalizeAllowedSources(allowedSources, originSystem, sourceCatalog)
+  const expanded = expandSourceSelectors(allowedSources, originSystem, sourceCatalog)
   const implicit = getImplicitSource(originSystem)
-  return normalized.includes(implicit) ? normalized : [...normalized, implicit]
+  return expanded.includes(implicit) ? expanded : [...expanded, implicit]
 }
 
 function isRevisedEntity(value: unknown): value is { source: string } {

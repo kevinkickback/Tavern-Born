@@ -15,7 +15,9 @@ import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import knownPlaytestIds from '@/lib/5etools/playtestSourceIds.json'
 import { hasAvailableReprintPair } from '@/lib/5etools/reprints'
+import { parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { getEffectiveClassChoiceSelections } from '@/lib/character/classChoiceActivity'
+import { homebrewEntryAvailability } from '@/lib/homebrew/bundleActivation'
 import { isSourceReadinessFocus } from '@/lib/navigation/readinessFocus'
 import {
   getPlayablePlaytestPresetSources,
@@ -93,6 +95,17 @@ export function SourcesPanel({
     [allSources],
   )
   const homebrewSources = sources.filter((source) => source.group === 'homebrew')
+  const unavailablePacks = character
+    ? normalizeAllowedSources(
+        character.allowedSources ?? [],
+        character.originSystem,
+        allSources,
+      ).filter(
+        (id) =>
+          id.startsWith('HB-BUNDLE:') &&
+          !homebrewSources.some((source) => source.abbreviation === id),
+      )
+    : []
   const playtestSources = allSources
     .filter((source) => source.group === 'playtest')
     .sort((a, b) => a.name.localeCompare(b.name) || a.abbreviation.localeCompare(b.abbreviation))
@@ -147,9 +160,19 @@ export function SourcesPanel({
               filteredData.classes,
               classChoiceFeatureCatalogs,
             ),
+            gameData
+              ? homebrewEntryAvailability(gameData, allowedSources, character.originSystem)
+              : undefined,
           )
         : [],
-    [character, effectiveSources, filteredData.classes, classChoiceFeatureCatalogs],
+    [
+      character,
+      effectiveSources,
+      filteredData.classes,
+      classChoiceFeatureCatalogs,
+      gameData,
+      allowedSources,
+    ],
   )
 
   const presetSourceAbbreviations = new Set(SOURCE_PRESETS.flatMap((p) => p.abbreviations))
@@ -235,7 +258,19 @@ export function SourcesPanel({
         .map((id) => id.trim().toUpperCase())
         .filter((id) => !playtestIds.has(id)),
     )
-    const prune = pruneSpellsForDisabledSources(previous, nextEffective, previousNonPlaytest)
+    const afterAdmission =
+      gameData && homebrewEntryAvailability(gameData, nextAllowed, character.originSystem)
+    const prune = pruneSpellsForDisabledSources(
+      previous,
+      nextEffective,
+      previousNonPlaytest,
+      (reference) => {
+        const spell = parseSpellReference(reference)
+        const after = afterAdmission?.('spell', spell)
+        // Pack availability is a read projection; retain selections for exact re-enable.
+        return after === undefined ? undefined : true
+      },
+    )
     patch({
       allowedSources: nextAllowed,
       ...(approvals && { playtestSourceApprovals: approvals }),
@@ -276,8 +311,8 @@ export function SourcesPanel({
     const isRemoving = allowedSources.includes(abbr)
     const next = normalizeAllowedSources(
       isRemoving
-        ? configuredSources.filter((s) => s.trim().toUpperCase() !== abbr.toUpperCase())
-        : [...configuredSources, abbr],
+        ? allowedSources.filter((s) => s.trim().toUpperCase() !== abbr.toUpperCase())
+        : [...allowedSources, abbr],
       character.originSystem,
       sources,
     )
@@ -381,8 +416,37 @@ export function SourcesPanel({
       {view === 'homebrew' && (
         <TabsContent value="homebrew" className="min-h-0 overflow-y-auto">
           <div className="mx-auto w-full max-w-[var(--workspace-collection-max-width)] p-4">
+            {unavailablePacks.length > 0 && (
+              <section aria-label="Unavailable content packs" className="mb-4 space-y-2">
+                {unavailablePacks.map((id) => (
+                  <div
+                    key={id}
+                    className="flex items-center justify-between gap-3 rounded-md border border-border p-3 text-sm"
+                  >
+                    <div>
+                      <p className="font-semibold">
+                        {allSources.find((source) => source.abbreviation === id)?.name ??
+                          'Unavailable content pack'}
+                      </p>
+                      <p className="text-muted-foreground">
+                        No usable entries are available. Saved selections are kept. Restore or edit
+                        the pack in My homebrew.
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        applySourceSelection(allowedSources.filter((source) => source !== id))
+                      }
+                    >
+                      Disable
+                    </Button>
+                  </div>
+                ))}
+              </section>
+            )}
             {homebrewSources.length ? (
-              <section aria-label="Homebrew sources for this character" className="space-y-2">
+              <section aria-label="Homebrew content packs for this character" className="space-y-2">
                 <h2 className="text-sm font-semibold">Enable for this character</h2>
                 <SourcebookBrowser
                   sources={homebrewSources}
@@ -393,14 +457,14 @@ export function SourcesPanel({
               </section>
             ) : (
               <div className="rounded-md border border-border bg-workspace-pane p-5 text-center">
-                <p className="text-sm font-semibold">No homebrew sources available</p>
+                <p className="text-sm font-semibold">No homebrew content packs available</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Manage installed packs in{' '}
+                  Create or import a content pack in{' '}
                   <Link
                     className="font-medium text-primary underline underline-offset-2"
-                    to="/settings?section=data"
+                    to="/homebrew/library"
                   >
-                    Settings → Game Data
+                    My homebrew
                   </Link>
                   .
                 </p>

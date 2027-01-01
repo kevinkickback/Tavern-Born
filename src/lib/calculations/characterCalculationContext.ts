@@ -120,9 +120,14 @@ import {
   getStormAuraSelectionStates,
 } from '@/lib/character/stormAuraSelections'
 import { getCharacterClassEntries, getTotalCharacterLevel } from '@/lib/characterUtils'
+import {
+  gateHomebrewMechanicalLookups,
+  projectHomebrewCharacterMechanics,
+} from '@/lib/homebrew/characterMechanics'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { getSelectedRaceAbilityChoices, isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
+import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import type { Background5e, Class5e, Feat5e, Race5e } from '@/types/5etools'
 import type { AbilityName, AbilityScores, Character, Equipment } from '@/types/character'
 import type { CharacterEffect } from '@/types/effects'
@@ -202,6 +207,8 @@ interface CharacterEquipmentCalculationState {
 }
 
 export interface CharacterCalculationContext {
+  /** Read-only mechanics; character retains persistable selections and recovery snapshots. */
+  effectiveCharacter: Character
   character: Character
   lookups: {
     primary: EntityLookupSet
@@ -406,6 +413,7 @@ export function deriveEffectiveAbilityScores(
   featAbility?: {
     resolve?: (name: string, source: string) => Feat5e | undefined
     current?: readonly Feat5e[]
+    sourceCatalog?: EntityLookupSet['sourceCatalog']
   },
 ): EffectiveAbilityScoreData {
   if (character) character = refreshRaceAbilityState(character, race, subrace)
@@ -442,7 +450,7 @@ export function deriveEffectiveAbilityScores(
   const featBonuses = getProvenanceFeatBonuses(character)
   const homebrewBonuses =
     character && featAbility?.current
-      ? getHomebrewFeatAbilityBonuses(character, featAbility.current)
+      ? getHomebrewFeatAbilityBonuses(character, featAbility.current, featAbility.sourceCatalog)
       : []
   for (const { ability, value } of homebrewBonuses)
     featBonuses[ability] = (featBonuses[ability] ?? 0) + value
@@ -531,6 +539,23 @@ export function deriveEffectiveAbilityScores(
 }
 
 export function createCharacterCalculationContext(
+  character: Character,
+  primaryLookups: EntityLookupSet,
+  rawLookups?: EntityLookupSet,
+): CharacterCalculationContext {
+  rawLookups = rawLookups && gateHomebrewMechanicalLookups(primaryLookups, rawLookups)
+  const intent = calculateCharacterContext(character, primaryLookups, rawLookups)
+  const projected = projectHomebrewCharacterMechanics(intent.character, primaryLookups)
+  if (projected === intent.character) return intent
+  const effective = calculateCharacterContext(projected, primaryLookups, rawLookups)
+  return {
+    ...effective,
+    character: intent.character,
+    effectiveCharacter: projectHomebrewCharacterMechanics(effective.character, primaryLookups),
+  }
+}
+
+function calculateCharacterContext(
   character: Character,
   primaryLookups: EntityLookupSet,
   rawLookups?: EntityLookupSet,
@@ -682,7 +707,12 @@ export function createCharacterCalculationContext(
   })
   const resolveAbilityFeat = (name: string, source: string) =>
     resolveFeatReference({ name, source }, primaryLookups, rawLookups)
-  const featAbility = { resolve: resolveAbilityFeat, current: currentFeats }
+  const featAbility = {
+    resolve: resolveAbilityFeat,
+    current: currentFeats,
+    sourceCatalog:
+      primaryLookups.sourceCatalog ?? primaryLookups.classChoiceFeatureCatalogs?.sourceCatalog,
+  }
   const choiceClasses =
     primaryLookups.classChoiceClasses ?? Object.values(primaryLookups.classesByKey ?? {})
   const choiceCatalogs = primaryLookups.classChoiceFeatureCatalogs
@@ -705,7 +735,12 @@ export function createCharacterCalculationContext(
       presentEquipment,
       primaryLookups.itemLookup,
       rawLookups.itemLookup,
-      character.allowedSources,
+      character.allowedSources &&
+        getEffectiveSources(
+          character.allowedSources,
+          character.originSystem,
+          primaryLookups.sourceCatalog,
+        ),
     ),
   ]
   // Recheck the cap against current intrinsic scores before applying the slot's own bonus.
@@ -953,6 +988,7 @@ export function createCharacterCalculationContext(
 
   return {
     character,
+    effectiveCharacter: character,
     lookups: { primary: primaryLookups, raw: rawLookups, rawItemsAuthoritative },
     rules: {
       originSystem: character.originSystem,

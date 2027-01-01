@@ -1,8 +1,5 @@
 import { settleOnAbort } from '@/lib/abortable'
-import {
-  computeGameDataFingerprint,
-  type GameDataLayerCacheMetadataByRole,
-} from '@/lib/storage/dataCache'
+import type { GameDataLayerCacheMetadataByRole } from '@/lib/storage/dataCache'
 import type {
   CatalogResourceProof,
   DataSourceConfig,
@@ -17,6 +14,7 @@ import {
   LOCAL_DATA_FOLDER_UNAVAILABLE,
 } from './catalogCheckError'
 import { describeCatalogContents, listCatalogContents } from './catalogContents'
+import { computeGameDataFingerprint } from './catalogFingerprint'
 import { createPartialCatalogReader } from './catalogPartialImport'
 import { observeCatalogResources } from './catalogResourceProof'
 import {

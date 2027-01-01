@@ -70,9 +70,9 @@ export function projectDeclaredInvocationSpells(
     if (
       !isInvocationPool(choice) ||
       ambiguousInvocationPool ||
-      !permitsClassRuleSource(character, selection.classSource) ||
-      !permitsClassRuleSource(character, option.source) ||
-      (revised && !permitsClassRuleSource(character, 'XPHB')) ||
+      !permitsClassRuleSource(character, selection.classSource, catalogs?.sourceCatalog) ||
+      !permitsClassRuleSource(character, option.source, catalogs?.sourceCatalog) ||
+      (revised && !permitsClassRuleSource(character, 'XPHB', catalogs?.sourceCatalog)) ||
       character.classChoiceSelections?.filter((row) => row.choiceId === selection.choiceId)
         .length !== 1
     )
@@ -155,7 +155,7 @@ export function projectDeclaredInvocationSpells(
       (!homebrew || (!spell.sourceIdentityConflict && hasUniqueSpellRouteSource(spell))) &&
       (!reprint || spell.level === reprint.classic.level) &&
       getSpellReferenceKey(spell.name, spell.source) === key &&
-      permitsClassRuleSource(character, spell.source) &&
+      permitsClassRuleSource(character, spell.source, catalogs?.sourceCatalog) &&
       !spell.classSpellRouteDiagnostics?.length
     statuses.push({
       owner: ['class', norm(owner.name), norm(owner.source)],

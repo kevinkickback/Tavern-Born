@@ -13,6 +13,7 @@ import {
   Database,
   Eye,
   FilePdf,
+  Flask,
   Gear,
   Gift,
   HandFist,
@@ -28,6 +29,7 @@ import {
   PawPrint,
   PersonSimple,
   PuzzlePiece,
+  Shield,
   SlidersHorizontal,
   Sparkle,
   Sword,
@@ -76,7 +78,7 @@ interface ContextGroup {
 }
 
 interface Workspace {
-  id: 'start' | 'build' | 'rules' | 'sheet' | 'compendium' | 'settings'
+  id: 'start' | 'build' | 'rules' | 'sheet' | 'homebrew' | 'compendium' | 'settings'
   label: string
   path: string
   icon: Icon
@@ -187,6 +189,33 @@ const workspaces: Workspace[] = [
           path: `/character-sheet/${path}`,
           icon: FilePdf,
         })),
+      },
+    ],
+  },
+  {
+    id: 'homebrew',
+    label: 'Homebrew',
+    path: '/homebrew/library',
+    icon: Flask,
+    matches: (pathname) => pathname === '/homebrew' || pathname.startsWith('/homebrew/'),
+    groups: [
+      {
+        items: [{ label: 'My homebrew', path: '/homebrew/library', icon: Books }],
+      },
+      {
+        label: 'Editors',
+        items: [
+          { label: 'Spells', path: '/homebrew/spells', icon: Sparkle },
+          { label: 'Items', path: '/homebrew/items', icon: Backpack },
+          { label: 'Feats', path: '/homebrew/feats', icon: Medal },
+          { label: 'Backgrounds', path: '/homebrew/backgrounds', icon: IdentificationCard },
+          { label: 'Species', path: '/homebrew/species', icon: PersonSimple },
+          { label: 'Subspecies', path: '/homebrew/subspecies', icon: Users },
+          { label: 'Classes', path: '/homebrew/classes', icon: Shield },
+          { label: 'Subclasses', path: '/homebrew/subclasses', icon: Sword },
+          { label: 'Class Options', path: '/homebrew/class-options', icon: Sparkle },
+          { label: 'Magic Variants', path: '/homebrew/magic-variants', icon: MagicWand },
+        ],
       },
     ],
   },
@@ -338,6 +367,8 @@ export function AppSidebar({ libraryControlsRef }: { libraryControlsRef?: Ref<HT
   const activeWorkspace =
     workspaces.find((workspace) => workspace.matches(location.pathname)) ?? workspaces[0]
   const isLibrary = location.pathname === '/'
+  const homebrewPack =
+    activeWorkspace.id === 'homebrew' ? new URLSearchParams(location.search).get('bundle') : null
 
   return (
     <div className="contents" data-testid="workspace-navigation">
@@ -434,10 +465,22 @@ export function AppSidebar({ libraryControlsRef }: { libraryControlsRef?: Ref<HT
                     const ItemIcon = item.icon
                     const active = isContextItemActive(location.pathname, location.search, item)
 
+                    const pack =
+                      item.path.startsWith('/homebrew/') && item.path !== '/homebrew/library'
+                        ? homebrewPack
+                        : null
+                    const itemSearch = pack
+                      ? `?${new URLSearchParams({ bundle: pack })}`
+                      : item.search
                     return (
                       <li key={`${item.path}${item.search ?? ''}`}>
                         <Link
-                          to={`${item.path}${item.search ?? ''}`}
+                          to={`${item.path}${itemSearch ?? ''}`}
+                          state={
+                            pack && location.pathname !== '/homebrew/library'
+                              ? { homebrewToolbar: true }
+                              : undefined
+                          }
                           aria-label={item.ariaLabel}
                           aria-current={active ? 'page' : undefined}
                           className={getSidebarRowClassName(active)}

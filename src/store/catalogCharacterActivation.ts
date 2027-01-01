@@ -3,6 +3,8 @@ import type { GameDataCacheEntry } from '@/lib/storage/dataCache'
 import type { GameData } from '@/types/5etools'
 
 interface CatalogCharacterActivation {
+  /** Undefined means unknown/global changes: compare every saved character. */
+  changedSources?: string[]
   signal: AbortSignal
   readPrior: () => Promise<(GameDataCacheEntry & { contentFingerprint: string }) | null>
   next: { data: GameData; contentFingerprint: string }

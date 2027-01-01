@@ -1,13 +1,14 @@
 /** Parsed catalog evidence, separate from optional adoption and saved character state. */
 export interface ClassCastingSourceProof {
   version: 1
-  kind: 'casting-declaration' | 'casting-parent' | 'casting-copy'
+  kind: 'casting-declaration' | 'casting-parent' | 'casting-copy' | 'homebrew-casting'
   target: string
   certificate: string
   origin: string
   verified: boolean
   /** Exact casting roots checked before filtering can hide competing declarations. */
   copyTargets?: string[]
+  homebrew?: HomebrewClassCasting
 }
 
 /** Source-derived setup capacity; this does not authorize a level-up or rest replacement. */
@@ -59,4 +60,17 @@ export interface FeatureCastOnlyRules {
   duration?: string
   ignoresMaterial?: true
   ignoresComponents?: true
+}
+export interface HomebrewClassCasting {
+  ability: 'int' | 'wis' | 'cha' | 'str' | 'dex' | 'con'
+  mode: 'known' | 'daily' | 'spellbook'
+  progression: 'full' | '1/2' | '1/3' | 'artificer' | 'pact'
+  level: number
+  slots: number[][]
+  cantrips: number[]
+  spells: number[]
+  preparation?: number[]
+  preparationFormula?: 'level' | 'halfDown' | 'halfUp'
+  listBase?: { name: string; source: string }
+  spellList?: string[]
 }

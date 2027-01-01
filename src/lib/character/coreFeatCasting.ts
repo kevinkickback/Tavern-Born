@@ -306,7 +306,15 @@ export function getInheritedFeatSpellListSources(
   const parents = (lookups.featExpertiseFeats ?? Object.values(lookups.featsByKey ?? {})).filter(
     (row) => getFeatSelectionKey(row) === getFeatSelectionKey(rule.parent),
   )
-  if (parents.length !== 1 || !permitsClassRuleSource(character, parents[0].source)) return []
+  if (
+    parents.length !== 1 ||
+    !permitsClassRuleSource(
+      character,
+      parents[0].source,
+      lookups?.sourceCatalog ?? lookups?.classChoiceFeatureCatalogs?.sourceCatalog,
+    )
+  )
+    return []
   const slot = target && getFeatClassSlot(target)
   const acquired = slot
     ? findClassReference(
@@ -405,7 +413,11 @@ export function projectInheritedListFeatAbilityBonuses(
       ability &&
       rule.abilities.includes(score) &&
       options &&
-      permitsClassRuleSource(character, data.source) &&
+      permitsClassRuleSource(
+        character,
+        data.source,
+        lookups?.sourceCatalog ?? lookups?.classChoiceFeatureCatalogs?.sourceCatalog,
+      ) &&
       hasCurrentFeatCastingOwner(character, owner, lookups) &&
       getSelectedInheritedList(character, target, rule, options, lookups)
     ) {
@@ -492,7 +504,15 @@ export function resolveCoreFeatSpellCasting(
   const isRevisedInitiate = rule.kind === 'revised-initiate'
   const isAlignmentList = rule.kind === 'alignment-list'
   const isFixedList = rule.kind === 'fixed-list'
-  if (isFixedList && !permitsClassRuleSource(character, feat.source)) return
+  if (
+    isFixedList &&
+    !permitsClassRuleSource(
+      character,
+      feat.source,
+      lookups?.sourceCatalog ?? lookups?.classChoiceFeatureCatalogs?.sourceCatalog,
+    )
+  )
+    return
   const aligned = isAlignmentList ? getAlignmentFeatSpellList(character, rule) : undefined
   const fixedAlignedSpell = isAlignmentList
     ? resolveFixedFeatSpell(rule.fixedReference, lookups)
@@ -506,7 +526,11 @@ export function resolveCoreFeatSpellCasting(
     (!inherited ||
       !options.abilityScore ||
       !rule.abilities.includes(options.abilityScore) ||
-      !permitsClassRuleSource(character, feat.source))
+      !permitsClassRuleSource(
+        character,
+        feat.source,
+        lookups?.sourceCatalog ?? lookups?.classChoiceFeatureCatalogs?.sourceCatalog,
+      ))
   )
     return
   const listAuthority = getCoreFeatSpellListAuthority(character, feat, rule)
@@ -789,7 +813,11 @@ export function projectCoreFeatSpells(
     if (
       targeting &&
       targeting.level <= characterLevel &&
-      permitsClassRuleSource(character, data.source)
+      permitsClassRuleSource(
+        character,
+        data.source,
+        lookups?.sourceCatalog ?? lookups?.classChoiceFeatureCatalogs?.sourceCatalog,
+      )
     ) {
       for (const reference of targeting.references) {
         if (!resolveFixedFeatSpell(reference, lookups)) continue

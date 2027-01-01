@@ -142,7 +142,7 @@ export function getSelectedFeatureCantripSetups(
     catalogs,
     prerequisites,
   ).selectedOptions
-  const allowed = sources(character)
+  const allowed = sources(character, catalogs?.sourceCatalog)
   const setups = (character.classChoiceSelections ?? []).flatMap((selection) =>
     selection.selected.flatMap((option) => {
       const producer = getSelectedFeatureSpellProducer(selection, option)
@@ -850,7 +850,7 @@ export function getSelectedFeatureCantripPool(
         (!transcribed && slot[4] >= setup.count
           ? "This choice exceeds the feature's current count."
           : undefined))
-  const allowed = sources(character)
+  const allowed = sources(character, context?.catalogs?.sourceCatalog)
   const unique = new Map<
     string,
     NonNullable<ManagedClassSpellContext['spellsByKey']>[string] | undefined

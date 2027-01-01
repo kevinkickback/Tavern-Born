@@ -59,7 +59,7 @@ function toSlotRows(
 export function useSpellSlots(): SpellSlotsState {
   const character = useCharacterStore((s) => s.activeCharacter)
   const calculationContext = useCharacterCalculationContext(character)
-  const spellState = calculationContext?.character
+  const spellState = calculationContext?.effectiveCharacter
   const featCastings = calculationContext?.featCastings
   const spellProfiles = useMemo(() => {
     const current = spellState?.spells.spellProfiles ?? []

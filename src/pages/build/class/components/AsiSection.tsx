@@ -129,7 +129,7 @@ export function BuildClassAsiSection({
             onSetAsiModeByLevel(levelKey, value)
           }}
         >
-          <SelectTrigger aria-label="Improvement type" size="sm" className="bg-background">
+          <SelectTrigger aria-label="Improvement type" size="sm">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

@@ -208,7 +208,7 @@ describe('quick reference display text', () => {
     const html = renderEntry(`{@quickref ${uid}}`)
     expect(html).toContain(`>${label}</span>`)
     expect(html).toContain('title="Quick Reference"')
-    expect(html).toContain('decoration-dotted')
+    expect(html).toContain('rules-reference-link')
     expect(renderEntriesToText([`{@quickref ${uid}}`])).toBe(label)
   })
   test.each([

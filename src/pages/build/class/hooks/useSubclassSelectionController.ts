@@ -3,7 +3,7 @@ import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCa
 import { useUnifiedClassSelection } from '@/hooks/character/useUnifiedClassSelection'
 import { getSelectedSubclassData } from '@/lib/5etools/classData'
 import { isSubclassEligible } from '@/lib/calculations/subclassEligibility'
-import { getImplicitSource } from '@/lib/sourcePresets'
+import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import {
   type ClassDetailsSelection,
   createSubclassDetailsSelection,
@@ -36,14 +36,11 @@ export function useSubclassSelectionController({
   const [pickerOpen, setPickerOpen] = useState(false)
   const subclasses = useMemo(() => {
     if (!character || !viewingClass) return []
-    const allowedSources = character?.allowedSources
-    const implicitSource = getImplicitSource(character?.originSystem ?? '2014')
-    const effectiveSources =
-      allowedSources && allowedSources.length > 0
-        ? allowedSources.some((source) => source.toUpperCase() === implicitSource.toUpperCase())
-          ? allowedSources
-          : [...allowedSources, implicitSource]
-        : undefined
+    const effectiveSources = getEffectiveSources(
+      character.allowedSources ?? [],
+      character.originSystem,
+      calculationContext?.lookups.primary.sourceCatalog,
+    )
     const enabledSources = effectiveSources?.map((source) => source.toUpperCase())
 
     return (viewingClassData?.subclasses ?? []).filter(
@@ -57,7 +54,7 @@ export function useSubclassSelectionController({
           effectiveAbilityScores: calculationContext?.abilityScores.total,
           classChoiceFeatureCatalogs: calculationContext?.classChoices.catalogs,
           classChoicePrerequisites: calculationContext?.classChoices.prerequisites,
-          effectiveSpellProfiles: calculationContext?.character.spells.spellProfiles,
+          effectiveSpellProfiles: calculationContext?.effectiveCharacter.spells.spellProfiles,
         }),
     )
   }, [

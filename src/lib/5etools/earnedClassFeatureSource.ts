@@ -12,16 +12,21 @@ import {
 } from './optionalClassDeclarationStructure'
 
 type CurrentClassCatalog = ClassFeatureSourceCatalog & {
+  sourceCatalog?: readonly import('@/types/5etools').SourceBook[]
   classes?: readonly Class5e[]
   ambiguousClassFeatureTargets?: ReadonlySet<string>
 }
 
-export function permitsClassRuleSource(character: Character, source: string | undefined) {
+export function permitsClassRuleSource(
+  character: Character,
+  source: string | undefined,
+  sourceCatalog?: readonly import('@/types/5etools').SourceBook[],
+) {
   return (
     !!source?.trim() &&
     getSourceCompatibility(source, character.originSystem).compatible &&
     (!character.allowedSources?.length ||
-      getEffectiveSources(character.allowedSources, character.originSystem).some(
+      getEffectiveSources(character.allowedSources, character.originSystem, sourceCatalog).some(
         (allowed) => norm(allowed) === norm(source),
       ))
   )
@@ -33,7 +38,7 @@ export function getCurrentSelectedClass(
   catalogs: CurrentClassCatalog | undefined,
 ) {
   if (
-    !permitsClassRuleSource(character, entry.source) ||
+    !permitsClassRuleSource(character, entry.source, catalogs?.sourceCatalog) ||
     character.classProgression.filter((row) => findClassReference(entry, [row])).length !== 1
   )
     return undefined
@@ -49,6 +54,7 @@ export function getEarnedDirectClassFeature(
   catalogs: CurrentClassCatalog | undefined,
   target: string,
   verify?: (feature: ClassFeature) => boolean,
+  options?: { includeDisplayOnly: true },
 ) {
   const cls = getCurrentSelectedClass(character, entry, catalogs)
   if (!cls || !catalogs || catalogs.ambiguousClassFeatureTargets?.has(target)) return undefined
@@ -66,10 +72,11 @@ export function getEarnedDirectClassFeature(
       !!row.level &&
       row.level <= entry.levels &&
       !!row.className?.trim() &&
-      permitsClassRuleSource(character, row.classSource) &&
-      permitsClassRuleSource(character, row.source) &&
+      permitsClassRuleSource(character, row.classSource, catalogs?.sourceCatalog) &&
+      permitsClassRuleSource(character, row.source, catalogs?.sourceCatalog) &&
       optionalDeclarationDigest(row) === digest &&
       (!verify || verify(row)),
+    options,
   )
   return feature && { cls, feature, target, owner: entry }
 }
@@ -84,7 +91,11 @@ export function hasCurrentSubclassFeatureReplacement(
   level: number,
   replacementTarget?: string,
 ) {
-  if (!catalogs || !permitsClassRuleSource(character, entry.subclassSource)) return false
+  if (
+    !catalogs ||
+    !permitsClassRuleSource(character, entry.subclassSource, catalogs?.sourceCatalog)
+  )
+    return false
   const subclasses = cls.subclasses?.filter(
     (row) =>
       !row.sourceIdentityConflict &&
@@ -112,8 +123,8 @@ export function hasCurrentSubclassFeatureReplacement(
           const line = feature.entries?.[0]
           if (
             feature.isClassFeatureVariant !== true ||
-            !permitsClassRuleSource(character, feature.classSource) ||
-            !permitsClassRuleSource(character, feature.source) ||
+            !permitsClassRuleSource(character, feature.classSource, catalogs?.sourceCatalog) ||
+            !permitsClassRuleSource(character, feature.source, catalogs?.sourceCatalog) ||
             typeof line !== 'string'
           )
             return false

@@ -38,7 +38,7 @@ export function getManagedClassSpellSlots(
 ): ManagedClassSpellSlot[] {
   const sources = catalogs?.classCastingSources
   const { rule, owner, mode } = getClassSpellProfilePolicy(entry, sources)
-  const allowed = character && characterSources(character)
+  const allowed = character && characterSources(character, catalogs?.sourceCatalog)
   const currentRule = (producer: CastingProducerRule) => {
     if (!catalogs || !isCatalogCastingCopyOwner(owner)) return true
     const current = getCurrentClassCastingProducer(
@@ -89,7 +89,7 @@ export function getManagedClassSpellSlots(
               isArcaneDabblerSlot(choice.slot) ||
               getClericArcanaSpellRule(choice.slot) ||
               getSavantSpellbookGain(choice.slot) ||
-              getManagedClassSpellRule(choice.slot),
+              getManagedClassSpellRule(choice.slot, sources),
           )
           .map((choice) => choice.slot),
       ].filter((slot) => getManagedClassSpellOwnerEntry(slot, [entry]) && slot[3] <= entry.levels)

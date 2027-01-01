@@ -64,8 +64,12 @@ export function getCatalogCharacterReadiness(
     calculation,
     classChoiceCatalogs,
     includeBuildChoices,
-    featsByKey: getFeatLookup(raw?.feats),
-    spellsByKey: raw?.lookups?.spellsByKey,
+    featsByKey: getFeatLookup(
+      filtered.homebrewMechanicalLookups
+        ? Object.values(filtered.homebrewMechanicalLookups.featsByKey)
+        : raw?.feats,
+    ),
+    spellsByKey: filtered.homebrewMechanicalLookups?.spellsByKey ?? raw?.lookups?.spellsByKey,
   })
   readinessByCalculation.set(calculation, { raw, itemPropertyByAbbr, result })
   return result

@@ -88,7 +88,7 @@ function spellStatuses(calculation: CharacterCalculationContext) {
   return new Map(
     calculation.managedClassSpellStatuses.map(({ choice, active }) => {
       const key = getSpellReferenceKey(choice.target.name, choice.target.source)
-      const profile = calculation.character.spells.spellProfiles.find((candidate) =>
+      const profile = calculation.effectiveCharacter.spells.spellProfiles.find((candidate) =>
         isManagedClassSpellProfile(choice.slot, candidate),
       )
       const levelUpPrepared =
@@ -319,8 +319,8 @@ function benefitChanges(prior: Evaluation, current: Evaluation) {
       })
   }
   for (const domain of proficiencyDomains) {
-    const before = normalizeProficiencies(previous.character.proficiencies[domain])
-    const after = normalizeProficiencies(next.character.proficiencies[domain])
+    const before = normalizeProficiencies(previous.effectiveCharacter.proficiencies[domain])
+    const after = normalizeProficiencies(next.effectiveCharacter.proficiencies[domain])
     for (const name of new Set([...before, ...after])) {
       if (before.has(name) !== after.has(name))
         changes.push({

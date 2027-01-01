@@ -9,9 +9,12 @@ import {
   loadBundledCatalog,
   materializeCatalogCandidate,
   prepareCatalogCandidate,
+  prepareHomebrewChangeCandidate,
   releaseCatalogCandidate,
+  releaseHomebrewPreparation,
   repairCatalog,
 } from '@/lib/5etools/catalogClient'
+import { computeGameDataFingerprintAsync } from '@/lib/5etools/catalogFingerprint'
 import type { CatalogCandidate } from '@/lib/5etools/catalogProtocol'
 import {
   type CatalogRefreshCheck,
@@ -28,6 +31,12 @@ import type { PackIssue } from '@/lib/5etools/homebrewPack'
 import { approveLocalCatalogRoot, discardLocalCatalogGrant } from '@/lib/5etools/localCatalogAccess'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { settleOnAbort } from '@/lib/abortable'
+import { allowContentUpdatePaint } from '@/lib/allowContentUpdatePaint'
+import {
+  type HomebrewChange,
+  projectHomebrewOnBase,
+  reviewHomebrewSupport,
+} from '@/lib/homebrew/prepareHomebrewChange'
 import { findWithdrawnPlaytestOptions, qualifyPlaytestSourceCatalog } from '@/lib/playtestSources'
 import {
   CatalogRestoreLibraryChanged,
@@ -54,7 +63,7 @@ import {
 } from '@/lib/storage/dataCache'
 import { createIdbStorage } from '@/lib/storage/idb-storage'
 import type { BundledDataSourceConfig, DataSourceConfig, GameData } from '@/types/5etools'
-import { type HomebrewLibrary, MAX_HOMEBREW_PACKS } from '@/types/homebrew'
+import type { HomebrewLibrary, InstalledHomebrewPack } from '@/types/homebrew'
 import { activateWithCharacterHistory } from './catalogCharacterActivation'
 
 let activeLoadController: AbortController | null = null
@@ -162,13 +171,11 @@ function enqueueCacheMutation<T>(mutation: () => Promise<T>): Promise<T> {
   return operation
 }
 
-type HomebrewChange = (
-  | { kind: 'install'; document: string; filename: string; allowMixed?: true }
-  | { kind: 'replace'; id: string; document: string; filename: string; allowMixed?: true }
-  | { kind: 'remove'; id: string }
-) & { expectedLibraryRevision?: string | null }
-
-async function projectHomebrew(standard: GameData, library: HomebrewLibrary | null) {
+async function projectHomebrew(
+  standard: GameData,
+  library: HomebrewLibrary | null,
+  stagePacks?: readonly InstalledHomebrewPack[],
+) {
   let base = qualifyPlaytestSourceCatalog(standard)
   let playtestError: string | undefined
   if (import.meta.env.BUNDLED_PLAYTEST) {
@@ -181,20 +188,7 @@ async function projectHomebrew(standard: GameData, library: HomebrewLibrary | nu
       playtestError = error instanceof Error ? error.message : 'Playtest data is unavailable.'
     }
   }
-  if (!library?.packs.length)
-    return {
-      base,
-      playtestError,
-      data: base,
-      blocked: {} as Record<string, PackIssue[]>,
-      sourceCollisions: [],
-    }
-  const { projectInstalledHomebrew } = await import('@/lib/5etools/homebrewPack')
-  return {
-    base,
-    playtestError,
-    ...projectInstalledHomebrew(base, library.packs),
-  }
+  return projectHomebrewOnBase(base, library, stagePacks, playtestError)
 }
 
 function rejectHomebrewSourceCollisions(projection: Awaited<ReturnType<typeof projectHomebrew>>) {
@@ -223,13 +217,25 @@ export type CacheStatus =
   | 'fetched' // freshly fetched from source this session
   | 'unconfigured' // no cache and no source — user must configure
 
+interface HomebrewActivationContext {
+  base: GameData
+  expectation: GameDataCacheMetadata
+  entry: GameDataCacheEntry
+  baseFingerprint?: string
+  effective?: { data: GameData; contentFingerprint: string }
+}
+
 interface GameDataState {
   gameData: GameData | null
   homebrewBase: GameData | null
+  homebrewContext: HomebrewActivationContext | null
   homebrewLibrary: HomebrewLibrary | null
   homebrewBlocked: Record<string, PackIssue[]>
   playtestError?: string
-  changeHomebrew: (basis: GameData, change: HomebrewChange) => Promise<void>
+  changeHomebrew: (
+    basis: GameData,
+    change: HomebrewChange,
+  ) => Promise<InstalledHomebrewPack | undefined>
   dataSourceConfig: DataSourceConfig | null
   isLoading: boolean
   isBackgroundRefreshing: boolean
@@ -294,6 +300,7 @@ export const useGameDataStore = create<GameDataState>()(
     (set, get) => ({
       gameData: null,
       homebrewBase: null,
+      homebrewContext: null,
       homebrewLibrary: null,
       homebrewBlocked: {},
       changeHomebrew: async (basis, change) => {
@@ -316,97 +323,99 @@ export const useGameDataStore = create<GameDataState>()(
         )
           throw new Error('Finish the current game data check before changing homebrew.')
         set({ isCatalogActivating: true })
+        const signal = AbortSignal.timeout(INTERACTIVE_CATALOG_TIMEOUT_MS)
         try {
-          await enqueueCacheMutation(async () => {
-            const base = await readCatalogActivationBasis(cacheExpectation)
+          await allowContentUpdatePaint()
+          return await enqueueCacheMutation(async () => {
+            const context =
+              state.homebrewContext?.base === homebrewBase ? state.homebrewContext : null
+            const retained =
+              context &&
+              context.expectation === cacheExpectation &&
+              cacheExpectation.generation &&
+              context.entry.generation === cacheExpectation.generation &&
+              typeof cacheExpectation.contentFingerprint === 'string' &&
+              /^[a-f\d]{64}$/i.test(cacheExpectation.contentFingerprint) &&
+              context.entry.contentFingerprint === cacheExpectation.contentFingerprint &&
+              context.entry.contentFingerprint === state.lastContentFingerprint
+                ? context.entry
+                : undefined
+            const base =
+              retained ??
+              (await settleOnAbort(readCatalogActivationBasis(cacheExpectation), signal))
             if (!base || base.contentFingerprint !== state.lastContentFingerprint)
               throw new Error(
                 'The saved game data changed. Reload and review the homebrew change again.',
               )
 
-            let packs = homebrewLibrary.packs
-            let projection: Awaited<ReturnType<typeof projectHomebrew>>
-            if (change.kind !== 'remove') {
-              const replacing =
-                change.kind === 'replace' ? packs.find(({ id }) => id === change.id) : undefined
-              if (change.kind === 'replace' && !replacing)
-                throw new Error('That pack is no longer installed.')
-              if (!replacing && packs.length >= MAX_HOMEBREW_PACKS)
-                throw new Error(`Remove a pack before installing more than ${MAX_HOMEBREW_PACKS}.`)
-              const { prepareHomebrewPack } = await import('@/lib/5etools/homebrewPack')
-              const preview = prepareHomebrewPack(
-                change.document,
-                replacing ? homebrewBase : basis,
-                packs,
-                replacing,
-                change.allowMixed,
-              )
-              if (!preview.ok) throw new Error(preview.issues[0].message)
-              const sources = preview.metadata.sources.map(({ json, full, version }) => ({
-                id: json,
-                name: full,
-                version,
-              }))
-              packs = [
-                ...packs.filter(({ id }) => id !== replacing?.id),
-                {
-                  id: replacing?.id ?? crypto.randomUUID(),
-                  filename: change.filename.slice(0, 255),
-                  document: change.document,
-                  sources,
-                  ...(preview.partial && { selection: preview.partial.selection }),
-                },
-              ]
-              projection = replacing
-                ? await projectHomebrew(base.data, { ...homebrewLibrary, packs })
-                : {
-                    base: homebrewBase,
-                    playtestError: state.playtestError,
-                    data: preview.data,
-                    blocked: state.homebrewBlocked,
-                    sourceCollisions: [],
-                  }
-            } else {
-              const remaining = packs.filter(({ id }) => id !== change.id)
-              if (remaining.length === packs.length)
-                throw new Error('That pack is no longer installed.')
-              packs = remaining
-              projection = await projectHomebrew(base.data, { ...homebrewLibrary, packs })
-            }
-
-            const library = { ...homebrewLibrary, revision: crypto.randomUUID(), packs }
-            const signal = AbortSignal.timeout(INTERACTIVE_CATALOG_TIMEOUT_MS)
-            await activateWithCharacterHistory({
+            const prepared = await prepareHomebrewChangeCandidate(
+              homebrewBase,
+              basis,
+              {
+                homebrewLibrary,
+                change,
+                playtestError: state.playtestError,
+                homebrewBlocked: state.homebrewBlocked,
+                baseFingerprint: context?.baseFingerprint,
+                effectiveFingerprint:
+                  context?.effective?.data === basis
+                    ? context.effective.contentFingerprint
+                    : undefined,
+              },
               signal,
-              readPrior: async () => ({
-                ...base,
-                data: basis,
-                contentFingerprint: computeGameDataFingerprint(basis),
-              }),
-              next: {
-                data: projection.data,
-                contentFingerprint: computeGameDataFingerprint(projection.data),
-              },
-              commit: async (characters) => {
-                if (catalogIsProtected()) throw new Error(WORKFLOW_MESSAGE)
-                if (get().gameData !== basis || get().homebrewLibrary !== homebrewLibrary)
-                  throw new Error('Game data changed. Review the homebrew change again.')
-                await writeHomebrewLibrary(
-                  library,
-                  homebrewLibrary.revision,
-                  cacheExpectation,
-                  signal,
-                  characters,
-                )
-                return base
-              },
-              publish: () =>
-                set({
-                  gameData: projection.data,
-                  homebrewLibrary: library,
-                  homebrewBlocked: projection.blocked,
+            )
+            const { library, data, blocked, changedPack, validationBasis, nextFingerprint } =
+              prepared.result
+            try {
+              await activateWithCharacterHistory({
+                signal,
+                changedSources: prepared.result.changedSources,
+                readPrior: async () => ({
+                  ...base,
+                  data: basis,
+                  contentFingerprint: await settleOnAbort(prepared.readPriorFingerprint(), signal),
                 }),
-            })
+                next: {
+                  data,
+                  contentFingerprint: nextFingerprint,
+                },
+                commit: async (characters) => {
+                  if (catalogIsProtected()) throw new Error(WORKFLOW_MESSAGE)
+                  if (
+                    get().gameData !== basis ||
+                    get().homebrewBase !== homebrewBase ||
+                    get().homebrewLibrary !== homebrewLibrary
+                  )
+                    throw new Error('Game data changed. Review the homebrew change again.')
+                  await writeHomebrewLibrary(
+                    library,
+                    homebrewLibrary.revision,
+                    cacheExpectation,
+                    signal,
+                    characters,
+                  )
+                  return base
+                },
+                publish: () => {
+                  prepared.accept()
+                  set({
+                    gameData: data,
+                    homebrewContext: {
+                      base: homebrewBase,
+                      expectation: cacheExpectation,
+                      entry: base,
+                      baseFingerprint: validationBasis,
+                      effective: { data, contentFingerprint: nextFingerprint },
+                    },
+                    homebrewLibrary: library,
+                    homebrewBlocked: blocked,
+                  })
+                },
+              })
+            } finally {
+              prepared.release()
+            }
+            return changedPack
           })
         } finally {
           set({ isCatalogActivating: false })
@@ -446,6 +455,7 @@ export const useGameDataStore = create<GameDataState>()(
       setGameData: (data) =>
         set({
           gameData: data.lookups ? data : { ...data, lookups: buildGameDataLookups(data) },
+          homebrewContext: null,
         }),
       setHasHydrated: (v) => set({ hasHydrated: v }),
 
@@ -550,6 +560,7 @@ export const useGameDataStore = create<GameDataState>()(
           const previousBase = cachedComposite && source === identity
           if (!previousBase && !isCacheForSource(availableCache, source)) return false
           let { data, contentFingerprint } = availableCache
+          let activationEntry = availableCache
           const { cachedAt, lastDataChangedAt, externalKeys } = availableCache
           if (availableCache.sourceSnapshot.type === 'bundled' && !hasCatalogRecords(data))
             return false
@@ -579,6 +590,7 @@ export const useGameDataStore = create<GameDataState>()(
                   persistCatalogRepair(availableCache, repaired, repairController.signal),
                 )
                 if (!entry || repairController.signal.aborted) return false
+                activationEntry = entry
                 data = entry.data
                 contentFingerprint = entry.contentFingerprint
                 set({ cacheExpectation: cacheMetadata(entry) })
@@ -599,15 +611,34 @@ export const useGameDataStore = create<GameDataState>()(
           const homebrew = get().homebrewLibrary
           const projection = await projectHomebrew(base, homebrew)
           if (projection.sourceCollisions.length) return false
+          const supportFingerprint = homebrew?.entries?.length
+            ? await settleOnAbort(
+                computeGameDataFingerprintAsync(projection.base),
+                AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
+              )
+            : undefined
           if (
             startupRequestId !== activeLoadRequestId ||
             get().isCatalogActivating ||
             get().homebrewLibrary !== homebrew
           )
             return false
+          const expectation = get().cacheExpectation
           set({
             gameData: projection.data,
             homebrewBase: projection.base,
+            homebrewContext: expectation
+              ? {
+                  base: projection.base,
+                  expectation,
+                  entry: activationEntry,
+                  baseFingerprint: supportFingerprint,
+                  ...(projection.data === activationEntry.data &&
+                    contentFingerprint && {
+                      effective: { data: projection.data, contentFingerprint },
+                    }),
+                }
+              : null,
             playtestError: projection.playtestError,
             homebrewBlocked: projection.blocked,
             lastDataChangedAt: lastDataChangedAt ?? cachedAt,
@@ -621,6 +652,17 @@ export const useGameDataStore = create<GameDataState>()(
             error: null,
             errorDetails: undefined,
           })
+          if (
+            homebrew &&
+            ((homebrew.entries?.length &&
+              homebrew.supportValidation?.basis !== supportFingerprint) ||
+              homebrew.pendingDeletionCleanup)
+          ) {
+            await get().changeHomebrew(projection.data, {
+              kind: 'revalidate-support',
+              expectedLibraryRevision: homebrew.revision,
+            })
+          }
           return true
         }
         let opened = await openCache(identity)
@@ -1284,7 +1326,19 @@ export const useGameDataStore = create<GameDataState>()(
           const acceptedData = prepared?.data ?? data
           if (!acceptedData || (config.type === 'bundled' && !hasCatalogRecords(acceptedData)))
             throw new Error('The Included SRD could not be loaded.')
-          const effective = homebrewProjection ?? (await projectHomebrew(acceptedData, homebrew))
+          let effective = homebrewProjection ?? (await projectHomebrew(acceptedData, homebrew))
+          let reviewedHomebrew: HomebrewLibrary | undefined
+          if (
+            !request?.session &&
+            homebrew?.entries?.length &&
+            homebrew.supportValidation?.basis !== computeGameDataFingerprint(effective.base)
+          ) {
+            reviewedHomebrew = {
+              ...(await reviewHomebrewSupport(homebrew, effective.base, undefined, signal)),
+              revision: crypto.randomUUID(),
+            }
+            effective = await projectHomebrew(acceptedData, reviewedHomebrew)
+          }
           signal.throwIfAborted()
           rejectHomebrewSourceCollisions(effective)
           if (request?.session && config.type === 'bundled') {
@@ -1292,6 +1346,7 @@ export const useGameDataStore = create<GameDataState>()(
             set({
               gameData: effective.data,
               homebrewBase: effective.base,
+              homebrewContext: null,
               playtestError: effective.playtestError,
               homebrewBlocked: effective.blocked,
               remoteStartup: null,
@@ -1365,6 +1420,7 @@ export const useGameDataStore = create<GameDataState>()(
             }
             if (!applying) set({ isCatalogActivating: true })
             try {
+              await allowContentUpdatePaint()
               if (config.type === 'local')
                 await settleOnAbort(
                   approveLocalCatalogRoot(config.path, folderGrant, config.localRootId),
@@ -1374,12 +1430,29 @@ export const useGameDataStore = create<GameDataState>()(
                 (restoring ? prevFingerprint : contentFingerprint) ??
                 computeGameDataFingerprint(acceptedData)
               const publish = (cacheEntry: GameDataCacheEntry) => {
+                const publishedExpectation =
+                  expectedCache === undefined ? undefined : cacheMetadata(cacheEntry)
                 const contentChanged = cacheEntry.contentFingerprint !== prevFingerprint
                 const shouldHydrateMemory =
                   contentChanged || !hadGameData || get().sessionBundledSource !== null
                 set({
-                  gameData: shouldHydrateMemory ? effective.data : get().gameData,
+                  gameData:
+                    shouldHydrateMemory || reviewedHomebrew ? effective.data : get().gameData,
+                  ...(reviewedHomebrew && { homebrewLibrary: reviewedHomebrew }),
                   homebrewBase: shouldHydrateMemory ? effective.base : get().homebrewBase,
+                  homebrewContext:
+                    shouldHydrateMemory && publishedExpectation
+                      ? {
+                          base: effective.base,
+                          expectation: publishedExpectation,
+                          entry: cacheEntry,
+                          baseFingerprint: reviewedHomebrew?.supportValidation?.basis,
+                          effective: {
+                            data: effective.data,
+                            contentFingerprint: effectiveFingerprint,
+                          },
+                        }
+                      : null,
                   playtestError: shouldHydrateMemory
                     ? effective.playtestError
                     : get().playtestError,
@@ -1404,8 +1477,7 @@ export const useGameDataStore = create<GameDataState>()(
                   bundledUnavailable: config.type !== 'bundled' && get().bundledUnavailable,
                   sessionBundledSource: null,
                   savedContentFingerprint: cacheEntry.contentFingerprint ?? null,
-                  cacheExpectation:
-                    expectedCache === undefined ? undefined : cacheMetadata(cacheEntry),
+                  cacheExpectation: publishedExpectation,
                 })
               }
               const effectiveFingerprint =
@@ -1415,7 +1487,8 @@ export const useGameDataStore = create<GameDataState>()(
               const activation = activateWithCharacterHistory({
                 signal,
                 readPrior: async () => {
-                  if (expectedCache?.contentFingerprint === fingerprint) return null
+                  if (!reviewedHomebrew && expectedCache?.contentFingerprint === fingerprint)
+                    return null
                   const previous = await readCatalogActivationBasis(expectedCache ?? null)
                   if (!previous) return previous
                   const data = await projectCatalogHomebrew(previous.data, homebrew)
@@ -1441,6 +1514,7 @@ export const useGameDataStore = create<GameDataState>()(
                     expectedLibraryRevision: verifiedLibraryRevision,
                     characterLibrary,
                     expectedHomebrewRevision: homebrew?.revision,
+                    homebrewLibrary: reviewedHomebrew,
                     ...(expectedCache !== undefined && { contentFingerprint: fingerprint }),
                   })
                 },
@@ -1576,4 +1650,9 @@ useGameDataStore.subscribe((state, previous) => {
     state.pendingCatalog?.restoreWhenIdle
   )
     resumeCatalogRestore()
+})
+
+// A source replacement must also release its worker-owned base, not retain a historical catalog.
+useGameDataStore.subscribe((state, previous) => {
+  if (state.homebrewBase !== previous.homebrewBase) releaseHomebrewPreparation()
 })

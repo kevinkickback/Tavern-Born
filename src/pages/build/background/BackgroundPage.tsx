@@ -74,6 +74,7 @@ import { BuildBackgroundDetailsPanel } from '@/pages/build/background/components
 import { getBackgroundProficiencyDetails } from '@/pages/build/background/model/data'
 import { useBackgroundStartingEquipment } from '@/pages/build/background/model/useBackgroundStartingEquipment'
 import { useCharacterStore } from '@/store/characterStore'
+import { useGameDataStore } from '@/store/gameDataStore'
 import { toast } from '@/store/notificationToast'
 
 export function BuildBackgroundPage() {
@@ -178,6 +179,8 @@ export function BuildBackgroundPage() {
     if (!selectedBg || !calculationContext) return undefined
     const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'background', {
       retainedToolPools,
+      effective: calculationContext.effectiveCharacter,
+      authority: useGameDataStore.getState().gameData ?? undefined,
     })
     return {
       ...groups,
@@ -373,7 +376,7 @@ export function BuildBackgroundPage() {
                             type="button"
                             aria-pressed={isSelected}
                             onClick={() => handleBackground(bg.name, bg.source)}
-                            className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                            className="flex items-center gap-3 min-w-0 flex-1 text-left after:absolute after:inset-0 after:content-['']"
                           >
                             <div
                               aria-hidden="true"

@@ -284,6 +284,7 @@ function parsePreparedClasses(data: unknown, scope = subclassFeatureScope(data))
       scopedSubclassFeatureDependencies: _rawScope,
       homebrewSubclassSpells: _rawHomebrewSpells,
       homebrewSubclassCopySources: _rawHomebrewCopySources,
+      installedHomebrew: _rawInstalledHomebrew,
       ...scObj
     } = asObject(sc)
     const className = typeof scObj.className === 'string' ? scObj.className : undefined
@@ -341,7 +342,11 @@ function parsePreparedClasses(data: unknown, scope = subclassFeatureScope(data))
   }
 
   const parsed = classes.map((cls) => {
-    const clsObj = asObject(cls)
+    const {
+      installedHomebrew: _rawHomebrew,
+      homebrewCasting: _rawCasting,
+      ...clsObj
+    } = asObject(cls)
     const key = `${String(clsObj.name ?? '')}|${String(clsObj.source ?? '')}`
     const nested = subclassMap.get(key)
     const classFeatureRefs = parseClassFeatureReferences(clsObj, classFeatureIndex)

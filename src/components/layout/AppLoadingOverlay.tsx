@@ -1,6 +1,7 @@
 import { CheckCircle } from '@phosphor-icons/react'
 import { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { APP_INTERACTIVE_CONTENT_ID } from './AppLayout'
 
@@ -13,6 +14,7 @@ export function AppLoadingOverlay({
 }) {
   const hasHydrated = useGameDataStore((s) => s.hasHydrated)
   const isLoading = useGameDataStore((s) => s.isLoading)
+  const isCatalogActivating = useGameDataStore((s) => s.isCatalogActivating)
   const isStartupRecovering = useGameDataStore((s) => s.isStartupRecovering)
   const cacheStatus = useGameDataStore((s) => s.cacheStatus)
   const gameData = useGameDataStore((s) => s.gameData)
@@ -31,11 +33,18 @@ export function AppLoadingOverlay({
   const titleId = useId()
   const statusId = useId()
 
+  const isLiveUpdate = Boolean(
+    gameData &&
+      (isLoading || isCatalogActivating) &&
+      !onStartupComplete &&
+      !isStartupRecovering &&
+      !initialRoutePending,
+  )
   const isLoadingOverlay =
     (initialRoutePending && remoteStartup !== 'setup') ||
     shouldStayVisible ||
     isStartupRecovering ||
-    Boolean(gameData && isLoading)
+    Boolean(gameData && (isLoading || isCatalogActivating))
   const isStartupReady = Boolean(
     onStartupComplete && !isLoadingOverlay && gameData && remoteStartup !== 'setup',
   )
@@ -100,7 +109,11 @@ export function AppLoadingOverlay({
   if (!isBlocking) return null
 
   const hasProgress =
-    !isStartupReady && !isStartupRecovering && loadProgress !== null && loadProgress.total > 0
+    !isStartupReady &&
+    !isStartupRecovering &&
+    !isCatalogActivating &&
+    loadProgress !== null &&
+    loadProgress.total > 0
   const recoveryCount =
     isStartupRecovering &&
     loadProgress &&
@@ -115,7 +128,9 @@ export function AppLoadingOverlay({
   const pct = hasProgress ? Math.round((loadProgress.current / loadProgress.total) * 100) : 0
 
   let statusLine: string
-  if (isStartupReady) {
+  if (isLiveUpdate && isCatalogActivating) {
+    statusLine = 'Applying content changes…'
+  } else if (isStartupReady) {
     statusLine = 'Ready'
   } else if (isStartupRecovering) {
     if (loadProgress?.resource === 'Verifying rebuilt game data') {
@@ -150,6 +165,44 @@ export function AppLoadingOverlay({
   } else {
     statusLine = 'Connecting to game data source…'
   }
+
+  if (isLiveUpdate)
+    return (
+      <Dialog open>
+        <DialogContent
+          ref={overlayRef}
+          data-testid="app-loading-overlay"
+          data-content-update
+          closeDisabled
+          onEscapeKeyDown={(event) => event.preventDefault()}
+          onInteractOutside={(event) => event.preventDefault()}
+          className="max-w-sm"
+          aria-busy
+        >
+          <DialogTitle>Updating content</DialogTitle>
+          <DialogDescription>
+            Keep this window open while your content is updated.
+          </DialogDescription>
+          <div
+            className="startup-track"
+            role="progressbar"
+            aria-label="Content update"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={hasProgress ? pct : undefined}
+          >
+            {hasProgress ? (
+              <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+            ) : (
+              <div className="startup-indeterminate" />
+            )}
+          </div>
+          <p role="status" className="text-sm text-muted-foreground">
+            {statusLine}
+          </p>
+        </DialogContent>
+      </Dialog>
+    )
 
   return (
     <div

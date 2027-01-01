@@ -73,9 +73,14 @@ export function SourcebookChoice({
           {source.name}
         </div>
         <div className="text-xs font-mono text-muted-foreground">
-          {source.abbreviation}
+          {source.bundleEntryCount !== undefined
+            ? `${source.bundleEntryCount} entries`
+            : source.abbreviation}
           {source.year && ` (${source.year})`}
         </div>
+        {source.bundleDescription && (
+          <p className="mt-1 text-xs text-muted-foreground">{source.bundleDescription}</p>
+        )}
         {required && (
           <div className="mt-0.5 text-xs font-medium text-muted-foreground">Required</div>
         )}

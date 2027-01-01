@@ -90,14 +90,24 @@ export function CreatorChoices({
   const readAdditionalSkills = useCallback(
     (draft: Character, feats: readonly Feat5e[]) =>
       laterOriginDraft
-        ? getCreatorRaceProficiencyReader(draft, laterOriginDraft, feats)('skills')
+        ? getCreatorRaceProficiencyReader(
+            draft,
+            laterOriginDraft,
+            feats,
+            useGameDataStore.getState().gameData,
+          )('skills')
         : [],
     [laterOriginDraft],
   )
   const readAdditionalTools = useCallback(
     (draft: Character, feats: readonly Feat5e[]) =>
       laterOriginDraft
-        ? getCreatorRaceProficiencyReader(draft, laterOriginDraft, feats)('tools')
+        ? getCreatorRaceProficiencyReader(
+            draft,
+            laterOriginDraft,
+            feats,
+            useGameDataStore.getState().gameData,
+          )('tools')
         : [],
     [laterOriginDraft],
   )
@@ -147,7 +157,8 @@ export function CreatorChoices({
     pendingFixedFeats,
   } = groups ??
   getCreatorChoiceGroups(character, rules, scope, {
-    effective: context.character,
+    effective: context.effectiveCharacter,
+    authority: gameData ?? undefined,
     exactChoiceId,
     retainedToolPools,
   })

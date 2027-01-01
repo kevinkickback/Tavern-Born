@@ -15,6 +15,10 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { CreatureStatBlock } from '@/components/creature/CreatureStatBlock'
+import {
+  GenericRulesPreviewContent,
+  rulesPreviewProseClass,
+} from '@/components/editor/GenericRulesPreviewContent'
 import { PreviewPinButton } from '@/components/editor/PreviewPinButton'
 import { RenderedHtml } from '@/components/editor/RenderedHtml'
 import { RulesPreviewShell } from '@/components/editor/RulesPreviewShell'
@@ -28,16 +32,9 @@ import {
   rulesPreviewReducer,
   type TransientRulesPreview,
 } from '@/components/editor/rulesPreviewState'
+import { SpellPreviewContent } from '@/components/editor/SpellPreviewContent'
 import { DialogPortalContext } from '@/components/ui/dialogPortalContext'
 import { useDraggablePreview } from '@/hooks/ui/useDraggablePreview'
-import {
-  formatCastingTime,
-  formatComponents,
-  formatDuration,
-  formatRange,
-  formatSpellLevel,
-  formatSpellSchool,
-} from '@/lib/calculations/spellUtils'
 import {
   getAnchoredPreviewFallbackPosition,
   getCollisionAvoidingPreviewPosition,
@@ -45,7 +42,7 @@ import {
   type PreviewBounds,
   type PreviewPosition,
 } from '@/lib/overlayPosition'
-import { getEntryWithHoverTitles, type RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
+import type { RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
 import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 
@@ -122,110 +119,32 @@ function PreviewContents({
   )
 
   if (descriptor.kind === 'spell') {
-    const { spell } = descriptor
-    const duplicateCounts = new Map<string, number>()
-    const renderedEntries = [...(spell.entries ?? []), ...(spell.entriesHigherLevel ?? [])].map(
-      (entry) => {
-        const html = getEntryWithHoverTitles(entry)
-        const duplicateCount = duplicateCounts.get(html) ?? 0
-        duplicateCounts.set(html, duplicateCount + 1)
-        return { html, key: `${descriptor.key}|${duplicateCount}|${html.slice(0, 48)}` }
-      },
-    )
-
     return (
-      <>
-        <div className="border-b border-border px-3 py-2">
-          <div className="flex items-start justify-between gap-2">
-            <div {...dragHandleProps} className={titleClassName}>
-              <div className="font-semibold text-xl leading-tight">{spell.name}</div>
-              <div className="mt-0.5 text-sm text-muted-foreground">
-                {formatSpellLevel(spell.level)} {formatSpellSchool(spell)}
-              </div>
-            </div>
-            <PreviewPinButton pinned={pinned} onPinToggle={onPinToggle} />
-          </div>
-        </div>
-        <div className="px-3 py-2">
-          <div className="space-y-1 rounded border border-border bg-muted/15 p-2 text-sm">
-            <div className="flex items-start gap-2">
-              <span className="min-w-[82px] font-semibold">Casting Time:</span>
-              <span>{formatCastingTime(spell.time, { showCondition: true })}</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <span className="min-w-[82px] font-semibold">Range:</span>
-              <span>{formatRange(spell.range)}</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <span className="min-w-[82px] font-semibold">Components:</span>
-              <span>{formatComponents(spell.components)}</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <span className="min-w-[82px] font-semibold">Duration:</span>
-              <span>{formatDuration(spell.duration)}</span>
-            </div>
-          </div>
-        </div>
-        <div
-          data-rules-preview-scroll
-          className="max-h-[220px] space-y-1.5 overflow-y-auto px-3 pb-3 text-sm leading-relaxed"
-        >
-          {renderedEntries.map((entry) => (
-            <RenderedHtml
-              key={entry.key}
-              html={entry.html}
-              className="[&_p]:my-0.5 [&_p+_p]:mt-1 [&_ul]:my-1 [&_ul]:ml-4 [&_ul]:list-disc [&_li]:my-0.5 [&_ol]:my-1 [&_ol]:ml-4 [&_ol]:list-decimal [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_th]:border [&_th]:border-border [&_th]:bg-muted/20 [&_th]:px-1.5 [&_th]:py-1 [&_td]:border [&_td]:border-border [&_td]:px-1.5 [&_td]:py-1"
-            />
-          ))}
-        </div>
-        <div className="border-t border-border px-3 py-1.5 text-xs text-muted-foreground">
-          <div className="flex items-start justify-between gap-3">
-            <div className="text-left text-primary">
-              {descriptor.sourceContext ? `Source: ${descriptor.sourceContext}` : ''}
-            </div>
-            <div className="text-right italic">
-              {spell.source}
-              {spell.page ? ` p. ${spell.page}` : ''}
-            </div>
-          </div>
-        </div>
-      </>
+      <SpellPreviewContent
+        spell={descriptor.spell}
+        sourceContext={descriptor.sourceContext}
+        titleProps={{ ...dragHandleProps, className: titleClassName }}
+        action={<PreviewPinButton pinned={pinned} onPinToggle={onPinToggle} />}
+      />
     )
   }
 
   return (
-    <>
-      <div className="border-b border-border px-3 py-2">
-        <div className="flex items-start justify-between gap-2">
-          <div {...dragHandleProps} className={titleClassName}>
-            <div className="wrap-anywhere font-semibold text-base leading-tight">
-              {descriptor.title}
-            </div>
-            {descriptor.subtitle ? (
-              <div className="mt-0.5 wrap-anywhere text-sm text-muted-foreground">
-                {descriptor.subtitle}
-              </div>
-            ) : null}
-          </div>
-          <PreviewPinButton pinned={pinned} onPinToggle={onPinToggle} />
-        </div>
-      </div>
-      <div
-        data-rules-preview-scroll
-        className={cn(
-          'overflow-y-auto wrap-anywhere px-3 pb-3 pt-2 text-sm leading-relaxed [&_ul]:my-1 [&_ul]:ml-4 [&_ul]:list-disc [&_li]:my-0.5 [&_ol]:my-1 [&_ol]:ml-4 [&_ol]:list-decimal [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_th]:border [&_th]:border-border [&_th]:bg-muted/20 [&_th]:px-1.5 [&_th]:py-1 [&_td]:border [&_td]:border-border [&_td]:px-1.5 [&_td]:py-1',
-          descriptor.creature ? 'max-h-[min(24rem,50vh)]' : 'max-h-[220px]',
-        )}
-      >
-        {descriptor.creature ? (
-          <CreatureStatBlock creature={descriptor.creature} compact />
-        ) : descriptor.html ? (
-          <RenderedHtml html={descriptor.html} className="[&_p]:my-0.5 [&_p+_p]:mt-1" />
-        ) : (
-          <p className="text-xs italic text-muted-foreground">No description available.</p>
-        )}
-      </div>
-    </>
+    <GenericRulesPreviewContent
+      title={descriptor.title}
+      subtitle={descriptor.subtitle}
+      titleProps={{ ...dragHandleProps, className: titleClassName }}
+      action={<PreviewPinButton pinned={pinned} onPinToggle={onPinToggle} />}
+      tall={!!descriptor.creature}
+    >
+      {descriptor.creature ? (
+        <CreatureStatBlock creature={descriptor.creature} compact />
+      ) : descriptor.html ? (
+        <RenderedHtml html={descriptor.html} className={rulesPreviewProseClass} />
+      ) : (
+        <p className="text-xs italic text-muted-foreground">No description available.</p>
+      )}
+    </GenericRulesPreviewContent>
   )
 }
 

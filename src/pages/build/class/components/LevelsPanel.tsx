@@ -893,7 +893,7 @@ export function BuildClassLevelsPanel({
                       aria-label="Switch class"
                       data-class-switcher
                       size="sm"
-                      className="w-28 min-w-0 shrink-0 overflow-hidden bg-background px-2 text-xs [&_[data-slot=select-value]]:min-w-0"
+                      className="w-28 min-w-0 shrink-0 overflow-hidden px-2 text-xs [&_[data-slot=select-value]]:min-w-0"
                       title={viewingClass || undefined}
                     >
                       <SelectValue>
@@ -1028,7 +1028,7 @@ export function BuildClassLevelsPanel({
                 ref={classOptionsFilter}
                 aria-label="Filter class options by level"
                 size="sm"
-                className="w-28 shrink-0 bg-background text-xs"
+                className="w-28 shrink-0 text-xs"
               >
                 <SelectValue />
               </SelectTrigger>

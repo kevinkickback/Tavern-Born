@@ -510,6 +510,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
               prepareCharacterDownload(
                 character,
                 useGameDataStore.getState().homebrewLibrary?.packs,
+                useGameDataStore.getState().homebrewLibrary?.retiredEntries,
               ),
             )
           ) {
@@ -557,6 +558,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
               selected,
               undefined,
               useGameDataStore.getState().homebrewLibrary?.packs,
+              useGameDataStore.getState().homebrewLibrary?.retiredEntries,
             ),
           )
         ) {

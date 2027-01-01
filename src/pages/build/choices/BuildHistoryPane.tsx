@@ -142,11 +142,7 @@ export function BuildHistoryPane({ characterId }: { characterId: string }) {
               setExpanded('')
             }}
           >
-            <SelectTrigger
-              aria-label="Filter history"
-              size="sm"
-              className="ml-auto max-w-full bg-background"
-            >
+            <SelectTrigger aria-label="Filter history" size="sm" className="ml-auto max-w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

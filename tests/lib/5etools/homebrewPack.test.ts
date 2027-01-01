@@ -1,9 +1,16 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { loadDataFromSource } from '@/lib/5etools/dataLoader'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
-import { prepareHomebrewPack, projectInstalledHomebrew } from '@/lib/5etools/homebrewPack'
+import {
+  prepareHomebrewPack,
+  projectInstalledHomebrew,
+  reviewHomebrewPack,
+  reviewInstalledHomebrew,
+  reviewStoredHomebrewOptions,
+} from '@/lib/5etools/homebrewPack'
+import * as lookupBuilders from '@/lib/5etools/lookups'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
@@ -12,14 +19,19 @@ import { getEarnedSubclassSpellGrants } from '@/lib/5etools/subclassSpells'
 import { computeEffectiveCharacterArmorClass } from '@/lib/calculations/armorClass'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
 import { deriveEffectiveAbilityScores } from '@/lib/calculations/characterCalculationContext'
-import { deriveStructuredItemEffects } from '@/lib/calculations/characterEffects'
+import {
+  deriveStructuredFeatEffects,
+  deriveStructuredItemEffects,
+} from '@/lib/calculations/characterEffects'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
 import { checkAllPrerequisites } from '@/lib/calculations/prerequisites'
+import { toClassProfileId } from '@/lib/calculations/spellProfiles.constants'
 import {
   formatCastingTime,
   formatComponents,
   formatDuration,
   formatRange,
+  isRitualSpell,
 } from '@/lib/calculations/spellUtils'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import {
@@ -34,6 +46,7 @@ import {
 } from '@/lib/character/commands/backgroundCommands'
 import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
+import { setDailyClassSpellPreparedCommand } from '@/lib/character/commands/dailyClassSpellCommands'
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
@@ -41,6 +54,7 @@ import {
   replaceBonusFeatSelectionsCommand,
   replaceFeatSelectionsCommand,
 } from '@/lib/character/commands/featCommands'
+import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/managedClassSpellCommands'
 import {
   applyRaceAsiChoicesCommand,
   applyRaceAsiDistributionCommand,
@@ -53,7 +67,6 @@ import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClas
 import { parseCharacterData } from '@/lib/character/savedCharacterAdmission'
 import { readHomebrewLibrary } from '@/lib/storage/homebrewLibrary'
 import {
-  MAX_HOMEBREW_ENTITIES_PER_FAMILY,
   MAX_HOMEBREW_PACK_BYTES,
   MAX_HOMEBREW_PACK_MIB,
   MAX_HOMEBREW_PACK_SOURCES,
@@ -85,6 +98,336 @@ function makeCatalog() {
 }
 
 describe('standalone homebrew packs', () => {
+  it('keeps a generated shield bound to its exact base and rejects a concrete collision', () => {
+    const base = makeCatalog()
+    base.itemsBase = [
+      {
+        name: 'Shield',
+        source: 'XPHB',
+        ac: 2,
+        type: 'S|XPHB',
+        rarity: 'none',
+        edition: 'one',
+        srd52: true,
+        startingEquipmentCategory: 'Basic',
+      },
+      {
+        name: 'Shield',
+        source: 'PHB',
+        ac: 2,
+        type: 'S',
+        rarity: 'none',
+        edition: 'classic',
+        srd: true,
+        startingEquipmentCategory: 'Basic',
+      },
+    ]
+    base.itemTypes.push({ abbreviation: 'S', source: 'XPHB', name: 'Shield' })
+    const recipe = {
+      name: 'Reflection',
+      type: 'GV|XDMG',
+      requires: [{ name: 'Shield', source: 'XPHB' }],
+      inherits: {
+        source,
+        rarity: 'rare',
+        nameSuffix: ' of Reflection',
+        bonusAc: '+2',
+        entries: ['You gain a {=bonusAc} bonus to AC while holding this shield.'],
+      },
+    }
+    const content = { _meta: pack._meta, magicvariant: [recipe] }
+    const document = JSON.stringify(content)
+    const preview = prepareHomebrewPack(document, base, [], undefined, true)
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    expect(preview.partial?.selection.magicvariant).toEqual([0])
+    const item = preview.data.items.find((row) => row.name === 'Shield of Reflection')
+    expect(item).toMatchObject({
+      source,
+      ac: 2,
+      bonusAc: '+2',
+      entries: ['You gain a +2 bonus to AC while holding this shield.'],
+      magicVariantGenerated: { base: { name: 'Shield', source: 'XPHB' } },
+    })
+    if (!item) throw new Error('Missing generated shield')
+    const equipped = { ...equipmentFromItem(item, 'reflection'), equipped: true }
+    const actor = makeCharacterFixture({
+      originSystem: '2024',
+      equipment: [equipped],
+      allowedSources: [source],
+    })
+    const installed = {
+      id: 'reflection',
+      filename: 'reflection.json',
+      document,
+      sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+      selection: preview.partial?.selection,
+    }
+    const withoutBase = projectInstalledHomebrew({ ...base, itemsBase: [base.itemsBase[1]] }, [
+      installed,
+    ])
+    expect(withoutBase.data.items).toHaveLength(0)
+    expect(withoutBase.blocked.reflection).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: 'magicvariant.0' })]),
+    )
+    const restored = projectInstalledHomebrew(base, [installed]).data
+    const ctx = getCachedCharacterCalculationContext(
+      actor,
+      filterCharacterGameData(restored, actor),
+      buildGameDataLookups(restored),
+    )
+    expect(ctx.character.equipment).toContainEqual(
+      expect.objectContaining({ id: 'reflection', source }),
+    )
+    const currentItems = buildItemLookup(restored.items)
+    const effects = deriveStructuredItemEffects(ctx.character.equipment, currentItems, undefined, [
+      source,
+    ])
+    expect(computeEffectiveCharacterArmorClass(ctx.character, undefined, effects)).toBe(14)
+    const collision = prepareHomebrewPack(
+      JSON.stringify({
+        ...content,
+        item: [
+          {
+            name: item.name,
+            source,
+            type: 'S|XPHB',
+            rarity: 'rare',
+            ac: 2,
+          },
+        ],
+      }),
+      base,
+      [],
+      undefined,
+      true,
+    )
+    expect(collision).toMatchObject({ ok: true, counts: { items: 1 } })
+    if (collision.ok) expect(collision.partial?.selection.magicvariant).toBeUndefined()
+    const referenceCollision = prepareHomebrewPack(
+      JSON.stringify({
+        ...content,
+        item: [
+          {
+            name: item.name,
+            source,
+            type: 'S|XPHB',
+            rarity: 'rare',
+            unsupportedField: true,
+            entries: ['A different rule for this exact item.'],
+          },
+        ],
+      }),
+      base,
+      [],
+      undefined,
+      true,
+    )
+    expect(referenceCollision).toMatchObject({
+      ok: true,
+      counts: { items: 0 },
+      partial: {
+        unresolved: [expect.objectContaining({ kind: 'conflict', path: 'magicvariant.0' })],
+      },
+    })
+    const authored = prepareHomebrewPack(
+      JSON.stringify({
+        ...content,
+        item: [{ name: 'Kite Shield', source, type: 'S|XPHB', rarity: 'none', ac: 3 }],
+        magicvariant: [{ ...recipe, requires: [{ name: 'Kite Shield', source }] }],
+      }),
+      base,
+      [],
+      undefined,
+      true,
+    )
+    expect(authored).toMatchObject({
+      ok: true,
+      counts: { items: 2 },
+      data: {
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            name: 'Kite Shield of Reflection',
+            source,
+            ac: 3,
+            bonusAc: '+2',
+            magicVariantGenerated: {
+              base: { name: 'Kite Shield', source },
+              template: { name: 'Reflection', source },
+            },
+          }),
+        ]),
+      },
+    })
+
+    const reservedName = prepareHomebrewPack(
+      JSON.stringify({
+        ...content,
+        item: [{ name: 'Construc', source, type: 'S|XPHB', rarity: 'none', ac: 3 }],
+        magicvariant: [
+          {
+            ...recipe,
+            requires: [{ name: 'Construc', source }],
+            inherits: { ...recipe.inherits, nameSuffix: 'tor' },
+          },
+        ],
+      }),
+      base,
+      [],
+      undefined,
+      true,
+    )
+    expect(reservedName).toMatchObject({ ok: true, counts: { items: 1 } })
+    if (reservedName.ok) expect(reservedName.partial?.selection.magicvariant).toBeUndefined()
+  })
+
+  it.each([
+    'known',
+    'daily',
+  ] as const)('keeps authored %s spell intent dormant without its class and restores it after reopen', (mode) => {
+    const base = makeCatalog()
+    base.spells = parseSpells([
+      makeSpellFixture({ name: 'Shield', source: 'XPHB', level: 1 }),
+    ]) as typeof base.spells
+    const owner = { name: 'Lantern Mage', source }
+    const feature = {
+      name: 'Spellcasting',
+      source,
+      className: owner.name,
+      classSource: source,
+      level: 1,
+      entries: ['You cast spells from the Lantern Mage spell list.'],
+    }
+    const document = JSON.stringify({
+      _meta: pack._meta,
+      class: [
+        {
+          ...owner,
+          hd: { number: 1, faces: 8 },
+          proficiency: ['int', 'wis'],
+          classFeatures: [`Spellcasting|${owner.name}|${source}|1|${source}`],
+          homebrewCasting: {
+            ability: 'int',
+            mode,
+            level: 1,
+            progression: 'full',
+            slots: Array.from({ length: 20 }, () => [2, 0, 0, 0, 0, 0, 0, 0, 0]),
+            cantrips: Array.from({ length: 20 }, () => 0),
+            spells: Array.from({ length: 20 }, () => 1),
+            spellList: ['Shield|XPHB'],
+          },
+        },
+      ],
+      classFeature: [feature],
+    })
+    const preview = prepareHomebrewPack(document, base, [], undefined, true)
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    expect(preview.counts.classes).toBe(1)
+    const installed = {
+      id: 'lantern-spells',
+      filename: 'lantern-spells.json',
+      document,
+      sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
+      selection: preview.partial?.selection,
+    }
+    const actor = makeCharacterFixture({
+      originSystem: '2024',
+      initialClass: owner,
+      classProgression: [{ ...owner, levels: 1 }],
+      allowedSources: ['XPHB', source],
+    })
+    const live = projectInstalledHomebrew(base, [installed]).data
+    const contextFor = (character: typeof actor, data = live) =>
+      getCachedCharacterCalculationContext(
+        character,
+        filterCharacterGameData(data, character),
+        buildGameDataLookups(data),
+      )
+    const liveContext = contextFor(actor)
+    expect(liveContext.classCasting.slots.shared[1]?.max).toBe(2)
+    const spellContext = liveContext.classChoices.spellContext
+    if (!spellContext) throw new Error('Expected current spellcasting context')
+    const chooseKnown = () => {
+      const [slot] = getManagedClassSpellSlots(
+        actor.classProgression[0],
+        actor,
+        spellContext.catalogs,
+      )
+      expect(slot?.slice(1)).toEqual([
+        'class-known',
+        `homebrew-spellcasting|lantern mage|${source.toLowerCase()}|1|known`,
+        1,
+        0,
+      ])
+      expect(getManagedClassSpellPool(actor, slot, spellContext).defaultReferences).toEqual(
+        new Set(['shield|xphb']),
+      )
+      return setManagedClassSpellChoiceCommand(
+        actor,
+        actor.provenance,
+        {
+          slot,
+          expected: null,
+          expectedEmptyRevision: 0,
+          target: { name: 'Shield', source: 'XPHB' },
+          policy: 'default',
+        },
+        spellContext,
+      )
+    }
+    const chosen = applyCharacterCommandResult(
+      actor,
+      mode === 'known'
+        ? chooseKnown()
+        : setDailyClassSpellPreparedCommand(
+            actor,
+            actor.provenance,
+            toClassProfileId(owner.name, owner.source),
+            'Shield|XPHB',
+            true,
+            spellContext,
+          ),
+    )
+    const { data: reopened, error } = parseCharacterData(JSON.parse(JSON.stringify(chosen)))
+    if (!reopened) throw new Error(error ?? 'Character failed to reopen')
+    const dormant = contextFor(reopened, base)
+    expect(dormant.classCasting.slots.shared[1]).toBeUndefined()
+    if (mode === 'known') expect(dormant.character.managedClassSpellChoices).toHaveLength(1)
+    else
+      expect(reopened.spells.spellProfiles).toContainEqual(
+        expect.objectContaining({
+          dailyCastingTarget: expect.stringContaining('|daily'),
+          preparedSpells: ['Shield|XPHB'],
+        }),
+      )
+    expect(contextFor(reopened).character.spells.spellProfiles).toContainEqual(
+      expect.objectContaining({
+        className: owner.name,
+        [mode === 'known' ? 'spellsKnown' : 'preparedSpells']: ['Shield|XPHB'],
+      }),
+    )
+  })
+
+  it('preserves native charge metadata independently of the recharge timing code', () => {
+    const item = {
+      name: 'Evening Mantle',
+      source,
+      wondrous: true,
+      rarity: 'rare',
+      charges: '{@dice 1d6 + 1}',
+      rechargeAmount: '3',
+      entries: ['The mantle regains 3 expended charges daily at sunset.'],
+    }
+    const result = prepareHomebrewPack(
+      JSON.stringify({ _meta: pack._meta, item: [item] }),
+      makeCatalog(),
+    )
+    expect(result).toMatchObject({
+      ok: true,
+      counts: { items: 1 },
+      data: { items: [item] },
+    })
+  })
+
   it('applies a copied species spell schedule at its authored levels and reopens the exact profile', () => {
     const base = makeCatalog()
     base.races = [
@@ -1835,8 +2178,8 @@ describe('standalone homebrew packs', () => {
     expect(invalid.ok && Object.values(invalid.counts).some(Boolean)).toBeFalsy()
   })
 
-  it('counts only catalog-verified rows toward the playable family limit', () => {
-    const valid = Array.from({ length: MAX_HOMEBREW_ENTITIES_PER_FAMILY + 1 }, (_, index) => ({
+  it('admits every catalog-verified direct row beyond the old 200 limit', () => {
+    const valid = Array.from({ length: 201 }, (_, index) => ({
       ...pack.spell[0],
       name: `Workshop spell ${index}`,
     }))
@@ -1857,9 +2200,9 @@ describe('standalone homebrew packs', () => {
       true,
     )
     if (!preview.ok || !preview.partial) throw new Error('Expected verified spells')
-    expect(preview.counts.spells).toBe(MAX_HOMEBREW_ENTITIES_PER_FAMILY)
+    expect(preview.counts.spells).toBe(201)
     expect(preview.partial.selection.spell).toEqual(
-      Array.from({ length: MAX_HOMEBREW_ENTITIES_PER_FAMILY }, (_, index) => index + 1),
+      Array.from({ length: 201 }, (_, index) => index + 1),
     )
   })
 
@@ -2130,6 +2473,55 @@ describe('standalone homebrew packs', () => {
     expect(imported?.entries).toEqual(authored.entries)
   })
 
+  it('retries saved and archived option approvals through the ordinary importer when dependencies arrive', () => {
+    const stored = {
+      id: 'old',
+      filename: 'old.json',
+      sources: [{ id: source, name: 'Test', version: '1' }],
+      document: JSON.stringify(pack),
+      installed: false as const,
+      selection: {
+        spell: [],
+        item: [],
+        magicvariant: [],
+        feat: [],
+        class: [],
+        subclass: [],
+        race: [],
+        subrace: [],
+        background: [],
+        optionalfeature: [],
+      },
+    }
+    const missing = makeCatalog()
+    missing.classes = []
+    expect(reviewStoredHomebrewOptions(stored, missing)?.spell).toEqual([])
+    const reviewed = reviewStoredHomebrewOptions(stored, makeCatalog())!
+    expect(reviewed.spell).toEqual([0])
+    expect(reviewed.item).toEqual([0])
+    expect(reviewed.feat).toEqual([])
+  })
+
+  it('preserves Antiquity descriptors, week durations and untitled tables without granting ritual casting', () => {
+    const authored = {
+      ...pack.spell[0],
+      subschools: ['ritual'],
+      duration: [{ type: 'timed', duration: { type: 'week', amount: 1 } }],
+      entries: [{ type: 'table', caption: '', colLabels: ['Result'], rows: [['A sign appears.']] }],
+    }
+    const preview = prepareHomebrewPack(
+      JSON.stringify({ _meta: pack._meta, spell: [authored] }),
+      makeCatalog(),
+    )
+    if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+    const imported = preview.data.spells.find((spell) => spell.source === source)!
+    expect(imported.subschools).toEqual(['ritual'])
+    expect(imported.entries).toEqual(authored.entries)
+    expect(formatDuration(imported.duration)).toBe('1 week')
+    expect(isRitualSpell(imported)).toBe(false)
+    expect(isRitualSpell({ ...imported, meta: { ritual: true } })).toBe(true)
+  })
+
   it('preserves a cantrip’s scaling, subschool, flavor text and named list entries', () => {
     const authored = {
       ...pack.spell[0],
@@ -2287,4 +2679,126 @@ describe('standalone homebrew packs', () => {
     expect(equipmentFromItem(arrow, 'arrow').type).toBe('A|PHB')
     expect(equipmentFromItem(potion, 'potion').type).toBe('P|XPHB')
   })
+})
+
+it('flat Homebrew defenses and fixed bonuses reach source-owned, attunement-gated character effects', () => {
+  const base = makeCatalog()
+  const text = JSON.stringify({
+    _meta: pack._meta,
+    feat: [
+      {
+        name: 'Frost Ward',
+        source,
+        entries: ['A ward.'],
+        resist: ['cold'],
+        immune: ['poison'],
+        conditionImmune: ['frightened'],
+      },
+    ],
+    item: [
+      {
+        name: 'Scholar Focus',
+        source,
+        wondrous: true,
+        rarity: 'rare',
+        reqAttune: 'by a spellcaster',
+        bonusSpellAttack: '+2',
+        bonusSpellSaveDc: 1,
+        bonusSavingThrow: '+1',
+        bonusAbilityCheck: -1,
+        resist: ['fire'],
+        immune: ['acid'],
+        conditionImmune: ['charmed'],
+      },
+    ],
+    spell: [{ ...pack.spell[0], subschools: ['Antiquity', 'ritual'] }],
+  })
+  const preview = prepareHomebrewPack(text, base, [], undefined, true)
+  if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+  expect(preview.partial?.skipped ?? 0).toBe(0)
+  expect(preview.data.spells.find((row) => row.source === source)?.subschools).toEqual([
+    'Antiquity',
+    'ritual',
+  ])
+  const feat = preview.data.feats.find((row) => row.source === source)!
+  expect(deriveStructuredFeatEffects([feat]).map(({ target }) => target)).toEqual([
+    { kind: 'damage-resistance', damageType: 'cold' },
+    { kind: 'damage-immunity', damageType: 'poison' },
+    { kind: 'condition-immunity', condition: 'frightened' },
+  ])
+  const item = preview.data.items.find((row) => row.source === source)!
+  expect(item.reqAttune).toBe('by a spellcaster')
+  const equipment = { ...equipmentFromItem(item, 'focus'), equipped: true, attuned: true }
+  const lookup = buildItemLookup([item])
+  const effects = deriveStructuredItemEffects([equipment], lookup, undefined, [source])
+  for (const kind of [
+    'spell-attack',
+    'spell-save-dc',
+    'saving-throw-modifier',
+    'ability-check-modifier',
+    'damage-resistance',
+    'damage-immunity',
+    'condition-immunity',
+  ])
+    expect(effects.some(({ target }) => target.kind === kind)).toBe(true)
+  expect(
+    effects.every(({ requirements }) =>
+      requirements?.some(
+        (rule) => rule.kind === 'equipment' && rule.state === 'equipped-and-attuned',
+      ),
+    ),
+  ).toBe(true)
+  expect(deriveStructuredItemEffects([equipment], lookup, undefined, [])).toEqual([])
+  const unsupported = prepareHomebrewPack(
+    text.replace('"resist":["fire"]', '"resist":[{"resist":["fire"],"note":"while outdoors"}]'),
+    base,
+    [],
+    undefined,
+    true,
+  )
+  expect(unsupported.ok && unsupported.partial?.selection.item).toEqual([])
+  const formula = prepareHomebrewPack(
+    text.replace('"bonusSpellAttack":"+2"', '"bonusSpellAttack":"+PB"'),
+    base,
+    [],
+    undefined,
+    true,
+  )
+  expect(formula.ok && formula.partial?.selection.item).toEqual([])
+})
+
+it('intermediate Homebrew reviews validate dependencies without building or exposing runtime indexes', () => {
+  const build = vi.spyOn(lookupBuilders, 'buildGameDataLookups')
+  try {
+    const base = makeCatalog()
+    const raw = JSON.stringify(pack)
+    const reviewed = reviewHomebrewPack(raw, base, [], undefined, true)
+    expect(reviewed).toMatchObject({ ok: true, counts: { spells: 1, items: 1 } })
+    expect(reviewed).not.toHaveProperty('data')
+    const stored = {
+      id: 'review',
+      filename: 'review.json',
+      document: raw,
+      sources: [{ id: source, name: 'Workshop', version: '1.0.0' }],
+    }
+    expect(reviewInstalledHomebrew(base, [stored])).toMatchObject({
+      blocked: {},
+      applied: new Set(['review']),
+    })
+    expect(build).not.toHaveBeenCalled()
+    const full = prepareHomebrewPack(raw, base, [], undefined, true)
+    if (!full.ok) throw new Error('Expected public projection')
+    expect(full.data.lookups?.spellsByKey).toHaveProperty(`${pack.spell[0].name}|${source}`)
+    expect(build).toHaveBeenCalledTimes(1)
+    const missing = { ...base, classes: [] }
+    const rejected = reviewHomebrewPack(raw, missing, [], undefined, true)
+    expect(rejected).toMatchObject({
+      ok: true,
+      counts: { spells: 0, items: 1 },
+      partial: { selection: { spell: [] } },
+    })
+    expect(build).toHaveBeenCalledTimes(1)
+  } finally {
+    build.mockRestore()
+  }
 })

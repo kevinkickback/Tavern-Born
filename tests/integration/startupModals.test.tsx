@@ -40,6 +40,7 @@ function resetGameDataStore() {
     gameData: null,
     dataSourceConfig: null,
     isLoading: false,
+    isCatalogActivating: false,
     isBackgroundRefreshing: false,
     isStartupRecovering: false,
     loadProgress: null,
@@ -560,4 +561,45 @@ describe('startup integration: loading overlay and startup modal', () => {
     const { container } = render(<DataSourceStartupModal />)
     expect(container.textContent).toBe('')
   })
+})
+
+test('live catalog loading and Homebrew activation share a blocking content dialog and restore accepted content', async () => {
+  const gameData = makeGameDataFixture()
+  useGameDataStore.setState({
+    gameData,
+    hasHydrated: true,
+    isLoading: true,
+    isCatalogActivating: false,
+    isStartupRecovering: false,
+    remoteStartup: null,
+    cacheStatus: 'cached',
+  })
+  const { unmount } = render(
+    <>
+      <div id={APP_INTERACTIVE_CONTENT_ID}>
+        <button type="button">Accepted workspace</button>
+      </div>
+      <AppLoadingOverlay />
+    </>,
+  )
+  expect(screen.getByRole('dialog').textContent).toContain('Updating content')
+  expect(screen.queryByText('Tavern Born')).toBeNull()
+  expect(document.getElementById(APP_INTERACTIVE_CONTENT_ID)?.hasAttribute('inert')).toBe(true)
+  await act(() => {
+    useGameDataStore.setState({
+      isLoading: false,
+      isCatalogActivating: true,
+      loadProgress: { current: 1, total: 1, resource: 'Complete' },
+    })
+  })
+  expect(screen.getByRole('dialog').textContent).toContain('Applying content changes')
+  expect(screen.getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(false)
+  await act(() => {
+    useGameDataStore.setState({ isCatalogActivating: false })
+  })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Accepted workspace' })).toBeTruthy()
+  expect(document.getElementById(APP_INTERACTIVE_CONTENT_ID)?.hasAttribute('inert')).toBe(false)
+  expect(useGameDataStore.getState().gameData).toBe(gameData)
+  unmount()
 })

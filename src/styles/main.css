@@ -2,6 +2,7 @@
 
 @import "./theme.css";
 @import "./index.css";
+@import "./rules-reference-link.css";
 @import "tw-animate-css";
 
 :root[data-electron-platform="darwin"] {
@@ -119,6 +120,20 @@
 
   &[aria-selected="false"] {
     @apply border-transparent text-muted-foreground hover:border-border hover:text-foreground;
+  }
+}
+
+@layer utilities {
+  .tabs-list-workspace {
+    @apply h-full w-fit min-w-max items-stretch justify-start gap-4 rounded-none border-0 bg-transparent p-0;
+
+    > button {
+      @apply workspace-pane-tab flex-none rounded-none border-x-0 border-t-0 bg-transparent py-0 shadow-none;
+    }
+
+    > button[data-state="active"] {
+      @apply border-primary bg-transparent text-foreground shadow-none;
+    }
   }
 }
 

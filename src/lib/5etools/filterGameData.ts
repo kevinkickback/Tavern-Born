@@ -4,7 +4,7 @@ import { createEmptyGameData } from '@/lib/5etools/emptyGameData'
 import { DataFilter } from '@/lib/5etools/filters'
 import { buildLegacySubclassChoiceCatalogs } from '@/lib/5etools/legacySubclassChoices'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
-import { filterCharacterItems } from '@/lib/5etools/playerItemAvailability'
+import { filterCharacterItems, isPublicCoreItem } from '@/lib/5etools/playerItemAvailability'
 import {
   buildDirectReprintReferences,
   buildSuppressedKeys,
@@ -15,8 +15,9 @@ import {
   XPHB_LEGACY_RACE_KEYS,
   XPHB_LEGACY_SUBCLASS_KEYS,
 } from '@/lib/5etools/rulesetMetadata'
+import { admitHomebrewEntries } from '@/lib/homebrew/bundleActivation'
 import { filterPlaytestSourceDependencies } from '@/lib/playtestSources'
-import { getEffectiveSources, normalizeAllowedSources } from '@/lib/sourceCompatibility'
+import { expandSourceSelectors, getEffectiveSources } from '@/lib/sourceCompatibility'
 import type { Creature5e, GameData, ItemMastery5e } from '@/types/5etools'
 
 export interface FilterParams {
@@ -35,11 +36,15 @@ export function filterCharacterGameData(
   gameData: GameData | null,
   { allowedSources, originSystem = '2014', preferNewerPrintings }: FilterParams,
 ): FilteredGameData {
-  return filterGameData(gameData, {
-    allowedSources: allowedSources && getEffectiveSources(allowedSources, originSystem),
-    originSystem,
-    preferNewerPrintings,
-  })
+  return filterGameData(
+    gameData,
+    {
+      allowedSources: allowedSources && getEffectiveSources(allowedSources, originSystem),
+      originSystem,
+      preferNewerPrintings,
+    },
+    true,
+  )
 }
 
 // Game data is replaced on reload; object identity keeps derived source views in sync.
@@ -63,16 +68,27 @@ function cacheFilteredData(
 export function filterGameData(
   gameData: GameData | null,
   { allowedSources, preferNewerPrintings = false, originSystem }: FilterParams,
+  requireHomebrewMembership = false,
 ): FilteredGameData {
   if (!gameData) return createEmptyGameData()
 
   const cacheKey = JSON.stringify([
+    requireHomebrewMembership,
     originSystem ?? '',
     preferNewerPrintings,
-    (allowedSources ?? []).map((source) => source.trim().toUpperCase()).sort(),
+    allowedSources === undefined
+      ? null
+      : allowedSources.map((source) => source.trim().toUpperCase()).sort(),
   ])
   const cached = filteredDataCache.get(gameData)?.get(cacheKey)
   if (cached) return cached
+
+  const unfilteredData = gameData
+  gameData = admitHomebrewEntries(
+    gameData,
+    requireHomebrewMembership ? (allowedSources ?? []) : allowedSources,
+    originSystem,
+  )
 
   const races = gameData.races ?? []
   const classes = gameData.classes ?? []
@@ -96,13 +112,13 @@ export function filterGameData(
   const compatibleAllowedSources =
     allowedSources && originSystem
       ? filterPlaytestSourceDependencies(
-          normalizeAllowedSources(allowedSources, originSystem, sources),
+          expandSourceSelectors(allowedSources, originSystem, sources),
           sources,
         )
-      : allowedSources
+      : allowedSources && expandSourceSelectors(allowedSources, originSystem, sources)
 
-  if (!compatibleAllowedSources || compatibleAllowedSources.length === 0) {
-    return cacheFilteredData(gameData, cacheKey, {
+  if (!allowedSources?.length) {
+    return cacheFilteredData(unfilteredData, cacheKey, {
       ...gameData,
       races,
       classes,
@@ -133,6 +149,53 @@ export function filterGameData(
   const legacyFeatKeys = originSystem === '2024' ? XPHB_LEGACY_FEAT_KEYS : undefined
   const legacySubclassKeys = originSystem === '2024' ? XPHB_LEGACY_SUBCLASS_KEYS : undefined
 
+  // Lower-level filters treat [] as unrestricted; a rejected nonempty policy must not.
+  if (!compatibleAllowedSources?.length) {
+    const retainedFeats = DataFilter.filterFeats(
+      feats.filter((row) => legacyFeatKeys?.has(`${row.name}|${row.source}`)),
+      { suppressedKeys },
+    )
+    const publicItems = (rows: GameData['items']) =>
+      originSystem
+        ? DataFilter.filterItems(
+            rows.filter((row) => isPublicCoreItem(row, originSystem)),
+            {
+              suppressedKeys,
+            },
+          )
+        : []
+    return cacheFilteredData(unfilteredData, cacheKey, {
+      ...gameData,
+      races: DataFilter.filterRaces(
+        races.filter((row) => legacyRaceKeys?.has(`${row.name}|${row.source}`)),
+        { suppressedKeys },
+      ),
+      classes: [],
+      legacySubclassChoices: buildLegacySubclassChoiceCatalogs(gameData, []),
+      backgrounds: [],
+      spells: [],
+      feats:
+        originSystem === '2024'
+          ? projectFeatSpellReprints(
+              retainedFeats,
+              gameData.lookups?.spellsByKey ?? buildSpellLookup(spells),
+            )
+          : retainedFeats,
+      psionics: [],
+      items: publicItems(items),
+      itemsBase: publicItems(itemsBase),
+      itemMasteries: [],
+      classFeatures: [],
+      optionalfeatures: [],
+      languages: [],
+      creatures: creatures.filter(
+        (row) =>
+          row.source.toUpperCase() === (originSystem === '2024' ? 'XMM' : 'MM') &&
+          !suppressedKeys?.has(`${row.name}|${row.source}`),
+      ),
+    })
+  }
+
   const filteredClasses = DataFilter.filterClasses(classes, {
     sources: compatibleAllowedSources,
     suppressedKeys,
@@ -143,7 +206,7 @@ export function filterGameData(
     suppressedKeys,
     allowedKeys: legacyFeatKeys,
   })
-  return cacheFilteredData(gameData, cacheKey, {
+  return cacheFilteredData(unfilteredData, cacheKey, {
     ...gameData,
     races: DataFilter.filterRaces(races, {
       sources: compatibleAllowedSources,

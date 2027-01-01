@@ -29,6 +29,11 @@ const { refreshStorage } = vi.hoisted(() => ({
   refreshStorage: { check: undefined as CatalogRefreshCheck | undefined },
 }))
 
+// Rendering/paint scheduling is covered by the overlay integration and browser journeys.
+vi.mock('@/lib/allowContentUpdatePaint', () => ({
+  allowContentUpdatePaint: () => Promise.resolve(),
+}))
+
 vi.mock(import('@/lib/5etools/dataLoader'), async (importOriginal) => ({
   ...(await importOriginal()),
   loadDataFromSource: loadDataFromSourceMock,

@@ -1188,7 +1188,7 @@ export function projectCharacterSheetViewModel(
   rawLookups: CharacterSheetLookupSet,
 ): CharacterSheetViewModel {
   const primaryLookups = calculationContext.lookups.primary
-  const character = calculationContext.character
+  const character = calculationContext.effectiveCharacter
   const unlimitedWildShape = getClassicArchdruidWildShapeRule(
     getCharacterClassEntries(character),
     calculationContext.classChoices.classes,

@@ -62,6 +62,8 @@ export default defineConfig({
       output: {
         ...renderer.build.rollupOptions.output,
         manualChunks(id) {
+          if (/\/node_modules\/@tanstack\/(react-virtual|virtual-core)\//.test(id))
+            return 'vendor-virtual'
           if (/\/src\/lib\/5etools\/[^/]+\.generated\.(?:ts|json)$/.test(id))
             return 'catalog-rule-tables'
           return renderer.build.rollupOptions.output.manualChunks(id)

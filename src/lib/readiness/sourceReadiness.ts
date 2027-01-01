@@ -68,7 +68,13 @@ export function validateSourceReferences(
     const [playtest] = knownPlaytestSources([
       (owner && entry.subclass ? entry.subclassSource : entry.source) ?? '',
     ])
-    if (owner && (!playtest || getSelectedSubclassData(owner, entry))) continue
+    const homebrewSubclass = calculation.lookups.primary.sourceCatalog?.some(
+      (source) =>
+        source.homebrewInternal &&
+        source.abbreviation.toUpperCase() === entry.subclassSource?.toUpperCase(),
+    )
+    if (owner && ((!playtest && !homebrewSubclass) || getSelectedSubclassData(owner, entry)))
+      continue
     if (playtest) {
       const label = owner ? entry.subclass : entry.name
       issues.push(
@@ -79,6 +85,18 @@ export function validateSourceReferences(
           `Restore the playtest source for ${label}`,
           `This character needs ${playtest} and its prerequisites.`,
           '/sources',
+        ),
+      )
+      continue
+    }
+    if (owner && homebrewSubclass) {
+      issues.push(
+        readinessIssue(
+          `source:subclass:${JSON.stringify([entry.name, entry.source, entry.subclass, entry.subclassSource])}`,
+          'blocking',
+          'sources',
+          `Restore the source for ${entry.subclass} (${entry.subclassSource})`,
+          'The selected subclass cannot be resolved from its exact Homebrew source. Restore its content pack in Additional Content.',
         ),
       )
       continue

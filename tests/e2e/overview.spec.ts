@@ -8,6 +8,7 @@ import type { Class5e, ClassFeature, GameData } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeClassFixture, makeRaceFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
+import { chooseSelectOption } from './helpers/select'
 import {
   MINIMAL_GAME_DATA,
   openCharacterFromHome,
@@ -83,14 +84,15 @@ test('Overview conjures and releases the pact weapon learned through a feat', as
   await page.getByRole('tab', { name: 'Attacks & actions' }).click()
   await page.getByRole('button', { name: 'Choose pact weapon' }).click()
   const modal = page.getByRole('dialog', { name: 'Choose pact weapon' })
-  await expect(modal.getByRole('option', { name: 'Longbow (XPHB)' })).toHaveCount(0)
-  await modal
-    .getByRole('combobox', { name: 'Weapon', exact: true })
-    .selectOption({ label: 'Rapier (XPHB)' })
+  await modal.getByRole('combobox', { name: 'Weapon', exact: true }).click()
+  await expect(page.getByRole('listbox')).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Longbow (XPHB)' })).toHaveCount(0)
+  await page.getByRole('option', { name: 'Rapier (XPHB)', exact: true }).click()
   await modal.getByRole('checkbox', { name: /use charisma/i }).check()
-  await modal
-    .getByRole('combobox', { name: 'Damage type', exact: true })
-    .selectOption({ label: 'Radiant' })
+  await chooseSelectOption(
+    modal.getByRole('combobox', { name: 'Damage type', exact: true }),
+    'Radiant',
+  )
   await modal.getByRole('button', { name: 'Save pact weapon' }).click()
   await expect(modal).toBeHidden()
   const panel = page.getByRole('tabpanel', { name: 'Attacks & actions' })

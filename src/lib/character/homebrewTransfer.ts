@@ -1,10 +1,12 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { z } from 'zod'
+import { asObject } from '@/lib/5etools/parsers/shared'
 import { parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Character } from '@/types/character'
 import {
+  type HomebrewLibrary,
   type InstalledHomebrewPack,
   MAX_HOMEBREW_PACK_SOURCES,
   MAX_HOMEBREW_PACKS,
@@ -33,11 +35,48 @@ function identifyPack(pack: InstalledHomebrewPack) {
   }
 }
 
+function usesUnavailableEntry(
+  character: Character,
+  entry: { family: string; name: string; source: string; names?: string[] },
+) {
+  const matches = (name: unknown, source: unknown) =>
+    typeof name === 'string' &&
+    typeof source === 'string' &&
+    [entry.name, ...(entry.names ?? [])].some(
+      (value) => normalizeOwnerIdentity(name) === normalizeOwnerIdentity(value),
+    ) &&
+    normalizeOwnerIdentity(source) === normalizeOwnerIdentity(entry.source)
+  if (
+    (entry.family === 'race' && matches(character.race, character.raceSource)) ||
+    (entry.family === 'subrace' && matches(character.subrace, character.subraceSource)) ||
+    (entry.family === 'background' && matches(character.background, character.backgroundSource))
+  )
+    return true
+  if (entry.family === 'spell')
+    return getSavedSpellReferences(character).some((value) => {
+      const spell = parseSpellReference(value)
+      return matches(spell.name, spell.source)
+    })
+  const visit = (value: unknown): boolean => {
+    if (Array.isArray(value)) return value.some(visit)
+    if (!value || typeof value !== 'object') return false
+    const row = asObject(value)
+    return (
+      matches(row.name ?? row.className, row.source) ||
+      matches(row.subclass ?? row.subclassName, row.subclassSource) ||
+      Object.values(row).some(visit)
+    )
+  }
+  return visit(character)
+}
+
 export function collectHomebrewDependencies(
   characters: readonly Character[],
   packs: readonly InstalledHomebrewPack[],
+  retiredEntries: HomebrewLibrary['retiredEntries'] = [],
 ): HomebrewDependencies[] | undefined {
-  if (!packs.length) return undefined
+  if (!packs.length && !retiredEntries.length) return undefined
+  const active = packs.filter((pack) => pack.installed !== false)
   const digests = new Map<InstalledHomebrewPack, HomebrewDependencies[number]>()
   const catalog = characters.map((character) => {
     const references = [
@@ -73,12 +112,34 @@ export function collectHomebrewDependencies(
       ...(character.managedClassSpellChoices ?? []).map(({ target }) => target.source),
     ]
     const used = new Set(references.map(normalizeOwnerIdentity))
-    return packs.flatMap((pack) => {
+    const missing = retiredEntries.filter((entry) => usesUnavailableEntry(character, entry))
+    const required = active.flatMap((pack) => {
       if (!pack.sources.some(({ id }) => used.has(normalizeOwnerIdentity(id)))) return []
-      const reference = digests.get(pack) ?? identifyPack(pack)
-      digests.set(pack, reference)
+      const unavailable = [...missing, ...(pack.unavailable?.entries ?? [])].find(
+        (entry) =>
+          pack.sources.some(
+            ({ id }) => normalizeOwnerIdentity(id) === normalizeOwnerIdentity(entry.source),
+          ) && usesUnavailableEntry(character, entry),
+      )
+      const reference = unavailable
+        ? unavailable.receipt
+        : (digests.get(pack) ?? identifyPack(pack))
+      if (!unavailable) digests.set(pack, reference)
       return [reference]
     })
+    const unique = [
+      ...new Map(
+        [...required, ...missing.map(({ receipt }) => receipt)].map((receipt) => [
+          JSON.stringify([receipt.digest, receipt.sources]),
+          receipt,
+        ]),
+      ).values(),
+    ]
+    if (unique.length > MAX_HOMEBREW_PACKS)
+      throw new RangeError(
+        'This character requires more homebrew file references than the export format supports.',
+      )
+    return unique
   })
   return catalog.some((rows) => rows.length) ? catalog : undefined
 }
@@ -99,14 +160,14 @@ export function readHomebrewDependencies(value: unknown) {
 
 export function createHomebrewTransferNotice(packs: readonly InstalledHomebrewPack[] | undefined) {
   const current = new Map(
-    packs?.flatMap((pack) =>
-      pack.sources.map(({ id }) => [normalizeOwnerIdentity(id), pack] as const),
-    ),
+    packs
+      ?.filter((pack) => pack.installed !== false)
+      .flatMap((pack) => pack.sources.map(({ id }) => [normalizeOwnerIdentity(id), pack] as const)),
   )
   const exact = new Map<InstalledHomebrewPack, string>()
   return (manifest: HomebrewDependencies | undefined) => {
     if (!manifest?.length) return undefined
-    if (!packs) return 'Open Settings → Game Data to check the required homebrew packs.'
+    if (!packs) return 'Open My homebrew to check the required homebrew files.'
     const messages = manifest.flatMap(({ sources, digest }) => {
       const candidates = new Set(sources.map(({ id }) => current.get(normalizeOwnerIdentity(id))))
       const first = sources[0]
@@ -126,6 +187,6 @@ export function createHomebrewTransferNotice(packs: readonly InstalledHomebrewPa
       ]
     })
     if (messages.length)
-      return `${messages.join(' ')} Use Settings → Game Data → Homebrew to install the matching files.`
+      return `${messages.join(' ')} Use My homebrew → Import to install the matching files.`
   }
 }

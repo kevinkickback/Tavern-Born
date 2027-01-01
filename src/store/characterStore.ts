@@ -8,6 +8,10 @@ import {
   captureAbilityAssignment,
   readAbilityAssignment,
 } from '@/lib/character/abilityAssignmentHistory'
+import {
+  catalogChangedSources,
+  characterMayUseChangedSources,
+} from '@/lib/character/catalogChangeImpact'
 import { withFeatChoiceHistory } from '@/lib/character/characterFeatHistory'
 import {
   type ConfirmedProficiencyEdit,
@@ -25,7 +29,10 @@ import { withOriginChoiceHistory } from '@/lib/character/originChoiceHistory'
 import { refreshRaceAbilityState } from '@/lib/character/raceAbilityState'
 import { refreshRacialDefenseState } from '@/lib/character/racialDefenseState'
 import { refreshRevisedHumanFeatState } from '@/lib/character/revisedHumanFeatState'
-import { parseCharacterData, validateCharacterSize } from '@/lib/character/savedCharacterAdmission'
+import {
+  parseCharacterData as parseSavedCharacterData,
+  validateCharacterSize,
+} from '@/lib/character/savedCharacterAdmission'
 import { refreshSpecialSpellKinds } from '@/lib/character/specialSpellState'
 import { applyAsiChoices } from '@/lib/provenance/applyAsiChoices'
 import { isRevisedHumanPrinting } from '@/lib/provenance/revisedHumanFeatIdentity'
@@ -41,6 +48,26 @@ import { registerCatalogCharacterActivation } from './catalogCharacterActivation
 import { useGameDataStore } from './gameDataStore'
 
 export { emptyProvenance } from '@/lib/character/createCharacter'
+
+/** Canonicalize frozen legacy aliases at character admission/save, never route-expanded sources. */
+function parseCharacterData(value: unknown) {
+  const result = parseSavedCharacterData(value)
+  if (result.data?.allowedSources) {
+    const character = result.data
+    result.data = {
+      ...character,
+      allowedSources: character.allowedSources?.map(
+        (raw) =>
+          useGameDataStore
+            .getState()
+            .gameData?.sources.find(
+              (source) => source.abbreviation.toUpperCase() === raw.trim().toUpperCase(),
+            )?.legacyBundleSelector ?? raw,
+      ),
+    }
+  }
+  return result
+}
 
 export class CharacterSaveConflictError extends Error {
   constructor() {
@@ -387,88 +414,93 @@ export const useCharacterStore = create<CharacterState>()(
         return saving
       }
 
-      registerCatalogCharacterActivation(({ signal, readPrior, next, commit, publish }) =>
-        enqueueLibraryOperation(async () => {
-          signal.throwIfAborted()
-          const priorLibrary = readLibrary()
-          const expected = libraryRevision
-          const prior = priorLibrary.characters.length
-            ? await settleOnAbort(readPrior(), signal)
-            : null
-          const commitWithoutHistory = async () => {
+      registerCatalogCharacterActivation(
+        ({ signal, readPrior, next, commit, publish, changedSources }) =>
+          enqueueLibraryOperation(async () => {
             signal.throwIfAborted()
-            const entry = await commit({ expected })
-            publish(entry)
+            const priorLibrary = readLibrary()
+            const expected = libraryRevision
+            const candidates = priorLibrary.characters.filter((character) =>
+              characterMayUseChangedSources(character, changedSources, [next.data]),
+            )
+            const prior = candidates.length ? await settleOnAbort(readPrior(), signal) : null
+            const commitWithoutHistory = async () => {
+              signal.throwIfAborted()
+              const entry = await commit({ expected })
+              publish(entry)
+              return entry
+            }
+            if (!prior || prior.contentFingerprint === next.contentFingerprint)
+              return commitWithoutHistory()
+
+            const { captureCatalogCharacterHistory, catalogWorkCheckpoint } = await settleOnAbort(
+              import('@/lib/character/catalogCharacterHistory'),
+              signal,
+            )
+            const checkpoint = catalogWorkCheckpoint(signal)
+            const impact = changedSources ?? catalogChangedSources(prior.data, next.data)
+            const affected = await captureCatalogCharacterHistory(
+              prior,
+              next,
+              candidates.filter((character) =>
+                characterMayUseChangedSources(character, impact, [prior.data, next.data]),
+              ),
+              checkpoint,
+            )
+            if (!affected.size) return commitWithoutHistory()
+            signal.throwIfAborted()
+
+            const changes = new Map<Character, Character>()
+            for (const [character, events] of affected) {
+              await checkpoint()
+              const saved = parseCharacterData({
+                ...character,
+                history: appendCharacterHistory(character.history, events),
+              })
+              if (!saved.data)
+                throw new Error(
+                  `Could not record catalog history for ${character.name}. ${saved.error}`,
+                )
+              changes.set(character, saved.data)
+            }
+            const nextLibrary = {
+              ...priorLibrary,
+              characters: priorLibrary.characters.map(
+                (character) => changes.get(character) ?? character,
+              ),
+            }
+            const revision = crypto.randomUUID()
+            const entry = await commit({
+              expected,
+              write: { snapshot: { state: nextLibrary, version: 0 }, revision },
+            })
+
+            libraryRevision = revision
+            durableLibrary = nextLibrary
+            publishingCatalog = true
+            try {
+              set((state) => {
+                const active = state.activeCharacter
+                for (const draft of [...pendingDraftSaves.keys(), ...(active ? [active] : [])]) {
+                  const revision = draftRevisions.get(draft)
+                  const acknowledged = revision?.lineage.acknowledged
+                  const updated = acknowledged && changes.get(acknowledged)
+                  if (revision && updated) revision.lineage.acknowledged = updated
+                }
+                const saved = priorLibrary.characters.find(({ id }) => id === active?.id)
+                const updated = saved && changes.get(saved)
+                return {
+                  characters: nextLibrary.characters,
+                  ...(active === saved && updated ? { activeCharacter: updated } : {}),
+                }
+              })
+              publish(entry)
+            } finally {
+              publishingCatalog = false
+            }
+            reconcileActiveRuleState()
             return entry
-          }
-          if (!prior || prior.contentFingerprint === next.contentFingerprint)
-            return commitWithoutHistory()
-
-          const { captureCatalogCharacterHistory, catalogWorkCheckpoint } = await settleOnAbort(
-            import('@/lib/character/catalogCharacterHistory'),
-            signal,
-          )
-          const checkpoint = catalogWorkCheckpoint(signal)
-          const affected = await captureCatalogCharacterHistory(
-            prior,
-            next,
-            priorLibrary.characters,
-            checkpoint,
-          )
-          if (!affected.size) return commitWithoutHistory()
-          signal.throwIfAborted()
-
-          const changes = new Map<Character, Character>()
-          for (const [character, events] of affected) {
-            await checkpoint()
-            const saved = parseCharacterData({
-              ...character,
-              history: appendCharacterHistory(character.history, events),
-            })
-            if (!saved.data)
-              throw new Error(
-                `Could not record catalog history for ${character.name}. ${saved.error}`,
-              )
-            changes.set(character, saved.data)
-          }
-          const nextLibrary = {
-            ...priorLibrary,
-            characters: priorLibrary.characters.map(
-              (character) => changes.get(character) ?? character,
-            ),
-          }
-          const revision = crypto.randomUUID()
-          const entry = await commit({
-            expected,
-            write: { snapshot: { state: nextLibrary, version: 0 }, revision },
-          })
-
-          libraryRevision = revision
-          durableLibrary = nextLibrary
-          publishingCatalog = true
-          try {
-            set((state) => {
-              const active = state.activeCharacter
-              for (const draft of [...pendingDraftSaves.keys(), ...(active ? [active] : [])]) {
-                const revision = draftRevisions.get(draft)
-                const acknowledged = revision?.lineage.acknowledged
-                const updated = acknowledged && changes.get(acknowledged)
-                if (revision && updated) revision.lineage.acknowledged = updated
-              }
-              const saved = priorLibrary.characters.find(({ id }) => id === active?.id)
-              const updated = saved && changes.get(saved)
-              return {
-                characters: nextLibrary.characters,
-                ...(active === saved && updated ? { activeCharacter: updated } : {}),
-              }
-            })
-            publish(entry)
-          } finally {
-            publishingCatalog = false
-          }
-          reconcileActiveRuleState()
-          return entry
-        }),
+          }),
       )
 
       return {

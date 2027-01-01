@@ -1,6 +1,7 @@
-import { type ReactNode, useEffect } from 'react'
+import { type ReactNode, useEffect, useMemo } from 'react'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
 import type { RulesPreviewDescriptor } from '@/components/editor/rulesPreviewState'
+import { cn } from '@/lib/utils'
 
 /** A focusable root trigger; all preview state and nested interaction stay in the manager. */
 export function RulesPreviewButton({
@@ -10,19 +11,33 @@ export function RulesPreviewButton({
   dismissWithTrigger,
   label,
   description,
+  onSelect,
 }: {
   children: ReactNode
   className?: string
-  descriptor: RulesPreviewDescriptor
+  descriptor: RulesPreviewDescriptor | (() => RulesPreviewDescriptor)
   dismissWithTrigger?: boolean
   label?: string
   description?: string
+  onSelect?: () => void
 }) {
   const { cancelClose, dismissPreview, openPreview, pinPreview, scheduleClose } = useRulesPreview()
 
+  const resolved = useMemo<{ value?: RulesPreviewDescriptor }>(
+    () => ({ value: typeof descriptor === 'function' ? undefined : descriptor }),
+    [descriptor],
+  )
+  const resolveDescriptor = () => {
+    resolved.value ??= typeof descriptor === 'function' ? descriptor() : descriptor
+    return resolved.value
+  }
+
   useEffect(() => {
-    if (dismissWithTrigger) return () => dismissPreview(descriptor)
-  }, [descriptor, dismissPreview, dismissWithTrigger])
+    if (dismissWithTrigger)
+      return () => {
+        if (resolved.value) dismissPreview(resolved.value)
+      }
+  }, [resolved, dismissPreview, dismissWithTrigger])
 
   return (
     <button
@@ -31,11 +46,11 @@ export function RulesPreviewButton({
       aria-expanded={false}
       aria-label={label}
       aria-description={description}
-      className={className}
-      onMouseEnter={(event) => openPreview(descriptor, event.currentTarget)}
+      className={cn('rules-reference-link', className)}
+      onMouseEnter={(event) => openPreview(resolveDescriptor(), event.currentTarget)}
       onMouseMove={cancelClose}
       onMouseLeave={scheduleClose}
-      onFocus={(event) => openPreview(descriptor, event.currentTarget)}
+      onFocus={(event) => openPreview(resolveDescriptor(), event.currentTarget)}
       onBlur={(event) => {
         const destination = event.relatedTarget
         if (
@@ -50,13 +65,15 @@ export function RulesPreviewButton({
       onClick={(event) => {
         event.preventDefault()
         event.stopPropagation()
-        pinPreview(descriptor, event.currentTarget)
+        onSelect?.()
+        pinPreview(resolveDescriptor(), event.currentTarget)
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Enter' && event.key !== ' ') return
         event.preventDefault()
         event.stopPropagation()
-        pinPreview(descriptor, event.currentTarget, true)
+        onSelect?.()
+        pinPreview(resolveDescriptor(), event.currentTarget, true)
       }}
     >
       {children}

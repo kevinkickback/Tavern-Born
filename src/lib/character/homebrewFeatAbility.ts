@@ -4,14 +4,21 @@ import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { SELECTED_FEAT_ABILITY_BONUS } from '@/lib/featGrants'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
-import type { Feat5e } from '@/types/5etools'
+import { getEffectiveSources } from '@/lib/sourceCompatibility'
+import type { Feat5e, SourceBook } from '@/types/5etools'
 import type { AbilityName, Character } from '@/types/character'
 
-export function isHomebrewFeatEnabled(character: Character, source: string) {
+export function isHomebrewFeatEnabled(
+  character: Character,
+  source: string,
+  sourceCatalog?: readonly SourceBook[],
+) {
   const key = normalizeOwnerIdentity(source)
-  return (
-    character.allowedSources?.some((allowed) => normalizeOwnerIdentity(allowed) === key) ?? false
-  )
+  return getEffectiveSources(
+    character.allowedSources ?? [],
+    character.originSystem,
+    sourceCatalog,
+  ).some((allowed) => normalizeOwnerIdentity(allowed) === key)
 }
 
 export function getHomebrewFeatAbilityChoice(feat: Feat5e, selection: string | undefined) {
@@ -25,6 +32,7 @@ export function getHomebrewFeatAbilityChoice(feat: Feat5e, selection: string | u
 export function getHomebrewFeatAbilityBonuses(
   character: Character,
   currentFeats: readonly Feat5e[],
+  sourceCatalog?: readonly SourceBook[],
 ) {
   if (!currentFeats.some((feat) => feat.installedHomebrew && feat.ability?.length)) return []
   const bonuses: { ability: AbilityName; value: number; maximum?: number }[] = []
@@ -35,7 +43,7 @@ export function getHomebrewFeatAbilityBonuses(
       !data?.installedHomebrew ||
       !block ||
       data.sourceIdentityConflict ||
-      !isHomebrewFeatEnabled(character, data.source)
+      !isHomebrewFeatEnabled(character, data.source, sourceCatalog)
     )
       continue
     const owner = JSON.stringify([getFeatSelectionKey(target), getFeatOptionOwnerKey(target)])

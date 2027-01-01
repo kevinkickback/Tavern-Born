@@ -35,7 +35,7 @@ export function deriveCurrentClassCasting(
   savedIntent: Character = character,
 ) {
   const catalogs = sourceCatalogs && { ...sourceCatalogs }
-  const allowed = sources(character)
+  const allowed = sources(character, catalogs?.sourceCatalog)
   const unearnedProfiles: string[] = []
   const entries = character.classProgression.flatMap((entry) => {
     const { rule, owner } = getClassSpellProfilePolicy(entry, catalogs?.classCastingSources)

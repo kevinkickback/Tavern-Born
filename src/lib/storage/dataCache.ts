@@ -1,5 +1,10 @@
-import { sha256 } from '@noble/hashes/sha2.js'
-import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
+import {
+  computeGameDataFingerprint,
+  computeGameDataFingerprintAsync,
+} from '@/lib/5etools/catalogFingerprint'
+
+export { computeGameDataFingerprint } from '@/lib/5etools/catalogFingerprint'
+
 import { createStore, delMany, get, getMany, set } from 'idb-keyval'
 import type { CatalogRefreshCheck } from '@/lib/5etools/catalogRefreshPolicy'
 import { settleOnAbort } from '@/lib/abortable'
@@ -21,7 +26,11 @@ import {
 } from '@/lib/storage/characterLibrarySnapshot'
 import type { DataSourceConfig, GameData, GameDataSourceStack } from '@/types/5etools'
 import type { HomebrewLibrary } from '@/types/homebrew'
-import { HOMEBREW_LIBRARY_KEY, readHomebrewLibrary } from './homebrewLibrary'
+import {
+  HOMEBREW_LIBRARY_KEY,
+  readHomebrewLibrary,
+  serializeHomebrewLibrary,
+} from './homebrewLibrary'
 
 const RETIRED_RESTORE_KEYS = ['tb:game-data-previous-cache', 'tb:game-data-previous-info']
 
@@ -153,25 +162,6 @@ function createSourceSnapshot(
   }
 }
 
-export function computeGameDataFingerprint(
-  data: GameData,
-  compareFields: (a: string, b: string) => number = (a, b) => a.localeCompare(b),
-): string {
-  // Exclude runtime lookups and Compendium-only homebrew excerpts. Sort top-level keys before
-  // serializing to guard against insertion-order differences across parser versions.
-  const {
-    lookups: _lookups,
-    homebrewReferences: _references,
-    ...fingerprintData
-  } = data as GameData & {
-    lookups?: unknown
-  }
-  const sorted = Object.fromEntries(
-    Object.entries(fingerprintData).sort(([a], [b]) => compareFields(a, b)),
-  )
-  return bytesToHex(sha256(utf8ToBytes(JSON.stringify(sorted))))
-}
-
 function usableCache(entry?: GameDataCacheEntry | null): GameDataCacheEntry | null {
   return entry?.cacheSchemaVersion === GAME_DATA_CACHE_SCHEMA_VERSION &&
     entry.sourceSnapshot &&
@@ -214,7 +204,7 @@ export async function readCatalogActivationBasis(expected: GameDataCacheMetadata
     contentFingerprint:
       contentFingerprint && /^[a-f\d]{64}$/i.test(contentFingerprint)
         ? contentFingerprint
-        : computeGameDataFingerprint(prior.data),
+        : await computeGameDataFingerprintAsync(prior.data),
   }
 }
 
@@ -464,7 +454,7 @@ export async function writeHomebrewLibrary(
   signal: AbortSignal,
   characterLibrary?: CatalogCharacterLibraryUpdate,
 ) {
-  const payload = { version: 1, ...library }
+  const payload = serializeHomebrewLibrary(library)
   if (!readHomebrewLibrary(payload)) throw new Error('Cannot save an invalid homebrew library.')
   const written = await writeBeforeAbort(signal, (store, done) => {
     withExpectedCatalog(store, base, () => {
@@ -548,8 +538,17 @@ export async function writeGameDataCache(
     expectedLibraryRevision?: CharacterLibraryRevision
     characterLibrary?: CatalogCharacterLibraryUpdate
     expectedHomebrewRevision?: string | null
+    homebrewLibrary?: HomebrewLibrary
   },
 ): Promise<GameDataCacheEntry> {
+  const homebrewPayload = options?.homebrewLibrary
+    ? serializeHomebrewLibrary(options.homebrewLibrary)
+    : undefined
+  if (
+    homebrewPayload &&
+    (!readHomebrewLibrary(homebrewPayload) || options?.expectedHomebrewRevision === undefined)
+  )
+    throw new Error('Cannot save an invalid homebrew library.')
   options?.signal?.throwIfAborted()
   const now = new Date().toISOString()
   const contentFingerprint = options?.contentFingerprint ?? computeGameDataFingerprint(data)
@@ -613,6 +612,7 @@ export async function writeGameDataCache(
       const expectedLibrary = library ? library.expected : options?.expectedLibraryRevision
       const activate = () => {
         store.put(entry, CACHE_KEY)
+        if (homebrewPayload) store.put(homebrewPayload, HOMEBREW_LIBRARY_KEY)
         store.put(entry.generation, CACHE_GENERATION_KEY)
         if (config) {
           store.delete(REFRESH_CHECK_KEY)

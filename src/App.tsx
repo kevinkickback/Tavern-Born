@@ -1,6 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
-import { HashRouter, Link, Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import {
+  createHashRouter,
+  Link,
+  Navigate,
+  Outlet,
+  Route,
+  RouterProvider,
+  Routes,
+} from 'react-router-dom'
 import { preloadCharacterCreator } from '@/components/character/CharacterCreatorProvider'
 import { reportCharacterSaveError } from '@/components/character/characterSaveFeedback'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
@@ -32,6 +40,7 @@ import { useAppUpdatePreference } from '@/hooks/useAppUpdatePreference'
 import { useInstallAppUpdate } from '@/hooks/useInstallAppUpdate'
 import { BUILD_CHOICES_PATH } from '@/lib/character/buildChoices'
 import { COMPANIONS_PATH } from '@/lib/navigation/companionNavigation'
+import { hasPendingHomebrewWork } from '@/lib/storage/pendingHomebrewWork'
 import { setAccentTheme, setAppearanceTheme } from '@/lib/themeManager'
 import { OverviewRoute } from '@/pages/build/overview/OverviewRoute'
 import { CompendiumRoute, preloadCompendium } from '@/pages/compendium/CompendiumRoute'
@@ -111,6 +120,11 @@ const CompanionsPage = lazy(() =>
 )
 const FeatsPage = lazy(() =>
   import('@/pages/feats/FeatsPage').then((module) => ({ default: module.FeatsPage })),
+)
+const HomebrewEditorPage = lazy(() =>
+  import('@/pages/homebrew/HomebrewEditorPage').then(({ HomebrewEditorPage }) => ({
+    default: HomebrewEditorPage,
+  })),
 )
 const HomePage = lazy(() =>
   import('@/pages/HomePage').then((module) => ({ default: module.RoutedHomePage })),
@@ -230,6 +244,16 @@ function CloseConfirmDialog() {
 }
 
 function AppWorkspace() {
+  useEffect(() => {
+    const protectHomebrew = (event: BeforeUnloadEvent) => {
+      if (hasPendingHomebrewWork()) {
+        event.preventDefault()
+        event.returnValue = ''
+      }
+    }
+    window.addEventListener('beforeunload', protectHomebrew)
+    return () => window.removeEventListener('beforeunload', protectHomebrew)
+  }, [])
   useDataInit()
   useAppUpdatePreference()
 
@@ -422,138 +446,148 @@ function AppWorkspace() {
   return (
     <TooltipProvider delayDuration={300}>
       <RulesPreviewManager>
-        <HashRouter>
-          <AppLayout
-            onOpenAppUpdate={hasAppUpdate || downloadedVersion ? openAppUpdate : undefined}
-          >
-            <Routes>
-              <Route element={<RequireActiveCharacter />}>
-                <Route path="/build" element={<Navigate to="/build/overview" replace />} />
-                <Route path="/build/review" element={<Navigate to="/build/overview" replace />} />
-                <Route path="/details" element={<Navigate to="/details/portrait" replace />} />
-                <Route element={workspaceRoute}>
-                  <Route path="/build/overview" element={<OverviewRoute />} />
-                  <Route path="/build/race" element={<BuildRacePage />} />
-                  <Route path="/build/class" element={<BuildClassPage />} />
-                  <Route path="/build/background" element={<BuildBackgroundPage />} />
-                  <Route path={BUILD_CHOICES_PATH} element={<BuildChoicesPage />} />
-                  <Route
-                    path="/build/overview/proficiencies"
-                    element={<LegacyProficienciesRoute />}
-                  />
-                  <Route path="/build/proficiencies" element={<LegacyProficienciesRoute />} />
-                  <Route path="/build/ability-scores" element={<BuildAbilityScoresPage />} />
-                  <Route path="/build/adjustments" element={<AdjustmentsPage />} />
-                  <Route path="/feats" element={<FeatsPage />} />
-                  <Route path="/spells" element={<SpellsPage />} />
-                  <Route path="/equipment" element={<EquipmentPage />} />
-                  <Route path={COMPANIONS_PATH} element={<CompanionsPage />} />
-                  <Route path="/rules" element={<RulesPage />} />
-                  <Route path="/details/portrait" element={<PortraitPage />} />
-                  <Route path="/details/characteristics" element={<CharacteristicsPage />} />
-                  <Route path="/details/conditions" element={<ConditionsPage />} />
-                  <Route path="/sources" element={<SourcesPage />} />
-                  <Route path="/character-sheet/*" element={<CharacterSheetRoutes />} />
-                </Route>
-              </Route>
-              <Route
-                path="/compendium"
-                element={<CompendiumRoute onReady={setInitialRouteReady} />}
-              />
+        <AppLayout onOpenAppUpdate={hasAppUpdate || downloadedVersion ? openAppUpdate : undefined}>
+          <Routes>
+            <Route element={<RequireActiveCharacter />}>
+              <Route path="/build" element={<Navigate to="/build/overview" replace />} />
+              <Route path="/build/review" element={<Navigate to="/build/overview" replace />} />
+              <Route path="/details" element={<Navigate to="/details/portrait" replace />} />
               <Route element={workspaceRoute}>
-                <Route path="/" element={<HomePage showCompatibilityDialog={startupComplete} />} />
+                <Route path="/build/overview" element={<OverviewRoute />} />
+                <Route path="/build/race" element={<BuildRacePage />} />
+                <Route path="/build/class" element={<BuildClassPage />} />
+                <Route path="/build/background" element={<BuildBackgroundPage />} />
+                <Route path={BUILD_CHOICES_PATH} element={<BuildChoicesPage />} />
                 <Route
-                  path="/settings"
-                  element={
-                    <SettingsPage
-                      deferredUpdateNotice={downloadedVersion ? null : deferredUpdateNotice}
-                      pendingUpdate={
-                        downloadedVersion
-                          ? { ...installAppUpdate, version: downloadedVersion }
-                          : undefined
-                      }
-                    />
-                  }
+                  path="/build/overview/proficiencies"
+                  element={<LegacyProficienciesRoute />}
                 />
+                <Route path="/build/proficiencies" element={<LegacyProficienciesRoute />} />
+                <Route path="/build/ability-scores" element={<BuildAbilityScoresPage />} />
+                <Route path="/build/adjustments" element={<AdjustmentsPage />} />
+                <Route path="/feats" element={<FeatsPage />} />
+                <Route path="/spells" element={<SpellsPage />} />
+                <Route path="/equipment" element={<EquipmentPage />} />
+                <Route path={COMPANIONS_PATH} element={<CompanionsPage />} />
+                <Route path="/rules" element={<RulesPage />} />
+                <Route path="/details/portrait" element={<PortraitPage />} />
+                <Route path="/details/characteristics" element={<CharacteristicsPage />} />
+                <Route path="/details/conditions" element={<ConditionsPage />} />
+                <Route path="/sources" element={<SourcesPage />} />
+                <Route path="/character-sheet/*" element={<CharacterSheetRoutes />} />
               </Route>
-              <Route path="/settings/*" element={<Navigate to="/settings" replace />} />
-              <Route path="*" element={workspaceRoute} />
-            </Routes>
-          </AppLayout>
-          {!import.meta.env.TAURI_DESKTOP && <AppToaster />}
-          {(canOpenStartupDialogs || choosingRecoverySource) && <DataSourceStartupModal />}
-          <AppLoadingOverlay
-            initialRoutePending={!initialRouteReady || !creatorPrepared}
-            onStartupComplete={startupComplete ? undefined : finishStartup}
-          />
-          {!import.meta.env.TAURI_DESKTOP && <CloseConfirmDialog />}
-          {canOpenStartupDialogs && updateData && (
-            <Suspense fallback={null}>
-              <ChangelogModal
-                open={changelogOpen && !downloadedVersion}
-                onOpenChange={setChangelogOpen}
-                version={updateData.version}
-                changelog={updateData.changelog}
-                updateAvailable
-                onDownload={
-                  updateData.useReleaseDownloadPage
-                    ? undefined
-                    : () => {
-                        setChangelogOpen(false)
-                        setProgressVersion(updateData.version)
-                      }
+            </Route>
+            <Route
+              path="/compendium"
+              element={<CompendiumRoute onReady={setInitialRouteReady} />}
+            />
+            <Route element={workspaceRoute}>
+              <Route path="/" element={<HomePage showCompatibilityDialog={startupComplete} />} />
+              <Route path="/homebrew" element={<Navigate to="/homebrew/library" replace />} />
+              <Route path="/homebrew/:family" element={<HomebrewEditorPage />} />
+              <Route
+                path="/settings"
+                element={
+                  <SettingsPage
+                    deferredUpdateNotice={downloadedVersion ? null : deferredUpdateNotice}
+                    pendingUpdate={
+                      downloadedVersion
+                        ? { ...installAppUpdate, version: downloadedVersion }
+                        : undefined
+                    }
+                  />
                 }
-                onOpenDownloadPage={
-                  updateData.useReleaseDownloadPage
-                    ? async () => {
-                        try {
-                          const result = await window.electronAPI.openUpdateDownloadPage()
-                          if (!result.success) {
-                            toast.error('Could not open the download page', {
-                              description: result.error ?? undefined,
-                            })
-                            return
-                          }
-                          setChangelogOpen(false)
-                        } catch (error) {
+              />
+            </Route>
+            <Route path="/settings/*" element={<Navigate to="/settings" replace />} />
+            <Route path="*" element={workspaceRoute} />
+          </Routes>
+        </AppLayout>
+        {!import.meta.env.TAURI_DESKTOP && <AppToaster />}
+        {(canOpenStartupDialogs || choosingRecoverySource) && <DataSourceStartupModal />}
+        <AppLoadingOverlay
+          initialRoutePending={!initialRouteReady || !creatorPrepared}
+          onStartupComplete={startupComplete ? undefined : finishStartup}
+        />
+        {!import.meta.env.TAURI_DESKTOP && <CloseConfirmDialog />}
+        {canOpenStartupDialogs && updateData && (
+          <Suspense fallback={null}>
+            <ChangelogModal
+              open={changelogOpen && !downloadedVersion}
+              onOpenChange={setChangelogOpen}
+              version={updateData.version}
+              changelog={updateData.changelog}
+              updateAvailable
+              onDownload={
+                updateData.useReleaseDownloadPage
+                  ? undefined
+                  : () => {
+                      setChangelogOpen(false)
+                      setProgressVersion(updateData.version)
+                    }
+              }
+              onOpenDownloadPage={
+                updateData.useReleaseDownloadPage
+                  ? async () => {
+                      try {
+                        const result = await window.electronAPI.openUpdateDownloadPage()
+                        if (!result.success) {
                           toast.error('Could not open the download page', {
-                            description: error instanceof Error ? error.message : 'Unknown error',
+                            description: result.error ?? undefined,
                           })
+                          return
                         }
+                        setChangelogOpen(false)
+                      } catch (error) {
+                        toast.error('Could not open the download page', {
+                          description: error instanceof Error ? error.message : 'Unknown error',
+                        })
                       }
-                    : undefined
+                    }
+                  : undefined
+              }
+            />
+          </Suspense>
+        )}
+        {(progressOpen || progressOpened) && (
+          <Suspense fallback={null}>
+            <UpdateProgressModal
+              open={progressOpen && canOpenStartupDialogs}
+              version={downloadedVersion ?? progressVersion ?? ''}
+              downloaded={downloadedVersion !== null}
+              install={installAppUpdate}
+              onCloseAutoFocus={() => updateReturnFocus.current?.focus()}
+              onOpenChange={(open) => {
+                if (!open) {
+                  setChangelogOpen(false)
+                  setProgressVersion(null)
                 }
-              />
-            </Suspense>
-          )}
-          {(progressOpen || progressOpened) && (
-            <Suspense fallback={null}>
-              <UpdateProgressModal
-                open={progressOpen && canOpenStartupDialogs}
-                version={downloadedVersion ?? progressVersion ?? ''}
-                downloaded={downloadedVersion !== null}
-                install={installAppUpdate}
-                onCloseAutoFocus={() => updateReturnFocus.current?.focus()}
-                onOpenChange={(open) => {
-                  if (!open) {
-                    setChangelogOpen(false)
-                    setProgressVersion(null)
-                  }
-                }}
-              />
-            </Suspense>
-          )}
-        </HashRouter>
+              }}
+            />
+          </Suspense>
+        )}
       </RulesPreviewManager>
     </TooltipProvider>
   )
 }
 
 export default function App() {
+  const [router] = useState(() =>
+    createHashRouter([
+      {
+        path: '*',
+        element: (
+          <ErrorBoundary FallbackComponent={ErrorFallback}>
+            <AppWorkspace />
+          </ErrorBoundary>
+        ),
+      },
+    ]),
+  )
   return (
     <>
       <ErrorBoundary FallbackComponent={ErrorFallback}>
-        <AppWorkspace />
+        <RouterProvider router={router} />
       </ErrorBoundary>
       {import.meta.env.TAURI_DESKTOP && (
         <>

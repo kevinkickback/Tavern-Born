@@ -11,14 +11,17 @@ import {
 } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
+import { getCreatorRaceProficiencyReader } from '@/components/character/wizard/creatorChoiceGroups'
 import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
 import { isAuditedSkilledFeat } from '@/lib/5etools/featSkillRules'
+import { prepareHomebrewPack } from '@/lib/5etools/homebrewPack'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseFeats, parseItems } from '@/lib/5etools/parsers/basic'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { prepareToolProficiencySources } from '@/lib/5etools/toolProficiencySource'
 import { buildClassChoiceOwner } from '@/lib/character/buildChoices'
+import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { applyManualProficiencyCommand } from '@/lib/character/commands/equipmentCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
@@ -28,6 +31,7 @@ import {
 } from '@/lib/character/commands/featCommands'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
 import { canChangeSkilledSkills, getSkilledSkillPool } from '@/lib/character/featSkillSelections'
+import { projectHomebrewBundles } from '@/lib/homebrew/bundleActivation'
 import { withoutSheetDescriptions } from '@/lib/pdf/characterSheetViewModel'
 import { ClassBuildChoiceEditor } from '@/pages/build/choices/ClassBuildChoiceEditor'
 import {
@@ -278,6 +282,169 @@ test.runIf(existsSync('data/feats.json'))(
     )
   },
 )
+
+test('Skill Expert rejects a disabled Homebrew skill provider and accepts its exact restoration', () => {
+  const f = fixture('Skill Expert', 'TCE')
+  const document = JSON.stringify({
+    _meta: {
+      sources: [{ json: 'StudyHB', full: 'Study background', abbreviation: 'SHB', version: '1' }],
+      edition: 'classic',
+    },
+    background: [
+      {
+        name: 'Study Background',
+        source: 'StudyHB',
+        skillProficiencies: [{ insight: true }],
+        entries: ['Study people.'],
+      },
+      {
+        name: 'Herbal Background',
+        source: 'StudyHB',
+        skillProficiencies: [{ medicine: true }],
+        entries: ['Study plants.'],
+      },
+    ],
+  })
+  const preview = prepareHomebrewPack(document, f.data, [], undefined, true)
+  if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+  const background = preview.data.backgrounds.find((row) => row.name === 'Study Background')!
+  f.character.allowedSources = [...f.character.allowedSources!, background.source]
+  f.character = applyCharacterCommandResult(
+    f.character,
+    applyBackgroundSelectionCommand(
+      f.character,
+      f.character.provenance,
+      background,
+      [],
+      new Map(),
+      {},
+      undefined,
+      true,
+      f.data.feats,
+    ),
+  )
+  expect(f.character.proficiencies.skills).toContain('insight')
+  f.character.allowedSources = f.character.allowedSources!.filter(
+    (source) => source !== background.source,
+  )
+  let laterOrigin: typeof f.character = {
+    ...f.character,
+    allowedSources: [...f.character.allowedSources!, background.source],
+  }
+  const herbal = preview.data.backgrounds.find((row) => row.name === 'Herbal Background')!
+  laterOrigin = applyCharacterCommandResult(
+    laterOrigin,
+    applyBackgroundSelectionCommand(
+      laterOrigin,
+      laterOrigin.provenance,
+      herbal,
+      [],
+      new Map(),
+      {},
+      undefined,
+      true,
+      f.data.feats,
+    ),
+  )
+  laterOrigin = applyCharacterCommandResult(
+    laterOrigin,
+    applyManualProficiencyCommand(
+      laterOrigin,
+      laterOrigin.provenance,
+      'skills',
+      'persuasion',
+      true,
+    ),
+  )
+  laterOrigin.allowedSources = f.character.allowedSources
+  f.data = projectHomebrewBundles(preview.data, {
+    schemaVersion: 5,
+    revision: 'study',
+    packs: [],
+    origins: [
+      {
+        id: 'study',
+        filename: 'study.json',
+        sources: [{ id: background.source, name: 'Study background', version: '1' }],
+        document,
+      },
+    ],
+    entries: [
+      {
+        id: 'study-background',
+        originId: 'study',
+        family: 'background',
+        row: { ...background },
+        approved: true,
+      },
+      {
+        id: 'herbal-background',
+        originId: 'study',
+        family: 'background',
+        row: { ...herbal },
+        approved: true,
+      },
+    ],
+    bundles: [
+      {
+        id: 'study',
+        name: 'Study background',
+        description: '',
+        entryIds: ['study-background', 'herbal-background'],
+        referenceOriginIds: [],
+      },
+    ],
+    deletedEntries: [],
+  })
+  f.data.lookups = buildGameDataLookups(f.data)
+  store(f)
+  const additionalSkills = (draft: typeof f.character, feats: readonly Feat5e[]) =>
+    getCreatorRaceProficiencyReader(
+      draft,
+      laterOrigin,
+      feats,
+      useGameDataStore.getState().gameData,
+    )('skills')
+  const { result } = renderHook(() => useFeatProvenanceMutations(additionalSkills))
+  const options = { abilityScore: 'dex', skills: ['acrobatics'], expertiseSkill: 'insight' }
+  const before = active()
+  act(() => result.current.editFeatWithOptions(f.target, {}, options))
+  expect(active()).toBe(before)
+  const modal = render(
+    <MemoryRouter>
+      <FeatOptionsModal
+        open
+        onOpenChange={() => {}}
+        feat={f.feat}
+        optionTarget={f.target}
+        proficientSkillNames={before.proficiencies.skills}
+        additionalProficientSkillNames={additionalSkills(before, f.data.feats)}
+        onFinish={() => {}}
+      />
+    </MemoryRouter>,
+  )
+  const dialog = within(screen.getByRole('dialog'))
+  fireEvent.click(dialog.getByRole('button', { name: 'Dexterity' }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Next' }))
+  fireEvent.click(dialog.getByRole('checkbox', { name: /^acrobatics$/i }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Next' }))
+  expect(dialog.queryByRole('button', { name: /^insight$/i })).toBeNull()
+  expect(dialog.queryByRole('button', { name: /^medicine$/i })).toBeNull()
+  expect(dialog.getByRole('button', { name: /^persuasion$/i })).toBeTruthy()
+  expect(dialog.getByRole('button', { name: /^history$/i })).toBeTruthy()
+  modal.unmount()
+  act(() =>
+    useCharacterStore.getState().updateCharacter(before.id, {
+      allowedSources: [...before.allowedSources!, 'HB-BUNDLE:STUDY'],
+    }),
+  )
+  act(() => result.current.editFeatWithOptions(f.target, {}, options))
+  const reopened = characterPersistenceSchema.parse(active())
+  expect(reopened.proficiencies.expertise).toContain('insight')
+  expect(reopened.proficiencies.skills).toContain('history')
+  expect(reopened.proficiencies.skills).not.toContain('persuasion')
+  expect(reopened.proficiencies.skills).not.toContain('medicine')
+})
 
 test.each([
   'PHB',

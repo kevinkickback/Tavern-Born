@@ -1,4 +1,8 @@
 import type {
+  HomebrewPreparationInput,
+  PreparedHomebrewChange,
+} from '@/lib/homebrew/prepareHomebrewChange'
+import type {
   BundledDataSourceConfig,
   CatalogResourceProof,
   GameData,
@@ -7,6 +11,7 @@ import type {
 import type { PreparedCatalog } from './catalogCandidate'
 import { CatalogCheckError } from './catalogCheckError'
 import { type CatalogComparisonBasis, compareCatalog } from './catalogComparison'
+import { computeGameDataFingerprintAsync } from './catalogFingerprint'
 import type {
   CatalogCandidate,
   CatalogCommand,
@@ -35,7 +40,12 @@ const pending = new Map<string, PendingRequest>()
 let unsubscribe: (() => void) | undefined
 let catalogTransport: CatalogTransport | undefined
 
-export function registerCatalogTransport(transport: CatalogTransport) {
+export function registerCatalogTransport(transport: CatalogTransport | undefined) {
+  if (homebrewHandle)
+    getCatalogTransport()?.sendCatalogMessage({ kind: 'drop', id: homebrewHandle.workerId })
+  homebrewHandle = undefined
+  unsubscribe?.()
+  unsubscribe = undefined
   catalogTransport = transport
 }
 
@@ -47,6 +57,11 @@ function getCatalogTransport() {
 
 async function handleMessage(message: CatalogWorkerMessage, transport: CatalogTransport) {
   if (message.kind === 'closed') {
+    homebrewHandle = undefined
+    if (!pending.size) {
+      unsubscribe?.()
+      unsubscribe = undefined
+    }
     for (const request of pending.values())
       request.reject(new Error('Catalog worker stopped. Check the source again.'))
     return
@@ -152,7 +167,7 @@ async function run<T>(
     signal.removeEventListener('abort', abort)
     for (const controller of reads.values()) controller.abort()
     if (!retainedId || !succeeded) api.sendCatalogMessage({ kind: 'drop', id })
-    if (!pending.size) {
+    if (!pending.size && !homebrewHandle) {
       unsubscribe?.()
       unsubscribe = undefined
     }
@@ -249,4 +264,95 @@ export function repairCatalog(
     { kind: 'repair', data, contentFingerprint },
     signal,
   )
+}
+
+// One accepted Homebrew context; never retain a handle for every edit or character.
+let homebrewHandle: { base: GameData; effective: GameData; workerId: string } | undefined
+export async function prepareHomebrewChangeCandidate(
+  base: GameData,
+  effective: GameData,
+  input: HomebrewPreparationInput,
+  signal: AbortSignal,
+) {
+  if (!hasCatalogWorker()) {
+    if (import.meta.env.TAURI_DESKTOP || import.meta.env.DESKTOP_CATALOG_WORKER)
+      throw new Error('Catalog utility is unavailable.')
+    const { prepareHomebrewChange } = await import('@/lib/homebrew/prepareHomebrewChange')
+    return {
+      result: await prepareHomebrewChange(base, effective, input, signal),
+      readPriorFingerprint: () =>
+        input.effectiveFingerprint
+          ? Promise.resolve(input.effectiveFingerprint)
+          : computeGameDataFingerprintAsync(effective),
+      accept() {},
+      release() {},
+    }
+  }
+  if (homebrewHandle?.base !== base || homebrewHandle.effective !== effective) {
+    if (homebrewHandle)
+      getCatalogTransport()?.sendCatalogMessage({ kind: 'drop', id: homebrewHandle.workerId })
+    homebrewHandle = undefined
+    const workerId = crypto.randomUUID()
+    await run({ kind: 'homebrew-base', base, effective }, signal, undefined, workerId)
+    homebrewHandle = { base, effective, workerId }
+    const transport = getCatalogTransport()
+    if (!transport) throw new Error('Catalog utility is unavailable.')
+    unsubscribe ??= transport.onCatalogMessage((message) => {
+      void handleMessage(message, transport)
+    })
+  }
+  const parent = homebrewHandle
+  const workerId = crypto.randomUUID()
+  let result: PreparedHomebrewChange
+  try {
+    result = await run<PreparedHomebrewChange>(
+      { kind: 'homebrew-change', workerId: parent.workerId, input },
+      signal,
+      undefined,
+      workerId,
+    )
+  } catch (error) {
+    if (homebrewHandle === parent) homebrewHandle = undefined
+    if (!pending.size) {
+      unsubscribe?.()
+      unsubscribe = undefined
+    }
+    getCatalogTransport()?.sendCatalogMessage({ kind: 'drop', id: parent.workerId })
+    throw error
+  }
+  let accepted = false
+  return {
+    result,
+    readPriorFingerprint: () =>
+      input.effectiveFingerprint
+        ? Promise.resolve(input.effectiveFingerprint)
+        : run<string>({ kind: 'homebrew-fingerprint', workerId: parent.workerId }, signal),
+    accept() {
+      if (homebrewHandle !== parent) {
+        getCatalogTransport()?.sendCatalogMessage({ kind: 'drop', id: workerId })
+        return
+      }
+      accepted = true
+      homebrewHandle = { base, effective: result.data, workerId }
+      getCatalogTransport()?.sendCatalogMessage({ kind: 'drop', id: parent.workerId })
+    },
+    release() {
+      if (!accepted) getCatalogTransport()?.sendCatalogMessage({ kind: 'drop', id: workerId })
+    },
+  }
+}
+
+export async function warmHomebrewPreparation(signal: AbortSignal) {
+  if (hasCatalogWorker()) await run({ kind: 'homebrew-warm' }, signal)
+}
+
+/** Release obsolete accepted snapshots when the authoritative base is replaced. */
+export function releaseHomebrewPreparation() {
+  if (homebrewHandle)
+    getCatalogTransport()?.sendCatalogMessage({ kind: 'drop', id: homebrewHandle.workerId })
+  homebrewHandle = undefined
+  if (!pending.size) {
+    unsubscribe?.()
+    unsubscribe = undefined
+  }
 }

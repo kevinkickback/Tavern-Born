@@ -2,7 +2,7 @@ import { MAX_CHARACTER_SIZE } from '@/lib/calculations/gameRules'
 import { safeFilenameBase } from '@/lib/storage/fileDownload'
 import type { Character } from '@/types/character'
 import { MAX_CHARACTER_NAME_LENGTH } from '@/types/characterSchema'
-import type { InstalledHomebrewPack } from '@/types/homebrew'
+import type { HomebrewLibrary, InstalledHomebrewPack } from '@/types/homebrew'
 import { collectHomebrewDependencies, readHomebrewDependencies } from './homebrewTransfer'
 
 export const MAX_LIBRARY_BACKUP_SIZE = 250 * 1024 * 1024
@@ -40,8 +40,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function prepareCharacterDownload(
   character: Character,
   packs: readonly InstalledHomebrewPack[] = [],
+  retiredEntries: HomebrewLibrary['retiredEntries'] = [],
 ): PreparedCharacterDownload {
-  const homebrew = collectHomebrewDependencies([character], packs)
+  const homebrew = collectHomebrewDependencies([character], packs, retiredEntries)
   const payload = homebrew
     ? { ...libraryBackupMetadata(new Date().toISOString()), characters: [character], homebrew }
     : character
@@ -101,9 +102,10 @@ export function prepareLibraryDownload(
   characters: readonly Character[],
   exportedAt = new Date().toISOString(),
   packs: readonly InstalledHomebrewPack[] = [],
+  retiredEntries: HomebrewLibrary['retiredEntries'] = [],
 ): PreparedCharacterDownload {
   if (characters.length === 0) throw new RangeError('Select at least one character to export.')
-  const homebrew = collectHomebrewDependencies(characters, packs)
+  const homebrew = collectHomebrewDependencies(characters, packs, retiredEntries)
   const text = JSON.stringify(
     { ...libraryBackupMetadata(exportedAt), characters, homebrew },
     null,

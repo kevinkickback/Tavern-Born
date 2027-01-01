@@ -58,6 +58,7 @@ import { decodePsionicChoiceId, PSIONIC_CLASS_SOURCE } from '@/lib/5etools/psion
 import { getPsionicKey, resolvePsionic } from '@/lib/5etools/psionics'
 import { getCurrentWeaponProficiencies } from '@/lib/calculations/weaponProficiency'
 import { isValidKenseiSelection } from '@/lib/schema/legacySubclassChoiceValidation'
+import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import {
   type ClassChoiceFeatureCatalogs,
   scopeClassChoiceFeatureCatalogs,
@@ -994,7 +995,8 @@ export function resolveClassChoiceOptions(
       setup?.available &&
       plan &&
       classLevel >= setup.choice.level &&
-      (!character || permitsClassRuleSource(character, setup.choice.owner.source))
+      (!character ||
+        permitsClassRuleSource(character, setup.choice.owner.source, catalogs.sourceCatalog))
     const armor = current
       ? createArmorPlanClassifier([...catalogs.items, ...catalogs.itemsBase])
       : undefined
@@ -1047,7 +1049,7 @@ export function resolveClassChoiceOptions(
       classLevel >= named.level &&
       (!character ||
         [owner.source, owner.subclassSource, named.source].every((source) =>
-          permitsClassRuleSource(character, source),
+          permitsClassRuleSource(character, source, catalogs.sourceCatalog),
         ))
         ? getNamedSubclassSpellSource(cls, subclass, scoped)
         : undefined
@@ -1057,7 +1059,7 @@ export function resolveClassChoiceOptions(
       current &&
       (!character ||
         [current.feature.classSource, current.feature.subclassSource].every((source) =>
-          permitsClassRuleSource(character, source),
+          permitsClassRuleSource(character, source, catalogs.sourceCatalog),
         ))
         ? getNamedSubclassSpellSetup(cls, subclass, scoped)
         : undefined
@@ -1488,8 +1490,8 @@ export function resolveClassChoiceOptions(
   const invocationSourcesAvailable =
     bladeSource === 'xphb' &&
     (!character ||
-      (permitsClassRuleSource(character, choice.owner.source) &&
-        permitsClassRuleSource(character, bladeSource)))
+      (permitsClassRuleSource(character, choice.owner.source, catalogs.sourceCatalog) &&
+        permitsClassRuleSource(character, bladeSource, catalogs.sourceCatalog)))
   const bladePact =
     bladeSource && character && (bladeSource === 'xphb' || classLevel >= 5)
       ? getCurrentPactBladeState(character, catalogs, bladeSource, choice.owner)
@@ -1534,7 +1536,8 @@ export function resolveClassChoiceOptions(
             normalized(feat.name) === normalized(option.reference.name) &&
             normalized(feat.source) === normalized(option.reference.source),
         )
-        return (!character || permitsClassRuleSource(character, option.reference.source)) &&
+        return (!character ||
+          permitsClassRuleSource(character, option.reference.source, catalogs.sourceCatalog)) &&
           candidates.length === 1 &&
           hasDeclaredClassFeatSpellContext(choice, candidates[0], declaration)
           ? { ...option, prerequisite: undefined }
@@ -1615,8 +1618,17 @@ export function resolveClassChoiceOptions(
             rule === null ||
             !invocationSourcesAvailable ||
             (character &&
-              (!permitsClassRuleSource(character, option.reference.source) ||
-                (rule?.required && !permitsClassRuleSource(character, rule.required.source)))) ||
+              (!permitsClassRuleSource(
+                character,
+                option.reference.source,
+                catalogs.sourceCatalog,
+              ) ||
+                (rule?.required &&
+                  !permitsClassRuleSource(
+                    character,
+                    rule.required.source,
+                    catalogs.sourceCatalog,
+                  )))) ||
             (declaredSpells &&
               (!leaf ||
                 (!readDeclaredInvocationCast(leaf) &&
@@ -1737,9 +1749,11 @@ export function resolveClassChoiceOptions(
         feature.featureType?.length !== 1 ||
         feature.featureType[0] !== homebrewType ||
         feature.sourceIdentityConflict ||
-        !character.allowedSources?.some(
-          (source) => normalized(source) === normalized(feature.source),
-        )
+        !getEffectiveSources(
+          character.allowedSources ?? [],
+          character.originSystem,
+          catalogs.sourceCatalog,
+        ).some((source) => normalized(source) === normalized(feature.source))
       )
         continue
       const view = toView('optionalFeature', feature, catalogs)
@@ -1835,7 +1849,7 @@ export function resolveClassChoiceOptions(
         styleSubclass.source,
         retainedFeature.feature.classSource,
         retainedFeature.feature.source,
-      ].every((source) => permitsClassRuleSource(character, source)) &&
+      ].every((source) => permitsClassRuleSource(character, source, catalogs.sourceCatalog)) &&
       retainedFeature.feature.entries?.length === 1 &&
       retainedFeature.feature.entries[0] ===
         'You gain another {@filter Fighting Style feat|feats|category=FS} of your choice.' &&
@@ -1864,7 +1878,7 @@ export function resolveClassChoiceOptions(
         (!retainedStyle ||
           (currentStyle &&
             character &&
-            permitsClassRuleSource(character, option.reference.source))) &&
+            permitsClassRuleSource(character, option.reference.source, catalogs.sourceCatalog))) &&
         (!character || !styleClasses || currentStyle) &&
         (!savedStyleKeys.has(key) || earnedStyleKeys?.has(key)) &&
         rows?.length === 1 &&

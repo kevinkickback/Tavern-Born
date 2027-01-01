@@ -19,6 +19,7 @@ import { makeCharacterFixture } from '../fixtures/characterFixtures'
 const tauri = vi.hoisted(() => ({
   invoke: vi.fn<(command: string, args?: unknown) => Promise<unknown>>(async () => undefined),
   workspaceError: undefined as Error | undefined,
+  workspaceListeners: new Set<() => void>(),
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -30,24 +31,33 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 // Keep the real application subscription and dialog, without initializing unrelated data or pages.
 vi.mock('@/hooks/data/useDataInit', () => ({ useDataInit: () => {} }))
-vi.mock('@/components/layout/AppLayout', () => ({
-  AppLayout: ({
-    children,
-    onOpenAppUpdate,
-  }: PropsWithChildren<{ onOpenAppUpdate?: () => void }>) => {
-    if (tauri.workspaceError) throw tauri.workspaceError
-    return (
-      <>
-        {children}
-        {onOpenAppUpdate && (
-          <button type="button" onClick={onOpenAppUpdate}>
-            App update available
-          </button>
-        )}
-      </>
-    )
-  },
-}))
+vi.mock('@/components/layout/AppLayout', async () => {
+  const { useSyncExternalStore } = await import('react')
+  const subscribe = (listener: () => void) => {
+    tauri.workspaceListeners.add(listener)
+    return () => tauri.workspaceListeners.delete(listener)
+  }
+  const getSnapshot = () => tauri.workspaceError
+  return {
+    AppLayout: ({
+      children,
+      onOpenAppUpdate,
+    }: PropsWithChildren<{ onOpenAppUpdate?: () => void }>) => {
+      const error = useSyncExternalStore(subscribe, getSnapshot)
+      if (error) throw error
+      return (
+        <>
+          {children}
+          {onOpenAppUpdate && (
+            <button type="button" onClick={onOpenAppUpdate}>
+              App update available
+            </button>
+          )}
+        </>
+      )
+    },
+  }
+})
 vi.mock('@/components/editor/RulesPreviewManager', () => ({
   RulesPreviewManager: ({ children }: PropsWithChildren) => <>{children}</>,
 }))
@@ -97,6 +107,8 @@ describe('application lifecycle', () => {
 
   afterEach(() => {
     cleanup()
+    tauri.workspaceError = undefined
+    tauri.workspaceListeners.clear()
     useGameDataStore.setState({ cacheStatus: 'unknown', isStartupRecovering: false, error: null })
     useNotificationStore.getState().clear()
     vi.unstubAllGlobals()
@@ -302,7 +314,7 @@ describe('application lifecycle', () => {
     const wasInert = document.body.inert
     useCharacterStore.setState({ hasUnsavedChanges: () => dirty, saveActiveCharacter: saveDraft })
     try {
-      const view = render(<App />)
+      render(<App />)
       await installTauriWindowClose()
       const [command, args] = tauri.invoke.mock.calls[0]
       expect(command).toBe('watch_window_close')
@@ -313,8 +325,10 @@ describe('application lifecycle', () => {
       })
       await userEvent.click(within(dialog).getByRole('button', { name: 'Save & close' }))
       expect(saveDraft).toHaveBeenCalledOnce()
-      tauri.workspaceError = new Error('Workspace render failed')
-      view.rerender(<App />)
+      act(() => {
+        tauri.workspaceError = new Error('Workspace render failed')
+        for (const listener of tauri.workspaceListeners) listener()
+      })
       expect(screen.getByText('Workspace render failed')).toBeTruthy()
       expect(screen.getByRole('alertdialog')).toBe(dialog)
       expect(

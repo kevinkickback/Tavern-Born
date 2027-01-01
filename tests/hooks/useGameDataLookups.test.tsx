@@ -82,6 +82,8 @@ describe('named game data lookup hooks', () => {
 
     const { result } = renderHook(() => useItemPropertyLookup())
     expect(result.current).toMatchObject({ H: 'Heavy', '2H': 'Two-Handed', V: 'Versatile' })
+    const second = renderHook(() => useItemPropertyLookup())
+    expect(second.result.current).toBe(result.current)
   })
 
   test('uses repaired property labels in character actions', () => {

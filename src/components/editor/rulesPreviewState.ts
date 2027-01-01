@@ -1,6 +1,7 @@
 import type { PreviewBounds, PreviewPosition } from '@/lib/overlayPosition'
 import type { RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
-import type { Creature5e, Spell5e } from '@/types/5etools'
+import type { Creature5e } from '@/types/5etools'
+import type { PreviewSpell } from './SpellPreviewContent'
 
 export type RulesPreviewDescriptor =
   | {
@@ -16,7 +17,7 @@ export type RulesPreviewDescriptor =
       key: string
       kind: 'spell'
       title: string
-      spell: Spell5e
+      spell: PreviewSpell
       sourceContext?: string
       recursiveLookup: RecursiveLookup
     }

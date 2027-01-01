@@ -142,7 +142,7 @@ const size = z
   .max(6)
   .refine(unique)
 const damageTypes = new Set(Object.values(DAMAGE_TYPE_LABEL_FALLBACKS).map(normalizeOwnerIdentity))
-const conditions = new Set([
+export const homebrewSpeciesConditions: ReadonlySet<string> = new Set([
   'blinded',
   'charmed',
   'deafened',
@@ -183,7 +183,9 @@ export const homebrewSpeciesFields = {
     .max(16)
     .optional(),
   conditionImmune: z
-    .array(namedOption.refine((name) => conditions.has(normalizeOwnerIdentity(name))))
+    .array(
+      namedOption.refine((name) => homebrewSpeciesConditions.has(normalizeOwnerIdentity(name))),
+    )
     .max(16)
     .optional(),
   skillProficiencies: proficiencies('skill'),
@@ -254,6 +256,12 @@ const equipmentBlocks = z
   )
   .max(16)
 
+export const homebrewClassEquipment = z.strictObject({
+  defaultData: equipmentBlocks
+    .length(1)
+    .refine(([block]) => Object.keys(block).length === 1 && Object.keys(block)[0] === '_'),
+})
+
 export const homebrewBackgroundFields = {
   edition,
   ability: backgroundAbility.optional(),
@@ -264,18 +272,16 @@ export const homebrewBackgroundFields = {
   startingEquipment: equipmentBlocks.optional(),
 }
 
-/** Check exact structured grant dependencies before the native parser can publish the option. */
-export function createHomebrewBackgroundValidator(
+function createHomebrewOriginSourceValidator(
   data: GameData,
   incomingSources: ReadonlySet<string>,
-  localFeats: readonly Feat5e[],
   edition: 'classic' | 'one',
 ) {
   const books = new Map(
     data.sources.map((book) => [normalizeOwnerIdentity(book.abbreviation), book]),
   )
   const ruleset = edition === 'one' ? '2024' : '2014'
-  const canUse = (source: string, owner: string) => {
+  return (source: string, owner: string) => {
     const id = normalizeOwnerIdentity(source)
     const book = books.get(id)
     return incomingSources.has(id)
@@ -284,11 +290,48 @@ export function createHomebrewBackgroundValidator(
           book?.hasCharacterOptions !== false &&
           getSourceCompatibility(book ?? source, ruleset).compatible
   }
+}
+
+export function createHomebrewStartingEquipmentValidator(
+  data: GameData,
+  incomingSources: ReadonlySet<string>,
+  edition: 'classic' | 'one',
+) {
+  const canUse = createHomebrewOriginSourceValidator(data, incomingSources, edition)
+  const ruleset = edition === 'one' ? '2024' : '2014'
   const items = new Map<string, Item5e | undefined>()
   for (const item of [...data.items, ...data.itemsBase]) {
     const key = startingItemKey(item)
     items.set(key, items.has(key) ? undefined : item)
   }
+  return (source: string, blocks: z.infer<typeof equipmentBlocks> | undefined) =>
+    (blocks ?? []).every((block) =>
+      Object.values(block).every((entries) =>
+        entries.every((entry) => {
+          const uid = typeof entry === 'string' ? entry : 'item' in entry ? entry.item : undefined
+          if (!uid) return true
+          const reference = exactStartingItemUid(uid)
+          const item = reference && items.get(startingItemKey(reference))
+          return (
+            !!item &&
+            (canUse(item.source, source) || isPublicCoreItem(item, ruleset)) &&
+            isSelectableEquipmentItem(item) &&
+            !item.sourceIdentityConflict
+          )
+        }),
+      ),
+    )
+}
+
+/** Check exact structured grant dependencies before the native parser can publish the option. */
+export function createHomebrewBackgroundValidator(
+  data: GameData,
+  incomingSources: ReadonlySet<string>,
+  localFeats: readonly Feat5e[],
+  edition: 'classic' | 'one',
+) {
+  const canUse = createHomebrewOriginSourceValidator(data, incomingSources, edition)
+  const validateEquipment = createHomebrewStartingEquipmentValidator(data, incomingSources, edition)
   const feats = [...data.feats, ...localFeats]
   return (
     background: Pick<
@@ -314,21 +357,6 @@ export function createHomebrewBackgroundValidator(
       }
     }
     const blocks = background.startingEquipment as z.infer<typeof equipmentBlocks> | undefined
-    return (blocks ?? []).every((block) =>
-      Object.values(block).every((entries) =>
-        entries.every((entry) => {
-          const uid = typeof entry === 'string' ? entry : 'item' in entry ? entry.item : undefined
-          if (!uid) return true
-          const reference = exactStartingItemUid(uid)
-          const item = reference && items.get(startingItemKey(reference))
-          return (
-            !!item &&
-            (canUse(item.source, background.source) || isPublicCoreItem(item, ruleset)) &&
-            isSelectableEquipmentItem(item) &&
-            !item.sourceIdentityConflict
-          )
-        }),
-      ),
-    )
+    return validateEquipment(background.source, blocks)
   }
 }

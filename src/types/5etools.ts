@@ -1,5 +1,5 @@
 import type { AdditionalSpellBlock, AdditionalSpellSchedule } from './additionalSpells'
-import type { ClassCastingSourceProof } from './classCasting'
+import type { ClassCastingSourceProof, HomebrewClassCasting } from './classCasting'
 
 export interface Race5e {
   name: string
@@ -48,6 +48,9 @@ interface MulticlassRequirements {
 }
 
 export interface Class5e {
+  /** Admitted by the homebrew projector with direct features. */
+  installedHomebrew?: true
+  homebrewCasting?: HomebrewClassCasting
   /** Winning source package has competing declarations; cannot authorize new dependencies. */
   sourceIdentityConflict?: true
   name: string
@@ -145,6 +148,8 @@ export interface ClassFeatureReference {
 }
 
 export interface Subclass5e {
+  /** Direct feature declarations admitted by the homebrew projector. */
+  installedHomebrew?: true
   /** Parser/layer ambiguity remains explicit after identity Maps and copy materialization. */
   sourceIdentityConflict?: true
   /** This indexed document explicitly scoped its subclass-feature producers. */
@@ -608,6 +613,12 @@ interface SubclassReference {
 }
 
 export interface SourceBook {
+  /** Internal printing provenance or a user-selectable bundle. */
+  homebrewSourceIds?: string[]
+  bundleDescription?: string
+  bundleEntryCount?: number
+  legacyBundleSelector?: string
+  homebrewInternal?: true
   abbreviation: string
   name: string
   group: string
@@ -687,6 +698,13 @@ export interface GameDataSourceStack {
 }
 
 export interface GameData {
+  homebrewActivation?: {
+    owners: Record<string, string[]>
+    bundles: Record<string, string[]>
+    sourceIds: string[]
+  }
+  /** Raw official recovery plus only admitted Homebrew; separate from descriptive raw catalog. */
+  homebrewMechanicalLookups?: GameDataLookups
   /** Compendium text excerpts kept outside every playable catalog collection and lookup. */
   homebrewReferences?: import('./homebrew').HomebrewReference[]
   /** Derived filtered Class-only dependencies; never ordinary source availability. */

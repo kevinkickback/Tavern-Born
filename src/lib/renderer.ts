@@ -23,6 +23,7 @@ const attackTagLabels = new Map([
 const ALLOWED_RENDERER_CLASS_PATTERNS = [
   /^(?:inline-flex|items-center|rounded|italic|underline|uppercase)$/,
   /^(?:cursor-help|cursor-pointer)$/,
+  /^rules-reference-link$/,
   /^(?:border|border-collapse|border-border)$/,
   /^(?:font-medium|font-mono|font-semibold)$/,
   /^(?:tracking-wide|decoration-dotted)$/,
@@ -254,7 +255,7 @@ function renderTags(text: string): string {
         const safeName = toAttr(name)
         const safeSource = toAttr(source?.trim() || defaultSource)
         const safeDisplay = pickDisplay(name, display)
-        return `<span class="${cssClass}" title="${titlePrefix}: ${safeName}" data-hover-type="${hoverType}" data-hover-name="${safeName}" data-hover-source="${safeSource}">${safeDisplay}</span>`
+        return `<span class="rules-reference-link ${cssClass}" title="${titlePrefix}: ${safeName}" data-hover-type="${hoverType}" data-hover-name="${safeName}" data-hover-source="${safeSource}">${safeDisplay}</span>`
       })
   }
 
@@ -411,7 +412,7 @@ function renderTags(text: string): string {
       const { name, className, classSource, source, level } = decodeClassFeatureReference(content)
       const display = content.split('|')[5]
       const safeName = toAttr(name)
-      return `<span class="text-accent font-medium italic cursor-help" title="Class Feature: ${safeName}" data-hover-type="classFeature" data-hover-name="${safeName}" data-hover-source="${toAttr(source ?? '')}" data-hover-class-name="${toAttr(className)}" data-hover-class-source="${toAttr(classSource ?? '')}" data-hover-feature-level="${level ?? ''}">${pickDisplay(name, display)}</span>`
+      return `<span class="rules-reference-link text-accent font-medium italic cursor-help" title="Class Feature: ${safeName}" data-hover-type="classFeature" data-hover-name="${safeName}" data-hover-source="${toAttr(source ?? '')}" data-hover-class-name="${toAttr(className)}" data-hover-class-source="${toAttr(classSource ?? '')}" data-hover-feature-level="${level ?? ''}">${pickDisplay(name, display)}</span>`
     })
 
   const renderSubclassFeatureTags = (input: string) =>
@@ -420,7 +421,7 @@ function renderTags(text: string): string {
         decodeSubclassFeatureReference(content)
       const display = content.split('|')[7]
       const safeName = toAttr(name)
-      return `<span class="text-accent font-medium italic cursor-help" title="Subclass Feature: ${safeName}" data-hover-type="subclassFeature" data-hover-name="${safeName}" data-hover-source="${toAttr(source ?? '')}" data-hover-class-name="${toAttr(className)}" data-hover-class-source="${toAttr(classSource ?? '')}" data-hover-subclass-name="${toAttr(subclassShortName)}" data-hover-subclass-source="${toAttr(subclassSource ?? '')}" data-hover-feature-level="${level ?? ''}">${pickDisplay(name, display)}</span>`
+      return `<span class="rules-reference-link text-accent font-medium italic cursor-help" title="Subclass Feature: ${safeName}" data-hover-type="subclassFeature" data-hover-name="${safeName}" data-hover-source="${toAttr(source ?? '')}" data-hover-class-name="${toAttr(className)}" data-hover-class-source="${toAttr(classSource ?? '')}" data-hover-subclass-name="${toAttr(subclassShortName)}" data-hover-subclass-source="${toAttr(subclassSource ?? '')}" data-hover-feature-level="${level ?? ''}">${pickDisplay(name, display)}</span>`
     })
 
   const renderSubclassTags = (input: string) =>
@@ -430,7 +431,7 @@ function renderTags(text: string): string {
       const resolvedClassSource = classSource || 'PHB'
       const resolvedSubclassSource = subclassSource || resolvedClassSource
       const safeName = toAttr(name)
-      return `<span class="text-accent font-medium italic cursor-help" title="Subclass: ${safeName}" data-hover-type="subclass" data-hover-name="${safeName}" data-hover-source="${toAttr(resolvedSubclassSource)}" data-hover-class-name="${toAttr(className)}" data-hover-class-source="${toAttr(resolvedClassSource)}">${pickDisplay(name, display)}</span>`
+      return `<span class="rules-reference-link text-accent font-medium italic cursor-help" title="Subclass: ${safeName}" data-hover-type="subclass" data-hover-name="${safeName}" data-hover-source="${toAttr(resolvedSubclassSource)}" data-hover-class-name="${toAttr(className)}" data-hover-class-source="${toAttr(resolvedClassSource)}">${pickDisplay(name, display)}</span>`
     })
 
   result = result.replace(/{@dice ([^}]+)}/g, (_match, content: string) => {
@@ -500,7 +501,7 @@ function renderTags(text: string): string {
   // 5etools b9061583 DataUtil.quickreference: field five is display text, defaulting to name.
   result = result.replace(/{@quickref ([^{}]+)}/g, (_, content: string) => {
     const [name, , , , display] = content.split('|').map((part) => part.trim())
-    return `<span class="text-primary font-medium cursor-help underline decoration-dotted" title="Quick Reference">${display || name}</span>`
+    return `<span class="rules-reference-link" title="Quick Reference">${display || name}</span>`
   })
   result = result.replace(
     /{@filter ([^|}]+)(?:\|[^}]*)?}/g,

@@ -11,6 +11,7 @@ export interface EntityReference {
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceOptions'
 
 export interface EntityLookupSet {
+  sourceCatalog?: readonly import('@/types/5etools').SourceBook[]
   /** Explicit current choice authority; empty inputs remain authoritative. */
   classChoiceClasses?: readonly Class5e[]
   classChoiceFeatureCatalogs?: ClassChoiceFeatureCatalogs

@@ -885,7 +885,13 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     alignmentList?.label ?? fixedSpellcastingClass,
   )
 
-  const effectiveCharacter = calculation?.character ?? activeCharacter
+  const effectiveCharacter =
+    activeCharacter &&
+    withAdditionalFeatSkillProficiencies(
+      calculation?.effectiveCharacter ?? activeCharacter,
+      additionalProficientSkillNames,
+      additionalProficientToolNames,
+    )
   const optionalFeatPool = useMemo(
     () =>
       effectiveCharacter
@@ -1010,11 +1016,15 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       : [],
   )
   const localExpertisePool = [
-    ...new Set([...proficientSkillNames, ...newSkills].map((name) => name.trim().toLowerCase())),
+    ...new Set(
+      [...(effectiveCharacter?.proficiencies.skills ?? proficientSkillNames), ...newSkills].map(
+        (name) => name.trim().toLowerCase(),
+      ),
+    ),
   ].filter(
     (name) =>
       name === initialSelections?.expertiseSkill?.trim().toLowerCase() ||
-      !calculation?.character.proficiencies.expertise.some(
+      !effectiveCharacter?.proficiencies.expertise.some(
         (skill) => skill.trim().toLowerCase() === name,
       ),
   )
@@ -1022,7 +1032,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     ownedExpertise && activeCharacter && optionTarget
       ? getFeatExpertiseSkillPool(
           activeCharacter,
-          calculation?.character ?? activeCharacter,
+          effectiveCharacter ?? activeCharacter,
           optionTarget,
           { ...initialSelections, skills: newSkills },
           feats as Feat5e[],
@@ -1035,7 +1045,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     feat,
     activeCharacter &&
       withAdditionalFeatSkillProficiencies(
-        calculation?.character ?? activeCharacter,
+        effectiveCharacter ?? activeCharacter,
         additionalProficientSkillNames,
         additionalProficientToolNames,
       ),
@@ -1048,7 +1058,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       ? getSkilledSkillAuthority(
           activeCharacter,
           withAdditionalFeatSkillProficiencies(
-            calculation?.character ?? activeCharacter,
+            effectiveCharacter ?? activeCharacter,
             additionalProficientSkillNames,
             additionalProficientToolNames,
           ),
@@ -1443,7 +1453,11 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
         const match = feats.filter((row) => getFeatSelectionKey(row) === getFeatSelectionKey(feat))
         if (
           !activeCharacter ||
-          !isHomebrewFeatEnabled(activeCharacter, feat.source) ||
+          !isHomebrewFeatEnabled(
+            activeCharacter,
+            feat.source,
+            calculation?.classChoices.catalogs?.sourceCatalog,
+          ) ||
           match.length !== 1 ||
           !match[0].installedHomebrew ||
           match[0].sourceIdentityConflict ||
@@ -1457,7 +1471,17 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       }
       onFinish(buildSelections())
     }
-  }, [canAdvance, isLast, canConfirmDraft, activeCharacter, feat, feats, buildSelections, onFinish])
+  }, [
+    canAdvance,
+    isLast,
+    canConfirmDraft,
+    activeCharacter,
+    feat,
+    feats,
+    buildSelections,
+    onFinish,
+    calculation?.classChoices.catalogs?.sourceCatalog,
+  ])
 
   const handleOpenChange = useCallback(
     (isOpen: boolean) => {
@@ -1870,7 +1894,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               step={currentStep}
               value={typeof currentValue === 'string' ? currentValue : ''}
               onChange={(v) => setSingle(stepIndex, v)}
-              proficientSkillNames={ownedExpertise ? expertisePool : proficientSkillNames}
+              proficientSkillNames={ownedExpertise ? expertisePool : localExpertisePool}
               strict={ownedExpertise}
               skillNames={skillNames}
             />

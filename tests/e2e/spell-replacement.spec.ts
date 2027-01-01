@@ -11,6 +11,7 @@ import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
 import { makeManagedClassSpellBrowserFixtures } from '../fixtures/managedClassSpellBrowserFixtures'
 import { authorManagedClassSpellFixture } from '../fixtures/managedClassSpellFixtures'
+import { chooseSelectOption } from './helpers/select'
 import { readPersistedCharacters, seedAppState, selectCharacterFromHome } from './helpers/startup'
 
 const fixture = makeManagedClassSpellBrowserFixtures()
@@ -534,19 +535,17 @@ test('revised Sorcerer can independently swap a cantrip and a leveled spell at t
   await chooseSpell.click()
   const replacements = page.getByRole('dialog', { name: 'Sorcerer spells at level 3' })
   const outgoing = replacements.getByRole('combobox', { name: 'Replace a spell', exact: true })
-  await expect(outgoing.getByRole('option', { name: 'Select a spell' })).toHaveJSProperty(
-    'disabled',
-    true,
-  )
-  await expect(outgoing.getByRole('option', { name: 'Keep current choices' })).toHaveCount(0)
-  await outgoing.selectOption({ label: 'Magic Missile (XPHB)' })
+  await expect(outgoing).toHaveText('Select a spell')
+  await outgoing.click()
+  const list = page.getByRole('listbox')
+  await expect(list).toBeVisible()
+  await expect(list.getByRole('option', { name: 'Keep original spell' })).toHaveCount(0)
+  await list.getByRole('option', { name: 'Magic Missile (XPHB)', exact: true }).click()
   await replacements.getByRole('button', { name: 'Cancel', exact: true }).click()
   await chooseSpell.click()
-  await expect(outgoing).toHaveValue('')
+  await expect(outgoing).toHaveText('Select a spell')
   const swap = async (label: string, from: string, to: string) => {
-    await replacements
-      .getByRole('combobox', { name: label, exact: true })
-      .selectOption({ label: from })
+    await chooseSelectOption(replacements.getByRole('combobox', { name: label, exact: true }), from)
     await replacements
       .getByRole('group', { name: label, exact: true })
       .getByRole('button', { name: 'Choose spell', exact: true })
@@ -566,7 +565,7 @@ test('revised Sorcerer can independently swap a cantrip and a leveled spell at t
   await expect(clearReplacement).toBeInViewport({ ratio: 1 })
   await clearReplacement.click()
   await expect(outgoing).toBeFocused()
-  await expect(outgoing).toHaveValue('')
+  await expect(outgoing).toHaveText('Select a spell')
   await expect(spellRow).toBeHidden()
   await expect(
     replacements.getByRole('group', { name: 'Replace a cantrip', exact: true }),

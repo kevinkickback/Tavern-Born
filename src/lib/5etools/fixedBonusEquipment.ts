@@ -403,6 +403,24 @@ const BASE_VALIDATORS = {
   resistanceArmor: validArmorBase,
   materialArmor: validArmorBase,
 }
+
+/** The homebrew generator uses the same unambiguous, direct equipment inputs. */
+export function getHomebrewVariantBases(data: GameData) {
+  const groups = new Map<string, Row[]>()
+  for (const row of getFixedEquipmentBases(data).filter(isCoreBaseTarget)) {
+    const key = identity(row)
+    groups.set(key, [...(groups.get(key) ?? []), row])
+  }
+  return [...groups.values()].flatMap(([row, ...duplicates]) => {
+    if (duplicates.length || row.startingEquipmentCategory !== 'Basic') return []
+    const source = String(row.source).toUpperCase()
+    const family = (['weapon', 'armor', 'shield', 'ammunition'] as const).find((kind) =>
+      BASE_VALIDATORS[kind](row, source),
+    )
+    if (!family) return []
+    return [{ item: row as unknown as Item5e, family }]
+  })
+}
 const CORE_BASE_MATCHERS = {
   weapon: (row: Row) => row.weapon === true,
   armor: isBodyArmor,

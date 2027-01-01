@@ -17,7 +17,7 @@ export function projectCharacterActions(
   allowDeclaredFeatureAction?: CharacterActionProjectionContext['allowDeclaredFeatureAction'],
 ): CharacterAction[] {
   const {
-    character,
+    effectiveCharacter: character,
     classChoices,
     raceResolution,
     featCastings,
@@ -28,6 +28,8 @@ export function projectCharacterActions(
   return [
     ...deriveCharacterActions(character, {
       ...raw,
+      itemLookup: calculation.lookups.raw.itemLookup ?? raw.itemLookup,
+      spellsByKey: calculation.lookups.raw.spellsByKey ?? raw.spellsByKey,
       abilityModifiers: calculation.abilityScores.modifiers,
       abilityScores: calculation.abilityScores.total,
       proficiencyBonus: getProficiencyBonus(getTotalCharacterLevel(character)),

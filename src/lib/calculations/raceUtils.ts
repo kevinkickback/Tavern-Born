@@ -30,6 +30,7 @@ export function getEffectiveRaceSize(
 }
 
 type RaceTraitEntry = {
+  data?: { isFeature?: boolean }
   type?: string
   name?: string
   entries?: unknown[]
@@ -199,7 +200,7 @@ export function getRaceTraits(
         typeof e === 'object' &&
         entry.type === 'entries' &&
         typeof entry.name === 'string' &&
-        entry.name.trim().toLowerCase() !== 'age'
+        (entry.data?.isFeature === true || entry.name.trim().toLowerCase() !== 'age')
       )
     })
     .map((e) => {

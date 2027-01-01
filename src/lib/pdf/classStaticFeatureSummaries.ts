@@ -28,6 +28,10 @@ import {
   getClassResourceRecoveryAtLevel,
 } from '@/lib/5etools/classRuleNormalization'
 import { getCurrentDirectClassFeature } from '@/lib/5etools/directClassFeatureSource'
+import {
+  getCurrentSelectedClass,
+  getEarnedDirectClassFeature,
+} from '@/lib/5etools/earnedClassFeatureSource'
 import { getCurrentMysticRules, getMysticPsiLimit } from '@/lib/5etools/mysticJourneyRules'
 import {
   decodeOptionalDeclaration,
@@ -576,8 +580,50 @@ export function getClassStaticFeatureSummaries(
 ): ClassStaticFeatureSummary[] {
   if (!catalogs) return []
   const progression = getCharacterClassEntries(character)
+  const authored = progression.flatMap((entry) => {
+    const cls = getCurrentSelectedClass(character, entry, catalogs)
+    const classFeatures = cls?.installedHomebrew
+      ? (cls.classFeatureRefs ?? []).flatMap((ref) => {
+          const target = getClassFeatureIdentity(ref)
+          const earned = target
+            ? getEarnedDirectClassFeature(
+                character,
+                entry,
+                catalogs,
+                target,
+                undefined,
+                ref.gainSubclassFeature ? { includeDisplayOnly: true } : undefined,
+              )
+            : undefined
+          return earned
+            ? [
+                {
+                  feature: earned.feature,
+                  actionId: getFeatureActionGroupId(
+                    getFeatureOwnerKey(cls.name, cls.source),
+                    earned.target,
+                    earned.feature.entries ?? [],
+                  ),
+                  actionNotesSource: 'class' as const,
+                },
+              ]
+            : []
+        })
+      : []
+    const subclassFeatures =
+      cls && getSelectedSubclassData(cls, entry)?.installedHomebrew
+        ? getSourceDeclaredSubclassSheetFeatures(character, entry, catalogs, 'homebrew')
+        : []
+    return [...classFeatures, ...subclassFeatures].flatMap(({ feature, ...action }) =>
+      featureSummary(feature).map((summary) => ({
+        ...summary,
+        ...action,
+        replaces: savedClassLabel(character, entry, feature),
+      })),
+    )
+  })
   const sorcerer = getCurrentNativeSorcerer(character, catalogs)
-  return progression.flatMap((entry) => {
+  const native = progression.flatMap((entry) => {
     const inheritedRules = (cls: Class5e) =>
       getInheritedSubclassStaticFeatures(character, cls, entry, catalogs)
     if (entry === sorcerer?.owner) {
@@ -1143,4 +1189,5 @@ export function getClassStaticFeatureSummaries(
       : []
     return [...(shape ? [shape] : []), ...landSummaries, ...otherCircle]
   })
+  return [...authored, ...native]
 }

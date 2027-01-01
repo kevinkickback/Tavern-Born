@@ -13,6 +13,7 @@ function normalizeRacePresentationEntries(race: Record<string, unknown>): Record
   const entries = asArray(race.entries)
   const presentationEntries = entries.filter((entry) => {
     const entryObject = asObject(entry)
+    if (asObject(entryObject.data).isFeature === true) return true
     const field =
       typeof entryObject.name === 'string'
         ? RACE_STRUCTURED_ENTRY_FIELDS[entryObject.name]

@@ -15,6 +15,7 @@ import { replayMysticDisciplines } from '@/lib/character/mysticDisciplineHistory
 import { normalizeKey } from '@/lib/provenance/normalization'
 import type { SpellSourceTag } from '@/lib/provenance/types'
 import type { Character, CharacterClassChoiceSelection, SpellProfile } from '@/types/character'
+import type { HomebrewEntryFamily } from '@/types/homebrew'
 
 export interface SourceConflict {
   source: string
@@ -25,13 +26,27 @@ export function detectSourceConflicts(
   character: Character,
   allowedSources: string[],
   effectiveSelections?: readonly CharacterClassChoiceSelection[],
+  entryAvailable?: (family: HomebrewEntryFamily, row: unknown) => boolean | undefined,
 ): SourceConflict[] {
   const allowed = new Set(allowedSources.map((source) => source.toUpperCase()))
   const bySource = new Map<string, string[]>()
   const permitsLegacyExceptions = character.originSystem === '2024'
 
-  const flag = (label: string, source?: string, isCompatibilityException = false) => {
-    if (!source || allowed.has(source.toUpperCase()) || isCompatibilityException) return
+  const flag = (
+    label: string,
+    source?: string,
+    isCompatibilityException = false,
+    family?: HomebrewEntryFamily,
+    identity: object = { name: label, source },
+  ) => {
+    const available = family && entryAvailable?.(family, identity)
+    if (
+      available === true ||
+      (available === undefined &&
+        (!source || allowed.has(source.toUpperCase()) || isCompatibilityException))
+    )
+      return
+    if (!source) return
     if (!bySource.has(source)) bySource.set(source, [])
     const items = bySource.get(source)
     if (!items?.includes(label)) items?.push(label)
@@ -43,17 +58,24 @@ export function detectSourceConflicts(
       character.raceSource &&
       XPHB_LEGACY_RACE_KEYS.has(`${character.race}|${character.raceSource}`),
   )
-  flag(character.race, character.raceSource, selectedRaceIsLegacyException)
+  flag(character.race, character.raceSource, selectedRaceIsLegacyException, 'race')
   if (character.subrace) {
     flag(
       getRaceDisplayName(character.race, character.subrace),
       character.subraceSource,
       selectedRaceIsLegacyException && character.subraceSource === character.raceSource,
+      'subrace',
+      {
+        name: character.subrace,
+        source: character.subraceSource,
+        raceName: character.race,
+        raceSource: character.raceSource,
+      },
     )
   }
 
   for (const cls of character.classProgression) {
-    flag(cls.name, cls.source)
+    flag(cls.name, cls.source, false, 'class')
     if (cls.subclass) {
       const subclassIsLegacyException = Boolean(
         permitsLegacyExceptions &&
@@ -62,17 +84,29 @@ export function detectSourceConflicts(
             `${cls.name}|${cls.source}|${cls.subclass}|${cls.subclassSource}`,
           ),
       )
-      flag(`${cls.subclass} (subclass)`, cls.subclassSource, subclassIsLegacyException)
+      flag(
+        `${cls.subclass} (subclass)`,
+        cls.subclassSource,
+        subclassIsLegacyException,
+        'subclass',
+        {
+          name: cls.subclass,
+          source: cls.subclassSource,
+          className: cls.name,
+          classSource: cls.source,
+        },
+      )
     }
   }
 
-  flag(character.background, character.backgroundSource)
+  flag(character.background, character.backgroundSource, false, 'background')
 
   for (const feat of character.feats) {
     flag(
       feat.name,
       feat.source,
       permitsLegacyExceptions && XPHB_LEGACY_FEAT_KEYS.has(`${feat.name}|${feat.source}`),
+      'feat',
     )
   }
   for (const feat of character.specialFeats ?? []) {
@@ -80,6 +114,7 @@ export function detectSourceConflicts(
       feat.name,
       feat.source,
       permitsLegacyExceptions && XPHB_LEGACY_FEAT_KEYS.has(`${feat.name}|${feat.source}`),
+      'feat',
     )
   }
   for (const choice of character.classFeatChoices ?? []) {
@@ -88,6 +123,7 @@ export function detectSourceConflicts(
         feat.name,
         feat.source,
         permitsLegacyExceptions && XPHB_LEGACY_FEAT_KEYS.has(`${feat.name}|${feat.source}`),
+        'feat',
       )
     }
   }
@@ -151,10 +187,13 @@ export function pruneSpellsForDisabledSources(
   character: Character,
   effectiveSources: string[],
   previouslyEnabled?: ReadonlySet<string>,
+  homebrewSpellAllowed?: (reference: string) => boolean | undefined,
 ): Pick<Character, 'spells' | 'provenance'> | null {
   const effectiveSet = new Set(effectiveSources.map((s) => s.toUpperCase()))
 
   const isSpellAllowed = (reference: string): boolean => {
+    const homebrew = homebrewSpellAllowed?.(reference)
+    if (homebrew !== undefined) return homebrew
     const source = parseSpellReference(reference).source?.toUpperCase()
     return !source || effectiveSet.has(source) || previouslyEnabled?.has(source) === false
   }
