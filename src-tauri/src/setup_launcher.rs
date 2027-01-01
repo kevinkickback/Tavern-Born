@@ -345,6 +345,36 @@ fn require_process_image(pid: u32, expected: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StandardSetup {
+    Interactive,
+    Silent,
+    TauriUpdate,
+}
+
+impl StandardSetup {
+    fn from_option(option: &std::ffi::OsStr) -> Option<Self> {
+        match option.to_str()? {
+            "--standard-setup" => Some(Self::Interactive),
+            "--silent-standard-setup" => Some(Self::Silent),
+            "--tauri-update" => Some(Self::TauriUpdate),
+            _ => None,
+        }
+    }
+
+    fn installer_args(self) -> &'static [&'static str] {
+        match self {
+            Self::Interactive => &["/CurrentUser"],
+            Self::Silent => &["/CurrentUser", "/S"],
+            Self::TauriUpdate => &["/CurrentUser", "/P", "/UPDATE", "/R"],
+        }
+    }
+
+    fn accepts_exit_code(self, code: Option<i32>) -> bool {
+        code == Some(0) || (self == Self::Interactive && code == Some(1))
+    }
+}
+
 fn prepare_from_installer(
     args: &[OsString],
     version: &str,
@@ -352,12 +382,15 @@ fn prepare_from_installer(
 ) -> Result<(), &'static str> {
     let (mode, digest, advertised_version, standard_setup) = match args {
         [mode, digest, version] => (mode, digest, version, None),
-        [mode, digest, version, option] if option == "--standard-setup" => {
-            (mode, digest, version, Some(false))
-        }
-        [mode, digest, version, option] if option == "--silent-standard-setup" => {
-            (mode, digest, version, Some(true))
-        }
+        [mode, digest, version, option] => (
+            mode,
+            digest,
+            version,
+            Some(
+                StandardSetup::from_option(option)
+                    .ok_or("Setup requires its original replacement package.")?,
+            ),
+        ),
         _ => return Err("Setup requires its original replacement package."),
     };
     if advertised_version != version {
@@ -373,6 +406,10 @@ fn prepare_from_installer(
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     {
         return Err("Setup received an invalid manifest digest.");
+    }
+    if let Some(StandardSetup::TauriUpdate) = standard_setup {
+        return run_standard_setup(digest, StandardSetup::TauriUpdate)
+            .map_err(|_| "Setup could not finish the verified current-user Tauri update.");
     }
     publication::recover_missing_executable(version, || {
         let current = std::env::current_exe()?;
@@ -390,10 +427,10 @@ fn prepare_from_installer(
         if let Some(source) = unlaunched_user_setup() {
             return prepare_unlaunched_user(source, version, digest);
         }
-        if let Some(silent) = standard_setup
+        if let Some(mode) = standard_setup
             .filter(|_| crate::electron_setup::standard_setup_requires_transfer_receipt().is_ok())
         {
-            return run_standard_setup(digest, silent)
+            return run_standard_setup(digest, mode)
                 .map_err(|_| "Tavern Born could not finish the standard Windows installation.");
         }
         return prepare_shared_without_reader(version, digest, updater_public_key).map_err(
@@ -496,7 +533,7 @@ fn prepare_unlaunched_user(
         .open()
 }
 
-fn run_standard_setup(digest: &str, silent: bool) -> io::Result<()> {
+fn run_standard_setup(digest: &str, mode: StandardSetup) -> io::Result<()> {
     let current = std::env::current_exe()?;
     let workspace = current.parent().ok_or_else(invalid)?;
     validate_payload_path(workspace)?;
@@ -507,7 +544,9 @@ fn run_standard_setup(digest: &str, silent: bool) -> io::Result<()> {
     }
     let installer = workspace.join(INSTALLER);
     installer_manifest::require_per_user_installer(&installer)?;
-    if crate::electron_setup::standard_setup_requires_transfer_receipt()? {
+    if matches!(mode, StandardSetup::TauriUpdate) {
+        crate::electron_setup::verified_current_user_update_executable()?;
+    } else if crate::electron_setup::standard_setup_requires_transfer_receipt()? {
         crate::windows_portable_migration::require_transferred_setup_profile(&current)?;
         if !crate::electron_setup::standard_setup_requires_transfer_receipt()? {
             return Err(invalid());
@@ -515,13 +554,10 @@ fn run_standard_setup(digest: &str, silent: bool) -> io::Result<()> {
     }
     let mut setup = Command::new(installer);
     prepare_child_command(&mut setup);
-    setup.current_dir(workspace).arg("/CurrentUser");
-    if silent {
-        setup.arg("/S");
-    }
+    setup.current_dir(workspace).args(mode.installer_args());
     let status = setup.status()?;
     // NSIS uses exit code 1 when the interactive user cancels.
-    if status.success() || (!silent && status.code() == Some(1)) {
+    if mode.accepts_exit_code(status.code()) {
         Ok(())
     } else {
         Err(invalid())

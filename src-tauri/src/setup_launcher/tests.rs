@@ -1,6 +1,28 @@
 use super::*;
 use std::fs;
 
+#[test]
+fn native_update_has_fixed_arguments_and_rejects_cancellation_or_failure() {
+    let native = StandardSetup::from_option(std::ffi::OsStr::new("--tauri-update")).unwrap();
+    assert_eq!(native, StandardSetup::TauriUpdate);
+    assert_eq!(
+        native.installer_args(),
+        ["/CurrentUser", "/P", "/UPDATE", "/R"]
+    );
+    assert!(native.accepts_exit_code(Some(0)));
+    for code in [Some(1), Some(2), None] {
+        assert!(!native.accepts_exit_code(code));
+    }
+    assert!(StandardSetup::from_option(std::ffi::OsStr::new("--tauri-update /S")).is_none());
+    let interactive = StandardSetup::from_option(std::ffi::OsStr::new("--standard-setup")).unwrap();
+    assert_eq!(interactive.installer_args(), ["/CurrentUser"]);
+    assert!(interactive.accepts_exit_code(Some(1)));
+    let silent =
+        StandardSetup::from_option(std::ffi::OsStr::new("--silent-standard-setup")).unwrap();
+    assert_eq!(silent.installer_args(), ["/CurrentUser", "/S"]);
+    assert!(!silent.accepts_exit_code(Some(1)));
+}
+
 struct BridgeLayout(PathBuf);
 
 impl BridgeLayout {
