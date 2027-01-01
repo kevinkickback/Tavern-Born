@@ -7,30 +7,52 @@ import {
 } from '@/lib/storage/pendingHomebrewWork'
 
 test('older local-write completion cannot acknowledge the latest generation and exit drains queued writes', async () => {
-  let release!: () => void
-  const first = writeHomebrewWork(
-    'entry',
-    () =>
-      new Promise<void>((resolve) => {
-        release = resolve
-      }),
-  )
+  let releaseFirst!: () => void
+  let releaseLatest!: () => void
+  let startedLatest!: () => void
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirst = resolve
+  })
+  const latestGate = new Promise<void>((resolve) => {
+    releaseLatest = resolve
+  })
+  const latestStarted = new Promise<void>((resolve) => {
+    startedLatest = resolve
+  })
+  const first = writeHomebrewWork('entry', () => firstGate)
   const order: string[] = []
   const second = writeHomebrewWork('entry', () => {
     order.push('latest')
-    return Promise.resolve()
+    startedLatest()
+    return latestGate
   })
-  await Promise.resolve()
-  expect(hasPendingHomebrewWork()).toBe(true)
-  release()
-  await first
-  const exit = reserveHomebrewWork()
-  await exit.drained
-  await second
-  expect(order).toEqual(['latest'])
-  expect(hasPendingHomebrewWork()).toBe(false)
-  await expect(writeHomebrewWork('late', async () => undefined)).rejects.toThrow('closing')
-  exit.release()
+  let exit: ReturnType<typeof reserveHomebrewWork> | undefined
+  try {
+    expect(hasPendingHomebrewWork()).toBe(true)
+    releaseFirst()
+    await first
+    await latestStarted
+    exit = reserveHomebrewWork()
+    let drained = false
+    const draining = exit.drained.then(() => {
+      drained = true
+    })
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    expect(hasPendingHomebrewWork()).toBe(true)
+    expect(drained).toBe(false)
+    await expect(writeHomebrewWork('late', async () => undefined)).rejects.toThrow('closing')
+    releaseLatest()
+    await draining
+    await second
+    expect(order).toEqual(['latest'])
+    expect(hasPendingHomebrewWork()).toBe(false)
+    await expect(writeHomebrewWork('late', async () => undefined)).rejects.toThrow('closing')
+  } finally {
+    releaseFirst()
+    releaseLatest()
+    await Promise.allSettled([first, second])
+    exit?.release()
+  }
 })
 
 test('failed local work blocks exit until the retained operation can be retried durably', async () => {
