@@ -4666,6 +4666,22 @@ it('imports native class training and fixed package alternatives through initial
       },
     ],
   }
+  const missingAdvancement = prepareHomebrewPack(
+    JSON.stringify({
+      ...input,
+      class: [
+        {
+          ...owner,
+          featProgression: [{ name: 'Epic Boon', category: ['EB'], progression: { '19': 1 } }],
+        },
+      ],
+    }),
+    base,
+    [],
+    undefined,
+    true,
+  )
+  expect(missingAdvancement.ok && missingAdvancement.counts.classes).toBeFalsy()
   const manualEquipment = {
     additionalFromBackground: true,
     default: ['Choose equipment from the harbor store.'],

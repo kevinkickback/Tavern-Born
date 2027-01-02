@@ -1011,7 +1011,7 @@ function normalizeFeatProgressions(
   row: Pick<Class5e, 'featProgression' | 'optionalfeatureProgression'>,
   refs: readonly ChoiceFeatureReference[],
   owner: ChoiceOwner,
-  reservedEpicBoon = false,
+  reservedEpicBoon?: { hasDeclaration: boolean },
 ): ChoiceNormalizationResult {
   const issue = getFeatProgressionIssue(row)
   const diagnostic = (name: string, message: string): ClassChoiceDiagnostic => ({
@@ -1041,6 +1041,13 @@ function normalizeFeatProgressions(
           diagnostic(
             progression.name,
             'This feat progression conflicts with the existing level-19 Epic Boon advancement.',
+          ),
+        )
+      else if (!reservedEpicBoon.hasDeclaration)
+        diagnostics.push(
+          diagnostic(
+            progression.name,
+            'This Epic Boon progression requires its level-19 advancement declaration.',
           ),
         )
       return []
@@ -1384,17 +1391,45 @@ export function normalizeClassChoices(
   options?: { declarationsOnly: true },
 ): ChoiceNormalizationResult {
   const owner = classChoiceOwner(classData)
-  const reservedEpicBoon = hasEpicBoonAdvancementReference({
-    ...classData,
-    classFeatureRefs: [...refs],
-  })
-  const feats = normalizeFeatProgressions(classData, refs, owner, reservedEpicBoon)
+  const revisedEpicBoon = isRevisedEpicBoonOwner(classData)
+  const progressionIssue = getFeatProgressionIssue(classData)
+  // The level-19 advancement stays reserved even when its current declaration is lost.
+  const reservedEpicBoon =
+    revisedEpicBoon &&
+    (refs.some(isEpicBoonFeatureReference) ||
+      (!progressionIssue &&
+        classData.featProgression?.some((progression) => {
+          const counts = getFeatProgressionCounts(progression.progression)
+          return (
+            (normalizedIdPart(progression.name) === 'epic-boon' ||
+              progression.category?.some((category) => category.trim().toUpperCase() === 'EB')) &&
+            counts[EPIC_BOON_LEVEL - 1] > counts[EPIC_BOON_LEVEL - 2]
+          )
+        })))
+  const misplacedBoons = revisedEpicBoon
+    ? refs.filter(
+        (ref) =>
+          isEpicBoonFeatureReference(ref) && getClassFeatureReferenceLevel(ref) !== EPIC_BOON_LEVEL,
+      )
+    : []
+  const feats = normalizeFeatProgressions(
+    classData,
+    refs,
+    owner,
+    reservedEpicBoon
+      ? {
+          hasDeclaration: hasEpicBoonAdvancementReference({
+            ...classData,
+            classFeatureRefs: [...refs],
+          }),
+        }
+      : undefined,
+  )
   const optional = normalizeOptionalFeatureProgressions(
     classData.optionalfeatureProgression ?? [],
     refs,
     owner,
   )
-  const progressionIssue = getFeatProgressionIssue(classData)
   const progression = [...(progressionIssue ? [] : optional), ...feats.choices]
   // A rejected declaration cannot fall back to a second prose-derived gain.
   if (feats.diagnostics.length) {
@@ -1408,12 +1443,6 @@ export function normalizeClassChoices(
   // The existing advancement owns this declaration, including unavailable recovery candidates.
   if (classData.featProgression && reservedEpicBoon)
     refs = refs.filter((ref) => !isEpicBoonFeatureReference(ref))
-  const misplacedBoons = isRevisedEpicBoonOwner(classData)
-    ? refs.filter(
-        (ref) =>
-          isEpicBoonFeatureReference(ref) && getClassFeatureReferenceLevel(ref) !== EPIC_BOON_LEVEL,
-      )
-    : []
   if (misplacedBoons.length) refs = refs.filter((ref) => !misplacedBoons.includes(ref))
   const direct = normalizeFeatureOptionChoices(
     classData,

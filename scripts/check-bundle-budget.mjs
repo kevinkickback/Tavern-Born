@@ -30,9 +30,9 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
 
 const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
-  // Native class acquisition and current authoring measured 8907.827 KiB on Node 24.
+  // Native class acquisition and reserved advancement recovery measured 8908.440 KiB on Node 24.
   // Includes the existing six-level class prose contract; other limits stay unchanged.
-  rendererCode: 8908 * KIB,
+  rendererCode: 8909 * KIB,
   largestLazyScript: 900 * KIB,
 })
 
