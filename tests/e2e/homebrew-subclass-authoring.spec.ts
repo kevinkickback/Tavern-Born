@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
 import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
+import { parseSpells } from '@/lib/5etools/parsers/spells'
+import type { GameData } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
@@ -274,7 +276,7 @@ async function openSubclassAuthoring(
       backgrounds: character
         ? [{ name: character.background, source: 'XPHB', edition: 'one' }]
         : [],
-      spells: [
+      spells: parseSpells([
         makeSpellFixture({
           name: 'Magic Missile',
           source: 'XPHB',
@@ -286,7 +288,8 @@ async function openSubclassAuthoring(
           level: 2,
           entries: ['Teleport a short distance.'],
         }),
-      ],
+        makeSpellFixture({ name: 'Fireball', source: 'XPHB', level: 3 }),
+      ]) as GameData['spells'],
       sources: [{ name: 'Player’s Handbook', abbreviation: 'XPHB', group: 'core' }],
     },
   })
@@ -465,6 +468,29 @@ test('authors a subclass and restores its exact features and prepared spells aft
   await expect(
     preview.getByText('Misty Step (XPHB) · Always prepared · Class level 5'),
   ).toBeVisible()
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Spell grant', exact: true }),
+    'Expanded spell list',
+  )
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Expanded list availability', exact: true }),
+    'At a class level',
+  )
+  await editor.getByLabel('Spell class level').fill('5')
+  const addExpansion = async () => {
+    await spellInput.fill('Fireball')
+    await page.getByRole('option', { name: 'Fireball (XPHB)', exact: true }).click()
+    await editor.getByRole('button', { name: 'Add spell', exact: true }).click()
+  }
+  await addExpansion()
+  await expect(
+    preview.getByText('Fireball (XPHB) · Expanded spell list · Class level 5'),
+  ).toBeVisible()
+  await editor.getByRole('button', { name: 'Remove Fireball (XPHB)', exact: true }).click()
+  await expect(
+    editor.getByText('Misty Step (XPHB) · Always prepared · Class level 5'),
+  ).toBeVisible()
+  await addExpansion()
 
   await waitForHomebrewWork(page)
   await page.reload()
@@ -485,7 +511,12 @@ test('authors a subclass and restores its exact features and prepared spells aft
         `Prism Ward|Cleric|XPHB|Prismatic|${homebrewSourceId}|3|${homebrewSourceId}`,
         `Luminous Beacon|Cleric|XPHB|Prismatic|${homebrewSourceId}|6|${homebrewSourceId}`,
       ],
-      additionalSpells: [{ prepared: { 3: ['Magic Missile|XPHB'], 5: ['Misty Step|XPHB'] } }],
+      additionalSpells: [
+        {
+          prepared: { 3: ['Magic Missile|XPHB'], 5: ['Misty Step|XPHB'] },
+          expanded: { 5: ['Fireball|XPHB'] },
+        },
+      ],
     },
   ])
   expect(json.subclassFeature).toContainEqual({

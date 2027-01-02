@@ -1,3 +1,4 @@
+import { hasDeclaredFeatMechanics } from '@/lib/5etools/declaredFeatAuthority'
 import { getGenericToolKind, type ToolGenericKind } from '@/lib/character/toolProficiencyChoices'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
@@ -49,7 +50,7 @@ export function getFeatToolChoiceRule(feat: Feat5e) {
   const key = featKey(feat.name, feat.source)
   const [block, ...other] = asArray(feat.toolProficiencies).map(asObject)
   if (!block || other.length) return
-  if (feat.installedHomebrew) {
+  if (hasDeclaredFeatMechanics(feat)) {
     const choices = Object.entries(block).flatMap(([field, value]) => {
       const kind = getGenericToolKind(field)
       const count = value === true ? 1 : value

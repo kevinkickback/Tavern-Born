@@ -6,6 +6,7 @@ import { DataFilter } from '@/lib/5etools/filters'
 import { buildClassLookup, buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseBackgrounds, parseFeats } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
+import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { checkAllPrerequisites } from '@/lib/calculations/prerequisiteRules'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
@@ -177,10 +178,17 @@ test.each([
   expect(reopen().feats).toEqual([
     expect.objectContaining({
       name: combat.name,
-      options: { abilityScore: 'wis' },
+      options: { abilityScore: 'wis', deriveAbilityFromHomebrew: true },
       classLevel: 19,
     }),
   ])
+  const currentData = useGameDataStore.getState().gameData!
+  expect(
+    createCharacterCalculationContext(reopen(), {
+      ...currentData.lookups!,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(currentData),
+    }).abilityScores.total.wisdom,
+  ).toBe(initial.abilityScores.wisdom + 1)
   expect(reopen().classChoiceSelections ?? []).toEqual([])
   expect(row().getByText('Complete')).toBeTruthy()
 

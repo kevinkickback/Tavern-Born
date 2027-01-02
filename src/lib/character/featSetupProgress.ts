@@ -1,6 +1,7 @@
 import { parseAdditionalSpellBlocks } from '@/lib/5etools/additionalSpells'
 import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
 import { getCoreFeatSpellRule } from '@/lib/5etools/coreFeatSpellRules'
+import { hasDeclaredFeatMechanics } from '@/lib/5etools/declaredFeatAuthority'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import {
@@ -79,7 +80,7 @@ export function isFeatSetupComplete(
   expertiseApplied = true,
 ): boolean {
   if (!options) return false
-  if (feat?.installedHomebrew)
+  if (hasDeclaredFeatMechanics(feat))
     return (
       areHomebrewFeatSelectionsValid(feat, options) &&
       (!hasExpertiseChoice(feat) || expertiseApplied)
@@ -223,7 +224,7 @@ export function getFeatSetupStatus(
     return { options, saved: options !== undefined, sourceAvailable, applied: complete, complete }
   }
   const optionalKind = getFeatOptionalFeatureKind(target)
-  if (owner?.data?.installedHomebrew && getDeclaredFeatOptionGroups(owner.data).length) {
+  if (hasDeclaredFeatMechanics(owner?.data) && getDeclaredFeatOptionGroups(owner.data).length) {
     const sourceAvailable = !!(lookups && hasCurrentFeatCastingOwner(saved, owner, lookups))
     const setup = sourceAvailable
       ? getDeclaredFeatOptionSetup(

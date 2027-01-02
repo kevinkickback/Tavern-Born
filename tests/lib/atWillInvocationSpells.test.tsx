@@ -10,6 +10,7 @@ import { loadGameDataSourceStack } from '@/lib/5etools/contentLayers'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { prepareHomebrewPack, projectInstalledHomebrew } from '@/lib/5etools/homebrewPack'
 import { buildGameDataLookups, buildSpellLookup } from '@/lib/5etools/lookups'
+import { parseOptionalFeatures } from '@/lib/5etools/parsers/basic'
 import { parseSpellRouteSource } from '@/lib/5etools/spellRouteSources'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { SPECIAL_SPELL_PROFILE_ID } from '@/lib/calculations/spellProfiles.constants'
@@ -1160,4 +1161,133 @@ test('duplicate Invocation pools and invalid winning spell packages fail closed'
       .atWillInvocationSpellStatuses,
   ).toMatchObject([{ spell: undefined }])
   expect(fixture.calc(actor).atWillInvocationSpellStatuses[0]?.spell?.name).toBe('Mage Armor')
+})
+
+test('normal native Invocation casts use the shared slot-limited reader and current earned extension', () => {
+  const { data: base, initial } = warlock('2024', 'XPHB')
+  const source = 'WorkshopNative'
+  const feature = {
+    name: 'Workshop Shield',
+    source,
+    featureType: ['EI'],
+    prerequisite: [{ level: { level: 2, class: { name: 'Warlock', source: 'XPHB' } } }],
+    additionalSpells: [{ innate: { _: { daily: { '1': ['Shield|XPHB'] } } } }],
+    entries: [
+      "You can cast {@spell Shield|XPHB} once using a warlock spell slot. You can't do so again until you finish a long rest.",
+    ],
+  }
+  const actor = atLevel(
+    { ...initial, allowedSources: [...(initial.allowedSources ?? []), source] },
+    3,
+  )
+  for (const prerequisite of [feature.prerequisite, [{ level: 2 }], undefined]) {
+    const row = { ...feature, prerequisite }
+    const data = {
+      ...base,
+      sources: [
+        ...base.sources,
+        { abbreviation: source, name: 'Native options', group: 'homebrew' as const },
+      ],
+      optionalfeatures: [
+        ...base.optionalfeatures,
+        ...(parseOptionalFeatures({ optionalfeature: [row] }) as OptionalFeatureLike[]),
+      ],
+    }
+    const filtered = filterCharacterGameData(data, actor)
+    const catalogs = buildClassChoiceFeatureCatalogs(filtered)
+    const cls = filtered.classes.find((row) => row.name === 'Warlock' && row.source === 'XPHB')!
+    const choice = getCharacterClassChoices(
+      cls,
+      undefined,
+      createOptionalClassFeatureActivity(actor, catalogs),
+      catalogs,
+    ).find((row) => row.label === 'Eldritch Invocations')!
+    const lookups = {
+      ...buildGameDataLookups(filtered),
+      classChoiceFeatureCatalogs: catalogs,
+      classChoiceClasses: filtered.classes,
+    }
+    const selected = patch(
+      actor,
+      applyClassChoiceSelectionWithGrantsCommand(
+        actor,
+        actor.provenance,
+        choice,
+        [{ entityType: 'optionalFeature', name: row.name, source }],
+        { catalogs, classes: filtered.classes },
+      ),
+    )
+    const calculated = createCharacterCalculationContext(selected, lookups, lookups)
+    expect(calculated.fixedClassSpellStatuses).toContainEqual(
+      expect.objectContaining({
+        featureName: row.name,
+        active: true,
+        reference: 'Shield|XPHB',
+        castingNote: expect.stringContaining('warlock spell slot'),
+      }),
+    )
+    if (prerequisite === feature.prerequisite) {
+      for (const challenged of [
+        {
+          ...filtered,
+          classFeatures: filtered.classFeatures.map((value) =>
+            value.name === 'Eldritch Invocations' && value.classSource === 'XPHB'
+              ? { ...value, entries: ['Altered root.'] }
+              : value,
+          ),
+        },
+        {
+          ...filtered,
+          optionalfeatures: (filtered.optionalfeatures as OptionalFeatureLike[]).map((value) =>
+            value.name === feature.name
+              ? { ...value, reprintedAs: ['Workshop Shield|XPHB'] }
+              : value,
+          ),
+        },
+      ].map((value) => buildClassChoiceFeatureCatalogs(value))) {
+        expect(() =>
+          applyClassChoiceSelectionWithGrantsCommand(
+            actor,
+            actor.provenance,
+            choice,
+            [{ entityType: 'optionalFeature', name: row.name, source }],
+            { catalogs: challenged, classes: challenged.classes ?? [] },
+          ),
+        ).toThrow()
+      }
+      const inactive = createCharacterCalculationContext(
+        { ...selected, allowedSources: initial.allowedSources },
+        lookups,
+        lookups,
+      )
+      expect(
+        inactive.fixedClassSpellStatuses.some(
+          (row) => row.featureName === feature.name && row.active,
+        ),
+      ).toBe(false)
+    }
+    const missing = { ...catalogs, classes: [] }
+    expect(() =>
+      applyClassChoiceSelectionWithGrantsCommand(
+        actor,
+        actor.provenance,
+        choice,
+        [{ entityType: 'optionalFeature', name: row.name, source }],
+        { catalogs: missing, classes: [] },
+      ),
+    ).toThrow()
+    expect(characterPersistenceSchema.parse(JSON.parse(JSON.stringify(selected)))).toEqual(selected)
+    const cleared = patch(
+      selected,
+      applyClassChoiceSelectionWithGrantsCommand(selected, selected.provenance, choice, [], {
+        catalogs,
+        classes: filtered.classes,
+      }),
+    )
+    expect(
+      createCharacterCalculationContext(cleared, lookups, lookups).fixedClassSpellStatuses.some(
+        (row) => row.featureName === feature.name,
+      ),
+    ).toBe(false)
+  }
 })

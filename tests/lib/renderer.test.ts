@@ -166,6 +166,52 @@ describe('renderEntry', () => {
     )
   })
 
+  test('shares native typed table values with safe headerless text and progression review', () => {
+    const table = {
+      type: 'table',
+      rows: [
+        [
+          {
+            type: 'dice',
+            toRoll: [
+              { number: 1, faces: 6 },
+              { number: 2, faces: 4 },
+            ],
+            rollable: true,
+          },
+          { type: 'bonus', value: -2 },
+          { type: 'bonusSpeed', value: 0 },
+        ],
+        [
+          { type: 'cell', entry: { type: 'bonus', value: 0 } },
+          { type: 'bonusSpeed', value: 10 },
+          { type: 'dice', toRoll: [{ number: 1, faces: 8 }] },
+        ],
+      ],
+      footnotes: ['Safe {@b rules} <script>alert(1)</script>'],
+    }
+    const preview = document.createElement('div')
+    preview.innerHTML = renderEntry(table)
+    expect(preview.querySelector('thead')).toBeNull()
+    expect([...preview.querySelectorAll('tbody td')].map((cell) => cell.textContent)).toEqual([
+      '1d6+2d4',
+      '-2',
+      '—',
+      '+0',
+      '+10 ft.',
+      '1d8',
+    ])
+    expect(preview.querySelector('tfoot td')?.getAttribute('colspan')).toBe('3')
+    expect(preview.querySelector('script')).toBeNull()
+    expect(renderEntriesToText([table])).toContain('1d6+2d4 -2 — +0 +10 ft. 1d8')
+    for (const value of [
+      { type: 'dice', toRoll: [{ number: 1, faces: '6' }] },
+      { type: 'bonus', value: '<img src=x onerror=alert(1)>' },
+      { type: 'dice', toRoll: [{ number: 1, faces: 6, modifier: 2 }] },
+    ])
+      expect(renderEntry(value)).toBe('')
+  })
+
   test('renders inset by flattening its entries', () => {
     const result = renderEntry({ type: 'inset', entries: ['Inset text.'] })
     expect(result).toBe('<p>Inset text.</p>')

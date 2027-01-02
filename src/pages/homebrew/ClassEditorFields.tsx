@@ -18,16 +18,17 @@ import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { getClassNarrativeEntries } from '@/lib/5etools/classData'
 import { readHomebrewCastingDraft } from '@/lib/5etools/homebrewClassCastingSchema'
 import {
-  getNativeHomebrewPreparationIssue,
-  hasNativeHomebrewClassCasting,
-  readNativeHomebrewClassCasting,
+  getNativePreparationIssue,
+  hasNativeClassCasting,
+  readNativeClassCasting,
   replaceNativeHomebrewClassCasting,
-} from '@/lib/5etools/nativeHomebrewClassCasting'
+} from '@/lib/5etools/nativeClassCasting'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { formatSourcePage } from '@/lib/5etools/sourceCitation'
 import { getManualClassEquipmentEntries } from '@/lib/5etools/startingEquipment'
 import { canRewriteClassDraftFeatures, classDraftFeatures } from '@/lib/homebrew/classDraftModel'
 import { readPrimaryAbility, readSavingThrows } from '@/lib/homebrew/formProjection'
+import { withStableContentKeys } from '@/lib/renderer/stableContentKeys'
 import type { GameData } from '@/types/5etools'
 import { MAX_HOMEBREW_CLASS_FEATURES } from '@/types/homebrew'
 import { OptionProgressionFields } from './CharacterOptionFields'
@@ -95,11 +96,12 @@ export function ClassEditorFields({
   const feature = features[selected]
   const casting = readHomebrewCastingDraft(row.homebrewCasting)
   const invalidCasting = row.homebrewCasting !== undefined && !casting
-  const nativeCasting = readNativeHomebrewClassCasting(row)
+  const nativeCasting = readNativeClassCasting(row)
+  const [nativeLevel, setNativeLevel] = useState('1')
+  const nativeLevelIndex = Number(nativeLevel) - 1
   const nativeIssue =
     nativeCasting.issue ??
-    (nativeCasting.casting &&
-      getNativeHomebrewPreparationIssue(row, nativeCasting.casting, features))
+    (nativeCasting.casting && getNativePreparationIssue(row, nativeCasting.casting, features))
   const opener = useRef<HTMLButtonElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const editButton = useRef<HTMLButtonElement>(null)
@@ -217,12 +219,12 @@ export function ClassEditorFields({
         <FieldGroup label="Spellcasting">
           <CastingDraftNotice />
         </FieldGroup>
-      ) : hasNativeHomebrewClassCasting(row) ? (
+      ) : hasNativeClassCasting(row) ? (
         <FieldGroup label="Spellcasting">
           {nativeCasting.casting && !nativeIssue ? (
             <>
               <p>
-                Native{' '}
+                Native {nativeCasting.casting.progression === 'pact' ? 'Pact Magic ' : ''}
                 {nativeCasting.casting.mode === 'daily'
                   ? 'prepared-spell'
                   : nativeCasting.casting.mode === 'spellbook'
@@ -231,20 +233,68 @@ export function ClassEditorFields({
                 progression · Level {nativeCasting.casting.level} ·{' '}
                 {abilities.find(([ability]) => ability === nativeCasting.casting?.ability)?.[1]}
               </p>
+              <ChoiceField
+                label="View native casting at level"
+                value={nativeLevel}
+                options={levels.map((level) => [level, level])}
+                onChange={setNativeLevel}
+              />
+              <dl aria-label="Native casting totals" className="grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <dt className="font-medium">Cantrips</dt>
+                  <dd>{nativeCasting.casting.cantrips[nativeLevelIndex]}</dd>
+                </div>
+                <div>
+                  <dt className="font-medium">
+                    {nativeCasting.casting.mode === 'daily'
+                      ? 'Prepared spell limit'
+                      : 'Spells learned'}
+                  </dt>
+                  <dd>
+                    {nativeCasting.casting.mode === 'daily' &&
+                    nativeCasting.casting.preparationFormula
+                      ? 'See preparation formula'
+                      : nativeCasting.casting.spells[nativeLevelIndex]}
+                  </dd>
+                </div>
+                {nativeCasting.casting.mode === 'spellbook' && (
+                  <div>
+                    <dt className="font-medium">Prepared spell limit</dt>
+                    <dd>
+                      {nativeCasting.casting.preparationFormula
+                        ? 'See preparation formula'
+                        : nativeCasting.casting.preparation?.[nativeLevelIndex]}
+                    </dd>
+                  </div>
+                )}
+                <div className="col-span-full">
+                  <dt className="font-medium">Spell slots</dt>
+                  <dd>
+                    {nativeCasting.casting.slots[nativeLevelIndex]
+                      .flatMap((count, index) => (count ? [`Rank ${index + 1}: ${count}`] : []))
+                      .join(' · ') || 'None'}
+                  </dd>
+                </div>
+              </dl>
               {!locked && (
                 <>
                   <p className="text-sm text-muted-foreground">
                     Customize converts the native casting fields into an editable progression. Spell
-                    choices and display tables are retained.
+                    choices, rules text and noncasting table columns are retained.
                   </p>
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() =>
-                      nativeCasting.casting &&
-                      patch(replaceNativeHomebrewClassCasting(row, nativeCasting.casting))
-                    }
+                    onClick={() => {
+                      if (!nativeCasting.casting) return
+                      const converted = replaceNativeHomebrewClassCasting(
+                        row,
+                        nativeCasting.casting,
+                        features,
+                      )
+                      if (converted) patch(converted.row, converted.features)
+                    }}
                   >
                     Customize casting progression
                   </Button>
@@ -466,8 +516,11 @@ export function DraftClassPreview({ row, document }: { row: Row; document: Row }
   const features = classDraftFeatures(document, row)
     .map(({ row }) => row)
     .sort((left, right) => Number(left.level) - Number(right.level))
-  const casting = readHomebrewCastingDraft(row.homebrewCasting)
-  const invalidCasting = row.homebrewCasting !== undefined && !casting
+  const authoredCasting = readHomebrewCastingDraft(row.homebrewCasting)
+  const invalidCasting = row.homebrewCasting !== undefined && !authoredCasting
+  const casting = invalidCasting
+    ? undefined
+    : (authoredCasting ?? readNativeClassCasting(row).casting)
   return (
     <div className={rulesPreviewCardClass}>
       <GenericRulesPreviewContent
@@ -509,6 +562,29 @@ export function DraftClassPreview({ row, document }: { row: Row; document: Row }
               )}
             </section>
           )}
+          {Array.isArray(row.classTableGroups) &&
+            withStableContentKeys(row.classTableGroups, 'class-progression').map(
+              ({ entry, key }) => {
+                const group = asObject(entry)
+                const rows = group.rows ?? group.rowsSpellProgression
+                if (!Array.isArray(group.colLabels) || !Array.isArray(rows)) return null
+                return (
+                  <section key={key} className={rulesPreviewProseClass}>
+                    <GameContent
+                      entry={{
+                        type: 'table',
+                        caption: group.title,
+                        colLabels: ['Level', ...group.colLabels],
+                        rows: rows
+                          .filter(Array.isArray)
+                          .map((cells, level) => [level + 1, ...cells]),
+                      }}
+                      recursiveLookup={lookup}
+                    />
+                  </section>
+                )
+              },
+            )}
           {features.map((entry) => (
             <section key={text(entry)} className={rulesPreviewProseClass}>
               <h3 className="font-semibold">{text(entry)}</h3>

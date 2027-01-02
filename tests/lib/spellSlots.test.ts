@@ -1,5 +1,9 @@
 import { describe, expect, test, vi } from 'vitest'
 import {
+  getParsedClassSpellSlotProgression,
+  readNativeClassSpellSlotTable,
+} from '@/lib/5etools/classSpellSlotTable'
+import {
   casterProgressionToFull,
   getCasterLevelContribution,
   getEffectiveCasterProgression,
@@ -32,6 +36,92 @@ describe('spellSlots', () => {
     expect(getStandardSpellSlotProvider([missing, cleric], 1, '2014')?.classData).toBe(cleric)
     expect(getStandardSpellSlotProvider([revisedWizard], 1, '2014')).toBeNull()
     expect(JSON.stringify(classes)).toBe(before)
+  })
+
+  test('reads native slot columns without bypassing explicit or derived slot authority', () => {
+    const group = {
+      title: 'Spell Slots per Spell Level',
+      colLabels: ['{@filter 1st|spells|level=1|class=Harbor Mage}', '2nd'],
+      rows: Array.from({ length: 20 }, () => [3, 2]),
+    }
+    const cls = makeClassFixture({ casterProgression: 'full', classTableGroups: [group] })
+    const before = JSON.stringify(cls)
+    expect(readNativeClassSpellSlotTable(cls)?.rows).toEqual(group.rows)
+    expect(
+      getSpellSlotsFromClassData({ ...cls, classTableGroups: [null, 7, 'metadata', group] }, 3),
+    ).toEqual({ 1: { max: 3, used: 0 }, 2: { max: 2, used: 0 } })
+    expect(getParsedClassSpellSlotProgression(cls)).toBeUndefined()
+    expect(getSpellSlotsFromClassData(cls, 3)).toEqual({
+      1: { max: 3, used: 0 },
+      2: { max: 2, used: 0 },
+    })
+    const mixed = {
+      colLabels: [
+        'Cantrips Known',
+        '{@filter 1st|spells|level=1|class=Harbor Mage}',
+        '{@filter 2nd|spells|level=2|class=Harbor Mage}',
+        'Study',
+      ],
+      colStyles: ['cantrips', 'rank-one', 'rank-two', 'study'],
+      rows: Array.from({ length: 20 }, (_, index) => [2, '3', index ? '2' : '—', 'Read']),
+    }
+    expect(readNativeClassSpellSlotTable({ classTableGroups: [mixed] })).toMatchObject({
+      rows: [[3, 0], ...Array.from({ length: 19 }, () => [3, 2])],
+      remainder: {
+        colLabels: ['Cantrips Known', 'Study'],
+        colStyles: ['cantrips', 'study'],
+        rows: Array.from({ length: 20 }, () => [2, 'Read']),
+      },
+    })
+    for (const groups of [
+      [group, group],
+      [{ ...group, title: 'Spell points' }],
+      [{ ...group, colLabels: ['2nd', '1st'] }],
+      [{ ...group, rows: [[3, 2]] }],
+      [{ ...group, rows: Array.from({ length: 20 }, () => [3, '2+1']) }],
+      [{ ...group, rows: Array.from({ length: 20 }, () => [-1, 2]) }],
+      [{ rowsSpellProgression: undefined }, group],
+      [{ rowsSpellProgression: [] }, group],
+      [mixed, { ...mixed, rows: [] }],
+      [
+        {
+          ...mixed,
+          colLabels: [
+            'Cantrips Known',
+            '{@filter 1st|spells|level=1}',
+            '{@filter 2nd|spells|level=1}',
+            'Study',
+          ],
+        },
+      ],
+      [
+        {
+          ...mixed,
+          colLabels: [
+            'Cantrips Known',
+            '{@filter 1st|spells|level=1}',
+            '{@filter 2nd|spells|level=2',
+            'Study',
+          ],
+        },
+      ],
+      [{ ...group, title: undefined }],
+      [{ colLabels: ['1st'], rowsSpellProgression: Array.from({ length: 20 }, () => ['2']) }],
+    ])
+      expect(readNativeClassSpellSlotTable({ classTableGroups: groups })).toBeUndefined()
+    expect(
+      getSpellSlotsFromClassData(
+        { ...cls, classTableGroups: [{ rowsSpellProgression: [] }, group] },
+        1,
+      ),
+    ).toBeNull()
+    expect(
+      getSpellSlotsFromClassData(
+        { ...cls, spellSlotProgression: [[1]], classTableGroups: [group] },
+        1,
+      ),
+    ).toEqual({ 1: { max: 1, used: 0 } })
+    expect(JSON.stringify(cls)).toBe(before)
   })
 
   test('an available empty table is authoritative and retains the selected provider', () => {
@@ -158,6 +248,42 @@ describe('spellSlots', () => {
     expect(getSpellSlotsFromClassData(warlock, 3)).toEqual({
       2: { max: 2, used: 0, isPactMagic: true },
     })
+    const group = warlock.classTableGroups![0] as { colLabels: string[]; rows: number[][] }
+    expect(getParsedClassSpellSlotProgression(warlock)).toBeUndefined()
+    const native = {
+      ...group,
+      rows: group.rows.map((row) => [row[0], row[1], String(row[2]), row[3] === 2 ? '2nd' : '1st']),
+    }
+    expect(getSpellSlotsFromClassData({ ...warlock, classTableGroups: [native] }, 3)).toEqual({
+      2: { max: 2, used: 0, isPactMagic: true },
+    })
+    const zero = { ...native, rows: [[0, 0, 0, '—'], ...native.rows.slice(1)] }
+    expect(getSpellSlotsFromClassData({ ...warlock, classTableGroups: [zero] }, 1)).toEqual({})
+    for (const groups of [
+      [native, native],
+      [native, { colLabels: ['1st'], rowsSpellProgression: [[1], [1], [1]] }],
+      [{ ...native, colLabels: ['Cantrips Known', 'Spells Known', 'Other Slots', 'Slot Level'] }],
+      [{ ...native, colLabels: ['Cantrips Known', 'Spells Known', 'Spell Slots', 'Other Level'] }],
+      [{ ...native, rows: [[2, 2, -1, '1st'], ...native.rows.slice(1)] }],
+      [{ ...native, rows: [[2, 2, 41, '1st'], ...native.rows.slice(1)] }],
+      [{ ...native, rows: [[2, 2, 2, '6th'], ...native.rows.slice(1)] }],
+      [
+        {
+          ...native,
+          rows: [[2, 2, 2, '{@filter 2nd|spells|level=1|class=Warlock}'], ...native.rows.slice(1)],
+        },
+      ],
+      [
+        {
+          ...native,
+          rows: [[2, 2, 2, '{@filter 1st|spells|level=1|level=5}'], ...native.rows.slice(1)],
+        },
+      ],
+      [{ ...native, rowsSpellProgression: undefined }],
+      [{ ...native, rowsSpellProgression: [] }],
+      [{ ...native, rowsSpellProgression: [[3], [2], [0, 2]] }],
+    ])
+      expect(getSpellSlotsFromClassData({ ...warlock, classTableGroups: groups }, 1)).toBeNull()
   })
 
   test('getSpellSlotsFromClassData returns null without progression table', () => {

@@ -6,6 +6,7 @@ import type {
   ManagedClassSpellSlot,
 } from '@/types/classCasting'
 import type { CastingProducerRule } from './classCastingStructure'
+import { readNativeClassSpellSlotTable } from './classSpellSlotTable'
 import { optionalDeclarationDigest } from './optionalClassDeclarationStructure'
 
 const highestRank = (row: number[]) =>
@@ -71,6 +72,21 @@ function preparationFormula(casting: HomebrewClassCasting) {
 
 export function homebrewCastingFields(casting: HomebrewClassCasting, displayTables?: unknown[]) {
   const { ability, mode, progression, slots, cantrips, spells, preparation } = casting
+  const table = readNativeClassSpellSlotTable({
+    classTableGroups: displayTables,
+    casterProgression: progression,
+  })
+  const displays = (displayTables ?? []).flatMap((group) =>
+    !group || typeof group !== 'object' || Array.isArray(group)
+      ? []
+      : group === table?.group
+        ? table.remainder
+          ? [table.remainder]
+          : []
+        : 'rowsSpellProgression' in group
+          ? []
+          : [group],
+  )
   return {
     spellcastingAbility: ability,
     casterProgression: progression,
@@ -78,6 +94,7 @@ export function homebrewCastingFields(casting: HomebrewClassCasting, displayTabl
     classTableGroups:
       progression === 'pact'
         ? [
+            ...displays,
             {
               colLabels: ['Spell Slots', 'Slot Level'],
               rows: slots.map((row) => {
@@ -88,13 +105,7 @@ export function homebrewCastingFields(casting: HomebrewClassCasting, displayTabl
             },
           ]
         : [
-            ...(displayTables ?? []).filter(
-              (group) =>
-                group &&
-                typeof group === 'object' &&
-                !Array.isArray(group) &&
-                !('rowsSpellProgression' in group),
-            ),
+            ...displays,
             {
               title: 'Spell slots per spell level',
               colLabels: slots[0].map((_, index) => String(index + 1)),
@@ -193,7 +204,11 @@ export function getHomebrewCastingProof(
   const [proof] = candidates
   return proof.version === 1 &&
     proof.verified &&
-    proof.origin === 'homebrew' &&
+    (proof.origin === 'homebrew' ||
+      (typeof proof.origin === 'string' &&
+        !!proof.origin.trim() &&
+        typeof proof.nativeRoot === 'string' &&
+        !!proof.nativeRoot)) &&
     proof.homebrew &&
     proof.certificate === optionalDeclarationDigest(proof.homebrew)
     ? proof.homebrew

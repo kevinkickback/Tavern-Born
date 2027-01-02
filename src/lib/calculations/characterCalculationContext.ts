@@ -96,11 +96,17 @@ import {
   projectEpicBoonSlots,
   withoutEpicBoonSelection,
 } from '@/lib/character/epicBoonSlots'
-import { hasCurrentFeatCastingOwner } from '@/lib/character/featCastingOwner'
+import {
+  createFeatSetupGrantFilter,
+  hasCurrentFeatCastingOwner,
+} from '@/lib/character/featCastingOwner'
 import type { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { createFeatSpellListExpansionLookup } from '@/lib/character/featSpellListExpansion'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
-import { getHomebrewFeatAbilityBonuses } from '@/lib/character/homebrewFeatAbility'
+import {
+  getHomebrewFeatAbilityBonuses,
+  isCurrentFeatAbilityBonus,
+} from '@/lib/character/homebrewFeatAbility'
 import {
   applySpellbookSpecialtyPreparation,
   type ManagedClassSpellContext,
@@ -419,6 +425,25 @@ export function deriveEffectiveAbilityScores(
     ownerAvailable?: (owner: ReturnType<typeof getFeatSetupOwners>[number]) => boolean
   },
 ): EffectiveAbilityScoreData {
+  if (character && featAbility?.current && featAbility.ownerAvailable) {
+    const active = createFeatSetupGrantFilter(
+      character,
+      featAbility.current,
+      featAbility.sourceCatalog,
+      featAbility.ownerAvailable,
+    )
+    character = {
+      ...character,
+      provenance: {
+        ...character.provenance,
+        abilityBonuses: character.provenance.abilityBonuses.filter((record) =>
+          active(record.sourceTag, (owner) =>
+            isCurrentFeatAbilityBonus(owner.data, owner.options, record),
+          ),
+        ),
+      },
+    }
+  }
   if (character) character = refreshRaceAbilityState(character, race, subrace)
   const base = character ? { ...character.abilityScores } : makeDefaultAbilityScores(8)
   const originSystem = character?.originSystem ?? '2014'

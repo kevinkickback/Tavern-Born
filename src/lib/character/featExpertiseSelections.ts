@@ -1,4 +1,5 @@
 import { findClassReference } from '@/lib/5etools/classReference'
+import { hasDeclaredFeatMechanics } from '@/lib/5etools/declaredFeatAuthority'
 import { getCurrentSelectedClass } from '@/lib/5etools/earnedClassFeatureSource'
 import { EPIC_BOON_LEVEL, isRevisedEpicBoonOwner } from '@/lib/5etools/epicBoonAdvancement'
 import {
@@ -93,7 +94,7 @@ function areValidFeatSkills(feat: Feat5e, names: string[], known: ReadonlySet<st
   const blocks = getFeatSkillChoiceBlocks(feat)
   return (
     new Set(names).size === names.length &&
-    (feat.installedHomebrew
+    (hasDeclaredFeatMechanics(feat)
       ? names.length === blocks.reduce((sum, block) => sum + block.count, 0)
       : names.length <= blocks.reduce((sum, block) => sum + block.count, 0)) &&
     names.every(
@@ -169,7 +170,7 @@ function getCurrentFeatSkillOwners(
   return getFeatSetupOwners(character, feats).map((row) => {
     const choice =
       !!row.data &&
-      (!row.options?.deriveGrantsFromHomebrew || row.data.installedHomebrew === true) &&
+      (!row.options?.deriveGrantsFromHomebrew || hasDeclaredFeatMechanics(row.data)) &&
       hasExpertiseChoice(row.data)
     const fixed = row.data && getFixedFeatExpertise(row.data)
     return { ...row, choice, fixed, current: Boolean(choice || fixed) && isCurrent(row) }

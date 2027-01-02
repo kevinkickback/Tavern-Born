@@ -1,3 +1,4 @@
+import { hasDeclaredFeatMechanics } from '@/lib/5etools/declaredFeatAuthority'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { isSpellOnClassList } from '@/lib/calculations/spellUtils'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
@@ -36,7 +37,7 @@ const normalize = (value: unknown) =>
 
 /** New addresses deliberately do not reuse legacy school-less descriptor IDs. */
 export function getHomebrewFeatSpellDeclarations(feat: Feat5e): HomebrewFeatSpellDeclaration[] {
-  if (!feat.installedHomebrew || feat.sourceIdentityConflict) return []
+  if (!hasDeclaredFeatMechanics(feat) || feat.sourceIdentityConflict) return []
   const cached = declarations.get(feat)
   if (cached) return cached
   let result: HomebrewFeatSpellDeclaration[] = []

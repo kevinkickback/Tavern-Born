@@ -181,7 +181,7 @@ const slotFreeCastClause =
 
 // The schedule supplies the exact spell. Verify that the printed cast terms fit the
 // existing granted-cast display before projecting the spell and its original rules.
-export function readHomebrewInvocationCast(feature: OptionalFeatureLike) {
+export function readNativeInvocationCast(feature: OptionalFeatureLike) {
   const cast = readFixedInvocationSpell(feature)
   if (!cast) return undefined
   const clause =
@@ -236,7 +236,9 @@ export function readSupplementalInvocationCast(feature: OptionalFeatureLike | un
     return undefined
   const cast = readFixedInvocationSpell(feature)
   const clause = cast?.rules.match(slotFreeCastClause)?.[0]
-  if (!cast || !clause) return undefined
+  if (!cast) return undefined
+  if (readNativeInvocationCast(feature)) return cast
+  if (!clause) return undefined
   if (
     cast.limited &&
     !(

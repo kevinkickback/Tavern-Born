@@ -37,7 +37,11 @@ export function getCurrentHomebrewFeatProficiencyPicks(
           items: [...(catalogs?.allConcreteTools ?? [])].filter(
             (row) => !row.sourceIdentityConflict,
           ),
-        })[rule.kind]
+        })[rule.kind].filter(
+          (name) =>
+            !rule.names ||
+            rule.names.some((allowed) => normalizeKey(allowed) === normalizeKey(name)),
+        )
     }
     const allowed = new Set(pool.map(normalizeKey))
     return selected.length === step.count &&

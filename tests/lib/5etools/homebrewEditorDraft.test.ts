@@ -305,9 +305,25 @@ it('keeps authored class features attached through a class rename, pack source c
     source: 'HarborClasses',
     hd: { number: 1, faces: 10 },
     proficiency: ['str', 'con'],
+    classTableGroups: [
+      {
+        colLabels: ['Practice die'],
+        rows: Array.from({ length: 20 }, () => [
+          { type: 'dice', toRoll: [{ number: 1, faces: 6 }] },
+        ]),
+      },
+    ],
   }
   const first = writeClassDraft(empty, 0, row, [
-    { name: 'Tide Watch', level: 1, page: 0, entries: ['You watch over the harbor.'] },
+    {
+      name: 'Tide Watch',
+      level: 1,
+      page: 0,
+      entries: [
+        'You watch over the harbor.',
+        { type: 'table', rows: [[{ type: 'bonus', value: 2 }, 'Safe waters']] },
+      ],
+    },
   ])!
   const renamed = writeClassDraft(first, 0, {
     ...asObject(editorRows(first.document, 'class')[0]),
@@ -328,6 +344,7 @@ it('keeps authored class features attached through a class rename, pack source c
   expect(data.classes[1]).toMatchObject({
     name: 'Tide Sentinel',
     source: 'TideClasses',
+    classTableGroups: row.classTableGroups,
     classFeatureRefs: [
       { ref: 'Tide Watch|Tide Sentinel|TideClasses|1|TideClasses', feature: data.classFeatures[0] },
     ],
@@ -441,8 +458,11 @@ it('rejects a class-only pack when a feature has two competing bodies', () => {
     ...feature,
     name: `Training ${index + 1}`,
     level: (index % 20) + 1,
-    entries: [`Training rules ${index + 1}.`],
+    entries: [`Training rules ${index + 1}.`] as unknown[],
   }))
+  const nestedRules = (depth: number): unknown =>
+    depth === 0 ? 'Deep training rules.' : { type: 'entries', entries: [nestedRules(depth - 1)] }
+  features[0].entries = [nestedRules(6)]
   const owner = {
     ...JSON.parse(raw).class[0],
     page: 0,
@@ -465,6 +485,9 @@ it('rejects a class-only pack when a feature has two competing bodies', () => {
   const cls = complete.data.classes.find((row) => row.name === owner.name)!
   expect(cls.classFeatureRefs).toHaveLength(64)
   expect(cls.classFeatureRefs!.map(({ name }) => name)).toEqual(features.map(({ name }) => name))
+  expect(complete.data.classFeatures.find((row) => row.name === features[0].name)?.entries).toEqual(
+    features[0].entries,
+  )
   expect(cls.reprintedAs).toEqual(owner.reprintedAs)
   expect(cls).toMatchObject({
     page: 0,
@@ -505,6 +528,12 @@ it('rejects a class-only pack when a feature has two competing bodies', () => {
   const renamedReview = validateEditorDraft(renamed, base, base, { revision: null, packs: [] })
   expect(renamedReview).toMatchObject({ preview: { counts: { classes: 1 } } })
   for (const invalid of [
+    {
+      ...document,
+      classFeature: features.map((row, index) =>
+        index === 0 ? { ...row, entries: [nestedRules(7)] } : row,
+      ),
+    },
     { ...document, classFeature: features.slice(0, -1) },
     {
       ...document,
@@ -859,6 +888,14 @@ it('authors a classless spell and preserves inverse references through validated
   const spell = {
     ...homebrewPackFixture.spell[0],
     classes: {},
+    foundryAdvice: { unused: true },
+    conditionInflict: { unused: true },
+    entries: [
+      'First text.',
+      { type: 'image', href: { type: 'external', url: 'ignored' } },
+      'Last text.',
+    ],
+    fluff: { entries: ['Description survives.'], images: [{ unsupportedImageShape: true }] },
     feats: [{ name: 'A granting feat', source: 'Other' }],
   }
   const written = writeEditorRow(draft, 'spell', 0, spell)

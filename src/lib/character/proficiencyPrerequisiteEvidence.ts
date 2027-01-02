@@ -1,4 +1,5 @@
 import { findClassReference } from '@/lib/5etools/classReference'
+import { hasDeclaredFeatMechanics } from '@/lib/5etools/declaredFeatAuthority'
 import {
   getCurrentSelectedClass,
   permitsClassRuleSource,
@@ -143,7 +144,7 @@ export function getProficiencyPrerequisiteEvidence(
   const fixedTraining = getFeatSetupOwners(character, featCatalog).flatMap((owner) => {
     const feat = owner.data
     if (
-      !feat?.installedHomebrew ||
+      !hasDeclaredFeatMechanics(feat) ||
       feat.sourceIdentityConflict ||
       !isHomebrewFeatEnabled(character, feat.source, catalogs?.sourceCatalog) ||
       !hasCurrentFeatCastingOwner(character, owner, {

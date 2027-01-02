@@ -53,6 +53,8 @@ interface MulticlassRequirements {
 export interface Class5e {
   /** Admitted by the homebrew projector with direct features. */
   installedHomebrew?: true
+  /** Derived from bounded native declarations by either import route, never raw input. */
+  nativeClassCasting?: true
   homebrewCasting?: HomebrewClassCasting
   /** Winning source package has competing declarations; cannot authorize new dependencies. */
   sourceIdentityConflict?: true
@@ -411,6 +413,8 @@ export interface Feat5e {
   sourceIdentityConflict?: true
   /** Catalog-only ownership assigned by the standalone homebrew importer. */
   installedHomebrew?: true
+  /** Recomputed bounded declaration capability for normal Game Data. */
+  declaredFeatMechanics?: true
   optionalfeatureProgression?: unknown
   name: string
   source: string

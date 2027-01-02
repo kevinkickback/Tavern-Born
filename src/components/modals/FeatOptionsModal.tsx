@@ -26,6 +26,7 @@ import { useSkillList, useSpellLookup } from '@/hooks/data/useGameData'
 import { getFeatureTypes } from '@/lib/5etools/classData'
 import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
 import { getCoreFeatSpellKind, getCoreFeatSpellRule } from '@/lib/5etools/coreFeatSpellRules'
+import { hasDeclaredFeatMechanics } from '@/lib/5etools/declaredFeatAuthority'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
@@ -483,7 +484,7 @@ const AbilityScoreStep = memo(function AbilityScoreStep({
     blocks?.length === 1 &&
     choice &&
     (choice.count ?? 1) === 1 &&
-    (feat.installedHomebrew ||
+    (hasDeclaredFeatMechanics(feat) ||
       (choice.amount ?? SELECTED_FEAT_ABILITY_BONUS) === SELECTED_FEAT_ABILITY_BONUS)
   return (
     <div className="space-y-3">
@@ -1556,7 +1557,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               feat,
               {
                 ...buildSelections(),
-                ...(feat.installedHomebrew && { deriveGrantsFromHomebrew: true as const }),
+                ...(hasDeclaredFeatMechanics(feat) && { deriveGrantsFromHomebrew: true as const }),
               },
               calculation?.lookups.primary,
             )?.complete)))) &&
@@ -1593,7 +1594,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     if (!isLast) {
       setStepIndex((i) => i + 1)
     } else if (canConfirmDraft()) {
-      if (feat.installedHomebrew) {
+      if (hasDeclaredFeatMechanics(feat)) {
         const match = feats.filter((row) => getFeatSelectionKey(row) === getFeatSelectionKey(feat))
         if (
           !activeCharacter ||
@@ -1603,7 +1604,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
             calculation?.classChoices.catalogs?.sourceCatalog,
           ) ||
           match.length !== 1 ||
-          !match[0].installedHomebrew ||
+          !hasDeclaredFeatMechanics(match[0]) ||
           match[0].sourceIdentityConflict ||
           JSON.stringify(match[0].ability) !== JSON.stringify(feat.ability)
         ) {

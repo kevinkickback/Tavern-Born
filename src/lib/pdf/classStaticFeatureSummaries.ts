@@ -582,34 +582,35 @@ export function getClassStaticFeatureSummaries(
   const progression = getCharacterClassEntries(character)
   const authored = progression.flatMap((entry) => {
     const cls = getCurrentSelectedClass(character, entry, catalogs)
-    const classFeatures = cls?.installedHomebrew
-      ? (cls.classFeatureRefs ?? []).flatMap((ref) => {
-          const target = getClassFeatureIdentity(ref)
-          const earned = target
-            ? getEarnedDirectClassFeature(
-                character,
-                entry,
-                catalogs,
-                target,
-                undefined,
-                ref.gainSubclassFeature ? { includeDisplayOnly: true } : undefined,
-              )
-            : undefined
-          return earned
-            ? [
-                {
-                  feature: earned.feature,
-                  actionId: getFeatureActionGroupId(
-                    getFeatureOwnerKey(cls.name, cls.source),
-                    earned.target,
-                    earned.feature.entries ?? [],
-                  ),
-                  actionNotesSource: 'class' as const,
-                },
-              ]
-            : []
-        })
-      : []
+    const classFeatures =
+      cls && (cls.installedHomebrew || cls.nativeClassCasting)
+        ? (cls.classFeatureRefs ?? []).flatMap((ref) => {
+            const target = getClassFeatureIdentity(ref)
+            const earned = target
+              ? getEarnedDirectClassFeature(
+                  character,
+                  entry,
+                  catalogs,
+                  target,
+                  undefined,
+                  ref.gainSubclassFeature ? { includeDisplayOnly: true } : undefined,
+                )
+              : undefined
+            return earned
+              ? [
+                  {
+                    feature: earned.feature,
+                    actionId: getFeatureActionGroupId(
+                      getFeatureOwnerKey(cls.name, cls.source),
+                      earned.target,
+                      earned.feature.entries ?? [],
+                    ),
+                    actionNotesSource: 'class' as const,
+                  },
+                ]
+              : []
+          })
+        : []
     const subclassFeatures =
       cls && getSelectedSubclassData(cls, entry)?.installedHomebrew
         ? getSourceDeclaredSubclassSheetFeatures(character, entry, catalogs, 'homebrew')

@@ -492,7 +492,7 @@ test.each([
   expect(saved.proficiencies.tools).toContain(tool)
   expect(saved.provenance.proficiencies.tools[tool.toLowerCase()]).toHaveLength(1)
   const names = withoutSheetDescriptions(
-    createCurrentCharacterSheetViewModel(saved, { featsByKey: f.data.lookups!.featsByKey }),
+    createCurrentCharacterSheetViewModel(saved, f.data.lookups!),
   )
   expect(names.featChoiceSummaries).toEqual([
     `Skilled proficiencies: Acrobatics, Athletics, ${tool}`,

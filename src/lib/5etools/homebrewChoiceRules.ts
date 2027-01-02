@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { hasDeclaredFeatMechanics } from '@/lib/5etools/declaredFeatAuthority'
 import {
   iterateProficiencyBlocks,
   toProficiencyBlocks,
@@ -143,7 +144,7 @@ export const homebrewClassOptionProgressions = homebrewOptionProgressions.refine
 
 /** Feat choices have no class-level clock: upstream uses a fixed '*' quantity. */
 export function getDeclaredFeatOptionGroups(feat: Feat5e) {
-  if (!feat.installedHomebrew || feat.sourceIdentityConflict) return []
+  if (!hasDeclaredFeatMechanics(feat) || feat.sourceIdentityConflict) return []
   const parsed = homebrewOptionProgressions.safeParse(feat.optionalfeatureProgression)
   if (
     !parsed.success ||

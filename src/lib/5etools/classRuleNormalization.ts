@@ -475,6 +475,7 @@ export function normalizeClassRules(
     | 'classTableGroups'
     | 'classFeatures'
     | 'installedHomebrew'
+    | 'nativeClassCasting'
     | 'optionalfeatureProgression'
   >,
   refs: readonly ClassFeatureReference[],
@@ -498,11 +499,14 @@ export function normalizeClassRules(
   // The bounded Homebrew class projection admits feature prose and no casting rules.
   const ritualCasting =
     !classData.installedHomebrew &&
+    !classData.nativeClassCasting &&
     refs.some((ref) => /ritual casting/i.test(ref.name) || /ritual/.test(featureText(ref)))
   const normalizedChoices = normalizeClassChoices(
     classData,
     refs,
-    classData.installedHomebrew ? { declarationsOnly: true } : undefined,
+    classData.installedHomebrew || classData.nativeClassCasting
+      ? { declarationsOnly: true }
+      : undefined,
   )
 
   return {

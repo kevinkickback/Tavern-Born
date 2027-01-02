@@ -4,6 +4,7 @@ import {
   getDeclaredCoreFeatSpellRule,
   hasAlignmentFeatSpellLists,
 } from '@/lib/5etools/coreFeatSpellRules'
+import { hasDeclaredFeatMechanics } from '@/lib/5etools/declaredFeatAuthority'
 import { type EntityLookupSet, resolveFeatReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import {
@@ -151,10 +152,10 @@ export function confirmFeatOptionsCommand(
   const printings = feats.filter((feat) => getFeatSelectionKey(feat) === printingKey)
   const printing =
     printings.length === 1 && !printings[0].sourceIdentityConflict ? printings[0] : undefined
-  const homebrew = printing?.installedHomebrew === true
+  const declared = hasDeclaredFeatMechanics(printing)
   if (selections.abilityScore && !printing) {
     const raw = rawLookups && resolveFeatReference(requested, rawLookups)
-    if (!raw || raw.installedHomebrew)
+    if (!raw || hasDeclaredFeatMechanics(raw))
       throw new RangeError('Restore the current feat printing to save its ability choice.')
   }
   const coreSpellSetup = isCoreFeatSpellSetupTarget(character, requested, printing)
@@ -166,7 +167,7 @@ export function confirmFeatOptionsCommand(
   )
   const needsOwner =
     fixed ||
-    homebrew ||
+    declared ||
     runeShaper ||
     inherited ||
     arcana ||
@@ -195,13 +196,13 @@ export function confirmFeatOptionsCommand(
     throw new RangeError(
       'This feat changed while setup was open. Reopen it to use the current choices.',
     )
-  if (homebrew && selections.homebrewSpellSelections) {
+  if (declared && selections.homebrewSpellSelections) {
     selections = retainHomebrewSpellSetup(current, selections)
     if ((selections.homebrewSpellSelections?.blocks.length ?? 0) > 32)
       throw new RangeError('Clear saved spell setup before retaining more changed declarations.')
   }
   if (
-    homebrew &&
+    declared &&
     Object.keys(selections).length &&
     (!isHomebrewFeatEnabled(
       character,
@@ -243,7 +244,7 @@ export function confirmFeatOptionsCommand(
           )?.complete)))
   )
     throw new RangeError(
-      'Choose an ability or complete the other choices allowed by the current Homebrew feat.',
+      'Choose an ability or complete the other choices allowed by the current feat.',
     )
   const classicSpellSetup =
     fixedBackgroundSpells ||
@@ -549,10 +550,10 @@ export function confirmFeatOptionsCommand(
     if (data && hasExpertiseChoice(data)) selections = { ...selections, expertiseSkill: null }
   }
   const previousGrants =
-    homebrew && current && !current.deriveAbilityFromHomebrew
+    declared && current && !current.deriveAbilityFromHomebrew
       ? retractFeatOptionsCommand(character, character.provenance, target, current)
       : undefined
-  const stored = homebrew
+  const stored = declared
     ? storeFeatOptionSelections(
         previousGrants ? applyCharacterCommandResult(character, previousGrants) : character,
         previousGrants?.provenanceUpdate ?? character.provenance,
@@ -616,7 +617,7 @@ function canConfirmCoreSpellChoices(
     feat,
     {
       ...selections,
-      ...(feat.installedHomebrew && { deriveGrantsFromHomebrew: true as const }),
+      ...(hasDeclaredFeatMechanics(feat) && { deriveGrantsFromHomebrew: true as const }),
       ...(magicInitiateReplacements && { magicInitiateReplacements }),
       ...(current?.featSpellReplacements && hasSameInheritedSpellFoundation(current, selections)
         ? { featSpellReplacements: current.featSpellReplacements }

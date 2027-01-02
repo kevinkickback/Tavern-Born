@@ -8,6 +8,8 @@ export interface ClassCastingSourceProof {
   verified: boolean
   /** Exact casting roots checked before filtering can hide competing declarations. */
   copyTargets?: string[]
+  /** Current native Spellcasting or Pact Magic root text; separate from pack ownership. */
+  nativeRoot?: string
   homebrew?: HomebrewClassCasting
 }
 

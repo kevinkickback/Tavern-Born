@@ -1,4 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
+import type { Race5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import {
@@ -400,7 +403,169 @@ test('authors a species and retains its traits and exact grants after reopening'
     },
   })
 
+  await nav.getByRole('button', { name: 'Characters', exact: true }).click()
+  await page.reload()
+  await openCharacterFromHome(page, character.name)
+  await nav.getByRole('button', { name: 'Editor', exact: true }).click()
+  await raceLink.click()
+  await expect(species).toHaveAttribute('aria-pressed', 'true')
+  await expect(size).toHaveText('Small')
+  const details = page.locator('[data-slot=split-pane-right]')
+  await expect(details.getByText('Reed Whispers', { exact: true })).toBeVisible()
+  await expect(details.getByText('Shell Lantern', { exact: true })).toBeVisible()
+  const [reopened] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(reopened).toMatchObject({
+    race: saved.race,
+    raceSource: saved.raceSource,
+    subrace: saved.subrace,
+    subraceSource: saved.subraceSource,
+    raceSize: saved.raceSize,
+    movement: saved.movement,
+    visions: saved.visions,
+    racialDefenses: saved.racialDefenses,
+    proficiencies: saved.proficiencies,
+    provenance: saved.provenance,
+  })
+})
+
+test('installed species text edits preserve current traits, spells and effective grants after reload', async ({
+  page,
+}) => {
+  const source = 'RiverStories'
+  const base = makeGameDataFixture({
+    classes: [makeClassFixture({ name: 'Fighter', source: 'PHB' })],
+    races: [makeRaceFixture({ name: 'Human', source: 'PHB' })],
+    spells: [makeSpellFixture({ name: 'Light', source: 'PHB', level: 0 })],
+    sources: [{ name: 'Player’s Handbook', abbreviation: 'PHB', group: 'core' }],
+  })
+  const raw = {
+    _meta: {
+      sources: [{ json: source, full: 'River Stories', abbreviation: 'RS', version: '1' }],
+      edition: 'classic',
+    },
+    race: [
+      {
+        name: 'Reedfolk',
+        source,
+        size: ['M', 'S'],
+        speed: { walk: 25, swim: 35 },
+        darkvision: 60,
+        resist: ['cold'],
+        ability: [{ con: 2 }],
+        skillProficiencies: [{ perception: true }],
+        toolProficiencies: [{ "navigator's tools": true }],
+        languageProficiencies: [{ aquan: true }],
+        armorProficiencies: [{ shield: true }],
+        weaponProficiencies: [{ simple: true }],
+        entries: [
+          {
+            type: 'entries',
+            name: 'Reed Whispers',
+            entries: ['You recognize the {@b songs} of river birds.'],
+            data: { isFeature: true },
+          },
+          {
+            type: 'entries',
+            name: 'Speed',
+            entries: ['You leave no tracks on riverbanks.'],
+            data: { isFeature: true },
+          },
+        ],
+      },
+    ],
+    subrace: [
+      {
+        name: 'Tide Pool',
+        source,
+        raceName: 'Reedfolk',
+        raceSource: source,
+        entries: [
+          {
+            type: 'entries',
+            name: 'Shell Lantern',
+            entries: ['Your shell sheds a soft light.'],
+            data: { isFeature: true },
+          },
+        ],
+        additionalSpells: [{ ability: 'cha', innate: { '1': { will: ['Light|PHB#c'] } } }],
+      },
+    ],
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const { race, subrace, selector, stored } = await page.evaluate(
+    async ({ raw, base }) => {
+      const fixturePath = '/tests/fixtures/managedHomebrew.ts'
+      const storagePath = '/src/lib/storage/homebrewLibrary.ts'
+      const { createManagedHomebrewFixture } = await import(fixturePath)
+      const { HOMEBREW_LIBRARY_KEY, readHomebrewLibrary, serializeHomebrewLibrary } = await import(
+        storagePath
+      )
+      const { data, library, selector } = await createManagedHomebrewFixture(raw, base)
+      const race = data.races.find((row: Race5e) => row.name === 'Reedfolk')!
+      const subrace = race.subraces!.find((row: Race5e) => row.name === 'Tide Pool')!
+      const serialized = serializeHomebrewLibrary({ ...library, revision: crypto.randomUUID() })
+      if (!readHomebrewLibrary(serialized)) throw new Error('Invalid persisted species fixture')
+      return {
+        race,
+        subrace,
+        selector,
+        stored: { key: HOMEBREW_LIBRARY_KEY, value: serialized },
+      }
+    },
+    { raw, base },
+  )
+  const initial = makeCharacterFixture({
+    name: 'River Guide',
+    allowedSources: ['PHB', selector],
+    variantRules: { abilityScoreMethod: 'custom' },
+  })
+  const character = characterPersistenceSchema.parse({
+    ...applyCharacterCommandResult(
+      initial,
+      applyRaceSelectionCommand(initial, initial.provenance, race, subrace, 0, () => []),
+    ),
+    raceSize: 'S',
+  })
+  await seedAppState(page, {
+    sourcePath: 'installed-species-text',
+    currentCache: true,
+    gameData: base,
+    characters: [character],
+  })
+  await page.evaluate(async ({ key, value }) => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('keyval-store')
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const db = request.result
+        const tx = db.transaction('keyval', 'readwrite')
+        tx.objectStore('keyval').put(value, key)
+        tx.oncomplete = () => {
+          db.close()
+          resolve()
+        }
+        tx.onerror = () => {
+          db.close()
+          reject(tx.error)
+        }
+      }
+    })
+  }, stored)
+  await page.reload()
+  const nav = page.getByRole('navigation', { name: 'Primary workspaces' })
+  const editor = page
+    .getByRole('region', { name: 'Homebrew editor' })
+    .locator('[data-slot=split-pane-left]')
+  const raceLink = page.getByRole('link', { name: 'Race', exact: true })
+  const species = page.getByRole('button', { name: 'Reedfolk', exact: true })
+  const size = page.getByRole('combobox', { name: 'Racial size', exact: true })
   await nav.getByRole('button', { name: 'Homebrew', exact: true }).click()
+  await page
+    .getByRole('complementary', { name: 'Homebrew navigation' })
+    .getByRole('link', { name: 'My homebrew', exact: true })
+    .click()
+  await page.getByRole('tab', { name: 'Individual Entries', exact: true }).click()
   await page
     .getByRole('list', { name: 'Homebrew entries' })
     .getByRole('button', { name: 'Edit Reedfolk', exact: true })
