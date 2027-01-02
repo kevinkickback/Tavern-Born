@@ -315,7 +315,8 @@ export function ClassTrainingFields({ row, patch }: { row: Row; patch: (row: Row
   }
   const requirementsEditable =
     multiclassing.requirements === undefined || isFormRecord(multiclassing.requirements)
-  const updateRequirements = (next: Row) =>
+  const updateRequirements = (next: Row) => {
+    if (!requirementsEditable) return
     patch({
       ...row,
       multiclassing: {
@@ -323,6 +324,7 @@ export function ClassTrainingFields({ row, patch }: { row: Row; patch: (row: Row
         requirements: Object.keys(next).length ? next : undefined,
       },
     })
+  }
   return (
     <>
       <FieldGroup label="Starting proficiencies">
@@ -436,6 +438,7 @@ export function ClassTrainingFields({ row, patch }: { row: Row; patch: (row: Row
                     key={ability}
                     label={`${ability.toUpperCase()} alternative`}
                     numeric
+                    disabled={!requirementsEditable}
                     min={1}
                     max={30}
                     value={String(alternatives.find((row) => ability in row)?.[ability] ?? '')}

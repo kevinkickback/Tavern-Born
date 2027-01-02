@@ -513,18 +513,21 @@ test('multiple and structured feat grant blocks remain in JSON while another gra
   expect(latest.languageProficiencies).toEqual([{ common: true, elvish: true }])
 })
 
-test('native class edits retain opaque equipment, skill pools, mirrors and multiclass alternatives', () => {
+test.each([
+  { shape: 'opaque alternatives', requirements: { or: { retained: ['str', 'dex'] } } },
+  { shape: 'scalar requirements', requirements: 'retained raw requirements' },
+  { shape: 'array requirements', requirements: [{ str: 13 }] },
+])('native class edits retain opaque equipment, training and $shape', ({ requirements }) => {
   const startingEquipment = { defaultData: { retained: true }, note: 'keep raw' }
   const skills = [{ choose: { from: ['arcana', { retained: true }], count: 1 } }]
   const armorProficiencies = [{ light: true, heavy: true }]
-  const or = { retained: ['str', 'dex'] }
   const gained = [{ retained: true }]
   const initial = {
     name: 'Careful Native',
     source: 'ReviewHB',
     startingEquipment,
     startingProficiencies: { armor: ['light'], armorProficiencies, skills },
-    multiclassing: { requirements: { or }, proficienciesGained: gained },
+    multiclassing: { requirements, proficienciesGained: gained },
   }
   let latest: Row = initial
   render(
@@ -539,7 +542,18 @@ test('native class edits retain opaque equipment, skill pools, mirrors and multi
   expect(screen.getByText(/Starting equipment is kept in JSON/)).toBeTruthy()
   expect(screen.getByText(/Skill proficiency choices is kept in JSON/)).toBeTruthy()
   expect(screen.getByText(/Multiclass proficiencies is kept in JSON/)).toBeTruthy()
-  expect(screen.getByText(/Alternative ability minimums is kept in JSON/)).toBeTruthy()
+  const editable = typeof requirements === 'object' && !Array.isArray(requirements)
+  if (editable) {
+    expect(screen.getByText(/Alternative ability minimums is kept in JSON/)).toBeTruthy()
+  } else {
+    expect(screen.getByText(/Multiclass requirements is kept in JSON/)).toBeTruthy()
+    for (const ability of ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA']) {
+      expect(screen.getByLabelText(`${ability} minimum`)).toHaveProperty('disabled', true)
+      expect(screen.getByLabelText(`${ability} alternative`)).toHaveProperty('disabled', true)
+    }
+    fireEvent.change(screen.getByLabelText('STR alternative'), { target: { value: '13' } })
+    expect(latest.multiclassing).toBe(initial.multiclassing)
+  }
   fireEvent.click(screen.getByRole('checkbox', { name: 'Medium armor' }))
   fireEvent.change(screen.getByLabelText('STR minimum'), { target: { value: '13' } })
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed Native' } })
@@ -549,8 +563,40 @@ test('native class edits retain opaque equipment, skill pools, mirrors and multi
     armor: ['light', 'medium'],
   })
   expect(latest.multiclassing).toEqual({
-    requirements: { or, str: 13 },
+    requirements: editable ? { ...requirements, str: 13 } : requirements,
     proficienciesGained: gained,
+  })
+  if (!editable) expect((latest.multiclassing as Row).requirements).toBe(requirements)
+})
+
+test('editable multiclass alternatives clear and refill without losing mandatory or unrelated requirements', () => {
+  const retained = { custom: 'keep raw' }
+  let latest: Row = {}
+  render(
+    <Form
+      family="class"
+      initial={{
+        name: 'Editable Requirements',
+        source: 'ReviewHB',
+        multiclassing: { requirements: { str: 13, retained } },
+      }}
+      changed={(row) => {
+        latest = row
+      }}
+    />,
+  )
+  const alternative = screen.getByLabelText('DEX alternative')
+  expect(alternative).toHaveProperty('disabled', false)
+  fireEvent.change(alternative, { target: { value: '13' } })
+  expect(latest.multiclassing).toEqual({
+    requirements: { str: 13, retained, or: [{ dex: 13 }] },
+  })
+  fireEvent.change(alternative, { target: { value: '' } })
+  expect(latest.multiclassing).toEqual({ requirements: { str: 13, retained } })
+  fireEvent.change(alternative, { target: { value: '15' } })
+  fireEvent.change(screen.getByLabelText('STR minimum'), { target: { value: '14' } })
+  expect(latest.multiclassing).toEqual({
+    requirements: { str: 14, retained, or: [{ dex: 15 }] },
   })
 })
 
