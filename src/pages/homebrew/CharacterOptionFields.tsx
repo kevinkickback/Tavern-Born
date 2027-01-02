@@ -624,7 +624,9 @@ export function FeatGrantFields({ row, patch }: Props) {
           if (
             !block ||
             Object.entries(block).some(
-              ([name, value]) => value !== true || !available.includes(name),
+              ([name, value]) =>
+                value !== true ||
+                (domain === 'armor' ? !available.includes(name) : /[|#{}]/u.test(name)),
             )
           )
             return (
@@ -647,9 +649,43 @@ export function FeatGrantFields({ row, patch }: Props) {
                 <GrantListField
                   label={`Add ${domain === 'armor' ? 'armor training' : 'weapon category'}`}
                   available={available}
-                  values={values}
+                  values={
+                    domain === 'armor'
+                      ? values
+                      : values.filter((name) => available.includes(name.toLowerCase()))
+                  }
                   onChange={(names) =>
-                    patch({ [field]: [Object.fromEntries(names.map((name) => [name, true]))] })
+                    patch({
+                      [field]: [
+                        Object.fromEntries(
+                          [
+                            ...names,
+                            ...(domain === 'weapons'
+                              ? values.filter((name) => !available.includes(name.toLowerCase()))
+                              : []),
+                          ].map((name) => [name, true]),
+                        ),
+                      ],
+                    })
+                  }
+                />
+              )}
+              {row[field] !== undefined && domain === 'weapons' && (
+                <LinesField
+                  label="Fixed weapon names"
+                  values={values.filter((name) => !available.includes(name.toLowerCase()))}
+                  hint="One available weapon name per line. Exact printing grants remain in JSON."
+                  onChange={(names) =>
+                    patch({
+                      [field]: [
+                        Object.fromEntries(
+                          [
+                            ...values.filter((name) => available.includes(name.toLowerCase())),
+                            ...names,
+                          ].map((name) => [name, true]),
+                        ),
+                      ],
+                    })
                   }
                 />
               )}

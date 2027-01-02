@@ -1,3 +1,4 @@
+import { getClassNarrativeEntries } from '@/lib/5etools/classData'
 import { iterateItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
 import { collectSubclassFeatures as collectParsedSubclassFeatures } from '@/lib/character/classChoiceOptions'
 import type {
@@ -432,7 +433,8 @@ export function buildCompendiumEntries(
       const description =
         getPreviewDescription(classFluffEntries) ||
         getPreviewDescription(classFluffSections) ||
-        getPreviewDescription(fluffEntries)
+        getPreviewDescription(fluffEntries) ||
+        getPreviewDescription(getClassNarrativeEntries(cls))
       entries.push(
         buildEntry(
           cls.name ?? '',

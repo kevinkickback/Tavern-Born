@@ -16,6 +16,7 @@ import {
   startingGroupRule,
 } from './startingEquipmentClauses'
 import {
+  exactStartingItemUid,
   itemGroupMemberReference,
   startingItemKey,
   startingItemUid,
@@ -442,8 +443,17 @@ export function getStartingEquipmentCandidates(
     if (unique.size !== 1)
       return { candidates: [], diagnostic: 'The starting item group declaration is ambiguous.' }
     const group = policy.raw.get([...unique.keys()][0])
-    if (!group || !Array.isArray(group.items))
+    if (!group || group.sourceIdentityConflict || !Array.isArray(group.items))
       return { candidates: [], diagnostic: 'Restore the exact starting item group.' }
+    const references = group.items.map((uid) => {
+      const reference = typeof uid === 'string' ? startingItemUid(uid) : undefined
+      return reference && exactStartingItemUid(`${reference.name}|${reference.source}`)
+    })
+    if (references.some((reference) => !reference))
+      return {
+        candidates: [],
+        diagnostic: 'A starting item group member reference needs manual review.',
+      }
     const localRule = startingGroupRule(
       startingEquipmentTextFragments(
         policy.owner.kind,
@@ -463,11 +473,11 @@ export function getStartingEquipmentCandidates(
           ? 'you are proficient with'
           : ''
     const members = new Map<string, Item5e>()
-    for (const uid of group.items) {
-      const ref = typeof uid === 'string' ? startingItemUid(uid) : undefined
+    for (const ref of references) {
       const item = ref && policy.raw.get(startingItemKey(ref))
       if (
         item &&
+        !item.sourceIdentityConflict &&
         (!localRule.members ||
           localRule.members.some((member) => sameStartingReference(member, item))) &&
         isSelectableEquipmentItem(item) &&

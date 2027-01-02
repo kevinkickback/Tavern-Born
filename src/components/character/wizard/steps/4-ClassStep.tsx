@@ -6,6 +6,7 @@ import {
   getSavingThrowsDisplay,
   getSpellcastingStatDisplay,
 } from '@/lib/calculations/classUtils'
+import { getClassToolProficiencyLabels } from '@/lib/provenance/classTools'
 import type { RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
 import { cn } from '@/lib/utils'
 import type { Class5e } from '@/types/5etools'
@@ -72,7 +73,7 @@ export function ClassStep({
     ? formatProficiencyList(selectedClass.startingProficiencies?.weapons, 'weapon')
     : null
   const toolsHtml = selectedClass
-    ? formatProficiencyList(selectedClass.startingProficiencies?.tools)
+    ? formatProficiencyList(getClassToolProficiencyLabels(selectedClass.startingProficiencies))
     : null
   const classFeatures = selectedClass ? getClassFeatures(selectedClass) : []
 

@@ -91,6 +91,7 @@ describe('Class Commands', () => {
         startingProficiencies: {
           tools: ['{@item Herbalism Kit|XPHB}'],
           toolProficiencies: [{ 'herbalism kit': true }],
+          skills: [{ survival: true, any: 1 }],
         },
       },
       undefined,
@@ -98,6 +99,10 @@ describe('Class Commands', () => {
     )
     expect(result.characterPatch.proficiencies?.tools).toEqual(['Herbalism Kit'])
     expect(result.provenanceUpdate.proficiencies.tools['herbalism kit']).toHaveLength(1)
+    expect(result.characterPatch.proficiencies?.skills).toContain('survival')
+    expect(result.provenanceUpdate.proficiencies.skills.survival).toMatchObject([
+      { sourceType: 'class', sourceName: 'Herbalist', sourceRef: 'SETTING' },
+    ])
   })
 
   test('alternative starting tool categories offer one shared choice', () => {
@@ -143,13 +148,14 @@ describe('Class Commands', () => {
           armor: [],
           weapons: ['dagger'],
           tools: [],
-          skills: [],
+          skills: [{ arcana: true }],
         },
       } as never,
       'PHB',
     )
 
     expect(result.characterPatch.classProgression?.[0]?.name).toBe('Wizard')
+    expect(result.characterPatch.proficiencies?.skills).toEqual(['arcana'])
   })
 
   test('selectSubclass updates subclass fields', () => {
@@ -238,6 +244,7 @@ describe('Class Commands', () => {
           weapons: ['simple'],
           tools: ["{@item Thieves' Tools|XPHB}", 'Display-only Tool'],
           toolProficiencies: [{ "thieves' tools": true, anyMusicalInstrument: 1 }],
+          skills: [{ perception: true }],
         },
       },
     })
@@ -245,9 +252,10 @@ describe('Class Commands', () => {
       armor: [],
       weapons: ['simple'],
       tools: ["Thieves' Tools"],
-      skills: [],
+      skills: ['perception'],
     })
     expect(Object.keys(result.provenanceUpdate.proficiencies.tools)).toEqual(["thieves' tools"])
+    expect(Object.keys(result.provenanceUpdate.proficiencies.skills)).toEqual(['perception'])
     expect(result.provenanceUpdate.choices).toContainEqual(
       expect.objectContaining({
         domain: 'tools',

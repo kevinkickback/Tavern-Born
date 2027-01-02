@@ -63,6 +63,8 @@ export function makeCannyFixture(level = 1, change?: (document: RangerDocument) 
       'skills',
       name,
       true,
+      undefined,
+      catalogs,
     )
     character = { ...character, ...result.characterPatch, provenance: result.provenanceUpdate }
   }

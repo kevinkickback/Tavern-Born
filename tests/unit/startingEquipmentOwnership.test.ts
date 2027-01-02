@@ -113,7 +113,7 @@ describe('starting equipment source, quantities and ownership', () => {
     })
     const defaultData = [
       { _: ['Dagger|PHB'] },
-      { c: [{ value: 300 }], b: [{ value: 200 }] },
+      { c: [{ value: 300 }], b: [{ value: 200 }], d: [] },
       { a: [{ value: 400 }], b: [{ value: 800 }] },
     ]
     const cls = { ...fighter, startingEquipment: { defaultData } } as Class5e
@@ -132,6 +132,19 @@ describe('starting equipment source, quantities and ownership', () => {
     expect(resolveEquipmentWithBlockChoices(defaultData, lookup, ['', '', 'b']).currency).toEqual(
       gp(10),
     )
+    const withoutMoney = apply(
+      changed,
+      applyClassEquipmentChoiceCommand(changed, changed.provenance, cls, 1, 'd', lookup),
+    )
+    expect(withoutMoney.currency).toEqual(gp(13))
+    expect(withoutMoney.equipment).toEqual(changed.equipment)
+    const reopened = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(withoutMoney)))
+    expect(
+      apply(
+        reopened,
+        applyClassEquipmentChoiceCommand(reopened, reopened.provenance, cls, 1, 'b', lookup),
+      ).currency,
+    ).toEqual(changed.currency)
   })
 
   test('an unavailable default package leaves the available alternative selectable', () => {

@@ -1,5 +1,8 @@
 import { z } from 'zod'
-import { isSelectableEquipmentItem } from '@/lib/calculations/itemClassification'
+import {
+  getNormalizedItemTraits,
+  isSelectableEquipmentItem,
+} from '@/lib/calculations/itemClassification'
 import { isCommonLanguage } from '@/lib/calculations/languageOrigin'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { parseFeatGrantBlocks } from '@/lib/provenance/applyFeatAndOptionalFeatureGrants'
@@ -8,6 +11,7 @@ import { normalizeGenericToolChoice, normalizeOwnerIdentity } from '@/lib/proven
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { Background5e, Feat5e, GameData, Item5e } from '@/types/5etools'
 import type { StartingItemReference } from '@/types/character'
+import { homebrewFixedArmorGrants, homebrewFixedWeaponGrants } from './homebrewChoiceRules'
 import { buildItemTypeLookup } from './lookups'
 import { isPublicCoreItem } from './playerItemAvailability'
 import { DAMAGE_TYPE_LABEL_FALLBACKS } from './rulesetMetadata'
@@ -198,6 +202,8 @@ export const homebrewSpeciesFields = {
   skillProficiencies: proficiencies('skill'),
   toolProficiencies: proficiencies('tool'),
   languageProficiencies: proficiencies('language'),
+  armorProficiencies: homebrewFixedArmorGrants,
+  weaponProficiencies: homebrewFixedWeaponGrants,
 }
 
 const backgroundAbility = z
@@ -255,11 +261,11 @@ const gear = z.union([
   z.strictObject({ special: gearLabel, quantity, containsValue: copper.optional() }),
   z.strictObject({ value: copper }),
 ])
-const blocksOf = <T extends z.ZodType>(entry: T) =>
+const blocksOf = <T extends z.ZodType>(entry: T, minimumEntries = 1) =>
   z
     .array(
       z
-        .record(z.string().regex(/^(?:_|[a-zA-Z])$/), z.array(entry).min(1).max(32))
+        .record(z.string().regex(/^(?:_|[a-zA-Z])$/), z.array(entry).min(minimumEntries).max(32))
         .refine((block) => Object.keys(block).length > 0 && unique(Object.keys(block))),
     )
     .max(16)
@@ -284,10 +290,11 @@ const classEquipmentBlocks = blocksOf(
       containsValue: copper.optional(),
     }),
   ]),
+  0,
 )
 
 export const homebrewClassEquipment = z.strictObject({
-  defaultData: classEquipmentBlocks.min(1),
+  defaultData: classEquipmentBlocks.optional(),
   additionalFromBackground: z.boolean().optional(),
   default: z.array(z.string().max(8192)).max(16).optional(),
   entries: z.array(z.string().max(8192)).max(32).optional(),
@@ -347,6 +354,29 @@ export function createHomebrewItemReferenceResolver(
   }
 }
 
+/** Resolve fixed weapon targets using the same permitted concrete items for every owner. */
+export function createHomebrewWeaponReferenceValidator(
+  data: GameData,
+  incomingSources: ReadonlySet<string>,
+  edition: 'classic' | 'one',
+) {
+  const resolveItem = createHomebrewItemReferenceResolver(data, incomingSources, edition)
+  const items = [...data.items, ...data.itemsBase]
+  return (source: string, reference: { name: string; source?: string }) => {
+    const eligible = (target: StartingItemReference) => {
+      const item = resolveItem(source, target)
+      return !!item && getNormalizedItemTraits(item).isWeapon
+    }
+    return reference.source
+      ? eligible({ name: reference.name, source: reference.source })
+      : items.some(
+          (item) =>
+            normalizeOwnerIdentity(item.name) === normalizeOwnerIdentity(reference.name) &&
+            eligible(item),
+        )
+  }
+}
+
 function createHomebrewStartingEquipmentValidator(
   data: GameData,
   incomingSources: ReadonlySet<string>,
@@ -375,13 +405,56 @@ export function createHomebrewClassEquipmentValidator(
   incomingSources: ReadonlySet<string>,
   edition: 'classic' | 'one',
 ) {
-  const validateFixed = createHomebrewStartingEquipmentValidator(data, incomingSources, edition)
   const resolveItem = createHomebrewItemReferenceResolver(data, incomingSources, edition)
+  const canUse = createHomebrewOriginSourceValidator(data, incomingSources, edition)
+  const ruleset = edition === 'one' ? '2024' : '2014'
   const items = [...data.items, ...data.itemsBase]
   const itemTypes = buildItemTypeLookup(data.itemTypes)
   return (owner: { name: string; source: string }, kit: z.infer<typeof homebrewClassEquipment>) => {
-    if (!validateFixed(owner.source, kit.defaultData))
-      return 'Starting items must name exact compatible printings from Game Data or this source.'
+    // Native prose is manual setup; only explicit structured declarations grant equipment.
+    if (kit.defaultData === undefined) return undefined
+    let groupPolicy: ReturnType<typeof createStartingEquipmentPolicy> | undefined
+    for (const [block, options] of kit.defaultData.entries()) {
+      for (const [option, entries] of Object.entries(options)) {
+        for (const [entryIndex, entry] of entries.entries()) {
+          const uid = typeof entry === 'string' ? entry : 'item' in entry ? entry.item : undefined
+          if (!uid) continue
+          const reference = exactStartingItemUid(uid)
+          if (!reference)
+            return 'Starting items must name exact compatible printings from Game Data or this source.'
+          if (resolveItem(owner.source, reference)) continue
+          // Keep all exact identity evidence. A group is metadata, never a concrete grant.
+          groupPolicy ??= createStartingEquipmentPolicy(
+            { originSystem: ruleset, allowedSources: [owner.source] },
+            { ...owner, kind: 'class' },
+            kit,
+            items,
+            items,
+            itemTypes,
+          )
+          const group = groupPolicy.raw.get(startingItemKey(reference))
+          if (
+            !group ||
+            !Array.isArray(group.items) ||
+            (!canUse(group.source, owner.source) && !isPublicCoreItem(group, ruleset))
+          )
+            return 'Starting items must name exact compatible printings from Game Data or this source.'
+          const pool = getStartingEquipmentCandidates(groupPolicy, block, undefined, reference, {
+            option,
+            entry: entryIndex,
+            displayName:
+              typeof entry === 'object' && 'displayName' in entry ? entry.displayName : undefined,
+          })
+          if (pool.diagnostic) return pool.diagnostic
+          if (pool.relation !== 'any')
+            return 'Proficiency-dependent class equipment choices need manual review.'
+          if (!pool.candidates.length)
+            return 'This starting item group has no compatible available equipment.'
+          if (pool.candidates.some((item) => !resolveItem(owner.source, item)))
+            return 'Starting item group members must name exact compatible printings from Game Data or this source.'
+        }
+      }
+    }
     const generic = kit.defaultData.flatMap((block, blockIndex) =>
       Object.entries(block).flatMap(([option, entries]) =>
         entries.flatMap((entry, entryIndex) =>

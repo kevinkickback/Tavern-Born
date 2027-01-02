@@ -47,13 +47,20 @@ test('local exact subsets do not inherit an adjacent gaming proficiency requirem
 })
 test('option branches bind independently and conflicting unbound repetitions stay unsupported', () => {
   const text =
-    '(A) {@item Arcane Focus|XPHB} ({@item Crystal|XPHB}); or (B) {@item Arcane Focus|XPHB} ({@item Wand|XPHB})'
+    '(A) {@item Arcane Focus|XPHB} ({@item Crystal|XPHB}) or (B) {@item Arcane Focus|XPHB} ({@item Wand|XPHB})'
   expect(startingGroupRule([text], group, members, address).members).toEqual([
     { name: 'Crystal', source: 'XPHB' },
   ])
   expect(startingGroupRule([text], group, members, { option: 'b', entry: 0 }).members).toEqual([
     { name: 'Wand', source: 'XPHB' },
   ])
+  for (const invalid of [
+    '(A) {@item Arcane Focus|XPHB} (unknown rule) or (B) something else',
+    '(A) {@item Arcane Focus|XPHB} (unknown rule or (B) something else',
+    '(A) {@item Arcane Focus|XPHB} or',
+    '{@item Arcane Focus|XPHB} or another item',
+  ])
+    expect(startingGroupRule([invalid], group, members, address).diagnostic).toBeTruthy()
   expect(
     startingGroupRule([text], group, members, { option: '_', entry: 0 }).diagnostic,
   ).toBeTruthy()

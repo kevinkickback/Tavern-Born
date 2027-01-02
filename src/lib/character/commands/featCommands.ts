@@ -86,6 +86,7 @@ import type {
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections, SpellProfile } from '@/types/character'
+import { isCurrentClassProficiencyChoice } from './classProficiencies'
 import type { CharacterCommandResult } from './commandResult'
 import { reconcileExpertiseOwnership } from './expertiseCommands'
 import {
@@ -360,6 +361,7 @@ function resolveProficiencyChoice(
   itemName: string,
   adding: boolean,
   choiceId?: string,
+  catalogs?: import('@/lib/character/classChoiceFeatureCatalogs').ClassChoiceFeatureCatalogs,
 ): CharacterCommandResult {
   const normalized = normalizeKey(itemName)
   const matchingChoice = choiceId
@@ -388,6 +390,16 @@ function resolveProficiencyChoice(
             choice.selected.some((selected) => normalizeKey(selected) === normalized),
         )
   if (!matchingChoice || ledger.choices.filter(({ id }) => id === matchingChoice.id).length !== 1)
+    return { characterPatch: {}, provenanceUpdate: ledger }
+  if (
+    adding &&
+    (domain === 'tools' || domain === 'skills') &&
+    matchingChoice.sourceTag.sourceType === 'class' &&
+    (!isCurrentClassProficiencyChoice(character, matchingChoice, catalogs) ||
+      (domain === 'skills' &&
+        (!matchingChoice.optionPool.some((name) => normalizeKey(name) === normalized) ||
+          matchingChoice.selected.some((name) => normalizeKey(name) === normalized))))
+  )
     return { characterPatch: {}, provenanceUpdate: ledger }
 
   const selected = adding
@@ -471,11 +483,18 @@ export function resolveProficiencyChoiceCommand(
   choiceId?: string,
   catalogs?: import('@/lib/character/classChoiceFeatureCatalogs').ClassChoiceFeatureCatalogs,
 ): CharacterCommandResult {
-  return projectProficiencyCommandResult(
+  const result = resolveProficiencyChoice(
     character,
-    resolveProficiencyChoice(character, ledger, domain, itemName, adding, choiceId),
+    ledger,
+    domain,
+    itemName,
+    adding,
+    choiceId,
     catalogs,
   )
+  if ((domain === 'tools' || domain === 'skills') && adding && result.provenanceUpdate === ledger)
+    return result
+  return projectProficiencyCommandResult(character, result, catalogs)
 }
 
 export function resolveConcreteToolChoiceCommand(

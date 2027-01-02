@@ -85,11 +85,24 @@ export const homebrewFixedArmorGrants = z
       .refine((row) => Object.keys(row).length > 0),
   ])
   .optional()
-export const homebrewFixedWeaponCategoryGrants = z
+export const homebrewFixedWeaponGrants = z
   .tuple([
     z
-      .partialRecord(z.enum(['simple', 'martial']), z.literal(true))
-      .refine((row) => Object.keys(row).length > 0),
+      .record(
+        label.refine(
+          (name) =>
+            !/[|#]/u.test(name) &&
+            !/\b(?:choose|any|all|except|weapons?)\b/iu.test(name) &&
+            !(name.trim().toLowerCase() in Object.prototype),
+        ),
+        z.literal(true),
+      )
+      .refine(
+        (row) =>
+          Object.keys(row).length > 0 &&
+          new Set(Object.keys(row).map((name) => name.trim().toLowerCase())).size ===
+            Object.keys(row).length,
+      ),
   ])
   .optional()
 

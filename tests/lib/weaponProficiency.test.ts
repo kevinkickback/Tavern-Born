@@ -19,6 +19,14 @@ describe('isProficientWithWeapon', () => {
   })
   it('matches an exact source-derived weapon name', () => {
     expect(isProficientWithWeapon(['training blade'], { name: 'Training Blade' })).toBe(true)
+    for (const reference of ['Rapier|PHB', ' rapier | phb ']) {
+      expect(isProficientWithWeapon([reference], { name: 'Rapier', source: 'PHB' })).toBe(true)
+      expect(isProficientWithWeapon([reference], { name: 'Rapier', source: 'XPHB' })).toBe(false)
+      expect(isProficientWithWeapon([reference], { name: 'Shortsword', source: 'PHB' })).toBe(false)
+    }
+    expect(isProficientWithWeapon(['Rapier|PHB|variant'], { name: 'Rapier', source: 'PHB' })).toBe(
+      false,
+    )
     const named = ['{@item rapier|phb|rapiers}']
     expect(isProficientWithWeapon(named, { name: 'Rapier', source: 'PHB' })).toBe(true)
     expect(isProficientWithWeapon(named, { name: 'Rapier', source: 'XPHB' })).toBe(false)

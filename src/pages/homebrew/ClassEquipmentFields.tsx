@@ -32,6 +32,8 @@ function equipmentEntryKind(item: unknown) {
 export function ClassEquipmentFields({ row, patch }: { row: Row; patch: (row: Row) => void }) {
   const equipment = asObject(row.startingEquipment)
   const blocks = Array.isArray(equipment.defaultData) ? equipment.defaultData.map(asObject) : []
+  const manual =
+    row.startingEquipment !== undefined && !Object.keys(equipment).includes('defaultData')
   const descriptions = Array.isArray(equipment.default) ? equipment.default.map(str) : undefined
   const [selectedBlock, setSelectedBlock] = useState(0)
   const [selectedOption, setSelectedOption] = useState('')
@@ -71,7 +73,7 @@ export function ClassEquipmentFields({ row, patch }: { row: Row; patch: (row: Ro
   const save = (next: Row[], nextDescriptions = descriptions) => {
     const changed = {
       ...equipment,
-      defaultData: next.length ? next : undefined,
+      defaultData: next,
       ...(nextDescriptions !== undefined && { default: nextDescriptions }),
     }
     patch({
@@ -96,7 +98,62 @@ export function ClassEquipmentFields({ row, patch }: { row: Row; patch: (row: Ro
       {items.some((item) => equipmentEntryKind(item) === undefined) && (
         <JsonFieldNotice label="Structured starting equipment" />
       )}
-      {simple && !advanced ? (
+      <ChoiceField
+        label="Equipment setup"
+        value={manual ? 'manual' : 'packages'}
+        options={[
+          ['packages', 'Automatic packages'],
+          ['manual', 'Manual setup'],
+        ]}
+        onChange={(mode) => {
+          if (mode === 'manual') {
+            const { defaultData: _packages, ...rules } = equipment
+            patch({ ...row, startingEquipment: rules })
+          } else {
+            setAdvanced(false)
+            patch({ ...row, startingEquipment: { ...equipment, defaultData: blocks } })
+          }
+        }}
+      />
+      {manual ? (
+        <>
+          <p className="text-sm text-muted-foreground">
+            Describe the equipment to choose and add manually in Inventory.
+          </p>
+          <LinesField
+            label="Starting equipment rules"
+            hint="One rule or equipment instruction per line. These are added manually in Inventory."
+            values={descriptions ?? []}
+            onChange={(values) =>
+              patch({ ...row, startingEquipment: { ...equipment, default: values } })
+            }
+          />
+          <LinesField
+            label="Additional equipment rules"
+            hint="Keep any extra equipment instructions here."
+            disabled={readStringList(equipment.entries) === undefined}
+            values={readStringList(equipment.entries) ?? []}
+            onChange={(values) =>
+              patch({ ...row, startingEquipment: { ...equipment, entries: values } })
+            }
+          />
+          <TextField
+            label="Starting gold alternative"
+            disabled={
+              equipment.goldAlternative !== undefined &&
+              typeof equipment.goldAlternative !== 'string'
+            }
+            value={str(equipment.goldAlternative)}
+            maxLength={8192}
+            onChange={(value) =>
+              patch({
+                ...row,
+                startingEquipment: { ...equipment, goldAlternative: value || undefined },
+              })
+            }
+          />
+        </>
+      ) : simple && !advanced ? (
         <>
           <LinesField
             label="Starting items"
@@ -198,17 +255,17 @@ export function ClassEquipmentFields({ row, patch }: { row: Row; patch: (row: Ro
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  if (blocks.length === 1) patch({ ...row, startingEquipment: undefined })
-                  else
-                    save(
-                      blocks.filter((_, index) => index !== blockIndex),
-                      descriptions?.filter((_, index) => index !== blockIndex),
-                    )
+                  save(
+                    blocks.filter((_, index) => index !== blockIndex),
+                    blocks.length === 1
+                      ? descriptions
+                      : descriptions?.filter((_, index) => index !== blockIndex),
+                  )
                   setSelectedBlock(0)
                   setSelectedOption('')
                 }}
               >
-                {blocks.length === 1 ? 'Remove starting equipment' : 'Remove block'}
+                {blocks.length === 1 ? 'Remove automatic packages' : 'Remove block'}
               </Button>
             )}
             {options.length > 1 && (
@@ -231,7 +288,7 @@ export function ClassEquipmentFields({ row, patch }: { row: Row; patch: (row: Ro
             <LinesField
               label="Equipment block rules"
               values={descriptions?.[blockIndex] ? [descriptions[blockIndex]] : []}
-              hint="Use a matching item filter, for example {@filter simple weapon|items|source=PHB|category=basic|type=simple weapon}. Choose the source and limits you want. Imported rules are preserved until edited."
+              hint="For a group, put Name|Source in the item printing field and a matching tag here, for example {@item Arcane Focus|PHB}; players choose a member. Match any limits in these rules. For a category choice, use an item filter such as {@filter simple weapon|items|source=PHB|category=basic|type=simple weapon}. Imported rules are preserved until edited."
               onChange={(values) => {
                 const next = Array.from(
                   { length: Math.max(blocks.length, descriptions?.length ?? 0) },
@@ -370,6 +427,16 @@ export function ClassEquipmentFields({ row, patch }: { row: Row; patch: (row: Ro
             </Button>
           </div>
         </>
+      )}
+      {row.startingEquipment !== undefined && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => patch({ ...row, startingEquipment: undefined })}
+        >
+          Remove starting equipment
+        </Button>
       )}
     </FieldGroup>
   )

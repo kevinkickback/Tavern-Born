@@ -185,7 +185,7 @@ test('invocation controls do not remove unrepresented schedules or duplicated ge
 })
 
 test('class saving throw overflow and opaque proficiency groups remain intact while mixed arrays retain raw members', () => {
-  const proficiency = ['str', 'dex', 'con']
+  const proficiency = ['str', 'dex', 'con', 'int', 'wis', 'cha', 'str']
   const opaque = { choose: ['light', 'medium'] }
   const raw = { custom: true }
   let latest: Row = {}
@@ -539,7 +539,7 @@ test('native class edits retain opaque equipment, skill pools, mirrors and multi
   expect(screen.getByText(/Starting equipment is kept in JSON/)).toBeTruthy()
   expect(screen.getByText(/Skill proficiency choices is kept in JSON/)).toBeTruthy()
   expect(screen.getByText(/Multiclass proficiencies is kept in JSON/)).toBeTruthy()
-  expect((screen.getByLabelText('STR alternative') as HTMLInputElement).disabled).toBe(true)
+  expect(screen.getByText(/Alternative ability minimums is kept in JSON/)).toBeTruthy()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Medium armor' }))
   fireEvent.change(screen.getByLabelText('STR minimum'), { target: { value: '13' } })
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed Native' } })
@@ -593,6 +593,79 @@ test('native equipment numeric clear and refill retain package metadata until ex
   })
   fireEvent.click(screen.getByRole('button', { name: 'Remove starting equipment' }))
   expect(latest.startingEquipment).toBeUndefined()
+})
+
+test('native tool counts and repeated ability alternatives remain independently editable through empty drafts', () => {
+  const retained = { owner: 'unchanged' }
+  const fixedTool = "{@item Smith's Tools|PHB|our tools}"
+  let latest: Row = {}
+  render(
+    <Form
+      family="class"
+      initial={{
+        name: 'Choice Keeper',
+        source: 'ReviewHB',
+        startingProficiencies: {
+          tools: [fixedTool],
+          toolProficiencies: [
+            { "smith's tools": true, choose: { from: ['Flute', 'Lute'], count: 2 } },
+          ],
+        },
+        multiclassing: { retained, requirements: { or: [{ str: 13 }, { str: 15 }] } },
+      }}
+      changed={(row) => {
+        latest = row
+      }}
+    />,
+  )
+  fireEvent.change(screen.getByLabelText('Tool choice 1 count'), { target: { value: '' } })
+  expect((screen.getByLabelText('Tool choice 1 count') as HTMLInputElement).value).toBe('')
+  fireEvent.change(screen.getByLabelText('Tool choice 1 count'), { target: { value: '1' } })
+  expect(latest.startingProficiencies).toMatchObject({
+    tools: expect.arrayContaining([fixedTool]),
+    toolProficiencies: [
+      {
+        choose: {
+          from: ['Flute', 'Lute'],
+          count: 1,
+        },
+      },
+    ],
+  })
+  fireEvent.change(screen.getByLabelText('Alternative 1 STR minimum'), { target: { value: '' } })
+  expect((screen.getByLabelText('Alternative 1 STR minimum') as HTMLInputElement).value).toBe('')
+  fireEvent.change(screen.getByLabelText('Alternative 1 STR minimum'), { target: { value: '14' } })
+  expect(latest.multiclassing).toEqual({
+    retained,
+    requirements: { or: [{ str: 14 }, { str: 15 }] },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Remove alternative 2' }))
+  expect(latest.multiclassing).toEqual({ retained, requirements: { or: [{ str: 14 }] } })
+})
+
+test('class saving throw controls retain unrelated opaque training while allowing an explicit empty set', () => {
+  const tools = { retained: ['unknown'] }
+  let latest: Row = {}
+  render(
+    <Form
+      family="class"
+      initial={{
+        name: 'Trained Keeper',
+        source: 'ReviewHB',
+        proficiency: ['str', 'dex', 'con'],
+        startingProficiencies: { tools },
+      }}
+      changed={(row) => {
+        latest = row
+      }}
+    />,
+  )
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Wisdom saving throw' }))
+  expect(latest.proficiency).toEqual(['str', 'dex', 'con', 'wis'])
+  for (const ability of ['Strength', 'Dexterity', 'Constitution', 'Wisdom'])
+    fireEvent.click(screen.getByRole('checkbox', { name: `${ability} saving throw` }))
+  expect(latest.proficiency).toEqual([])
+  expect(latest.startingProficiencies).toEqual({ tools })
 })
 
 test('unrepresented feat choices survive a fixed grant edit and cannot be rewritten as a count', () => {

@@ -194,10 +194,18 @@ export function useFeatProvenanceMutations(
     ) => {
       if (!character) return
       applyCommand(
-        resolveProficiencyChoiceCommand(character, ledger, domain, itemName, adding, choiceId),
+        resolveProficiencyChoiceCommand(
+          character,
+          ledger,
+          domain,
+          itemName,
+          adding,
+          choiceId,
+          calculation?.classChoices.catalogs,
+        ),
       )
     },
-    [character, ledger, applyCommand],
+    [character, ledger, applyCommand, calculation],
   )
 
   const editFeatWithOptions = useCallback(

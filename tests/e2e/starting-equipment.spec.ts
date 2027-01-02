@@ -280,6 +280,25 @@ test('@focused starting packages support keyboard dropdowns, independent quantit
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   expect((await saved()).startingEquipmentGrants).toEqual(before.startingEquipmentGrants)
+  const manualRules = {
+    default: ['Choose a travel kit and add it in Inventory.'],
+    goldAlternative: 'Roll starting gold manually.',
+  }
+  await seedAppState(page, {
+    sourcePath: 'e2e-manual-class-equipment',
+    gameData: {
+      ...data,
+      classes: data.classes.map((row) => ({ ...row, startingEquipment: manualRules })),
+    },
+    characters: [character],
+    activeCharacterId: character.id,
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await openClass(page)
+  await expect(page.getByRole('region', { name: 'Manual starting equipment' })).toContainText(
+    manualRules.default[0],
+  )
 })
 
 for (const edition of ['2014', '2024'] as const) {

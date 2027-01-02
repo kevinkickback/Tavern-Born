@@ -54,7 +54,7 @@ export function useClassProvenanceMutations() {
           tools?: string[]
           toolProficiencies?: Record<
             string,
-            number | boolean | { choose?: { from?: string[]; count?: number } }
+            number | boolean | { from?: string[]; count?: number }
           >[]
           skills?: Array<string | Record<string, unknown>>
         }

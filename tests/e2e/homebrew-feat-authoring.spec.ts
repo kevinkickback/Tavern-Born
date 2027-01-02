@@ -30,6 +30,7 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
     characters: [character],
     gameData: makeGameDataFixture({
       classes: [makeClassFixture({ name: 'Fighter', source: 'XPHB' })],
+      items: [{ name: 'Longbow', source: 'XPHB', type: 'R', weaponCategory: 'martial' }],
       sources: [{ name: 'Player’s Handbook', abbreviation: 'XPHB', group: 'core' }],
     }),
   })
@@ -63,6 +64,7 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
     'Shield',
   )
   await editor.getByRole('checkbox', { name: 'Grant weapon training', exact: true }).check()
+  await editor.getByLabel('Fixed weapon names', { exact: true }).fill('Longbow')
   await chooseSelectOption(
     editor.getByRole('combobox', { name: 'Add weapon category', exact: true }),
     'Martial',
@@ -105,7 +107,7 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
       entries: ['Keep your {@b focus} under pressure.'],
       skillProficiencies: [{ choose: { from: ['arcana', 'history'], count: 1 } }],
       armorProficiencies: [{ heavy: true, shield: true }],
-      weaponProficiencies: [{ martial: true }],
+      weaponProficiencies: [{ Longbow: true, martial: true }],
     },
   ])
   await applyHomebrewEntry(page, 'Add feat')

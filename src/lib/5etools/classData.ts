@@ -21,9 +21,25 @@ import type {
   SubclassFeature,
 } from '@/types/5etools'
 import type { CharacterClassEntry } from '@/types/character'
+
 import type { ClassResourceDef } from '@/types/classRules'
 import { findClassReference } from './classReference'
 import { getPsaKnowledgeIntroDependency } from './psaKnowledgeFeatures'
+
+/** Readable overview only; feature/grant declarations and externally supplied lore stay separate. */
+export function getClassNarrativeEntries(row: {
+  entries?: unknown
+  fluffEntries?: unknown
+  fluff?: unknown
+}) {
+  const fluff =
+    row.fluff && typeof row.fluff === 'object' && !Array.isArray(row.fluff)
+      ? (row.fluff as { entries?: unknown })
+      : undefined
+  return [row.fluffEntries, fluff?.entries, row.entries].flatMap((entries) =>
+    Array.isArray(entries) ? entries : [],
+  )
+}
 
 export type { OptFeatureProg, OptionalFeatureLike }
 

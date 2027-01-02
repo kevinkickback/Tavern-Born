@@ -90,7 +90,11 @@ import {
   reconcileClassChoiceSelectionGrants,
   reconcileClassChoiceSelections,
 } from './classChoiceCommands'
-import { mergeClassToolProficiencies, normalizeSavingThrowName } from './classProficiencies'
+import {
+  mergeClassSkillProficiencies,
+  mergeClassToolProficiencies,
+  normalizeSavingThrowName,
+} from './classProficiencies'
 import type { CharacterCommandResult } from './commandResult'
 import { reconcileExpertiseOwnership } from './expertiseCommands'
 import { getFeatSelectionKey } from './featCommandIdentity'
@@ -112,10 +116,7 @@ export interface ClassSelectionEntity {
     armor?: string[]
     weapons?: string[]
     tools?: string[]
-    toolProficiencies?: Record<
-      string,
-      number | boolean | { choose?: { from?: string[]; count?: number } }
-    >[]
+    toolProficiencies?: Record<string, number | boolean | { from?: string[]; count?: number }>[]
     skills?: Array<string | Record<string, unknown>>
   }
 }
@@ -448,6 +449,7 @@ function computeClassSelectionEffects(
       ]),
     ],
     tools: mergeClassToolProficiencies(proficiencies.tools, startingProficiencies),
+    skills: mergeClassSkillProficiencies(proficiencies.skills, startingProficiencies.skills),
     savingThrows: [
       ...new Set([
         ...proficiencies.savingThrows,
@@ -1069,12 +1071,7 @@ export function selectBaseClass(
         ...(classEntity.proficiency ?? []),
       ]),
     ],
-    skills: [
-      ...new Set([
-        ...(character.proficiencies.skills ?? []),
-        ...(startingProfs.skills ?? []).filter((s): s is string => typeof s === 'string'),
-      ]),
-    ],
+    skills: mergeClassSkillProficiencies(character.proficiencies.skills, startingProfs.skills),
   }
 
   const updatedProgression = [...character.classProgression]
@@ -1364,12 +1361,7 @@ export function addMulticlass(
     ],
     tools: mergeClassToolProficiencies(character.proficiencies.tools ?? [], gained),
     savingThrows: [...(character.proficiencies.savingThrows ?? [])],
-    skills: [
-      ...new Set([
-        ...(character.proficiencies.skills ?? []),
-        ...(gained.skills ?? []).filter((skill): skill is string => typeof skill === 'string'),
-      ]),
-    ],
+    skills: mergeClassSkillProficiencies(character.proficiencies.skills, gained.skills),
   }
 
   const characterPatch: Partial<Character> = {

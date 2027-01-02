@@ -9,14 +9,14 @@ import {
   WorkbenchEquipmentApplication,
   WorkbenchEquipmentChoices,
 } from '@/components/character/WorkbenchEquipmentChoices'
+import { GameContent } from '@/components/editor/GameContent'
 import {
   getEquipmentBlockSelection,
+  getManualClassEquipmentEntries,
   getSelectedEquipmentPackage,
-  getStartingEquipmentChoiceLabels,
   type ResolvedEquipmentBlock,
 } from '@/lib/5etools/startingEquipment'
 import { needsStartingEquipmentApplication } from '@/lib/character/startingEquipmentGrants'
-import type { Class5e } from '@/types/5etools'
 import type {
   Character,
   StartingEquipmentItemChoices,
@@ -28,6 +28,7 @@ export function getClassEquipmentOptions(
   blocks: readonly ResolvedEquipmentBlock[],
   choices: readonly string[],
   ownerAvailable: boolean,
+  startingEquipment?: unknown,
 ) {
   const committedPackage = getSelectedEquipmentPackage(blocks, choices)
   const decisions = ownerAvailable ? getWorkbenchEquipmentDecisions(blocks, choices, choices) : []
@@ -46,49 +47,11 @@ export function getClassEquipmentOptions(
   ]
   if (!ownerAvailable && blocks.length)
     issues.push('Restore the class source to change its starting equipment.')
-  return { decisions, needsApplication, issues }
+  const manualEntries = ownerAvailable ? getManualClassEquipmentEntries(startingEquipment) : []
+  return { decisions, needsApplication, issues, manualEntries }
 }
 
-export function describeClassEquipment(
-  cls: Class5e | undefined,
-  blocks: readonly ResolvedEquipmentBlock[],
-) {
-  const source = cls?.startingEquipment as
-    | { default?: unknown[]; entries?: unknown[]; goldAlternative?: string }
-    | undefined
-  const descriptions = blocks.flatMap((block) => {
-    const options = Object.values(block.options).flatMap((option) => {
-      const labels = [
-        ...option.items.map((item) => {
-          const label = `${item.quantity > 1 ? `${item.quantity}× ` : ''}${item.name}`
-          return item.source && !/[|{}<>]/.test(item.name + item.source)
-            ? `{@item ${item.name}|${item.source}|${label}}`.replace(/&/g, '&amp;')
-            : label
-        }),
-        ...getStartingEquipmentChoiceLabels({ ...option, items: [] }),
-      ]
-      return labels.length ? [labels.join(', ')] : []
-    })
-    return options.length ? [{ type: 'list', items: options }] : []
-  })
-  return {
-    name: 'Starting equipment',
-    source: cls?.source ?? '',
-    entries: [
-      ...(source?.default ?? source?.entries ?? []),
-      ...descriptions,
-      ...(source?.goldAlternative
-        ? [
-            {
-              type: 'entries',
-              name: 'Rolled starting gold (manual setup)',
-              entries: [source.goldAlternative],
-            },
-          ]
-        : []),
-    ],
-  }
-}
+export { describeClassEquipment } from '@/lib/5etools/startingEquipment'
 
 export function BuildClassEquipmentOptions({
   options,
@@ -111,6 +74,18 @@ export function BuildClassEquipmentOptions({
   const parentDetails = useChoiceDetails()
   return (
     <div ref={focusRef} tabIndex={-1}>
+      {options.manualEntries.length > 0 && (
+        <section
+          aria-label="Manual starting equipment"
+          className="space-y-2 rounded-lg border p-3 text-sm"
+        >
+          <p>
+            Choose the equipment below and add it in Inventory. Roll or enter any starting gold
+            manually.
+          </p>
+          <GameContent entry={options.manualEntries} />
+        </section>
+      )}
       <ChoiceDetailsContext.Provider value={onShowDetails ?? parentDetails}>
         <WorkbenchEquipmentChoices
           owner="Class"

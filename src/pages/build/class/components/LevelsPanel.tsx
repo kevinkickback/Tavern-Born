@@ -299,11 +299,13 @@ export function BuildClassLevelsPanel({
     equipmentBlocks,
     classEquipmentBlockChoices,
     !!equipmentPolicy?.ownerAvailable,
+    viewingInitialClass ? startingEquipment : undefined,
   )
   const showEquipment =
     equipmentOptions.decisions.length > 0 ||
     equipmentOptions.needsApplication ||
-    equipmentOptions.issues.length > 0
+    equipmentOptions.issues.length > 0 ||
+    equipmentOptions.manualEntries.length > 0
   const configurations = getSubclassConfigurations(
     classChoices,
     viewingClassData,
@@ -839,7 +841,7 @@ export function BuildClassLevelsPanel({
         )
         .map((feature) => ({ ...feature, level })),
     )
-  if (equipmentBlocks.length)
+  if (equipmentBlocks.length || equipmentOptions.manualEntries.length)
     ruleFeatures.unshift({ ...describeClassEquipment(viewingClassData, equipmentBlocks), level: 1 })
   const selectedOptionLevel = optionGroups.some(
     ({ level }) => String(level) === requestedOptionLevel,

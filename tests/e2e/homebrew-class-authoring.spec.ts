@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
 import { expect, test } from '@playwright/test'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
+import { prepareToolProficiencySources } from '@/lib/5etools/toolProficiencySource'
 import type { GameData } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
@@ -131,6 +132,22 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   const phb = JSON.parse(await readFile('resources/srd/data/spells/spells-phb.json', 'utf8')) as {
     spell: { name: string; source: string }[]
   }
+  const equipment: GameData['items'] = [
+    { name: 'Flute', source: 'PHB', type: 'INS|PHB', rarity: 'none' },
+    { name: 'Dice Set', source: 'PHB', type: 'GS|PHB', rarity: 'none' },
+    { name: 'Rope', source: 'PHB', type: 'G' },
+    { name: 'Arcane Focus', source: 'PHB', type: 'SCF', items: ['Crystal|PHB', 'Wand|PHB'] },
+    { name: 'Crystal', source: 'PHB', type: 'SCF', rarity: 'none' },
+    { name: 'Wand', source: 'PHB', type: 'SCF', rarity: 'none' },
+    {
+      name: 'Longbow',
+      source: 'PHB',
+      type: 'R|PHB',
+      weapon: true,
+      weaponCategory: 'martial',
+      startingEquipmentCategory: 'Basic',
+    },
+  ]
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await seedAppState(page, {
@@ -140,17 +157,7 @@ test('reopens and exports an authored class with its same-pack subclass', async 
       ...makeBundledClassCastingLayer('class/class-wizard.json'),
       races: [makeRaceFixture({ name: 'Human', source: 'PHB' })],
       backgrounds: [{ name: 'Acolyte', source: 'PHB', edition: 'classic' }],
-      items: [
-        { name: 'Rope', source: 'PHB', type: 'G' },
-        {
-          name: 'Longbow',
-          source: 'PHB',
-          type: 'R|PHB',
-          weapon: true,
-          weaponCategory: 'martial',
-          startingEquipmentCategory: 'Basic',
-        },
-      ],
+      items: prepareToolProficiencySources(equipment, equipment),
       spells: parseSpells(
         phb.spell.filter(({ name, source }) => name === 'Shield' && source === 'PHB'),
       ) as GameData['spells'],
@@ -169,13 +176,23 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   await saveHomebrewDraft(page)
   await expect(preview.getByRole('alert')).toContainText('Enter a name for this entry.')
   await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Harbor Sentinel')
+  const introduction = editor.getByLabel('Class introduction', { exact: true })
+  if (!(await introduction.isVisible()))
+    await editor
+      .locator('summary')
+      .filter({ hasText: /^Class introduction$/ })
+      .click()
+  await introduction.fill('Harbor sentinels keep the watch.')
+  await expect(preview.getByText('Harbor sentinels keep the watch.', { exact: true })).toBeVisible()
+  await introduction.fill('')
+  await expect(preview.getByText('Harbor sentinels keep the watch.', { exact: true })).toHaveCount(
+    0,
+  )
+  await introduction.fill('Harbor sentinels keep the watch.')
   await chooseSelectOption(editor.getByRole('combobox', { name: 'Hit die' }), 'd10')
   await chooseSelectOption(editor.getByRole('combobox', { name: 'Primary ability' }), 'Strength')
-  await chooseSelectOption(editor.getByRole('combobox', { name: 'First saving throw' }), 'Strength')
-  await chooseSelectOption(
-    editor.getByRole('combobox', { name: 'Second saving throw' }),
-    'Constitution',
-  )
+  await editor.getByRole('checkbox', { name: 'Strength saving throw', exact: true }).check()
+  await editor.getByRole('checkbox', { name: 'Constitution saving throw', exact: true }).check()
   await editor.getByRole('checkbox', { name: 'Light armor', exact: true }).check()
   await editor.getByRole('checkbox', { name: 'Simple weapons', exact: true }).check()
   const fixedWeapons = editor
@@ -184,9 +201,88 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   await fixedWeapons.fill('{@item Longbow|PHB|longbows}')
   await fixedWeapons.fill('')
   await fixedWeapons.fill('{@item Longbow|PHB|longbows}')
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Equipment setup', exact: true }),
+    'Manual setup',
+  )
+  await editor
+    .getByLabel('Starting equipment rules', { exact: true })
+    .fill('Choose a harbor outfit and add it in Inventory.')
+  await editor
+    .getByLabel('Additional equipment rules', { exact: true })
+    .fill('Keep a family keepsake.')
+  await editor.getByLabel('Starting gold alternative', { exact: true }).fill('{@dice 4d4} gp')
+  await expect(preview).toContainText('Choose a harbor outfit and add it in Inventory.')
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const manualJson = preview.getByRole('textbox', { name: 'Entry JSON text' })
+  expect(JSON.parse(await manualJson.inputValue()).class[0].startingEquipment).not.toHaveProperty(
+    'defaultData',
+  )
+  await preview.getByRole('tab', { name: 'Preview', exact: true }).click()
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Equipment setup', exact: true }),
+    'Automatic packages',
+  )
   await editor.getByLabel('Starting items', { exact: true }).fill('Rope|PHB')
   await editor.getByLabel('Starting money (cp)', { exact: true }).fill('200')
+  await editor.getByRole('button', { name: 'Configure equipment packages', exact: true }).click()
+  await editor.getByRole('button', { name: 'Remove automatic packages', exact: true }).click()
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  expect(JSON.parse(await manualJson.inputValue()).class[0].startingEquipment).toMatchObject({
+    defaultData: [],
+    default: ['Choose a harbor outfit and add it in Inventory.'],
+    entries: ['Keep a family keepsake.'],
+    goldAlternative: '{@dice 4d4} gp',
+  })
+  await preview.getByRole('tab', { name: 'Preview', exact: true }).click()
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Equipment setup', exact: true }),
+    'Manual setup',
+  )
+  await expect(editor.getByLabel('Starting equipment rules', { exact: true })).toHaveValue(
+    'Choose a harbor outfit and add it in Inventory.',
+  )
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Equipment setup', exact: true }),
+    'Automatic packages',
+  )
+  await editor.getByLabel('Starting items', { exact: true }).fill('Rope|PHB')
+  await editor.getByLabel('Starting money (cp)', { exact: true }).fill('200')
+
   await editor.getByLabel('Fixed tool proficiencies', { exact: true }).fill("Smith's Tools")
+  const training = editor.getByRole('group', { name: 'Starting proficiencies', exact: true })
+  await training.getByRole('button', { name: 'Add tool choice', exact: true }).click()
+  await chooseSelectOption(
+    training.getByRole('combobox', { name: 'Tool choice 1 category' }),
+    'Musical instruments',
+  )
+  await expect(training.getByLabel('Tool choice 1 count', { exact: true })).toHaveValue('1')
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const trainingJson = preview.getByRole('textbox', { name: 'Entry JSON text' })
+  const flatTraining = JSON.parse(await trainingJson.inputValue())
+  flatTraining.class[0].startingProficiencies.tools = [
+    "Smith's Tools",
+    'one musical instrument or one gaming set of your choice',
+  ]
+  delete flatTraining.class[0].startingProficiencies.toolProficiencies
+  await trainingJson.fill(JSON.stringify(flatTraining, null, 2))
+  await preview.getByRole('tab', { name: 'Preview', exact: true }).click()
+  await expect(training.getByRole('button', { name: 'Add tool choice', exact: true })).toHaveCount(
+    0,
+  )
+  await training.getByRole('button', { name: 'Edit tool choices', exact: true }).click()
+  await expect(training.getByLabel('Fixed tool proficiencies', { exact: true })).toHaveValue(
+    "Smith's Tools",
+  )
+  await expect(training.getByLabel('Tool choice 1 count', { exact: true })).toHaveValue('1')
+  await expect(training.getByLabel('Tool choice 1 eligible tools', { exact: true })).toHaveValue(
+    'musical instrument\ngaming set',
+  )
+
+  await training
+    .getByRole('group', { name: 'Fixed skill proficiencies' })
+    .getByRole('checkbox', { name: 'arcana', exact: true })
+    .check()
   await chooseSelectOption(
     editor.getByRole('combobox', { name: 'Skill proficiency choices' }),
     'Choose any skill',
@@ -196,18 +292,44 @@ test('reopens and exports an authored class with its same-pack subclass', async 
     editor.getByRole('combobox', { name: 'Skill proficiency choices' }),
     'None',
   )
+  await expect(
+    training
+      .getByRole('group', { name: 'Fixed skill proficiencies' })
+      .getByRole('checkbox', { name: 'arcana', exact: true }),
+  ).toBeChecked()
   await editor.locator('summary').filter({ hasText: 'Multiclass rules' }).click()
   await editor.getByRole('button', { name: 'Add multiclass rules' }).click()
   await editor.getByLabel('CON minimum', { exact: true }).fill('13')
   await editor.getByLabel('STR alternative', { exact: true }).fill('13')
   await editor.getByLabel('DEX alternative', { exact: true }).fill('13')
+  await editor.getByRole('button', { name: 'Add alternative group', exact: true }).click()
+  await editor.getByLabel('Alternative 3 WIS minimum', { exact: true }).fill('13')
+  await editor.getByRole('button', { name: 'Remove alternative 1', exact: true }).click()
+  await expect(editor.getByLabel('Alternative 2 STR minimum', { exact: true })).toHaveValue('13')
+  await expect(editor.getByLabel('Alternative 2 WIS minimum', { exact: true })).toHaveValue('13')
+
   const multiclassTraining = editor.getByRole('group', { name: 'Multiclass proficiencies' })
   await multiclassTraining.getByRole('checkbox', { name: 'Light armor', exact: true }).check()
+  await multiclassTraining
+    .getByRole('group', { name: 'Fixed skill proficiencies' })
+    .getByRole('checkbox', { name: 'medicine', exact: true })
+    .check()
   await chooseSelectOption(
     multiclassTraining.getByRole('combobox', { name: 'Skill proficiency choices' }),
     'Choose any skill',
   )
   await multiclassTraining.getByLabel('Number of skill choices', { exact: true }).fill('1')
+  await multiclassTraining
+    .getByRole('group', { name: 'Fixed skill proficiencies' })
+    .getByRole('checkbox', { name: 'medicine', exact: true })
+    .uncheck()
+  await expect(
+    multiclassTraining.getByLabel('Number of skill choices', { exact: true }),
+  ).toHaveValue('1')
+  await multiclassTraining
+    .getByRole('group', { name: 'Fixed skill proficiencies' })
+    .getByRole('checkbox', { name: 'medicine', exact: true })
+    .check()
   await editor.getByRole('button', { name: 'Configure equipment packages' }).click()
   await editor.getByRole('button', { name: 'Add option', exact: true }).click()
   await editor.getByRole('button', { name: 'Add money', exact: true }).click()
@@ -232,6 +354,10 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   await expect(editor.getByLabel('Equipment block rules', { exact: true })).toHaveValue(
     equipmentRules,
   )
+  await editor.getByRole('button', { name: 'Add block', exact: true }).click()
+  await editor.getByRole('button', { name: 'Add item', exact: true }).click()
+  await editor.getByLabel('Entry 1 item printing', { exact: true }).fill('Arcane Focus|PHB')
+  await editor.getByLabel('Equipment block rules', { exact: true }).fill('{@item Arcane Focus|PHB}')
 
   const addFeature = async (name: string, level: string, rules: string) => {
     await editor.getByRole('button', { name: 'Add feature', exact: true }).click()
@@ -276,11 +402,20 @@ test('reopens and exports an authored class with its same-pack subclass', async 
       B: [{ value: 5000 }],
       C: [{ equipmentType: 'weaponMartial', quantity: 2 }],
     },
+    { _: ['Arcane Focus|PHB'] },
   ])
-  expect(pack.class[0].startingEquipment.default).toEqual([equipmentRules])
+  expect(pack.class[0].startingEquipment.default).toEqual([
+    equipmentRules,
+    '{@item Arcane Focus|PHB}',
+  ])
+  expect(pack.class[0].entries).toEqual(['Harbor sentinels keep the watch.'])
+  expect(pack.class[0].startingProficiencies.toolProficiencies).toEqual([
+    { "smith's tools": true, choose: { from: ['musical instrument', 'gaming set'], count: 1 } },
+  ])
+  expect(pack.class[0].startingProficiencies.skills).toEqual([{ arcana: true }])
   expect(pack.class[0].multiclassing).toMatchObject({
-    requirements: { con: 13, or: [{ str: 13 }, { dex: 13 }] },
-    proficienciesGained: { armor: ['light'], skills: [{ any: 1 }] },
+    requirements: { con: 13, or: [{ dex: 13 }, { str: 13, wis: 13 }] },
+    proficienciesGained: { armor: ['light'], skills: [{ medicine: true, any: 1 }] },
   })
   expect(pack.class[0].classFeatures).toEqual([
     `Watch the Tide|Harbor Sentinel|${homebrewSourceId}|1|${homebrewSourceId}`,
@@ -295,6 +430,64 @@ test('reopens and exports an authored class with its same-pack subclass', async 
     },
     `Spellcasting|Harbor Sentinel|${homebrewSourceId}|1|${homebrewSourceId}`,
   ])
+  const alternativeSkills = structuredClone(pack)
+  alternativeSkills.class[0].startingProficiencies.skills = [{ arcana: true }, { medicine: true }]
+  const entryJson = preview.getByRole('textbox', { name: 'Entry JSON text' })
+  await entryJson.fill(JSON.stringify(alternativeSkills, null, 2))
+  await expect(training.getByText(/Skill proficiency choices is kept in JSON/)).toBeVisible()
+  await expect(training.getByRole('group', { name: 'Fixed skill proficiencies' })).toHaveCount(0)
+  await training.getByRole('checkbox', { name: 'Light armor', exact: true }).uncheck()
+  expect(JSON.parse(await entryJson.inputValue()).class[0].startingProficiencies.skills).toEqual([
+    { arcana: true },
+    { medicine: true },
+  ])
+  alternativeSkills.class[0].startingProficiencies.skills = [null]
+  await entryJson.fill(JSON.stringify(alternativeSkills, null, 2))
+  await expect(training.getByText(/Skill proficiency choices is kept in JSON/)).toBeVisible()
+  await expect(training.getByRole('group', { name: 'Fixed skill proficiencies' })).toHaveCount(0)
+  await entryJson.fill(JSON.stringify(pack, null, 2))
+  const fullProgression = structuredClone(pack)
+  while (fullProgression.class[0].classFeatures.length < 64) {
+    const index = fullProgression.class[0].classFeatures.length
+    const feature = {
+      name: `Additional training ${index + 1}`,
+      className: 'Harbor Sentinel',
+      classSource: homebrewSourceId,
+      source: homebrewSourceId,
+      level: 4 + (index % 17),
+      entries: [`Additional training rules ${index + 1}.`],
+    }
+    fullProgression.classFeature.push(feature)
+    fullProgression.class[0].classFeatures.push(
+      `${feature.name}|${feature.className}|${feature.classSource}|${feature.level}|${feature.source}`,
+    )
+  }
+  fullProgression.class[0].reprintedAs = [{ uid: 'Harbor Sentinel|NewHarbor', edition: 'one' }]
+  await preview
+    .getByRole('textbox', { name: 'Entry JSON text' })
+    .fill(JSON.stringify(fullProgression, null, 2))
+  await expect(editor.getByRole('button', { name: 'Add feature', exact: true })).toBeDisabled()
+  await waitForHomebrewWork(page)
+  await page.reload()
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const restoredProgression = JSON.parse(
+    await preview.getByRole('textbox', { name: 'Entry JSON text' }).inputValue(),
+  )
+  expect(restoredProgression.class[0].classFeatures).toHaveLength(64)
+  expect(restoredProgression.class[0].reprintedAs).toEqual(fullProgression.class[0].reprintedAs)
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Feature', exact: true }),
+    'Additional training 64 · Level 16',
+  )
+  await expect(editor.getByLabel('Feature rules text', { exact: true })).toHaveValue(
+    'Additional training rules 64.',
+  )
+  await editor.getByRole('button', { name: 'Remove feature', exact: true }).click()
+  await expect(editor.getByRole('button', { name: 'Add feature', exact: true })).toBeEnabled()
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Feature', exact: true }),
+    'Watch the Tide · Level 1',
+  )
   const nativePack = structuredClone(pack)
   const nativeClass = nativePack.class[0]
   const nativeCasting = nativeClass.homebrewCasting
@@ -401,14 +594,8 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   ).toBeVisible()
   await newHomebrewEntry(page, 'New class')
   await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Lantern Adept')
-  await chooseSelectOption(
-    editor.getByRole('combobox', { name: 'First saving throw' }),
-    'Constitution',
-  )
-  await chooseSelectOption(
-    editor.getByRole('combobox', { name: 'Second saving throw' }),
-    'Charisma',
-  )
+  await editor.getByRole('checkbox', { name: 'Constitution saving throw', exact: true }).check()
+  await editor.getByRole('checkbox', { name: 'Charisma saving throw', exact: true }).check()
   await chooseSelectOption(
     editor.getByRole('combobox', { name: 'Casting template' }),
     'Wizard (PHB)',
@@ -463,6 +650,10 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   await wizard
     .getByRole('button', { name: new RegExp(`^Harbor Sentinel\\s+${homebrewSourceId}`, 'i') })
     .click()
+  await chooseSelectOption(
+    wizard.getByRole('combobox', { name: /Choose arcane focus.*starting equipment choice 2/i }),
+    'Crystal',
+  )
   await wizard.getByRole('button', { name: 'Choose spells', exact: true }).click()
   const spellChoices = page.getByRole('dialog', { name: 'Harbor Sentinel spells at level 1' })
   await spellChoices
@@ -486,8 +677,12 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   expect(await persisted()).toMatchObject({
     initialClass: { name: 'Harbor Sentinel', source: homebrewSourceId },
     classProgression: [{ name: 'Harbor Sentinel', source: homebrewSourceId, levels: 1 }],
-    equipment: expect.arrayContaining([expect.objectContaining({ name: 'Rope', source: 'PHB' })]),
+    equipment: expect.arrayContaining([
+      expect.objectContaining({ name: 'Rope', source: 'PHB' }),
+      expect.objectContaining({ name: 'Crystal', source: 'PHB' }),
+    ]),
     proficiencies: {
+      skills: expect.arrayContaining(['arcana']),
       armor: expect.arrayContaining(['light']),
       weapons: expect.arrayContaining(['simple', 'Longbow']),
       tools: expect.arrayContaining(["Smith's Tools"]),
@@ -560,7 +755,9 @@ test('reopens and exports an authored class with its same-pack subclass', async 
     await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
     const file = testInfo.outputPath(`authored-class-official-${edition}.pdf`)
     await (await download).saveAs(file)
-    const fields = (await PDFDocument.load(await readFile(file))).getForm().getFields()
+    const form = (await PDFDocument.load(await readFile(file))).getForm()
+    if (edition === '2014') expect(form.getCheckBox('Check Box 25').isChecked()).toBe(true)
+    const fields = form.getFields()
     const text = fields
       .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
       .join(' ')
@@ -571,6 +768,7 @@ test('reopens and exports an authored class with its same-pack subclass', async 
       'cross flooded docks',
       'Shield',
       'Longbow',
+      'Crystal',
     ]) {
       expect(text).toContain(phrase)
     }

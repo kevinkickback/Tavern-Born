@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'vitest'
-import { getClassChoiceCandidates } from '@/lib/character/classChoiceOptions'
+import {
+  buildClassChoiceFeatureCatalogs,
+  getClassChoiceCandidates,
+} from '@/lib/character/classChoiceOptions'
 import {
   applyClassChoiceSelectionCommand,
   applyClassChoiceSelectionWithGrantsCommand,
@@ -17,6 +20,7 @@ import { makeSourceTag } from '@/lib/provenance/sourceLabels'
 import type { Class5e } from '@/types/5etools'
 import type { NormalizedCharacterChoice } from '@/types/classRules'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 import {
   authorManagedClassSpellFixture,
   makeManagedClassSpellFixtures,
@@ -81,6 +85,8 @@ describe('class choice commands', () => {
       'skills',
       'nature',
       true,
+      undefined,
+      buildClassChoiceFeatureCatalogs(makeGameDataFixture({ classes: [ranger] })),
     )
     character = { ...character, ...skill.characterPatch, provenance: skill.provenanceUpdate }
     const selected = applyClassChoiceSelectionWithGrantsCommand(

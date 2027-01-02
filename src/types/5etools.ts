@@ -75,7 +75,7 @@ export interface Class5e {
       weaponProficiencies?: Record<string, unknown>[]
       tools?: string[]
       toolProficiencies?: Array<
-        Record<string, boolean | number | { choose?: { from?: string[]; count?: number } }>
+        Record<string, boolean | number | { from?: string[]; count?: number }>
       >
       skills?: Array<string | Record<string, unknown>>
     }
@@ -87,7 +87,7 @@ export interface Class5e {
     weaponProficiencies?: Record<string, unknown>[]
     tools?: string[]
     toolProficiencies?: Array<
-      Record<string, boolean | number | { choose?: { from?: string[]; count?: number } }>
+      Record<string, boolean | number | { from?: string[]; count?: number }>
     >
     skills?: Array<string | Record<string, unknown>>
   }

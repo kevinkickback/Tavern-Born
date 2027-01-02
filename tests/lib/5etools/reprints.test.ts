@@ -23,6 +23,19 @@ describe('5etools/reprints', () => {
     )
 
     expect(suppressed.has('Legacy Race|PHB')).toBe(true)
+    // Edition-annotated metadata is preserved without inventing a cross-edition alias edge.
+    const classRows = [
+      {
+        name: 'Legacy Class',
+        source: 'OLD',
+        reprintedAs: [{ uid: 'Revised Class|NEW', edition: 'one' }],
+      },
+      { name: 'Revised Class', source: 'NEW' },
+    ]
+    expect(buildSuppressedKeys(classRows, new Set(['OLD', 'NEW'])).has('Legacy Class|OLD')).toBe(
+      false,
+    )
+    expect(classRows[0]!.reprintedAs).toEqual([{ uid: 'Revised Class|NEW', edition: 'one' }])
   })
 
   test('does not suppress when reprint source is not allowed', () => {

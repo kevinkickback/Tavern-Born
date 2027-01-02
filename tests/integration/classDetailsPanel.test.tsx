@@ -32,6 +32,8 @@ function setClassDetailCatalog(document: unknown) {
 
 test('Class summary stays catalog-based and Arcane Tradition shows available rules at its own level', () => {
   const document = JSON.parse(readFileSync('resources/srd/data/class/class-wizard.json', 'utf8'))
+  document.class[0].startingProficiencies.toolProficiencies = [{ "smith's tools": true }]
+  delete document.class[0].startingProficiencies.tools
   const school = document.subclass.find(
     (subclass: { name: string; source: string }) =>
       subclass.name === 'School of Evocation' && subclass.source === 'PHB',
@@ -71,6 +73,7 @@ test('Class summary stays catalog-based and Arcane Tradition shows available rul
   const detailsPane = summaryHeading.closest<HTMLElement>('[data-slot="split-pane-right"]')
   if (!detailsPane) throw new Error('Expected the Class details pane')
   const details = within(detailsPane)
+  expect(details.getByText("smith's tools")).toBeTruthy()
   expect(details.getByText('1 available')).toBeTruthy()
   expect(details.queryByText(/School of Evocation|Level 6/)).toBeNull()
   const levelTwo = within(screen.getByRole('region', { name: 'Level 2 options' }))

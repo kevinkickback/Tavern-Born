@@ -8,7 +8,7 @@ import {
   startingEquipmentLotKey,
   startingCurrencyFromCopper as toCurrencyFromCopper,
 } from '@/lib/character/startingEquipmentGrants'
-import type { Item5e } from '@/types/5etools'
+import type { Class5e, Item5e } from '@/types/5etools'
 import type {
   Equipment,
   StartingEquipmentItemChoices,
@@ -953,4 +953,58 @@ export function formatEquipmentOptionEntries(pkg: BackgroundStartingPackage): st
   if (cp > 0) entries.push(`${cp} cp`)
 
   return entries
+}
+
+export function describeClassEquipment(
+  cls: Pick<Class5e, 'source' | 'startingEquipment'> | undefined,
+  blocks: readonly ResolvedEquipmentBlock[],
+) {
+  const source = cls?.startingEquipment as
+    | { default?: unknown[]; entries?: unknown[]; goldAlternative?: string }
+    | undefined
+  const descriptions = blocks.flatMap((block) => {
+    const options = Object.values(block.options).flatMap((option) => {
+      const labels = [
+        ...option.items.map((item) => {
+          const label = `${item.quantity > 1 ? `${item.quantity}× ` : ''}${item.name}`
+          return item.source && !/[|{}<>]/.test(item.name + item.source)
+            ? `{@item ${item.name}|${item.source}|${label}}`.replace(/&/g, '&amp;')
+            : label
+        }),
+        ...getStartingEquipmentChoiceLabels({ ...option, items: [] }),
+      ]
+      return labels.length ? [labels.join(', ')] : []
+    })
+    return options.length ? [{ type: 'list', items: options }] : []
+  })
+  return {
+    name: 'Starting equipment',
+    source: cls?.source ?? '',
+    entries: [
+      ...(Array.isArray(source?.default) ? source.default : []),
+      ...(Array.isArray(source?.entries) ? source.entries : []),
+      ...descriptions,
+      ...(source?.goldAlternative
+        ? [
+            {
+              type: 'entries',
+              name: 'Rolled starting gold (manual setup)',
+              entries: [source.goldAlternative],
+            },
+          ]
+        : []),
+    ],
+  }
+}
+
+/** Omission allows manual descriptions; an explicit empty or malformed kit never borrows them. */
+export function getManualClassEquipmentEntries(startingEquipment: unknown): unknown[] {
+  if (
+    !startingEquipment ||
+    typeof startingEquipment !== 'object' ||
+    Array.isArray(startingEquipment) ||
+    Object.keys(startingEquipment).includes('defaultData')
+  )
+    return []
+  return describeClassEquipment({ source: '', startingEquipment }, []).entries
 }

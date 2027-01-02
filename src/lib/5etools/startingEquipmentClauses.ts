@@ -62,9 +62,13 @@ export function startingEquipmentBranchText(
       })),
     )
   if (!markers.length) return requireMarker ? undefined : text
-  const selected = markers.flatMap((marker, index) =>
-    marker.key === option.toLowerCase() ? [text.slice(marker.end, markers[index + 1]?.start)] : [],
-  )
+  const selected = markers.flatMap((marker, index) => {
+    if (marker.key !== option.toLowerCase()) return []
+    const next = markers[index + 1]
+    const branch = text.slice(marker.end, next?.start)
+    // The connective belongs to the next marked alternative, not this item's rules.
+    return [next ? branch.replace(/([^;,\s])\s+or\s*$/i, '$1') : branch]
+  })
   return selected.length === 1 ? selected[0] : undefined
 }
 

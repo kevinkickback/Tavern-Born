@@ -286,8 +286,10 @@ const guidanceByFamily: Record<EditorFamily, Readonly<Record<string, string>>> =
   magicvariant: { name: fieldGuidance.name },
   class: {
     name: fieldGuidance.name,
-    proficiency: 'Choose two different saving throw proficiencies.',
+    proficiency: 'Choose distinct saving throw proficiencies.',
     classFeatures: 'Add a level 1 feature with rules text.',
+    startingEquipment:
+      'Use exact item references for automatic packages, or describe equipment for manual setup.',
   },
   subclass: {
     name: fieldGuidance.name,

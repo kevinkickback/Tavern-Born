@@ -141,7 +141,7 @@ describe('gameRules', () => {
         wisdom: 10,
         charisma: 10,
       }).requirementText,
-    ).toBe('Dexterity 13; Charisma 13')
+    ).toBe('Dexterity 13 or Charisma 13')
   })
 
   test('checkMulticlassRequirements requires both base and OR groups when both exist', () => {
@@ -166,7 +166,7 @@ describe('gameRules', () => {
       }),
     ).toEqual({
       meetsRequirements: true,
-      requirementText: 'Dexterity 13; Wisdom 13; Strength 13',
+      requirementText: 'Strength 13 and (Dexterity 13 or Wisdom 13)',
     })
 
     expect(

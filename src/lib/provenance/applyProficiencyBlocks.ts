@@ -5,7 +5,7 @@ import type { ChoiceRecord, ProvenanceLedger, SourceTag } from './types'
 
 export type ProficiencyBlock = Record<
   string,
-  boolean | { choose?: { from?: string[]; fromFilter?: string; count?: number } } | number
+  boolean | { from?: string[]; fromFilter?: string; count?: number } | number
 >
 
 export type ProficiencyBlockDomain = 'skills' | 'languages' | 'tools' | 'armor' | 'weapons'

@@ -1,6 +1,7 @@
 import { findClassReference } from '@/lib/5etools/classReference'
 import { permitsClassRuleSource } from '@/lib/5etools/earnedClassFeatureSource'
 import { getItemPropertyReferences, getItemPropertyUid } from '@/lib/5etools/itemProperties'
+import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeKey, stripItemTag } from '@/lib/provenance/normalization'
 import type { Class5e, Item5e, ItemPropertyReference } from '@/types/5etools'
 import type { Character } from '@/types/character'
@@ -112,10 +113,13 @@ export function isProficientWithWeapon(
     const proficiency = normalized(rawProficiency)
     if (proficiency === name) return true
     const tagged = /^\{@item\s+([^|}]+)(?:\|([^|}]*)(?:\|[^}]*)?)?\}$/i.exec(proficiency)
+    const reference = tagged
+      ? { name: tagged[1], source: tagged[2]?.trim() || 'DMG' }
+      : exactStartingItemUid(proficiency)
     if (
-      tagged &&
-      normalized(tagged[1]) === name &&
-      (normalized(tagged[2]) || 'dmg') === normalized(weapon.source)
+      reference &&
+      normalized(reference.name) === name &&
+      normalized(reference.source) === normalized(weapon.source)
     )
       return true
     if (!category) return false

@@ -103,6 +103,20 @@ export function DraftSpeciesPreview({
         homebrewSpeciesFields.languageProficiencies.safeParse(row.languageProficiencies).data,
       ),
     ],
+    [
+      'Armor training',
+      draftProficiencyDescription(
+        'armor',
+        homebrewSpeciesFields.armorProficiencies.safeParse(row.armorProficiencies).data,
+      ),
+    ],
+    [
+      'Weapon training',
+      draftProficiencyDescription(
+        'weapons',
+        homebrewSpeciesFields.weaponProficiencies.safeParse(row.weaponProficiencies).data,
+      ),
+    ],
   ].filter(([, value]) => value)
   return (
     <article className={cn(rulesPreviewCardClass, 'border-border')}>
