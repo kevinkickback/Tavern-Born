@@ -60,6 +60,7 @@ function progressionClass(name: string, source: string, subclass: string): Class
   }
   const current = {
     ...parent,
+    featProgression: undefined,
     classFeatures,
     classFeatureRefs: refs,
     startingEquipment: undefined,
