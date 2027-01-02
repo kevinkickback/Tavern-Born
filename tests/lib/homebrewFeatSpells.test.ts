@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
+import { PDFCheckBox, PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
 import { expect, test } from 'vitest'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import {
@@ -76,11 +76,14 @@ function authored(draft = fixed) {
   const row = { name: 'Field Magic', source, entries: ['Unrelated benefit.'] }
   return { ...row, ...writeAuthoredFeatSpellDraft(row, draft) } as Feat5e
 }
-function catalog(row = authored()) {
-  const document = JSON.stringify({ _meta: homebrewPackFixture._meta, feat: [row] })
+function catalog(row = authored(), training?: Feat5e) {
+  const document = JSON.stringify({
+    _meta: homebrewPackFixture._meta,
+    feat: [row, ...(training ? [training] : [])],
+  })
   const preview = prepareHomebrewPack(document, base, [], undefined, true)
   if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
-  expect(preview.counts.feats, JSON.stringify(preview.partial)).toBe(1)
+  expect(preview.counts.feats, JSON.stringify(preview.partial)).toBe(training ? 2 : 1)
   const canonical = homebrewCollection(
     reconcileHomebrewEntries({ revision: null, packs: [] }, [
       {
@@ -180,8 +183,21 @@ test('authoring emits certified learned, prepared and ability-linked grants with
 })
 
 test('fixed Homebrew spell intent reopens strictly, uses the shared casting view and suspends with its source', async () => {
-  const data = catalog()
-  const saved = select(actor(), data, { spellcastingAbility: 'wis' })
+  const data = catalog(authored(), {
+    name: 'Field Training',
+    source,
+    entries: ['Training with armor and weapons.'],
+    armorProficiencies: [{ heavy: true, shield: true }],
+    weaponProficiencies: [{ martial: true }],
+  })
+  const caster = select(actor(), data, { spellcastingAbility: 'wis' })
+  const saved = applyCharacterCommandResult(
+    caster,
+    replaceBonusFeatSelectionsCommand(caster, caster.provenance, [
+      { name: 'Field Magic', source },
+      { name: 'Field Training', source },
+    ]),
+  )
   expect(saved.specialFeats?.[0].options).toEqual({
     spellcastingAbility: 'wis',
     deriveGrantsFromHomebrew: true,
@@ -240,6 +256,13 @@ test('fixed Homebrew spell intent reopens strictly, uses the shared casting view
     .join(' ')
   expect(text).toContain('Misty Step')
   expect(text.toLowerCase()).toContain('long rest')
+  for (const field of ['Checkbox_35', 'Checkbox_36']) {
+    const checkbox = pdf.getForm().getCheckBox(field)
+    expect(checkbox).toBeInstanceOf(PDFCheckBox)
+    expect(checkbox.isChecked()).toBe(true)
+  }
+  expect(text).toMatch(/martial/i)
+
   const off = { ...saved, allowedSources: ['XPHB'] }
   expect(authority(off, data).context.featCastings).toEqual([])
   expect(authority(saved, { ...data, feats: [] }).context.featCastings).toEqual([])

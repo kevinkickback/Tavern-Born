@@ -1425,7 +1425,7 @@ export function LinesField({
   )
 }
 
-function GrantListField({
+export function GrantListField({
   label,
   available,
   values,

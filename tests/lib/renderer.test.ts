@@ -4,6 +4,21 @@ import { renderEntriesToText } from '@/lib/entryText'
 import { renderEntry } from '@/lib/renderer'
 
 describe('renderEntry', () => {
+  test('shares native single-ability casting formulas with plain-text exports', () => {
+    const formulas = [
+      { type: 'abilityDc', name: 'Spell', attributes: ['int'] },
+      { type: 'abilityAttackMod', name: 'Spell', attributes: ['int'] },
+    ]
+    expect(renderEntriesToText(formulas)).toBe(
+      'Spell save DC = 8 + your proficiency bonus + your Intelligence modifier Spell attack modifier = your proficiency bonus + your Intelligence modifier',
+    )
+    expect(renderEntry(formulas[0])).toContain('Spell save DC = 8 + your proficiency bonus')
+    for (const attributes of [[], ['int', 'wis'], ['spellcasting'], ['constructor'], 'int'])
+      expect(renderEntry({ ...formulas[0], attributes })).toBe('')
+    expect(
+      renderEntry({ ...formulas[0], name: '<img src=x onerror=alert(1)>Spell' }),
+    ).not.toContain('onerror')
+  })
   test('renders a plain string through renderTags', () => {
     expect(renderEntry('Hello')).toBe('<p>Hello</p>')
   })

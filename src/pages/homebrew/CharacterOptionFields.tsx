@@ -13,6 +13,7 @@ import {
 import {
   ChoiceField,
   FieldGroup,
+  GrantListField,
   JsonFieldNotice,
   LinesField,
   num,
@@ -615,6 +616,47 @@ export function FeatGrantFields({ row, patch }: Props) {
   return (
     <>
       <FieldGroup label="Proficiency grants">
+        {(['armor', 'weapons'] as const).map((domain) => {
+          const field = domain === 'armor' ? 'armorProficiencies' : 'weaponProficiencies'
+          const available =
+            domain === 'armor' ? ['light', 'medium', 'heavy', 'shield'] : ['simple', 'martial']
+          const block = readSingleRecord(row[field])
+          if (
+            !block ||
+            Object.entries(block).some(
+              ([name, value]) => value !== true || !available.includes(name),
+            )
+          )
+            return (
+              <JsonFieldNotice
+                key={domain}
+                label={`${domain === 'armor' ? 'Armor' : 'Weapon'} training`}
+              />
+            )
+          const values = Object.entries(block)
+            .filter(([, value]) => value === true)
+            .map(([name]) => name)
+          return (
+            <div key={domain} className="space-y-3">
+              <Toggle
+                label={`Grant ${domain === 'armor' ? 'armor training' : 'weapon training'}`}
+                checked={row[field] !== undefined}
+                onChange={(checked) => patch({ [field]: checked ? [{}] : undefined })}
+              />
+              {row[field] !== undefined && (
+                <GrantListField
+                  label={`Add ${domain === 'armor' ? 'armor training' : 'weapon category'}`}
+                  available={available}
+                  values={values}
+                  onChange={(names) =>
+                    patch({ [field]: [Object.fromEntries(names.map((name) => [name, true]))] })
+                  }
+                />
+              )}
+            </div>
+          )
+        })}
+
         {(['skills', 'tools', 'languages'] as const).map((domain) => {
           const field = {
             skills: 'skillProficiencies',

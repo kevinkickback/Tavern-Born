@@ -140,7 +140,17 @@ test('reopens and exports an authored class with its same-pack subclass', async 
       ...makeBundledClassCastingLayer('class/class-wizard.json'),
       races: [makeRaceFixture({ name: 'Human', source: 'PHB' })],
       backgrounds: [{ name: 'Acolyte', source: 'PHB', edition: 'classic' }],
-      items: [{ name: 'Rope', source: 'PHB', type: 'G' }],
+      items: [
+        { name: 'Rope', source: 'PHB', type: 'G' },
+        {
+          name: 'Longbow',
+          source: 'PHB',
+          type: 'R|PHB',
+          weapon: true,
+          weaponCategory: 'martial',
+          startingEquipmentCategory: 'Basic',
+        },
+      ],
       spells: parseSpells(
         phb.spell.filter(({ name, source }) => name === 'Shield' && source === 'PHB'),
       ) as GameData['spells'],
@@ -168,8 +178,60 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   )
   await editor.getByRole('checkbox', { name: 'Light armor', exact: true }).check()
   await editor.getByRole('checkbox', { name: 'Simple weapons', exact: true }).check()
+  const fixedWeapons = editor
+    .getByRole('group', { name: 'Starting proficiencies', exact: true })
+    .getByLabel('Fixed weapon proficiencies', { exact: true })
+  await fixedWeapons.fill('{@item Longbow|PHB|longbows}')
+  await fixedWeapons.fill('')
+  await fixedWeapons.fill('{@item Longbow|PHB|longbows}')
   await editor.getByLabel('Starting items', { exact: true }).fill('Rope|PHB')
   await editor.getByLabel('Starting money (cp)', { exact: true }).fill('200')
+  await editor.getByLabel('Fixed tool proficiencies', { exact: true }).fill("Smith's Tools")
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Skill proficiency choices' }),
+    'Choose any skill',
+  )
+  await expect(editor.getByLabel('Number of skill choices', { exact: true })).toHaveValue('2')
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Skill proficiency choices' }),
+    'None',
+  )
+  await editor.locator('summary').filter({ hasText: 'Multiclass rules' }).click()
+  await editor.getByRole('button', { name: 'Add multiclass rules' }).click()
+  await editor.getByLabel('CON minimum', { exact: true }).fill('13')
+  await editor.getByLabel('STR alternative', { exact: true }).fill('13')
+  await editor.getByLabel('DEX alternative', { exact: true }).fill('13')
+  const multiclassTraining = editor.getByRole('group', { name: 'Multiclass proficiencies' })
+  await multiclassTraining.getByRole('checkbox', { name: 'Light armor', exact: true }).check()
+  await chooseSelectOption(
+    multiclassTraining.getByRole('combobox', { name: 'Skill proficiency choices' }),
+    'Choose any skill',
+  )
+  await multiclassTraining.getByLabel('Number of skill choices', { exact: true }).fill('1')
+  await editor.getByRole('button', { name: 'Configure equipment packages' }).click()
+  await editor.getByRole('button', { name: 'Add option', exact: true }).click()
+  await editor.getByRole('button', { name: 'Add money', exact: true }).click()
+  await editor.getByLabel('Entry 1 money (cp)', { exact: true }).fill('100')
+  await editor.getByRole('button', { name: 'Add option', exact: true }).click()
+  await editor.getByRole('button', { name: 'Add money', exact: true }).click()
+  await editor.getByLabel('Entry 1 money (cp)', { exact: true }).fill('5000')
+  await editor.getByRole('button', { name: 'Add option', exact: true }).click()
+  await editor.getByRole('button', { name: 'Add item choice', exact: true }).click()
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Entry 1 choice category' }),
+    'Martial weapons',
+  )
+  await editor.getByLabel('Entry 1 quantity', { exact: true }).fill('2')
+  const equipmentRules =
+    '(a) One gold piece or (b) fifty gold pieces or (c) two {@filter martial weapons|items|source=PHB|category=basic|type=martial weapon}'
+  await editor.getByLabel('Equipment block rules', { exact: true }).fill(equipmentRules)
+  await editor.getByRole('button', { name: 'Add block', exact: true }).click()
+  await expect(editor.getByLabel('Equipment block rules', { exact: true })).toHaveValue('')
+  await editor.getByLabel('Equipment block rules', { exact: true }).fill('Temporary second block.')
+  await editor.getByRole('button', { name: 'Remove block', exact: true }).click()
+  await expect(editor.getByLabel('Equipment block rules', { exact: true })).toHaveValue(
+    equipmentRules,
+  )
 
   const addFeature = async (name: string, level: string, rules: string) => {
     await editor.getByRole('button', { name: 'Add feature', exact: true }).click()
@@ -207,6 +269,19 @@ test('reopens and exports an authored class with its same-pack subclass', async 
     await preview.getByRole('textbox', { name: 'Entry JSON text' }).inputValue(),
   )
   const homebrewSourceId = pack._meta.sources[0].json
+  expect(pack.class[0].startingEquipment.defaultData).toEqual([
+    {
+      _: ['Rope|PHB', { value: 200 }],
+      A: [{ value: 100 }],
+      B: [{ value: 5000 }],
+      C: [{ equipmentType: 'weaponMartial', quantity: 2 }],
+    },
+  ])
+  expect(pack.class[0].startingEquipment.default).toEqual([equipmentRules])
+  expect(pack.class[0].multiclassing).toMatchObject({
+    requirements: { con: 13, or: [{ str: 13 }, { dex: 13 }] },
+    proficienciesGained: { armor: ['light'], skills: [{ any: 1 }] },
+  })
   expect(pack.class[0].classFeatures).toEqual([
     `Watch the Tide|Harbor Sentinel|${homebrewSourceId}|1|${homebrewSourceId}`,
     `Lantern Watch|Harbor Sentinel|${homebrewSourceId}|2|${homebrewSourceId}`,
@@ -220,7 +295,96 @@ test('reopens and exports an authored class with its same-pack subclass', async 
     },
     `Spellcasting|Harbor Sentinel|${homebrewSourceId}|1|${homebrewSourceId}`,
   ])
+  const nativePack = structuredClone(pack)
+  const nativeClass = nativePack.class[0]
+  const nativeCasting = nativeClass.homebrewCasting
+  delete nativeClass.homebrewCasting
+  Object.assign(nativeClass, {
+    spellcastingAbility: nativeCasting.ability,
+    casterProgression: nativeCasting.progression,
+    cantripProgression: nativeCasting.cantrips,
+    spellsKnownProgression: nativeCasting.spells,
+    classSpells: ['Shield'],
+    classTableGroups: [
+      { colLabels: ['1st'], rowsSpellProgression: Array.from({ length: 20 }, () => [2]) },
+    ],
+  })
+  nativeClass.startingProficiencies.weaponProficiencies = [{ simple: true, 'Longbow|PHB': true }]
+  nativePack.classFeature
+    .find((feature: { name: string }) => feature.name === 'Spellcasting')
+    .entries.push({ type: 'abilityDc', name: 'Spell', attributes: ['int'] })
+  const json = preview.getByRole('textbox', { name: 'Entry JSON text' })
+  await json.fill(JSON.stringify(nativePack, null, 2))
+  const customize = editor.getByRole('button', { name: 'Customize casting progression' })
+  await expect(customize).toBeVisible()
+  await editor
+    .getByRole('group', { name: 'Starting proficiencies', exact: true })
+    .getByRole('checkbox', { name: 'Simple weapons', exact: true })
+    .uncheck()
+  await editor
+    .getByRole('group', { name: 'Starting proficiencies', exact: true })
+    .getByRole('checkbox', { name: 'Simple weapons', exact: true })
+    .check()
+  await expect
+    .poll(
+      async () =>
+        JSON.parse(await json.inputValue()).class[0].startingProficiencies.weaponProficiencies,
+    )
+    .toEqual([{ 'Longbow|PHB': true, simple: true }])
+  await fixedWeapons.fill('Longbow')
+  await expect
+    .poll(
+      async () =>
+        JSON.parse(await json.inputValue()).class[0].startingProficiencies.weaponProficiencies,
+    )
+    .toBeUndefined()
+  await fixedWeapons.fill('{@item Longbow|PHB|longbows}')
+  await customize.click()
+  await expect(editor.getByLabel('Total spells learned')).toHaveValue('1')
+  await expect
+    .poll(async () => JSON.parse(await json.inputValue()).class[0])
+    .toMatchObject({
+      homebrewCasting: { mode: 'known', spellList: ['Shield|PHB'] },
+    })
+  expect(JSON.parse(await json.inputValue()).class[0].spellcastingAbility).toBeUndefined()
+  // Native preparation and book fields share the existing editable controls after explicit conversion.
+  const preparedPack = structuredClone(nativePack)
+  delete preparedPack.class[0].spellsKnownProgression
+  Object.assign(preparedPack.class[0], {
+    preparedSpellsProgression: Array.from({ length: 20 }, () => 1),
+    preparedSpellsChange: 'restLong',
+  })
+  await json.fill(JSON.stringify(preparedPack, null, 2))
+  await expect(editor.getByText(/Native prepared-spell progression/)).toBeVisible()
+  await customize.click()
+  await expect(editor.getByRole('combobox', { name: 'Casting mode' })).toContainText(
+    'Prepare from class list',
+  )
+  await expect(editor.getByLabel('Prepared spell limit', { exact: true })).toHaveValue('1')
+  const bookPack = structuredClone(preparedPack)
+  Object.assign(bookPack.class[0], {
+    spellsKnownProgressionFixed: Array.from({ length: 20 }, (_, index) => (index < 2 ? 1 : 0)),
+    spellsKnownProgressionFixedAllowLowerLevel: true,
+  })
+  await json.fill(JSON.stringify(bookPack, null, 2))
+  await expect(editor.getByText(/Native spellbook progression/)).toBeVisible()
+  await customize.click()
+  await expect(editor.getByRole('combobox', { name: 'Casting mode' })).toContainText('Spellbook')
+  await expect(editor.getByLabel('Total spells learned', { exact: true })).toHaveValue('1')
+  await chooseSelectOption(editor.getByRole('combobox', { name: 'Edit casting at level' }), '2')
+  await expect(editor.getByLabel('Total spells learned', { exact: true })).toHaveValue('2')
+  await expect(editor.getByLabel('Prepared spell limit', { exact: true })).toHaveValue('1')
+  const unsupportedPack = structuredClone(preparedPack)
+  delete unsupportedPack.class[0].preparedSpellsChange
+  await json.fill(JSON.stringify(unsupportedPack, null, 2))
+  await expect(customize).toBeHidden()
+  await expect(editor.getByText(/Declare when prepared spells can change/)).toBeVisible()
+  await json.fill(JSON.stringify(nativePack, null, 2))
+  await expect(customize).toBeVisible()
   await preview.getByRole('tab', { name: 'Preview' }).click()
+  await expect(
+    preview.getByText('Spell save DC = 8 + your proficiency bonus + your Intelligence modifier'),
+  ).toBeVisible()
   await newHomebrewEntry(page, 'New class')
   await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Lantern Adept')
   await chooseSelectOption(
@@ -311,7 +475,8 @@ test('reopens and exports an authored class with its same-pack subclass', async 
     equipment: expect.arrayContaining([expect.objectContaining({ name: 'Rope', source: 'PHB' })]),
     proficiencies: {
       armor: expect.arrayContaining(['light']),
-      weapons: expect.arrayContaining(['simple']),
+      weapons: expect.arrayContaining(['simple', 'Longbow']),
+      tools: expect.arrayContaining(["Smith's Tools"]),
     },
     managedClassSpellChoices: expect.arrayContaining([
       expect.objectContaining({ target: { name: 'Shield', source: 'PHB' } }),
@@ -391,6 +556,7 @@ test('reopens and exports an authored class with its same-pack subclass', async 
       'hidden paths between the piers',
       'cross flooded docks',
       'Shield',
+      'Longbow',
     ]) {
       expect(text).toContain(phrase)
     }

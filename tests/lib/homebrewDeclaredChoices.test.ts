@@ -33,7 +33,9 @@ import {
   resolveFeatChoiceCommand,
 } from '@/lib/character/commands/featCommands'
 import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
+import { getCurrentClassChoiceSelections } from '@/lib/character/currentClassChoiceSelections'
 import { getDeclaredFeatOptionPool } from '@/lib/character/declaredFeatOptions'
+import { hasCurrentFeatCastingOwner } from '@/lib/character/featCastingOwner'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
@@ -51,6 +53,7 @@ import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterStoreFixtures'
+import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
 import { makeGameDataFixture, makeRaceFixture } from '../fixtures/gameDataFixtures'
 import { homebrewPackFixture, homebrewSource as source } from '../fixtures/homebrewPackFixture'
 import {
@@ -324,10 +327,139 @@ test('declared class choices share current armor/weapon prerequisites and suspen
   }
   expect(active(shield, withdrawn)).toBe(true)
   expect(active({ ...shield, allowedSources: [] }, withdrawn)).toBe(false)
+  // Bonus feats retain the existing prerequisite override policy, but need current acquisition.
+  Object.assign(changed.feat[0], {
+    armorProficiencies: [{ shield: true }],
+    weaponProficiencies: [{ martial: true }],
+    prerequisite: [{ proficiency: [{ armor: 'heavy' }] }],
+  })
+  const featData = catalog(changed)
+  const trained = applyCharacterCommandResult(
+    reopened,
+    replaceBonusFeatSelectionsCommand(reopened, reopened.provenance, [
+      { name: 'Field Training', source },
+    ]),
+  )
+  expect(active(trained, featData)).toBe(true)
+  expect(trained.proficiencies.armor).not.toContain('shield')
+  const noTraining = structuredClone(changed)
+  Object.assign(noTraining.feat[0], {
+    armorProficiencies: undefined,
+    weaponProficiencies: undefined,
+  })
+  expect(active(trained, catalog(noTraining))).toBe(false)
+  expect(active(trained, featData)).toBe(true)
+  const removed = applyCharacterCommandResult(
+    trained,
+    replaceBonusFeatSelectionsCommand(trained, trained.provenance, []),
+  )
+  expect(active(removed, featData)).toBe(false)
+  expect(active({ ...shield, specialFeats: removed.specialFeats }, featData)).toBe(true)
+})
+
+test('class-acquired fixed training enables a guarded option through current selection authority without recursive benefit checks', () => {
+  const raw = document()
+  Object.assign(raw.feat[0], {
+    category: 'FS',
+    armorProficiencies: [{ shield: true }],
+    weaponProficiencies: [{ martial: true }],
+  })
+  Object.assign(raw.optionalfeature[0], {
+    prerequisite: [{ proficiency: [{ armor: 'shield', weapon: 'martial' }] }],
+  })
+  const data = catalog(raw)
+  const fighter = makeBundledClassCastingLayer('class/class-fighter.json')
+  const selectionData = {
+    ...data,
+    classes: [...data.classes, ...fighter.classes.filter((row) => row.source === 'XPHB')],
+    classFeatures: [...data.classFeatures, ...fighter.classFeatures],
+    classCastingSources: [
+      ...(data.classCastingSources ?? []),
+      ...(fighter.classCastingSources ?? []),
+    ],
+    optionalClassFeatureSources: [
+      ...(data.optionalClassFeatureSources ?? []),
+      ...(fighter.optionalClassFeatureSources ?? []),
+    ],
+  }
+  const opening = {
+    ...actor(),
+    classProgression: [...actor().classProgression, { name: 'Fighter', source: 'XPHB', levels: 1 }],
+  }
+  const catalogs = buildClassChoiceFeatureCatalogs(selectionData)
+  const core = selectionData.classes.find((row) => row.name === 'Fighter')!
+  const scholar = selectionData.classes.find((row) => row.name === 'Field Scholar')!
+  const activity = createOptionalClassFeatureActivity(opening, catalogs)
+  const training = getCharacterClassChoices(core, undefined, activity, catalogs).find(
+    (row) => row.kind === 'feat' && row.optionFilter?.categories?.includes('FS'),
+  )!
+  const techniques = getCharacterClassChoices(scholar, undefined, activity, catalogs).find(
+    (row) => row.label === 'Techniques',
+  )!
+  let saved = applyCharacterCommandResult(
+    opening,
+    applyClassChoiceSelectionWithGrantsCommand(
+      opening,
+      opening.provenance,
+      training,
+      [{ entityType: 'feat', name: 'Field Training', source }],
+      { classes: selectionData.classes, catalogs, feats: selectionData.feats },
+    ),
+  )
+  const footwork = resolveClassChoiceOptions(
+    techniques,
+    createClassChoiceCatalogs(catalogs),
+    [],
+    1,
+    saved,
+  ).find((row) => row.reference.name === 'Footwork')!.reference
+  saved = applyCharacterCommandResult(
+    saved,
+    applyClassChoiceSelectionWithGrantsCommand(saved, saved.provenance, techniques, [footwork], {
+      classes: selectionData.classes,
+      catalogs,
+    }),
+  )
+  const reopened = parseCharacterData(JSON.parse(JSON.stringify(saved))).data!
+  const active = (character: Character, value = selectionData) =>
+    current(character, value).effectiveCharacter
+  const observed = current(reopened, selectionData)
+  const provider = getFeatSetupOwners(reopened, observed.feats).find(
+    (owner) => owner.target.classFeatChoiceId === training.id,
+  )!
+  expect(
+    getCurrentClassChoiceSelections(
+      reopened,
+      observed.context.classChoices.catalogs,
+    ).selectedOptions.map(({ option }) => [option.entityType, option.name]),
+  ).toContainEqual(['feat', 'Field Training'])
+  expect(hasCurrentFeatCastingOwner(reopened, provider, observed.lookups)).toBe(true)
+  expect(active(reopened).features.some((row) => row.name === 'Footwork')).toBe(true)
+  expect(active(reopened).proficiencies.armor).toContain('shield')
+  expect(active(reopened).provenance.proficiencies.armor.shield).toContainEqual(
+    expect.objectContaining({
+      sourceType: 'feat',
+      sourceRef: source,
+      grantVariant: `class:${training.id}`,
+    }),
+  )
+  expect(reopened.proficiencies.armor).not.toContain('shield')
+  const lost = {
+    ...selectionData,
+    classes: selectionData.classes.filter((row) => row.source !== 'XPHB'),
+  }
+  expect(active(reopened, lost).features.some((row) => row.name === 'Footwork')).toBe(false)
+  expect(active(reopened, lost).proficiencies.armor).not.toContain('shield')
+  expect(active(reopened).features.some((row) => row.name === 'Footwork')).toBe(true)
 })
 
 test('Homebrew feat choices are saved as intent, derive once, survive reopen and suspend without their pack', () => {
-  const data = catalog(),
+  const raw = document()
+  Object.assign(raw.feat[0], {
+    armorProficiencies: [{ light: true, shield: true }],
+    weaponProficiencies: [{ martial: true }],
+  })
+  const data = catalog(raw),
     opening = actor(),
     target = { name: 'Field Training', source, selectionKind: 'bonus' as const }
   const selected = applyCharacterCommandResult(
@@ -343,11 +475,23 @@ test('Homebrew feat choices are saved as intent, derive once, survive reopen and
   expect(reopened).not.toBeNull()
   expect(reopened.proficiencies.skills).not.toContain('arcana')
   expect(reopened.provenance.abilityBonuses).toEqual([])
+  expect(reopened.proficiencies.armor).not.toContain('shield')
+  expect(reopened.proficiencies.weapons).not.toContain('martial')
   const active = current(reopened, data).context
   expect(active.abilityScores.total.intelligence).toBe(12)
   expect(active.effectiveCharacter.proficiencies.skills).toContain('arcana')
   expect(active.effectiveCharacter.proficiencies.languages).toContain('common')
   expect(active.effectiveCharacter.proficiencies.tools).toContain("cartographer's tools")
+  expect(active.effectiveCharacter.proficiencies.armor).toEqual(
+    expect.arrayContaining(['light', 'shield']),
+  )
+  expect(active.effectiveCharacter.proficiencies.weapons).toContain('martial')
+  expect(
+    current({ ...reopened, allowedSources: [] }, data).effectiveCharacter.proficiencies.armor,
+  ).not.toContain('shield')
+  expect(
+    current({ ...reopened, allowedSources: [] }, data).effectiveCharacter.proficiencies.weapons,
+  ).not.toContain('martial')
   expect(
     current({ ...reopened, allowedSources: [] }, data).context.effectiveCharacter.proficiencies
       .skills,

@@ -18,6 +18,7 @@ import {
   writeEditorRow,
   writeSubclassDraftFeature,
 } from '@/lib/homebrew/editorDraft'
+import { ClassEquipmentFields } from '@/pages/homebrew/ClassEquipmentFields'
 import { DraftBackgroundPreview } from '@/pages/homebrew/DraftBackgroundPreview'
 import type { InstalledHomebrewPack } from '@/types/homebrew'
 import { makeClassFixture, makeGameDataFixture } from '../../fixtures/gameDataFixtures'
@@ -102,6 +103,13 @@ it('rebases same-pack spells and variant base printings while preserving externa
     name: 'Harbor Mage',
     source: 'Workshop',
     homebrewCasting: { spellList: ['Foghorn|Workshop', 'Shield|XPHB'] },
+    startingProficiencies: { weapons: ['{@item Harbor Blade|Workshop|our blades}', 'Dagger'] },
+    multiclassing: {
+      proficienciesGained: {
+        weapons: ['{@item Harbor Blade|Workshop}', '{@item Longbow|XPHB}'],
+        weaponProficiencies: [{ 'Harbor Blade|Workshop': true, 'Longbow|XPHB': true }],
+      },
+    },
   })
   const withRecipe = writeEditorRow(withClass, 'magicvariant', 0, {
     name: 'Gleam',
@@ -112,9 +120,24 @@ it('rebases same-pack spells and variant base printings while preserving externa
     ],
     inherits: { source: 'Workshop' },
   })
-  const updated = updateDraftSource(withRecipe, 'Harbor', 'HP', 'Harbor', '1', 'one')
+  const native = writeEditorRow(withRecipe, 'class', 1, {
+    name: 'Native Harbor Mage',
+    source: 'Workshop',
+    classSpells: ['Foghorn|Workshop', 'Shield|XPHB', 'Unseen Servant'],
+  })
+  const updated = updateDraftSource(native, 'Harbor', 'HP', 'Harbor', '1', 'one')
   expect(editorRows(updated.document, 'class')[0]).toMatchObject({
     homebrewCasting: { spellList: ['Foghorn|Harbor', 'Shield|XPHB'] },
+    startingProficiencies: { weapons: ['{@item Harbor Blade|Harbor|our blades}', 'Dagger'] },
+    multiclassing: {
+      proficienciesGained: {
+        weapons: ['{@item Harbor Blade|Harbor}', '{@item Longbow|XPHB}'],
+        weaponProficiencies: [{ 'Harbor Blade|Harbor': true, 'Longbow|XPHB': true }],
+      },
+    },
+  })
+  expect(editorRows(updated.document, 'class')[1]).toMatchObject({
+    classSpells: ['Foghorn|Harbor', 'Shield|XPHB', 'Unseen Servant'],
   })
   expect(editorRows(updated.document, 'magicvariant')[0]).toMatchObject({
     source: 'Harbor',
@@ -662,4 +685,21 @@ it('authors a classless spell and preserves inverse references through validated
     sources: [{ id: homebrewSource, name: 'Workshop', version: '1' }],
   })
   expect(editorRows(reopened.document, 'spell')[0]).toEqual(spell)
+})
+
+it('keeps multiple fixed currency rows separately editable instead of flattening the package', () => {
+  const markup = renderToStaticMarkup(
+    createElement(ClassEquipmentFields, {
+      row: {
+        name: 'Harbor Guard',
+        source: homebrewSource,
+        startingEquipment: { defaultData: [{ _: ['Rope|PHB', { value: 100 }, { value: 200 }] }] },
+      },
+      patch: () => undefined,
+    }),
+  )
+  expect(markup).toContain('Entry 1 item printing')
+  expect(markup).toContain('Entry 2 money (cp)')
+  expect(markup).toContain('Entry 3 money (cp)')
+  expect(markup).not.toContain('Starting money (cp)')
 })

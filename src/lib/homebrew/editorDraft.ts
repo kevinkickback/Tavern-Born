@@ -220,6 +220,37 @@ function rebaseEquipment(blocks: unknown, rewriteUid: (uid: string) => string) {
   )
 }
 
+function rebaseWeaponTraining(value: unknown, rewriteUid: (uid: string) => string) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const training = asObject(value)
+  return {
+    ...training,
+    ...(Array.isArray(training.weapons) && {
+      weapons: training.weapons.map((weapon) =>
+        typeof weapon === 'string'
+          ? weapon.replace(
+              /\{@item ([^{}|]+)\|([^{}|]+)(\|[^{}|]*)?\}/giu,
+              (original, name: string, source: string, display: string = '') => {
+                const uid = `${name}|${source}`
+                const rebased = rewriteUid(uid)
+                return rebased === uid ? original : `{@item ${rebased}${display}}`
+              },
+            )
+          : weapon,
+      ),
+    }),
+    ...(Array.isArray(training.weaponProficiencies) && {
+      weaponProficiencies: training.weaponProficiencies.map((block) =>
+        block && typeof block === 'object' && !Array.isArray(block)
+          ? Object.fromEntries(
+              Object.entries(block).map(([name, flag]) => [rewriteUid(name), flag]),
+            )
+          : block,
+      ),
+    }),
+  }
+}
+
 function rebaseBackgroundReferences(
   row: Record<string, unknown>,
   previous: string,
@@ -314,6 +345,29 @@ export function updateDraftSource(
       const rewriteUid = rebaseReference(previousSource, source)
       return {
         ...next,
+        ...(row.startingProficiencies !== undefined && {
+          startingProficiencies: rebaseWeaponTraining(row.startingProficiencies, rewriteUid),
+        }),
+        ...(asObject(row.multiclassing).proficienciesGained !== undefined && {
+          multiclassing: {
+            ...asObject(row.multiclassing),
+            proficienciesGained: rebaseWeaponTraining(
+              asObject(row.multiclassing).proficienciesGained,
+              rewriteUid,
+            ),
+          },
+        }),
+        ...(Array.isArray(row.classSpells) && {
+          classSpells: row.classSpells.map((entry) => {
+            if (typeof entry === 'string') return rewriteUid(entry)
+            const list = asObject(entry)
+            return normalizeOwnerIdentity(
+              typeof list.classSource === 'string' ? list.classSource : undefined,
+            ) === previousSource
+              ? { ...list, classSource: source }
+              : entry
+          }),
+        }),
         ...(Array.isArray(casting.spellList) && {
           homebrewCasting: {
             ...casting,

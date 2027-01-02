@@ -728,7 +728,7 @@ test('unchanged cached catalogs recheck prior citation references once under the
   await set(HOMEBREW_LIBRARY_KEY, previous)
   await state().loadFromCache()
   const current = state().homebrewLibrary!
-  expect(current.supportValidation?.version).toBe(11)
+  expect(current.supportValidation?.version).toBe(12)
   expect(
     asObject(current.entries!.find((entry) => asObject(entry.row).name === 'Armor Practice')!.row)
       .page,
@@ -1081,7 +1081,7 @@ test('cache open promotes legacy psionic references while retaining current crea
   await state().loadFromCache()
   const current = state().homebrewLibrary!
   expect(current.schemaVersion).toBe(7)
-  expect(current.supportValidation?.version).toBe(11)
+  expect(current.supportValidation?.version).toBe(12)
   expect(current.entries).toEqual([
     expect.objectContaining({
       id: 'old-creature',

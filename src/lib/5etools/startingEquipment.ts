@@ -26,7 +26,7 @@ import {
 
 type EquipmentLike = Omit<Equipment, 'id' | 'equipped' | 'attuned'>
 
-type EquipmentEntry =
+export type EquipmentEntry =
   | string
   | {
       item?: string

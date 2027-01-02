@@ -3,6 +3,7 @@ import {
   decodeClassFeatureReference,
   decodeSubclassFeatureReference,
 } from '@/lib/5etools/classFeatureIdentity'
+import { ABILITY_ABBREV_TO_TITLE } from '@/lib/calculations/abilityNames'
 
 export const ITEM_TAG_DEFAULT_SOURCE = 'DMG'
 
@@ -134,6 +135,23 @@ export function renderEntry(entry: unknown): string {
       footnotes?: unknown[]
       subclassFeature?: string
       optionalfeature?: string
+      attributes?: unknown
+    }
+    if (entryObj.type === 'abilityDc' || entryObj.type === 'abilityAttackMod') {
+      const attributes = entryObj.attributes
+      if (
+        typeof entryObj.name !== 'string' ||
+        !entryObj.name.trim() ||
+        !Array.isArray(attributes) ||
+        attributes.length !== 1 ||
+        typeof attributes[0] !== 'string' ||
+        !Object.getOwnPropertyDescriptor(ABILITY_ABBREV_TO_TITLE, attributes[0])
+      )
+        return ''
+      const dc = entryObj.type === 'abilityDc'
+      return renderEntry(
+        `${entryObj.name} ${dc ? 'save DC' : 'attack modifier'} = ${dc ? '8 + ' : ''}your proficiency bonus + your ${ABILITY_ABBREV_TO_TITLE[attributes[0]]} modifier`,
+      )
     }
     if (['entries', 'section', 'inset', 'insetReadaloud'].includes(entryObj.type ?? '')) {
       if (entryObj.entries !== undefined && !Array.isArray(entryObj.entries)) return ''

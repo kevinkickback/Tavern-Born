@@ -480,8 +480,10 @@ test('creature numeric clear and refill preserves nested metadata and conditiona
   })
 })
 
-test('multiple fixed feat grant blocks remain in JSON while another grant field is edited', () => {
+test('multiple and structured feat grant blocks remain in JSON while another grant field is edited', () => {
   const skills = [{ arcana: true }, { history: true, retained: { text: 'unchanged' } }]
+  const armor = [{ light: true }, { heavy: true }]
+  const weapons = [{ choose: { from: ['simple', 'martial'], count: 1 } }]
   let latest: Row = {}
   render(
     <Form
@@ -489,6 +491,8 @@ test('multiple fixed feat grant blocks remain in JSON while another grant field 
       initial={{
         name: 'Careful Training',
         skillProficiencies: skills,
+        armorProficiencies: armor,
+        weaponProficiencies: weapons,
         languageProficiencies: [{ common: true }],
       }}
       changed={(row) => {
@@ -497,12 +501,98 @@ test('multiple fixed feat grant blocks remain in JSON while another grant field 
     />,
   )
   expect(screen.getByText(/skills grants is kept in JSON/)).toBeTruthy()
+  expect(screen.getByText(/Armor training is kept in JSON/)).toBeTruthy()
+  expect(screen.getByText(/Weapon training is kept in JSON/)).toBeTruthy()
   expect(screen.queryByLabelText('Fixed skills (one per line)')).toBeNull()
   fireEvent.change(screen.getByLabelText('Fixed languages (one per line)'), {
     target: { value: 'Common\nElvish' },
   })
   expect(latest.skillProficiencies).toBe(skills)
+  expect(latest.armorProficiencies).toBe(armor)
+  expect(latest.weaponProficiencies).toBe(weapons)
   expect(latest.languageProficiencies).toEqual([{ common: true, elvish: true }])
+})
+
+test('native class edits retain opaque equipment, skill pools, mirrors and multiclass alternatives', () => {
+  const startingEquipment = { defaultData: { retained: true }, note: 'keep raw' }
+  const skills = [{ choose: { from: ['arcana', { retained: true }], count: 1 } }]
+  const armorProficiencies = [{ light: true, heavy: true }]
+  const or = { retained: ['str', 'dex'] }
+  const gained = [{ retained: true }]
+  const initial = {
+    name: 'Careful Native',
+    source: 'ReviewHB',
+    startingEquipment,
+    startingProficiencies: { armor: ['light'], armorProficiencies, skills },
+    multiclassing: { requirements: { or }, proficienciesGained: gained },
+  }
+  let latest: Row = initial
+  render(
+    <Form
+      family="class"
+      initial={initial}
+      changed={(row) => {
+        latest = row
+      }}
+    />,
+  )
+  expect(screen.getByText(/Starting equipment is kept in JSON/)).toBeTruthy()
+  expect(screen.getByText(/Skill proficiency choices is kept in JSON/)).toBeTruthy()
+  expect(screen.getByText(/Multiclass proficiencies is kept in JSON/)).toBeTruthy()
+  expect((screen.getByLabelText('STR alternative') as HTMLInputElement).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Medium armor' }))
+  fireEvent.change(screen.getByLabelText('STR minimum'), { target: { value: '13' } })
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed Native' } })
+  expect(latest.startingEquipment).toBe(startingEquipment)
+  expect(latest.startingProficiencies).toEqual({
+    ...initial.startingProficiencies,
+    armor: ['light', 'medium'],
+  })
+  expect(latest.multiclassing).toEqual({
+    requirements: { or, str: 13 },
+    proficienciesGained: gained,
+  })
+})
+
+test('native equipment numeric clear and refill retain package metadata until explicit removal', () => {
+  const generic = { equipmentType: 'weaponSimple', quantity: 2, retained: { label: 'choice' } }
+  const money = { value: 40, retained: { label: 'wallet' } }
+  const startingEquipment = {
+    defaultData: [{ _: [generic, money] }],
+    default: ['Original rule.'],
+    retained: { label: 'package' },
+  }
+  let latest: Row = {}
+  render(
+    <Form
+      family="class"
+      initial={{ name: 'Careful Kit', source: 'ReviewHB', startingEquipment }}
+      changed={(row) => {
+        latest = row
+      }}
+    />,
+  )
+  for (const [label, value] of [
+    ['Entry 1 quantity', '3'],
+    ['Entry 2 money (cp)', '75'],
+  ]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value: '' } })
+    expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe('')
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  }
+  expect(latest.startingEquipment).toEqual({
+    ...startingEquipment,
+    defaultData: [
+      {
+        _: [
+          { ...generic, quantity: 3 },
+          { ...money, value: 75 },
+        ],
+      },
+    ],
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Remove starting equipment' }))
+  expect(latest.startingEquipment).toBeUndefined()
 })
 
 test('unrepresented feat choices survive a fixed grant edit and cannot be rewritten as a count', () => {

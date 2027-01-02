@@ -69,7 +69,7 @@ function preparationFormula(casting: HomebrewClassCasting) {
   return `${level} + <$${casting.ability}_mod$>`
 }
 
-export function homebrewCastingFields(casting: HomebrewClassCasting) {
+export function homebrewCastingFields(casting: HomebrewClassCasting, displayTables?: unknown[]) {
   const { ability, mode, progression, slots, cantrips, spells, preparation } = casting
   return {
     spellcastingAbility: ability,
@@ -88,6 +88,13 @@ export function homebrewCastingFields(casting: HomebrewClassCasting) {
             },
           ]
         : [
+            ...(displayTables ?? []).filter(
+              (group) =>
+                group &&
+                typeof group === 'object' &&
+                !Array.isArray(group) &&
+                !('rowsSpellProgression' in group),
+            ),
             {
               title: 'Spell slots per spell level',
               colLabels: slots[0].map((_, index) => String(index + 1)),

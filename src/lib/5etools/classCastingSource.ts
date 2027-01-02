@@ -451,7 +451,7 @@ export function getCurrentClassCastingProducer(
       optionalDeclarationDigest(effective.homebrewCasting) !== optionalDeclarationDigest(casting) ||
       optionalDeclarationDigest(effective.spellSlotProgression) !==
         optionalDeclarationDigest(casting.slots) ||
-      Object.entries(homebrewCastingFields(casting)).some(
+      Object.entries(homebrewCastingFields(casting, effective.classTableGroups)).some(
         ([key, value]) =>
           optionalDeclarationDigest((effective as unknown as Record<string, unknown>)[key]) !==
           optionalDeclarationDigest(value),

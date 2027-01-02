@@ -19,6 +19,7 @@ export interface PrereqCharacterSnapshot {
   unverifiedArmorProficiencyCategories?: ReadonlySet<string>
   armorProficiencyCategories?: ReadonlySet<string>
   weaponProficiencyCategories?: ReadonlySet<string>
+  unverifiedWeaponProficiencyCategories?: ReadonlySet<string>
   race?: string
   raceSource?: string
   selectedBackground?: { name: string; source: string } | null
@@ -414,6 +415,10 @@ export function checkPrerequisite(
           checks.push(
             typeof row.weapon === 'string' && ['simple', 'martial'].includes(row.weapon)
               ? character.weaponProficiencyCategories?.has(row.weapon)
+                ? true
+                : character.unverifiedWeaponProficiencyCategories?.has(row.weapon)
+                  ? undefined
+                  : character.weaponProficiencyCategories?.has(row.weapon)
               : undefined,
           )
         if ('armor' in row)

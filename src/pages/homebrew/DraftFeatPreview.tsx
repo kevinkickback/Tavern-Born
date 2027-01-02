@@ -6,9 +6,11 @@ import {
 import { rulesPreviewCardClass } from '@/components/editor/RulesPreviewShell'
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { featCategoryToFull } from '@/lib/5etools/classData'
+import { getFixedHomebrewFeatProficiencies } from '@/lib/5etools/homebrewChoiceRules'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { formatSourcePage } from '@/lib/5etools/sourceCitation'
 import { ABILITY_ABBREV_ORDER, ABILITY_ABBREV_TO_TITLE } from '@/lib/calculations/abilityNames'
+import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { cn } from '@/lib/utils'
 import { first, str } from './EditorFields'
 
@@ -74,6 +76,17 @@ export function DraftFeatPreview({ row }: { row: Row }) {
         .map((key) => ABILITY_ABBREV_TO_TITLE[key])
         .join(', ')}`
     : scoresText(ability, (name, amount) => `+${amount} ${name}`).join(', ')
+  const training = getFixedHomebrewFeatProficiencies({
+    ...row,
+    name: str(row.name),
+    source: str(row.source),
+  }).flatMap(({ domain, name }) =>
+    domain === 'armor'
+      ? [name === 'shield' ? 'Shields' : `${formatProficiencyLabel(name)} armor`]
+      : domain === 'weapons'
+        ? [`${formatProficiencyLabel(name)} weapons`]
+        : [],
+  )
   const prerequisites = prerequisiteText(row.prerequisite)
   const source = str(row.source)
   return (
@@ -97,6 +110,11 @@ export function DraftFeatPreview({ row }: { row: Row }) {
         {bonuses && (
           <p>
             <strong>Ability score increase</strong> {bonuses} (maximum {String(ability.max ?? 20)})
+          </p>
+        )}
+        {!!training.length && (
+          <p>
+            <strong>Training</strong> {training.join(', ')}
           </p>
         )}
         {row.repeatable === true && <p>Repeatable</p>}

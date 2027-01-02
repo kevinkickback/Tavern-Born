@@ -1062,7 +1062,7 @@ export function selectBaseClass(
     weapons: [
       ...new Set([...(character.proficiencies.weapons ?? []), ...(startingProfs.weapons ?? [])]),
     ],
-    tools: [...new Set([...(character.proficiencies.tools ?? []), ...(startingProfs.tools ?? [])])],
+    tools: mergeClassToolProficiencies(character.proficiencies.tools ?? [], startingProfs),
     savingThrows: [
       ...new Set([
         ...(character.proficiencies.savingThrows ?? []),

@@ -23,11 +23,20 @@ import {
 
 export { startingItemKey, startingItemUid } from './startingEquipmentIdentity'
 
+export type StartingEquipmentContext = Pick<
+  Character,
+  'originSystem' | 'allowedSources' | 'variantRules'
+> &
+  Partial<Pick<Character, 'proficiencies' | 'provenance' | 'startingEquipmentGrants'>>
+
 export interface StartingEquipmentPolicy {
   raw: ReadonlyMap<string, Item5e>
   available: ReadonlyMap<string, Item5e>
   itemTypes: Readonly<Record<string, string>>
-  character: Pick<Character, 'proficiencies' | 'provenance' | 'startingEquipmentGrants'>
+  character: Pick<
+    StartingEquipmentContext,
+    'proficiencies' | 'provenance' | 'startingEquipmentGrants'
+  >
   owner: StartingItemReference & {
     kind: 'class' | 'background'
     entries?: unknown[]
@@ -67,7 +76,7 @@ function buildStartingItemLookup(items: readonly Item5e[]): Map<string, Item5e> 
 }
 
 export function createStartingEquipmentPolicy(
-  character: Character,
+  character: StartingEquipmentContext,
   owner: StartingEquipmentPolicy['owner'],
   startingEquipment: unknown,
   rawItems: readonly Item5e[],
@@ -173,9 +182,11 @@ function proficient(policy: StartingEquipmentPolicy, item: Item5e, text: string)
       ? sameStartingReference(uid, item)
       : normalizeKey(stripItemTag(name)) === normalizeKey(item.name)
   }
-  if (!policy.character.proficiencies.tools.some(matchesName)) return false
+  if (!policy.character.proficiencies?.tools.some(matchesName)) return false
   if (!backgroundChoice) return true
-  return policy.character.provenance.choices.some(
+  const provenance = policy.character.provenance
+  if (!provenance) return false
+  return provenance.choices.some(
     (choice) =>
       choice.domain === 'tools' &&
       choice.sourceTag.sourceType === 'background' &&
@@ -189,7 +200,7 @@ function proficient(policy: StartingEquipmentPolicy, item: Item5e, text: string)
           (ref) =>
             ref.source && sameStartingReference({ name: ref.name, source: ref.source }, item),
         )) &&
-      (policy.character.provenance.proficiencies.tools[normalizeKey(item.name)] ?? []).some(
+      (provenance.proficiencies.tools[normalizeKey(item.name)] ?? []).some(
         (tag) =>
           tag.sourceType === 'background' &&
           tag.grantType === 'choice' &&
@@ -403,6 +414,7 @@ export function resolveFixedStartingEquipmentMember(
 export interface StartingEquipmentCandidates {
   candidates: Item5e[]
   diagnostic?: string
+  relation?: 'any' | 'background' | 'effective'
 }
 
 /** The same declaration-derived pool authorizes presentation, commit and current-state validation. */
@@ -465,6 +477,7 @@ export function getStartingEquipmentCandidates(
         members.set(startingItemKey(item), item)
     }
     return {
+      relation: localRule.relation,
       candidates: [...members.values()].sort(
         (a, b) => a.name.localeCompare(b.name) || a.source.localeCompare(b.source),
       ),
@@ -512,6 +525,7 @@ export function getStartingEquipmentCandidates(
       proficient(policy, item, relationText),
   )
   return {
+    relation: localRule.relation,
     candidates: candidates.sort(
       (a, b) => a.name.localeCompare(b.name) || a.source.localeCompare(b.source),
     ),

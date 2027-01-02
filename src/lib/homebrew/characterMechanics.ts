@@ -151,6 +151,12 @@ export function projectHomebrewCharacterMechanics(
           const owner = activeHomebrewFeats.find((owner) =>
             isSameFeatOptionSource(tag, getFeatOptionSourceTag(owner.target)),
           )
+          if (owner?.data && (domain === 'armor' || domain === 'weapons'))
+            return getFixedHomebrewFeatProficiencies(owner.data).some(
+              (grant) =>
+                grant.domain === domain &&
+                canonicalProficiencyName(grant.name) === canonicalProficiencyName(value),
+            )
           if (!owner?.data || !['skills', 'tools', 'languages', 'expertise'].includes(domain))
             return true
           const options = owner.options

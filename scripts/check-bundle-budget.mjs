@@ -30,9 +30,9 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
 
 const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
-  // Direct Homebrew creatures and talents measured 8740.190 KiB on Node 24.
-  // Includes their admission, editors and current consumers; other limits remain unchanged.
-  rendererCode: 8741 * KIB,
+  // Native Homebrew class acquisition and casting measured 8819.105 KiB on Node 24.
+  // Includes training, equipment and known/prepared/book adapters; other limits stay unchanged.
+  rendererCode: 8820 * KIB,
   largestLazyScript: 900 * KIB,
 })
 
