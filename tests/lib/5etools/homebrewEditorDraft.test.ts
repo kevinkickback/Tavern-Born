@@ -307,7 +307,7 @@ it('keeps authored class features attached through a class rename, pack source c
     proficiency: ['str', 'con'],
   }
   const first = writeClassDraft(empty, 0, row, [
-    { name: 'Tide Watch', level: 1, entries: ['You watch over the harbor.'] },
+    { name: 'Tide Watch', level: 1, page: 0, entries: ['You watch over the harbor.'] },
   ])!
   const renamed = writeClassDraft(first, 0, {
     ...asObject(editorRows(first.document, 'class')[0]),
@@ -333,7 +333,13 @@ it('keeps authored class features attached through a class rename, pack source c
     ],
   })
   expect(data.classFeatures).toMatchObject([
-    { name: 'Tide Watch', className: 'Tide Sentinel', classSource: 'TideClasses', level: 1 },
+    {
+      name: 'Tide Watch',
+      className: 'Tide Sentinel',
+      classSource: 'TideClasses',
+      level: 1,
+      page: 0,
+    },
   ])
   const installedDraft = editInstalledPack(installed)
   const proseEdit = writeClassDraft(
@@ -350,6 +356,7 @@ it('keeps authored class features attached through a class rename, pack source c
     throw new Error('Expected reviewed prose edit')
   const appliedEdit = prepareHomebrewPack(reviewedEdit.document, base, [installed], installed, true)
   if (!appliedEdit.ok) throw new Error('Expected approved prose edit to project')
+  expect(appliedEdit.data.classFeatures.find(({ name }) => name === 'Tide Watch')?.page).toBe(0)
   expect(appliedEdit.data.classes).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -430,6 +437,114 @@ it('rejects a class-only pack when a feature has two competing bodies', () => {
     counts: { classes: 1 },
     partial: { selection: { class: [0] } },
   })
+  const features = Array.from({ length: 64 }, (_, index) => ({
+    ...feature,
+    name: `Training ${index + 1}`,
+    level: (index % 20) + 1,
+    entries: [`Training rules ${index + 1}.`],
+  }))
+  const owner = {
+    ...JSON.parse(raw).class[0],
+    page: 0,
+    proficiency: ['str', 'dex', 'con', 'int', 'wis', 'cha'],
+    entries: ['A complete training tradition.'],
+    fluff: { entries: ['An inline class history.'] },
+    alias: ['Harbor Elder'],
+    otherSources: [{ source: 'OldHarbor', page: 'intro' }],
+    additionalSources: [{ source: 'HarborNotes', page: 0 }],
+    referenceSources: ['HarborNotes'],
+    reprintedAs: [{ uid: 'New Harbor Sentinel|NewHarbor', edition: 'one' }],
+    classFeatures: features.map(
+      (row) => `${row.name}|${row.className}|${row.classSource}|${row.level}|${row.source}`,
+    ),
+  }
+  const document = { ...JSON.parse(raw), class: [owner], classFeature: features }
+  const complete = prepareHomebrewPack(JSON.stringify(document), base, [], undefined, true)
+  expect(complete.ok).toBe(true)
+  if (!complete.ok) throw new Error('Expected a complete 64-feature class')
+  const cls = complete.data.classes.find((row) => row.name === owner.name)!
+  expect(cls.classFeatureRefs).toHaveLength(64)
+  expect(cls.classFeatureRefs!.map(({ name }) => name)).toEqual(features.map(({ name }) => name))
+  expect(cls.reprintedAs).toEqual(owner.reprintedAs)
+  expect(cls).toMatchObject({
+    page: 0,
+    proficiency: owner.proficiency,
+    entries: owner.entries,
+    fluff: owner.fluff,
+    alias: owner.alias,
+    otherSources: owner.otherSources,
+    additionalSources: owner.additionalSources,
+    referenceSources: owner.referenceSources,
+  })
+  const installed: InstalledHomebrewPack = {
+    id: 'large-class',
+    filename: 'large-class.json',
+    document: JSON.stringify(document),
+    sources: [{ id: feature.source, name: 'Harbor', version: '1' }],
+    selection: complete.partial?.selection,
+  }
+  const reopened = editInstalledPack(installed)
+  expect(editorRows(reopened.document, 'class')[0]).toMatchObject({
+    classFeatures: owner.classFeatures,
+    reprintedAs: owner.reprintedAs,
+  })
+  const lockedRename = writeClassDraft(reopened, 0, { ...owner, name: 'Renamed Harbor' })!
+  expect(
+    validateEditorDraft(lockedRename, complete.data, base, {
+      revision: 'installed',
+      packs: [installed],
+    }),
+  ).toMatchObject({ issues: [expect.objectContaining({ path: 'class.0', kind: 'conflict' })] })
+  const fresh = writeClassDraft(draft, 0, owner, features)!
+  const renamed = writeClassDraft(fresh, 0, { ...owner, name: 'Renamed Harbor' })!
+  const renamedFeatures = Array.isArray(renamed.document.classFeature)
+    ? renamed.document.classFeature.map(asObject)
+    : []
+  expect(renamedFeatures).toHaveLength(64)
+  expect(renamedFeatures.every((row) => row.className === 'Renamed Harbor')).toBe(true)
+  const renamedReview = validateEditorDraft(renamed, base, base, { revision: null, packs: [] })
+  expect(renamedReview).toMatchObject({ preview: { counts: { classes: 1 } } })
+  for (const invalid of [
+    { ...document, classFeature: features.slice(0, -1) },
+    {
+      ...document,
+      classFeature: [...features, { ...features[63], entries: ['Competing last feature.'] }],
+    },
+    {
+      ...document,
+      classFeature: features.map((row, index) =>
+        index === 63 ? { ...row, classSource: 'Foreign' } : row,
+      ),
+    },
+    {
+      ...document,
+      classFeature: features.map((row) => ({ ...row, level: 2 })),
+      class: [
+        {
+          ...owner,
+          classFeatures: features.map(
+            (row) => `${row.name}|${row.className}|${row.classSource}|2|${row.source}`,
+          ),
+        },
+      ],
+    },
+    {
+      ...document,
+      classFeature: [...features, { ...feature, name: 'Training 65' }],
+      class: [
+        {
+          ...owner,
+          classFeatures: [
+            ...owner.classFeatures,
+            `Training 65|${feature.className}|${feature.classSource}|1|${feature.source}`,
+          ],
+        },
+      ],
+    },
+  ]) {
+    const rejected = prepareHomebrewPack(JSON.stringify(invalid), base, [], undefined, true)
+    expect(rejected.ok && rejected.counts.classes).not.toBe(1)
+  }
 })
 
 it('blocks an invalid edited row even when its draft also contains a playable spell', () => {

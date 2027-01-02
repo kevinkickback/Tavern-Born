@@ -10,7 +10,12 @@ import {
 } from '@/lib/5etools/startingEquipment'
 import { createStartingEquipmentPolicy } from '@/lib/5etools/startingEquipmentPolicy'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
+import {
+  applyClassEquipmentChoiceCommand,
+  applyClassSelectionCommand,
+} from '@/lib/character/commands/classCommands'
 import type { CharacterCommandResult } from '@/lib/character/commands/commandResult'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCommands'
 import type { Class5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -21,6 +26,7 @@ const available = [
   'data/items.json',
   'data/items-base.json',
   'data/class/class-druid.json',
+  'data/class/class-wizard.json',
 ].every(existsSync)
 async function loadData() {
   const read = (file: string) => JSON.parse(readFileSync(`data/${file}`, 'utf8'))
@@ -245,6 +251,74 @@ test.runIf(available)(
         item: expect.objectContaining({ name: 'Wooden Staff', source: 'XPHB', quantity: 1 }),
       }),
     )
+    const wizard = (parseClassDocument(read('class/class-wizard.json')).classes as Class5e[]).find(
+      (row) => row.name === 'Wizard' && row.source === 'PHB',
+    )!
+    let wizardCharacter = makeCharacterFixture({
+      originSystem: '2014',
+      allowedSources: ['PHB'],
+      equipment: [],
+    })
+    const wizardPolicy = createStartingEquipmentPolicy(
+      wizardCharacter,
+      { ...wizard, kind: 'class' },
+      wizard.startingEquipment,
+      items,
+    )
+    const wizardFocus = resolveClassEquipmentBlocks(
+      wizard.startingEquipment,
+      lookup,
+      {},
+      wizardPolicy,
+    )[1].options.b.genericChoices![0]
+    expect(wizardFocus.candidates).toEqual(
+      ['Crystal', 'Orb', 'Rod', 'Staff', 'Wand'].map((name) => ({ name, source: 'PHB' })),
+    )
+    wizardCharacter = applyCharacterCommandResult(
+      wizardCharacter,
+      applyClassSelectionCommand(
+        wizardCharacter,
+        wizardCharacter.provenance,
+        wizard,
+        undefined,
+        lookup,
+      ),
+    )
+    wizardCharacter = characterPersistenceSchema.parse(
+      JSON.parse(
+        JSON.stringify(
+          applyCharacterCommandResult(
+            wizardCharacter,
+            applyClassEquipmentChoiceCommand(
+              wizardCharacter,
+              wizardCharacter.provenance,
+              wizard,
+              1,
+              'b',
+              lookup,
+              { [wizardFocus.key]: [{ name: 'Crystal', source: 'PHB' }] },
+              wizardPolicy,
+            ),
+          ),
+        ),
+      ),
+    )
+    expect(wizardCharacter.equipment.map(({ name }) => name)).toContain('Crystal')
+    expect(wizardCharacter.equipment.map(({ name }) => name)).not.toContain('Arcane Focus')
+    wizardCharacter = applyCharacterCommandResult(
+      wizardCharacter,
+      applyClassEquipmentChoiceCommand(
+        wizardCharacter,
+        wizardCharacter.provenance,
+        wizard,
+        1,
+        'a',
+        lookup,
+        undefined,
+        wizardPolicy,
+      ),
+    )
+    expect(wizardCharacter.equipment.map(({ name }) => name)).not.toContain('Crystal')
   },
 )
 

@@ -6,6 +6,7 @@ import type { NormalizedChoiceOptionReference } from '@/types/classRules'
 import { getClassChoiceOptionKey, isClassChoiceOptionEligible } from './classChoiceOptions'
 import { refreshClassProficiencyState } from './classProficiencySelections'
 import { getClassProficiencyWorkflow } from './classProficiencyWorkflow'
+import { isCurrentClassProficiencyChoice } from './commands/classProficiencies'
 import type { ExpertiseAuthority } from './skillExpertiseChoices'
 
 export function getSkillProficiencyOptionName(option: NormalizedChoiceOptionReference) {
@@ -27,7 +28,11 @@ export function getSkillProficiencyChoices(
   authority: ExpertiseAuthority,
   ledger: ProvenanceLedger = character.provenance,
 ) {
-  const catalogs = { ...authority.catalogs, featExpertiseFeats: authority.feats }
+  const catalogs = {
+    ...authority.catalogs,
+    classes: authority.classes,
+    featExpertiseFeats: authority.feats,
+  }
   const effective = refreshClassProficiencyState(
     { ...character, provenance: ledger },
     authority.classes,
@@ -63,7 +68,11 @@ export function getSkillProficiencyChoices(
         adding: false,
         label: `Remove from ${label}`,
       })
-    if (owner.selected.length < owner.chooseCount)
+    if (
+      owner.selected.length < owner.chooseCount &&
+      (owner.sourceTag.sourceType !== 'class' ||
+        isCurrentClassProficiencyChoice(character, owner, catalogs))
+    )
       for (const name of names) {
         if (
           effective.proficiencies.skills.some(

@@ -708,6 +708,7 @@ describe('BackgroundPage', () => {
   })
 
   test('Build preserves a retained origin feat on unchanged confirmation and clears only on explicit removal', async () => {
+    await import('@/pages/build/choices/BuildChoiceEditor')
     const blank = useCharacterStore.getState().activeCharacter!
     const choiceBackground = {
       ...background,

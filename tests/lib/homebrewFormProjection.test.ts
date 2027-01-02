@@ -43,8 +43,20 @@ test('singleton feat and origin controls retain invalid numeric intermediates wi
   expect(readBackgroundFeat([{ 'Unavailable|OtherHB': true }])).toBeDefined()
   expect(readBackgroundFeat([{ 'Alert|PHB': true }, { 'Other|PHB': true }])).toBeUndefined()
   expect(readBackgroundFeat([{ anyFromCategory: { category: ['O'], count: 2 } }])).toBeUndefined()
-  expect(readSavingThrows(['', 'wis'])).toEqual(['', 'wis'])
-  expect(readSavingThrows(['str', 'dex', 'con'])).toBeUndefined()
+  const savingThrowsDraft = ['', 'wis']
+  expect(readSavingThrows(savingThrowsDraft)).toEqual(['wis'])
+  expect(savingThrowsDraft).toEqual(['', 'wis'])
+  expect(readSavingThrows([])).toEqual([])
+  expect(readSavingThrows(['str', 'dex', 'con', 'int', 'wis', 'cha'])).toEqual([
+    'str',
+    'dex',
+    'con',
+    'int',
+    'wis',
+    'cha',
+  ])
+  expect(readSavingThrows(['str', 'str'])).toBeUndefined()
+  expect(readSavingThrows(['str', 'dex', 'con', 'int', 'wis', 'cha', ''])).toBeUndefined()
 })
 
 test('spell schedule readers require the entire owned collection rather than a first-block match', () => {

@@ -40,7 +40,7 @@ describe('ClassStep', () => {
         startingProficiencies: {
           armor: ['None'],
           weapons: ['Daggers', 'Quarterstaffs'],
-          tools: ["Calligrapher's supplies"],
+          toolProficiencies: [{ "calligrapher's supplies": true, anyGamingSet: 2 }],
         },
       } as Class5e,
     ]
@@ -62,6 +62,7 @@ describe('ClassStep', () => {
     expect(getByText('Armor Proficiencies')).toBeTruthy()
     expect(getByText('Weapon Proficiencies')).toBeTruthy()
     expect(getByText('Tool Proficiencies')).toBeTruthy()
+    expect(getByText("calligrapher's supplies, Choose 2 from gaming set")).toBeTruthy()
     expect(getByText('Saving Throws')).toBeTruthy()
     expect(getByText('Spellcasting Ability')).toBeTruthy()
     expect(getByText('d6')).toBeTruthy()

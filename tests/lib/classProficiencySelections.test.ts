@@ -331,7 +331,15 @@ test('real base-skill removal and restoration suspend and restore Canny without 
   expect(effective(absent, f).proficiencies.expertise).toEqual([])
   expect(absent.classChoiceSelections).toEqual(saved.classChoiceSelections)
   expect(characterPersistenceSchema.safeParse(absent).success).toBe(true)
-  const add = resolveProficiencyChoiceCommand(absent, absent.provenance, 'skills', 'survival', true)
+  const add = resolveProficiencyChoiceCommand(
+    absent,
+    absent.provenance,
+    'skills',
+    'survival',
+    true,
+    undefined,
+    f.catalogs,
+  )
   const restored = { ...absent, ...add.characterPatch, provenance: add.provenanceUpdate }
   expect(effective(restored, f).proficiencies.expertise).toEqual(['survival'])
 })

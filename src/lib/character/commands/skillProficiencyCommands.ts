@@ -68,7 +68,7 @@ export function applySkillProficiencyActionCommand(
       name,
       action.adding,
       action.ownerId,
-      authority.catalogs,
+      { ...authority.catalogs, classes: authority.classes },
     )
   const owner = model.classOwners.find((row) => row.id === action.ownerId)!
   const selected = owner.selection?.selected ?? []

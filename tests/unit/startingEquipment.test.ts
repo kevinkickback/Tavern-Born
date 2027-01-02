@@ -7,6 +7,7 @@ import {
   getBackgroundEquipmentOptionCount,
   getClassDefaultEquipmentBlocks,
   getClassStartingEquipmentChoiceOptions,
+  getManualClassEquipmentEntries,
   hasClassStartingEquipmentChoice,
   resolveBackgroundEquipmentBlocks,
   resolveBackgroundStartingEquipmentPackage,
@@ -82,6 +83,21 @@ describe('getClassDefaultEquipmentBlocks', () => {
 
   test('returns empty when defaultData is absent', () => {
     expect(getClassDefaultEquipmentBlocks({})).toEqual([])
+    const manual = {
+      default: [],
+      entries: ['Choose your equipment.'],
+      goldAlternative: '{@dice 4d4} gp',
+    }
+    expect(getManualClassEquipmentEntries(manual)).toEqual([
+      'Choose your equipment.',
+      {
+        type: 'entries',
+        name: 'Rolled starting gold (manual setup)',
+        entries: [manual.goldAlternative],
+      },
+    ])
+    for (const defaultData of [[], null, 'invalid'])
+      expect(getManualClassEquipmentEntries({ ...manual, defaultData })).toEqual([])
   })
 })
 

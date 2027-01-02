@@ -3,7 +3,11 @@ import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { getClassNarrativeEntries } from '@/lib/5etools/classData'
+import { readClassSkillProficiencies } from '@/lib/5etools/classSkillProficiencies'
 import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
+import { describeClassEquipment } from '@/lib/5etools/startingEquipment'
+import { getMulticlassRequirementsText } from '@/lib/calculations/gameRules'
 import {
   formatCastingTime,
   formatDuration,
@@ -11,6 +15,7 @@ import {
   formatSpellSchool,
 } from '@/lib/calculations/spellUtils'
 import type { CompendiumEntry } from '@/lib/compendiumEntries'
+import { getClassToolProficiencyLabels } from '@/lib/provenance/classTools'
 import type { Class5e, Item5e } from '@/types/5etools'
 
 interface CompendiumEntryDetailsProps {
@@ -28,35 +33,15 @@ const asStringArray = (value: unknown): string[] =>
 const formatAbbrList = (items: string[]) => items.map((item) => item.toUpperCase()).join(', ')
 
 function getSkillsChooseText(value: unknown): string {
-  const choose = isRecord(value) && isRecord(value.choose) ? value.choose : null
-  const from = choose ? asStringArray(choose.from) : []
-  const count = choose && typeof choose.count === 'number' ? choose.count : null
-
-  if (!from.length) return ''
-
-  return count != null
-    ? `Choose ${count} from ${from.map((s) => s.toUpperCase()).join(', ')}`
-    : from.map((s) => s.toUpperCase()).join(', ')
-}
-
-function getMulticlassRequirementsText(value: unknown): string {
-  if (!isRecord(value)) return ''
-
-  const formatRequirement = (req: Record<string, unknown>): string =>
-    Object.entries(req)
-      .map(([ability, score]) => `${ability.toUpperCase()} ${String(score)}`)
-      .join(', ')
-
-  if (Array.isArray(value.or)) {
-    const options = value.or
-      .filter(isRecord)
-      .map((option) => formatRequirement(option))
-      .filter(Boolean)
-
-    return options.join(' or ')
-  }
-
-  return formatRequirement(value)
+  const skills = readClassSkillProficiencies(value)
+  if (!skills) return ''
+  return [
+    skills.fixed.map((name) => name.toUpperCase()).join(', '),
+    skills.choice &&
+      `Choose ${skills.choice.count} from ${skills.choice.from.map((name) => name.toUpperCase()).join(', ')}`,
+  ]
+    .filter(Boolean)
+    .join('; ')
 }
 
 function getClassRenderableEntries(data: Class5e): unknown[] {
@@ -83,7 +68,7 @@ function getClassRenderableEntries(data: Class5e): unknown[] {
   if (startingProficiencies) {
     const armor = asStringArray(startingProficiencies.armor)
     const weapons = asStringArray(startingProficiencies.weapons)
-    const tools = asStringArray(startingProficiencies.tools)
+    const tools = getClassToolProficiencyLabels(data.startingProficiencies)
     const skills = getSkillsChooseText(startingProficiencies.skills)
 
     if (armor.length) traits.push(`{@b Armor Training:} ${armor.join(', ')}`)
@@ -94,7 +79,7 @@ function getClassRenderableEntries(data: Class5e): unknown[] {
 
   const multiclassing = isRecord(data.multiclassing) ? data.multiclassing : null
   if (multiclassing) {
-    const requirements = getMulticlassRequirementsText(multiclassing.requirements)
+    const requirements = getMulticlassRequirementsText(data.multiclassing?.requirements)
     if (requirements) {
       traits.push(`{@b Multiclassing Prerequisites:} ${requirements}`)
     }
@@ -106,7 +91,7 @@ function getClassRenderableEntries(data: Class5e): unknown[] {
     if (profsGained) {
       const armor = asStringArray(profsGained.armor)
       const weapons = asStringArray(profsGained.weapons)
-      const tools = asStringArray(profsGained.tools)
+      const tools = getClassToolProficiencyLabels(data.multiclassing?.proficienciesGained)
       const skills = getSkillsChooseText(profsGained.skills)
 
       if (armor.length) traits.push(`{@b Multiclass Armor Training:} ${armor.join(', ')}`)
@@ -124,17 +109,9 @@ function getClassRenderableEntries(data: Class5e): unknown[] {
       entries: asArray(section.entries),
     }))
 
-  const fluffEntries = asArray(data.fluffEntries)
+  const fluffEntries = getClassNarrativeEntries(data)
 
-  const startingEquipment = isRecord(data.startingEquipment) ? data.startingEquipment : null
-  const startingEquipmentEntries =
-    startingEquipment && Array.isArray(startingEquipment.entries)
-      ? startingEquipment.entries
-      : startingEquipment && Array.isArray(startingEquipment.default)
-        ? startingEquipment.default
-        : []
-
-  const entryList = asArray(data.entries)
+  const startingEquipmentEntries = describeClassEquipment(data, []).entries
 
   return [
     ...classFluffSections,
@@ -165,7 +142,6 @@ function getClassRenderableEntries(data: Class5e): unknown[] {
           },
         ]
       : []),
-    ...entryList,
   ]
 }
 
@@ -177,6 +153,7 @@ function getRenderableEntries(selectedEntry: CompendiumEntry): unknown[] {
     return selectedEntry.data.entries
   if (selectedEntry.type === 'Item')
     return getItemRulesEntries(selectedEntry.data as unknown as Item5e)
+  if (selectedEntry.type === 'Class') return getClassRenderableEntries(selectedEntry.data)
   const entryList = asArray(selectedEntry.data.entries as unknown)
   if (selectedEntry.type === 'Spell') {
     const flavor = asArray(selectedEntry.data.fluff?.entries)
@@ -191,10 +168,6 @@ function getRenderableEntries(selectedEntry: CompendiumEntry): unknown[] {
 
   const additionalEntries = asArray(selectedEntry.data.additionalEntries as unknown)
   if (additionalEntries.length) return additionalEntries
-
-  if (selectedEntry.type === 'Class') {
-    return getClassRenderableEntries(selectedEntry.data)
-  }
 
   const fluffEntries = asArray(selectedEntry.data.fluffEntries as unknown)
   if (fluffEntries.length) return fluffEntries

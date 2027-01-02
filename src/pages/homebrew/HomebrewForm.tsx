@@ -12,6 +12,7 @@ export function HomebrewFormIssues({
   return <FormIssues.Provider value={issues}>{children}</FormIssues.Provider>
 }
 const fields: Record<string, string[]> = {
+  'Class introduction': ['entries'],
   Name: ['name'],
   'Creature type': ['type'],
   'Challenge rating': ['cr'],
@@ -65,6 +66,10 @@ const fields: Record<string, string[]> = {
   Defenses: ['resist', 'immune', 'conditionImmune'],
   'Starting equipment': ['startingEquipment'],
   'Equipment block rules': ['startingEquipment'],
+  'Equipment setup': ['startingEquipment'],
+  'Starting equipment rules': ['startingEquipment'],
+  'Additional equipment rules': ['startingEquipment'],
+  'Starting gold alternative': ['startingEquipment'],
   'Starting proficiencies': ['startingProficiencies'],
   'Fixed weapon proficiencies': ['weapons', 'weaponProficiencies'],
   'Multiclass rules': ['multiclassing'],

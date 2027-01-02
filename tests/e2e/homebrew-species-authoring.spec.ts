@@ -203,6 +203,17 @@ test('validates species traits and sizes and restores exact durable draft JSON',
   )
   await editor.getByLabel('Tool proficiencies').fill("Navigator's Tools")
   await editor.getByLabel('Languages', { exact: true }).fill('Aquan')
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Add armor training', exact: true }),
+    'Shield',
+  )
+  await editor.getByLabel('Weapon training', { exact: true }).fill('simple')
+  await expect(preview.getByText('Armor training', { exact: true }).locator('..')).toContainText(
+    'Shield',
+  )
+  await expect(preview.getByText('Weapon training', { exact: true }).locator('..')).toContainText(
+    'Simple',
+  )
   await editor.getByLabel('Constitution adjustment').fill('2')
   await editor.getByRole('button', { name: 'Add trait', exact: true }).click()
   await editor.getByLabel('Trait name').fill('Placeholder trait')
@@ -264,6 +275,8 @@ test('validates species traits and sizes and restores exact durable draft JSON',
       skillProficiencies: [{ perception: true }],
       toolProficiencies: [{ "navigator's tools": true }],
       languageProficiencies: [{ aquan: true }],
+      armorProficiencies: [{ shield: true }],
+      weaponProficiencies: [{ simple: true }],
       ability: [{ con: 2 }],
       entries: [
         {
@@ -300,6 +313,11 @@ test('authors a species and retains its traits and exact grants after reopening'
   )
   await editor.getByLabel('Tool proficiencies').fill("Navigator's Tools")
   await editor.getByLabel('Languages', { exact: true }).fill('Aquan')
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Add armor training', exact: true }),
+    'Shield',
+  )
+  await editor.getByLabel('Weapon training', { exact: true }).fill('simple')
   await editor.getByLabel('Constitution adjustment').fill('2')
   await editor.getByRole('button', { name: 'Add trait', exact: true }).click()
   await editor.getByLabel('Trait name').fill('Reed Whispers')
@@ -377,6 +395,8 @@ test('authors a species and retains its traits and exact grants after reopening'
       skills: expect.arrayContaining(['perception']),
       tools: expect.arrayContaining(["navigator's tools"]),
       languages: expect.arrayContaining(['aquan']),
+      armor: expect.arrayContaining(['shield']),
+      weapons: expect.arrayContaining(['simple']),
     },
   })
 

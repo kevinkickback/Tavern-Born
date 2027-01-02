@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { getClassNarrativeEntries } from '@/lib/5etools/classData'
 import { readHomebrewCastingDraft } from '@/lib/5etools/homebrewClassCastingSchema'
 import {
   getNativeHomebrewPreparationIssue,
@@ -24,6 +25,7 @@ import {
 } from '@/lib/5etools/nativeHomebrewClassCasting'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { formatSourcePage } from '@/lib/5etools/sourceCitation'
+import { getManualClassEquipmentEntries } from '@/lib/5etools/startingEquipment'
 import { canRewriteClassDraftFeatures, classDraftFeatures } from '@/lib/homebrew/classDraftModel'
 import { readPrimaryAbility, readSavingThrows } from '@/lib/homebrew/formProjection'
 import type { GameData } from '@/types/5etools'
@@ -32,7 +34,15 @@ import { OptionProgressionFields } from './CharacterOptionFields'
 import { ClassCastingFields } from './ClassCastingFields'
 import { ClassEquipmentFields } from './ClassEquipmentFields'
 import { ClassTrainingFields } from './ClassTrainingFields'
-import { ChoiceField, FieldGroup, JsonFieldNotice, RulesText, str, TextField } from './EditorFields'
+import {
+  ChoiceField,
+  FieldGroup,
+  JsonFieldNotice,
+  RulesText,
+  str,
+  TextField,
+  Toggle,
+} from './EditorFields'
 
 type Row = Record<string, unknown>
 const abilities = [
@@ -140,6 +150,14 @@ export function ClassEditorFields({
       {!locked && (
         <OptionProgressionFields row={row} patch={(change) => patch({ ...row, ...change })} />
       )}
+      <FieldGroup label="Class introduction">
+        <RulesText
+          row={row}
+          patch={(change) => patch({ ...row, ...change })}
+          edition={edition}
+          label="Class introduction"
+        />
+      </FieldGroup>
       <FieldGroup label="Class basics">
         <div className="grid gap-3 @min-[24rem]:grid-cols-2">
           <ChoiceField
@@ -165,20 +183,25 @@ export function ClassEditorFields({
             </p>
           )}
           {saveProjection ? (
-            [0, 1].map((index) => (
-              <ChoiceField
-                key={index}
-                label={index === 0 ? 'First saving throw' : 'Second saving throw'}
-                value={str(saves[index])}
-                options={[['', 'Choose an ability'], ...abilities]}
-                disabled={locked}
-                onChange={(ability) => {
-                  const proficiency = [str(saves[0]), str(saves[1])]
-                  proficiency[index] = ability
-                  patch({ ...row, proficiency })
-                }}
-              />
-            ))
+            <fieldset className="col-span-full grid gap-2 @min-[24rem]:grid-cols-2">
+              <legend className="mb-2 text-sm font-medium">Saving throw proficiencies</legend>
+              {abilities.map(([ability, label]) => (
+                <Toggle
+                  key={ability}
+                  label={`${label} saving throw`}
+                  checked={saves.includes(ability)}
+                  disabled={locked}
+                  onChange={(enabled) =>
+                    patch({
+                      ...row,
+                      proficiency: enabled
+                        ? [...saves, ability]
+                        : saves.filter((saved) => saved !== ability),
+                    })
+                  }
+                />
+              ))}
+            </fieldset>
           ) : (
             <JsonFieldNotice label="Saving throws" />
           )}
@@ -439,6 +462,7 @@ export function ClassEditorFields({
 
 export function DraftClassPreview({ row, document }: { row: Row; document: Row }) {
   const lookup = useRawRecursiveLookup()
+  const manualEquipment = getManualClassEquipmentEntries(row.startingEquipment)
   const features = classDraftFeatures(document, row)
     .map(({ row }) => row)
     .sort((left, right) => Number(left.level) - Number(right.level))
@@ -454,6 +478,17 @@ export function DraftClassPreview({ row, document }: { row: Row; document: Row }
         scrollable={false}
       >
         <div className="space-y-3">
+          {getClassNarrativeEntries(row).length > 0 && (
+            <section className={rulesPreviewProseClass}>
+              <GameContent entry={getClassNarrativeEntries(row)} recursiveLookup={lookup} />
+            </section>
+          )}
+          {manualEquipment.length > 0 && (
+            <section className={rulesPreviewProseClass}>
+              <h3 className="font-semibold">Starting equipment · manual setup</h3>
+              <GameContent entry={manualEquipment} recursiveLookup={lookup} />
+            </section>
+          )}
           {invalidCasting && <CastingDraftNotice />}
           {casting && (
             <section className={rulesPreviewProseClass}>

@@ -4,6 +4,7 @@ import type { CompendiumEntry } from '@/lib/compendiumEntries'
 import { CompendiumEntryDetails } from '@/pages/compendium/CompendiumEntryDetails'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Creature5e, Item5e, Spell5e } from '@/types/5etools'
+import { makeClassFixture } from '../fixtures/gameDataFixtures'
 
 describe('CompendiumEntryDetails', () => {
   afterEach(() => {
@@ -81,6 +82,72 @@ describe('CompendiumEntryDetails', () => {
       />,
     )
     expect(screen.getByText('1 mile')).toBeTruthy()
+  })
+
+  test('renders complete native class traits and manual equipment together', () => {
+    const data = makeClassFixture({
+      startingProficiencies: {
+        skills: [{ arcana: true, choose: { from: ['history', 'religion'], count: 1 } }],
+        toolProficiencies: [{ "smith's tools": true, anyGamingSet: 2 }],
+      },
+      multiclassing: {
+        requirements: { con: 13, or: [{ str: 13, int: 13 }, { dex: 13 }] },
+        proficienciesGained: {
+          skills: [{ medicine: true }],
+          toolProficiencies: [{ anyMusicalInstrument: 1 }, { anyGamingSet: 1 }],
+        },
+      },
+      startingEquipment: {
+        default: ['Choose a harbor outfit.'],
+        entries: ['Keep a family keepsake.'],
+        goldAlternative: 'Roll starting gold manually.',
+      },
+      entries: ['A readable introduction.'],
+      fluff: { entries: ['An inline class history.'] },
+    })
+    const entry: CompendiumEntry = {
+      id: 'class|phb|wizard',
+      name: data.name,
+      source: data.source,
+      type: 'Class',
+      data,
+    }
+    const { container, rerender } = render(<CompendiumEntryDetails selectedEntry={entry} />)
+    expect(container.textContent).toContain('ARCANA; Choose 1 from HISTORY, RELIGION')
+    expect(container.textContent).toContain('Multiclass Skill Proficiencies: MEDICINE')
+    expect(container.textContent).toContain('A readable introduction.')
+    expect(container.textContent).toContain('An inline class history.')
+    expect(container.textContent).toContain(
+      'Constitution 13 and ((Strength 13 and Intelligence 13) or Dexterity 13)',
+    )
+    expect(container.textContent).toContain(
+      "Tool Proficiencies: smith's tools, Choose 2 from gaming set",
+    )
+    expect(container.textContent).toContain(
+      'Multiclass Tool Proficiencies: Choose 1 from musical instrument or gaming set',
+    )
+    for (const text of [
+      'Choose a harbor outfit.',
+      'Keep a family keepsake.',
+      'Roll starting gold manually.',
+    ])
+      expect(screen.getByText(text)).toBeTruthy()
+    rerender(
+      <CompendiumEntryDetails
+        selectedEntry={{
+          ...entry,
+          type: 'Class',
+          data: {
+            ...data,
+            startingEquipment: { goldAlternative: 'Roll gold without a kit.' },
+            startingProficiencies: { tools: ['Stale display tool'], toolProficiencies: [] },
+          },
+        }}
+      />,
+    )
+    expect(screen.getByText('Roll gold without a kit.')).toBeTruthy()
+    expect(screen.queryByText('Choose a harbor outfit.')).toBeNull()
+    expect(container.textContent).not.toContain('Stale display tool')
   })
 
   test('renders creature statistics, traits, and actions', () => {

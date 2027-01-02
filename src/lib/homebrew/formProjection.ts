@@ -55,7 +55,10 @@ export function readFeatBonus(value: unknown) {
 
 export function readSavingThrows(value: unknown) {
   const values = readStringList(value)
-  return values && values.length <= 2 ? values : undefined
+  if (!values || values.length > 6 || values.some((name) => name !== '' && !abilities.has(name)))
+    return undefined
+  const selected = values.filter(Boolean)
+  return new Set(selected).size === selected.length ? selected : undefined
 }
 
 export function readBackgroundFeat(value: unknown) {

@@ -14,7 +14,11 @@ import {
   toProficiencyBlocks,
 } from '@/lib/provenance/applyProficiencyBlocks'
 import { emptyProvenance } from '@/lib/provenance/ledger'
-import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import {
+  normalizeArmorProficiencyCategory,
+  normalizeKey,
+  normalizeOwnerIdentity,
+} from '@/lib/provenance/normalization'
 import { makeSourceTag } from '@/lib/provenance/sourceLabels'
 import type { SourceTag } from '@/lib/provenance/types'
 import type { Feat5e } from '@/types/5etools'
@@ -27,21 +31,7 @@ import { getCurrentFixedProficiencies } from './fixedProficiencyAuthority'
 import { grantFixedProficiencies } from './fixedProficiencyOwnership'
 import { isHomebrewFeatEnabled } from './homebrewFeatAbility'
 
-const category = (value: string) => {
-  const name = normalizeKey(value)
-  return (
-    {
-      light: 'light',
-      'light armor': 'light',
-      medium: 'medium',
-      'medium armor': 'medium',
-      heavy: 'heavy',
-      'heavy armor': 'heavy',
-      shield: 'shield',
-      shields: 'shield',
-    } as Record<string, string>
-  )[name]
-}
+const category = (value: string) => normalizeArmorProficiencyCategory(normalizeKey(value))
 const sameOwner = (a: SourceTag, b: SourceTag) =>
   a.sourceType === b.sourceType &&
   normalizeOwnerIdentity(a.sourceName) === normalizeOwnerIdentity(b.sourceName) &&

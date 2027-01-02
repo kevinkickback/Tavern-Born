@@ -55,7 +55,7 @@ import {
   getDeclaredFeatOptionGroups,
   homebrewClassOptionProgressions,
   homebrewFixedArmorGrants,
-  homebrewFixedWeaponCategoryGrants,
+  homebrewFixedWeaponGrants,
   homebrewOptionProgressions,
   homebrewPrerequisites,
 } from './homebrewChoiceRules'
@@ -67,6 +67,7 @@ import {
 } from './homebrewClassCasting'
 import { homebrewCastingSchema } from './homebrewClassCastingSchema'
 import {
+  createHomebrewClassToolValidator,
   createHomebrewClassWeaponValidator,
   homebrewClassMulticlassing,
   homebrewClassProficiencies,
@@ -81,6 +82,7 @@ import { prepareHomebrewOriginCopies } from './homebrewOriginCopies'
 import {
   createHomebrewBackgroundValidator,
   createHomebrewClassEquipmentValidator,
+  createHomebrewWeaponReferenceValidator,
   homebrewBackgroundFields,
   homebrewClassEquipment,
   homebrewSpeciesFields,
@@ -304,7 +306,7 @@ const feat = z
     category: z.enum(['O', 'G', 'FS', 'EB']).optional(),
     prerequisite: homebrewPrerequisites,
     armorProficiencies: homebrewFixedArmorGrants,
-    weaponProficiencies: homebrewFixedWeaponCategoryGrants,
+    weaponProficiencies: homebrewFixedWeaponGrants,
     skillProficiencies: homebrewSpeciesFields.skillProficiencies,
     toolProficiencies: homebrewSpeciesFields.toolProficiencies,
     languageProficiencies: homebrewSpeciesFields.languageProficiencies,
@@ -368,11 +370,41 @@ const feat = z
         !row.additionalSpells),
     'Repeatable grants require a separate acquisition model.',
   )
+const reprintReferences = z
+  .array(
+    z.union([
+      z.string().min(1).max(256),
+      z.strictObject({
+        uid: z.string().min(1).max(256),
+        tag: identity.optional(),
+        edition: z.enum(['classic', 'one']).optional(),
+      }),
+    ]),
+  )
+  .max(32)
+  .optional()
+const classAnnotations = {
+  otherSources: z
+    .array(z.strictObject({ source: identity, page }))
+    .max(32)
+    .optional(),
+  additionalSources: z
+    .array(z.strictObject({ source: identity, page }))
+    .max(32)
+    .optional(),
+  referenceSources: z.array(identity).max(32).optional(),
+  reprintedAs: reprintReferences,
+}
 const classRow = z
   .strictObject({
     name: identity,
     source: identity,
-    page: page.refine((value) => value === undefined || typeof value === 'string' || value > 0),
+    page,
+    entries: entries.optional(),
+    fluffEntries: entries.optional(),
+    fluff: z.strictObject({ entries: entries.optional() }).optional(),
+    alias: z.array(identity).max(32).optional(),
+    ...classAnnotations,
     edition: z.enum(['classic', 'one']).optional(),
     hd: z.strictObject({
       number: z.literal(1),
@@ -380,11 +412,12 @@ const classRow = z
     }),
     proficiency: z
       .array(z.enum(abilityNames))
-      .length(2)
+      .max(6)
       .refine(
-        (abilities) => new Set(abilities).size === 2,
-        'Choose two different saving throw proficiencies.',
-      ),
+        (abilities) => new Set(abilities).size === abilities.length,
+        'Choose distinct saving throw proficiencies.',
+      )
+      .optional(),
     primaryAbility: z
       .array(
         z
@@ -430,6 +463,7 @@ const classRow = z
             classFeature: z.string().max(1024),
             gainSubclassFeature: z.boolean().optional(),
             gainSubclassFeatureHasContent: z.boolean().optional(),
+            tableDisplayName: prose.optional(),
           }),
         ]),
       )
@@ -452,12 +486,14 @@ const classRow = z
   })
 
 const classFeature = z.strictObject({
+  ...classAnnotations,
+  header: z.number().int().min(0).max(4).optional(),
   name: identity,
   source: identity,
   className: identity,
   classSource: identity,
   level: z.number().int().min(1).max(20),
-  page: page.refine((value) => value === undefined || typeof value === 'string' || value > 0),
+  page,
   entries: entryList(
     createEntrySchema(
       prose.refine((value) => value.trim().length > 0, 'Enter feature rules text.'),
@@ -466,6 +502,10 @@ const classFeature = z.strictObject({
 })
 
 const subclass = z.strictObject({
+  ...classAnnotations,
+  entries: entries.optional(),
+  fluffEntries: entries.optional(),
+  fluff: z.strictObject({ entries: entries.optional() }).optional(),
   name: identity,
   shortName: identity,
   source: identity,
@@ -493,6 +533,7 @@ const subclassCopy = subclassOwner.extend({
   }),
 })
 const subclassFeature = z.strictObject({
+  ...classAnnotations,
   name: identity,
   source: identity,
   className: identity,
@@ -1665,10 +1706,11 @@ function classItemCatalog(
         body.startingEquipment ||
         [starting, multiclass].some(
           (training) =>
-            Array.isArray(training.weapons) &&
-            training.weapons.some(
-              (weapon) => typeof weapon === 'string' && !['simple', 'martial'].includes(weapon),
-            ),
+            training.toolProficiencies ||
+            (Array.isArray(training.weapons) &&
+              training.weapons.some(
+                (weapon) => typeof weapon === 'string' && !['simple', 'martial'].includes(weapon),
+              )),
         )
       )
     })
@@ -1733,6 +1775,11 @@ function projectHomebrewClasses(
     incomingSources,
     metadata.edition,
   )
+  const validateTools = createHomebrewClassToolValidator(
+    classItems,
+    incomingSources,
+    metadata.edition,
+  )
   const homebrewSources = new Set(
     base.sources
       .filter(({ group }) => group === 'homebrew')
@@ -1766,6 +1813,20 @@ function projectHomebrewClasses(
           path: `class.${index}.${invalidTraining}.weapons`,
           message:
             'Fixed weapon training must name compatible weapons from Game Data or this source. Qualified item tags require an exact unique printing.',
+        })
+        return []
+      }
+      const invalidTools = !validateTools({ name: row.name, source }, row.startingProficiencies)
+        ? 'startingProficiencies'
+        : !validateTools({ name: row.name, source }, row.multiclassing?.proficienciesGained)
+          ? 'multiclassing.proficienciesGained'
+          : undefined
+      if (invalidTools) {
+        issues.push({
+          kind: 'missing',
+          path: `class.${index}.${invalidTools}.toolProficiencies`,
+          message:
+            'Tool choices need enough distinct compatible concrete tools from Game Data or this source.',
         })
         return []
       }
@@ -2073,6 +2134,11 @@ function projectDirectOptions(
     })
   }
   function projectSpecies(spellCatalog: GameData) {
+    const validateWeapon = createHomebrewWeaponReferenceValidator(
+      spellCatalog,
+      new Set(metadata.sources.map(({ json }) => nameKey(json))),
+      metadata.edition,
+    )
     const validateSpells = createHomebrewSpeciesSpellValidator(
       spellCatalog,
       metadata.edition === 'one' ? '2024' : '2014',
@@ -2086,6 +2152,10 @@ function projectDirectOptions(
     })
     const compatibleSpecies = (row: z.infer<typeof subrace> | z.infer<typeof race>) =>
       (metadata.edition === 'classic' || (!row.ability && !row.languageProficiencies)) &&
+      Object.keys(row.weaponProficiencies?.[0] ?? {}).every(
+        (name) =>
+          ['simple', 'martial'].includes(nameKey(name)) || validateWeapon(row.source, { name }),
+      ) &&
       validateSpells(row)
     const subraces: typeof childCandidates = []
     const races = selectOrigins(race, 'race').filter(({ row }) => {
@@ -2785,8 +2855,18 @@ function projectMixedHomebrew(
     playable.data,
     _meta.edition === 'one' ? '2024' : '2014',
   )
-  const feats = direct.feats.filter(({ row }) =>
-    validateFeatSpells({ ...row, installedHomebrew: true }),
+  const validateFeatWeapon = createHomebrewWeaponReferenceValidator(
+    playable.data,
+    new Set(_meta.sources.map(({ json }) => nameKey(json))),
+    _meta.edition,
+  )
+  const feats = direct.feats.filter(
+    ({ row }) =>
+      validateFeatSpells({ ...row, installedHomebrew: true }) &&
+      Object.keys(row.weaponProficiencies?.[0] ?? {}).every(
+        (name) =>
+          ['simple', 'martial'].includes(nameKey(name)) || validateFeatWeapon(row.source, { name }),
+      ),
   )
   const { races, subraces } = direct.projectSpecies(playable.data)
   const optionalFeatures = direct.projectOptionalFeatures(playable.data)

@@ -1476,10 +1476,12 @@ function OriginProficiencyFields({
   row,
   patch,
   edition,
+  species = false,
 }: {
   row: Row
   patch: RowPatch
   edition: '2014' | '2024'
+  species?: boolean
 }) {
   const setProficiencies = (key: string, names: string[]) => {
     if (readFirstRecord(row[key]) === undefined) return
@@ -1523,6 +1525,38 @@ function OriginProficiencyFields({
       ) : (
         <JsonFieldNotice label="Tool proficiencies" />
       )}
+      {species &&
+        (['armor', 'weapons'] as const).map((domain) => {
+          const field = domain === 'armor' ? 'armorProficiencies' : 'weaponProficiencies'
+          const block = readSingleRecord(row[field])
+          const editable =
+            block &&
+            Object.entries(block).every(
+              ([name, value]) =>
+                value === true &&
+                (domain === 'armor'
+                  ? ['light', 'medium', 'heavy', 'shield'].includes(name)
+                  : !/[|#{}]/u.test(name)),
+            )
+          if (!editable) return <JsonFieldNotice key={domain} label={`${domain} training`} />
+          return domain === 'armor' ? (
+            <GrantListField
+              key={domain}
+              label="Add armor training"
+              available={['light', 'medium', 'heavy', 'shield']}
+              values={fixedNames(row[field])}
+              onChange={(names) => setProficiencies(field, names)}
+            />
+          ) : (
+            <LinesField
+              key={domain}
+              label="Weapon training"
+              values={fixedNames(row[field])}
+              hint="Enter simple, martial, or one available weapon name per line. Exact printing grants remain in JSON."
+              onChange={(names) => setProficiencies(field, names)}
+            />
+          )
+        })}
       {edition === '2014' ? (
         readFirstRecord(row.languageProficiencies) !== undefined ? (
           <LinesField
@@ -1887,7 +1921,7 @@ function SpeciesFields({
         )}
       </FieldGroup>
       <DefenseFields row={row} patch={patch} />
-      <OriginProficiencyFields row={row} patch={patch} edition={edition} />
+      <OriginProficiencyFields row={row} patch={patch} edition={edition} species />
       {edition === '2014' ? (
         <FieldGroup label="Ability score adjustments">
           {alternatives ? (

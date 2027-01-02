@@ -150,6 +150,7 @@ test('feat inline clear preserves ability, separately granted skills and other o
 test('underlying proficiency and source suspension retain exact feat intent and recover without a new free choice', () => {
   const f = fixture()
   f.character.proficiencies.skills = []
+  f.cls.startingProficiencies = { skills: [{ choose: { from: ['stealth'], count: 1 } }] }
   f.character.provenance = applyClassGrants(
     {
       name: 'Rogue',
@@ -166,6 +167,8 @@ test('underlying proficiency and source suspension retain exact feat intent and 
       'skills',
       'stealth',
       adding,
+      undefined,
+      authority(f).catalogs,
     )
     return characterPersistenceSchema.parse({
       ...character,
@@ -397,6 +400,7 @@ test('full feat Finish uses the post-edit skill pool, validates new choices and 
 test('exact supported setup status follows applied, suspended and restored intent and distinguishes equal ordinary/bonus setup', () => {
   const f = fixture()
   f.character.proficiencies.skills = []
+  f.cls.startingProficiencies = { skills: [{ choose: { from: ['nature'], count: 1 } }] }
   f.character.provenance = applyClassGrants(
     {
       name: 'Rogue',
@@ -412,6 +416,8 @@ test('exact supported setup status follows applied, suspended and restored inten
     'skills',
     'nature',
     true,
+    undefined,
+    authority(f).catalogs,
   )
   let current = { ...f.character, ...prof.characterPatch, provenance: prof.provenanceUpdate }
   const bonus = { ...feat, selectionKind: 'bonus' as const },
@@ -457,6 +463,8 @@ test('exact supported setup status follows applied, suspended and restored inten
     'skills',
     'nature',
     true,
+    undefined,
+    authority(f).catalogs,
   )
   current = characterPersistenceSchema.parse({
     ...current,

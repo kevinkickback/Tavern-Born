@@ -128,7 +128,7 @@ describe('Class progression multiclass requirements', () => {
     render(<ProgressionControls />)
     await userEvent.setup().click(screen.getByRole('button', { name: 'Multiclass' }))
 
-    expect(screen.getByText(/\(Dexterity 13; Wisdom 13; Strength 13\)/)).toBeTruthy()
+    expect(screen.getByText('(Strength 13 and (Dexterity 13 or Wisdom 13))')).toBeTruthy()
   })
 
   test('keeps class printings distinct by source', async () => {

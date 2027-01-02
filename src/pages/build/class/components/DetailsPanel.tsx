@@ -4,6 +4,7 @@ import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { WorkspaceDetailContent, WorkspacePaneHeader } from '@/components/workspace'
+import { getClassNarrativeEntries } from '@/lib/5etools/classData'
 import { getSubclassFeatureIdentity } from '@/lib/5etools/classFeatureIdentity'
 import {
   formatProficiencyList,
@@ -11,6 +12,7 @@ import {
   getSpellcastingStatDisplay,
 } from '@/lib/calculations/classUtils'
 import type { ClassFeatureDetailOrigin } from '@/lib/character/classFeatureActivityView'
+import { getClassToolProficiencyLabels } from '@/lib/provenance/classTools'
 import { cn } from '@/lib/utils'
 import { BuildDetailHeader } from '@/pages/build/BuildDetailHeader'
 import type { Class5e } from '@/types/5etools'
@@ -59,7 +61,7 @@ export function BuildClassDetailsPanel({
   onClearSelection,
   featureControl,
 }: BuildClassDetailsPanelProps) {
-  const classEntries = Array.isArray(viewingClassData?.entries) ? viewingClassData.entries : []
+  const classEntries = viewingClassData ? getClassNarrativeEntries(viewingClassData) : []
   return (
     <>
       <WorkspacePaneHeader
@@ -188,7 +190,9 @@ export function BuildClassDetailsPanel({
                 },
                 {
                   label: 'Tools',
-                  value: formatProficiencyList(viewingClassData.startingProficiencies?.tools),
+                  value: formatProficiencyList(
+                    getClassToolProficiencyLabels(viewingClassData.startingProficiencies),
+                  ),
                 },
                 {
                   label: 'Saving throws',

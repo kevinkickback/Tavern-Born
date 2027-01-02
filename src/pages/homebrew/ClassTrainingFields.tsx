@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   homebrewWeaponMirrorKey,
@@ -11,7 +12,8 @@ import {
   readSingleRecord,
   readStringList,
 } from '@/lib/homebrew/formProjection'
-import { stripItemTag } from '@/lib/provenance/normalization'
+import { normalizeArmorProficiencyCategory, stripItemTag } from '@/lib/provenance/normalization'
+import { ClassToolFields } from './ClassToolFields'
 import {
   ChoiceField,
   FieldGroup,
@@ -40,23 +42,34 @@ function Training({
   const skill = readSingleRecord(value.skills) ?? {}
   const choose = asObject(skill.choose)
   const skillEditable =
-    readSingleRecord(value.skills) !== undefined &&
-    (Object.keys(skill).length === 0 ||
-      (Object.keys(skill).length === 1 &&
-        (('any' in skill && (typeof skill.any === 'number' || skill.any === '')) ||
-          (isFormRecord(skill.choose) &&
-            Object.keys(choose).every((key) => ['from', 'count'].includes(key)) &&
-            readStringList(choose.from) !== undefined &&
-            (choose.count === undefined ||
-              choose.count === '' ||
-              typeof choose.count === 'number')))))
+    value.skills === undefined ||
+    (Array.isArray(value.skills) &&
+      value.skills.length === 1 &&
+      value.skills[0] !== null &&
+      typeof value.skills[0] === 'object' &&
+      !Array.isArray(value.skills[0]) &&
+      Object.entries(skill).every(([name, flag]) =>
+        name === 'any'
+          ? typeof flag === 'number' || flag === ''
+          : name === 'choose'
+            ? isFormRecord(skill.choose) &&
+              (choose.count === undefined ||
+                choose.count === '' ||
+                typeof choose.count === 'number') &&
+              Object.keys(choose).every((key) => key === 'from' || key === 'count') &&
+              Array.isArray(choose.from) &&
+              choose.from.every((name) => ALL_SKILLS.includes(name))
+            : ALL_SKILLS.includes(name) && flag === true,
+      ) &&
+      !(skill.any !== undefined && skill.choose !== undefined))
+  const updateSkills = (next: Row) =>
+    onChange({ ...value, skills: Object.keys(next).length ? [next] : undefined })
   const mode = skill.any !== undefined ? 'any' : skill.choose !== undefined ? 'choose' : ''
   const pool = Array.isArray(choose.from) ? choose.from : []
   const update = (key: string, values: unknown[]) => {
     const mirror = {
       armor: 'armorProficiencies',
       weapons: 'weaponProficiencies',
-      tools: 'toolProficiencies',
     }[key]
     const weaponMirror = value.weaponProficiencies
     const priorWeapons = readStringList(value.weapons)
@@ -85,7 +98,12 @@ function Training({
       priorMirror &&
       priorValues &&
       Object.keys(priorMirror).length === priorValues.length &&
-      priorValues.every((name) => priorMirror[stripItemTag(name).trim().toLowerCase()] === true)
+      priorValues.every(
+        (name) =>
+          priorMirror[
+            normalizeArmorProficiencyCategory(name) ?? stripItemTag(name).trim().toLowerCase()
+          ] === true,
+      )
     onChange({
       ...value,
       [key]: values,
@@ -102,7 +120,7 @@ function Training({
         textValues && {
           [mirror]: [
             Object.fromEntries(
-              textValues.map((name) => [stripItemTag(name).trim().toLowerCase(), true]),
+              textValues.map((name) => [normalizeArmorProficiencyCategory(name) ?? name, true]),
             ),
           ],
         }),
@@ -125,7 +143,11 @@ function Training({
                   checked={
                     key === 'weapons'
                       ? current.some((entry) => homebrewWeaponMirrorKey(str(entry)) === option)
-                      : current.includes(option)
+                      : current.some(
+                          (entry) =>
+                            typeof entry === 'string' &&
+                            normalizeArmorProficiencyCategory(entry) === option,
+                        )
                   }
                   onChange={(event) =>
                     update(
@@ -135,7 +157,8 @@ function Training({
                         : current.filter((entry) =>
                             key === 'weapons'
                               ? homebrewWeaponMirrorKey(str(entry)) !== option
-                              : entry !== option,
+                              : typeof entry !== 'string' ||
+                                normalizeArmorProficiencyCategory(entry) !== option,
                           ),
                     )
                   }
@@ -158,7 +181,7 @@ function Training({
                 .map(str)
             : []
         }
-        hint="One weapon name or exact item tag per line. A name applies across printings; an item tag applies to its source."
+        hint="One weapon name, exact Name|Source reference, item tag, or melee/ranged category per line. Names apply across printings; qualified references apply to their source."
         onChange={(weapons) =>
           update('weapons', [
             ...(Array.isArray(value.weapons)
@@ -170,17 +193,29 @@ function Training({
           ])
         }
       />
-      <LinesField
-        label="Fixed tool proficiencies"
-        disabled={readStringList(value.tools) === undefined}
-        values={Array.isArray(value.tools) ? value.tools.map(str) : []}
-        hint="One fixed tool name or item tag per line. Tool choices require separate support."
-        onChange={(tools) => update('tools', tools)}
-      />
+      <ClassToolFields value={value} onChange={onChange} />
       {!skillEditable ? (
         <JsonFieldNotice label="Skill proficiency choices" />
       ) : (
         <>
+          <fieldset className="grid gap-2 @min-[24rem]:grid-cols-2">
+            <legend className="mb-2 text-sm font-medium">Fixed skill proficiencies</legend>
+            {ALL_SKILLS.map((name) => (
+              <label key={name} className="flex items-center gap-2 text-sm capitalize">
+                <input
+                  type="checkbox"
+                  checked={skill[name] === true}
+                  onChange={(event) => {
+                    const next = { ...skill }
+                    if (event.currentTarget.checked) next[name] = true
+                    else delete next[name]
+                    updateSkills(next)
+                  }}
+                />
+                {name}
+              </label>
+            ))}
+          </fieldset>
           <div className="grid gap-3 @min-[24rem]:grid-cols-2">
             <ChoiceField
               label="Skill proficiency choices"
@@ -190,18 +225,17 @@ function Training({
                 ['choose', 'Choose from a list'],
                 ['any', 'Choose any skill'],
               ]}
-              onChange={(mode) =>
-                onChange({
-                  ...value,
-                  skills: mode
-                    ? [
-                        mode === 'any'
-                          ? { any: 2 }
-                          : { choose: { from: [...ALL_SKILLS], count: 2 } },
-                      ]
-                    : undefined,
+              onChange={(mode) => {
+                const { choose: _choose, any: _any, ...fixed } = skill
+                updateSkills({
+                  ...fixed,
+                  ...(mode === 'any'
+                    ? { any: 2 }
+                    : mode === 'choose'
+                      ? { choose: { from: [...ALL_SKILLS], count: 2 } }
+                      : {}),
                 })
-              }
+              }}
             />
             {mode && (
               <TextField
@@ -209,15 +243,13 @@ function Training({
                 numeric
                 min={1}
                 max={18}
-                value={String(mode === 'any' ? skill.any : (choose.count ?? ''))}
+                value={String(mode === 'any' ? skill.any : (choose.count ?? 1))}
                 onChange={(count) =>
-                  onChange({
-                    ...value,
-                    skills: [
-                      mode === 'any'
-                        ? { any: count === '' ? '' : Number(count) }
-                        : { choose: { ...choose, count: count === '' ? '' : Number(count) } },
-                    ],
+                  updateSkills({
+                    ...skill,
+                    ...(mode === 'any'
+                      ? { any: count === '' ? '' : Number(count) }
+                      : { choose: { ...choose, count: count === '' ? '' : Number(count) } }),
                   })
                 }
               />
@@ -232,18 +264,14 @@ function Training({
                     type="checkbox"
                     checked={pool.includes(name)}
                     onChange={(event) =>
-                      onChange({
-                        ...value,
-                        skills: [
-                          {
-                            choose: {
-                              ...choose,
-                              from: event.currentTarget.checked
-                                ? [...pool, name]
-                                : pool.filter((entry) => entry !== name),
-                            },
-                          },
-                        ],
+                      updateSkills({
+                        ...skill,
+                        choose: {
+                          ...choose,
+                          from: event.currentTarget.checked
+                            ? [...pool, name]
+                            : pool.filter((entry) => entry !== name),
+                        },
                       })
                     }
                   />
@@ -262,22 +290,33 @@ export function ClassTrainingFields({ row, patch }: { row: Row; patch: (row: Row
   const multiclassing = asObject(row.multiclassing)
   const requirements = asObject(multiclassing.requirements)
   const alternatives = Array.isArray(requirements.or) ? requirements.or.map(asObject) : []
-  const compoundAlternatives =
+  const [editGroups, setEditGroups] = useState(false)
+  const invalidAlternatives =
     requirements.or !== undefined &&
     (!Array.isArray(requirements.or) ||
       requirements.or.some(
         (value) =>
           !isFormRecord(value) ||
-          Object.keys(value).length !== 1 ||
           Object.entries(value).some(
             ([key, minimum]) =>
               !abilities.includes(key as (typeof abilities)[number]) ||
               (typeof minimum !== 'number' && minimum !== ''),
           ),
       ))
+  const compoundAlternatives =
+    editGroups ||
+    alternatives.some((group) => Object.keys(group).length !== 1) ||
+    new Set(alternatives.map((group) => Object.keys(group)[0])).size !== alternatives.length
+  const updateAlternatives = (or: Row[]) => {
+    const next = { ...requirements }
+    if (or.length) next.or = or
+    else delete next.or
+    updateRequirements(next)
+  }
   const requirementsEditable =
     multiclassing.requirements === undefined || isFormRecord(multiclassing.requirements)
-  const updateRequirements = (next: Row) =>
+  const updateRequirements = (next: Row) => {
+    if (!requirementsEditable) return
     patch({
       ...row,
       multiclassing: {
@@ -285,6 +324,7 @@ export function ClassTrainingFields({ row, patch }: { row: Row; patch: (row: Row
         requirements: Object.keys(next).length ? next : undefined,
       },
     })
+  }
   return (
     <>
       <FieldGroup label="Starting proficiencies">
@@ -344,33 +384,88 @@ export function ClassTrainingFields({ row, patch }: { row: Row; patch: (row: Row
               ))}
             </div>
             <p className="text-sm font-medium">Alternative ability minimums — meet one</p>
-            {compoundAlternatives && (
-              <p className="text-sm text-muted-foreground">
-                Compound native alternatives are preserved in JSON and require separate eligibility
-                support. Edit them in JSON.
-              </p>
+            {invalidAlternatives ? (
+              <JsonFieldNotice label="Alternative ability minimums" />
+            ) : compoundAlternatives ? (
+              <div className="space-y-3">
+                {alternatives.map((group, index) => (
+                  <fieldset
+                    key={JSON.stringify([row.name, row.source, index])}
+                    className="space-y-3 rounded-md border p-3"
+                  >
+                    <legend className="px-1 text-sm">Alternative {index + 1} — meet all</legend>
+                    <div className="grid grid-cols-3 gap-3">
+                      {abilities.map((ability) => (
+                        <TextField
+                          key={ability}
+                          label={`Alternative ${index + 1} ${ability.toUpperCase()} minimum`}
+                          numeric
+                          disabled={!requirementsEditable}
+                          min={1}
+                          max={30}
+                          value={String(group[ability] ?? '')}
+                          onChange={(value) => {
+                            setEditGroups(true)
+                            const next = { ...group }
+                            if (value) next[ability] = Number(value)
+                            else delete next[ability]
+                            updateAlternatives(
+                              alternatives.map((old, position) =>
+                                position === index ? next : old,
+                              ),
+                            )
+                          }}
+                        />
+                      ))}
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        updateAlternatives(alternatives.filter((_, position) => position !== index))
+                      }
+                    >
+                      Remove alternative {index + 1}
+                    </Button>
+                  </fieldset>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-3">
+                {abilities.map((ability) => (
+                  <TextField
+                    key={ability}
+                    label={`${ability.toUpperCase()} alternative`}
+                    numeric
+                    disabled={!requirementsEditable}
+                    min={1}
+                    max={30}
+                    value={String(alternatives.find((row) => ability in row)?.[ability] ?? '')}
+                    onChange={(value) => {
+                      const or = alternatives.filter((row) => !(ability in row))
+                      if (value) or.push({ [ability]: Number(value) })
+                      const next = { ...requirements }
+                      if (or.length) next.or = or
+                      else delete next.or
+                      updateRequirements(next)
+                    }}
+                  />
+                ))}
+              </div>
             )}
-            <div className="grid grid-cols-3 gap-3">
-              {abilities.map((ability) => (
-                <TextField
-                  key={ability}
-                  label={`${ability.toUpperCase()} alternative`}
-                  disabled={!requirementsEditable || compoundAlternatives}
-                  numeric
-                  min={1}
-                  max={30}
-                  value={String(alternatives.find((row) => ability in row)?.[ability] ?? '')}
-                  onChange={(value) => {
-                    const or = alternatives.filter((row) => !(ability in row))
-                    if (value) or.push({ [ability]: Number(value) })
-                    const next = { ...requirements }
-                    if (or.length) next.or = or
-                    else delete next.or
-                    updateRequirements(next)
-                  }}
-                />
-              ))}
-            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!requirementsEditable || invalidAlternatives || alternatives.length >= 6}
+              onClick={() => {
+                setEditGroups(true)
+                updateAlternatives([...alternatives, { str: 13 }])
+              }}
+            >
+              Add alternative group
+            </Button>
             <fieldset className="space-y-3">
               <legend className="mb-2 text-sm font-medium">Multiclass proficiencies</legend>
               {multiclassing.proficienciesGained !== undefined &&

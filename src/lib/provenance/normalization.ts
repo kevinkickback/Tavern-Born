@@ -25,6 +25,27 @@ export function normalizeKey(name: unknown): string {
   return stripItemTag(name).toLowerCase().trim()
 }
 
+/** Armor labels and explicit core Shield tags shared by admission, authoring and evidence. */
+export function normalizeArmorProficiencyCategory(value: string) {
+  if (/[\p{Cc}]/u.test(value)) return undefined
+  const name = value.trim().toLowerCase()
+  if (/^\{@item shield\|(?:phb|xphb)(?:\|[^{}|]*)?\}$/u.test(name)) return 'shield'
+  switch (name) {
+    case 'light':
+    case 'light armor':
+      return 'light'
+    case 'medium':
+    case 'medium armor':
+      return 'medium'
+    case 'heavy':
+    case 'heavy armor':
+      return 'heavy'
+    case 'shield':
+    case 'shields':
+      return 'shield'
+  }
+}
+
 /**
  * Normalize generic tool-choice placeholders into canonical labels used by
  * choice records, so equivalent 5etools keys collapse to one option.

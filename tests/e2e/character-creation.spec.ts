@@ -477,17 +477,27 @@ test('Creator starting equipment gives independent offers room beside included g
     sourcePath,
     gameData: {
       ...CHARACTER_CREATION_GAME_DATA,
-      classes: CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
-        ...entry,
-        startingEquipment: {
-          defaultData: [
-            { _: [{ value: 100 }] },
-            { a: [{ value: 200 }], b: [{ value: 300 }] },
-            { a: [{ value: 400 }], b: [{ value: 500 }] },
-            { a: [{ value: 600 }], b: [{ value: 700 }], c: [{ value: 800 }] },
-          ],
+      classes: [
+        ...CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
+          ...entry,
+          startingEquipment: {
+            defaultData: [
+              { _: [{ value: 100 }] },
+              { a: [{ value: 200 }], b: [{ value: 300 }] },
+              { a: [{ value: 400 }], b: [{ value: 500 }] },
+              { a: [{ value: 600 }], b: [{ value: 700 }], c: [{ value: 800 }] },
+            ],
+          },
+        })),
+        {
+          ...CHARACTER_CREATION_GAME_DATA.classes[0],
+          name: 'Manual Guard',
+          startingEquipment: {
+            default: ['Choose a shield or two weapons from Inventory.'],
+            goldAlternative: 'Roll starting gold manually.',
+          },
         },
-      })),
+      ],
     },
   })
   await page.reload()
@@ -502,6 +512,10 @@ test('Creator starting equipment gives independent offers room beside included g
   }
   await dialog.getByRole('button', { name: /Human\s+PHB/ }).click()
   await next.click()
+  await dialog.getByRole('button', { name: /Manual Guard\s+PHB/ }).click()
+  await expect(dialog.getByRole('region', { name: 'Manual starting equipment' })).toContainText(
+    'Choose a shield or two weapons from Inventory.',
+  )
   await dialog.getByRole('button', { name: /Fighter\s+PHB/ }).click()
 
   const equipment = dialog.getByRole('region', { name: 'Starting Equipment' })

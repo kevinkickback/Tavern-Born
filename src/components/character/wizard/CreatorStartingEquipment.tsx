@@ -50,6 +50,7 @@ export function CreatorStartingEquipment({
     blocks,
     choices,
     !!classPolicy?.ownerAvailable,
+    rules?.startingEquipment,
   )
   const backgroundDecisions = ownerAvailable
     ? getWorkbenchEquipmentDecisions(
@@ -60,7 +61,9 @@ export function CreatorStartingEquipment({
     : []
   const needsApplication = rules ? classOptions.needsApplication : picker.needsApplication
   const available =
-    (rules ? classOptions.decisions : backgroundDecisions).length > 0 || needsApplication
+    (rules ? classOptions.decisions : backgroundDecisions).length > 0 ||
+    needsApplication ||
+    (!!rules && classOptions.manualEntries.length > 0)
   useLayoutEffect(() => onAvailabilityChange?.(available), [available, onAvailabilityChange])
 
   if (!available) return null

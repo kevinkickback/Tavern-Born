@@ -343,17 +343,20 @@ function featureControls(family: 'class' | 'subclass', count: number, parentAvai
 }
 
 test.each([
-  'class',
-  'subclass',
-] as const)('%s feature limit keeps enabled focus through Add, cancel, Remove and re-add', async (family) => {
-  const features = featureControls(family, 31)
+  { family: 'class', limit: 64 },
+  { family: 'subclass', limit: 32 },
+] as const)('$family feature limit keeps enabled focus through Add, cancel, Remove and re-add', async ({
+  family,
+  limit,
+}) => {
+  const features = featureControls(family, limit - 1)
   const add = screen.getByRole('button', { name: 'Add feature' })
   add.focus()
   fireEvent.click(add)
   fireEvent.keyDown(await screen.findByLabelText('Feature name'), { key: 'Escape' })
   await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   await vi.waitFor(() => expect(document.activeElement).toBe(add))
-  expect(features()).toHaveLength(31)
+  expect(features()).toHaveLength(limit - 1)
   const saveLast = async (name: string) => {
     add.focus()
     fireEvent.click(add)
@@ -369,17 +372,17 @@ test.each([
       ),
     )
     expect(screen.getByRole('combobox', { name: /^Feature$/ }).textContent).toContain(name)
-    expect(features()).toHaveLength(32)
+    expect(features()).toHaveLength(limit)
     expect(features()[0].entries).toEqual(['Rules 1'])
   }
-  await saveLast('Feature 32')
+  await saveLast(`Feature ${limit}`)
   const remove = screen.getByRole('button', { name: 'Remove feature' })
   remove.focus()
   fireEvent.click(remove)
   expect(add).toHaveProperty('disabled', false)
-  expect(features()).toHaveLength(31)
+  expect(features()).toHaveLength(limit - 1)
   await vi.waitFor(() => expect(document.activeElement).toBe(family === 'subclass' ? add : remove))
-  await saveLast('Replacement 32')
+  await saveLast(`Replacement ${limit}`)
 })
 
 test.each([

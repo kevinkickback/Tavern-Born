@@ -82,6 +82,30 @@ function formatAbilityRequirementGroup(group: Record<string, number>, joiner = '
     .join(joiner)
 }
 
+/** Display the same mandatory base and alternative groups used by multiclass eligibility. */
+export function getMulticlassRequirementsText(
+  requirements: NonNullable<Class5e['multiclassing']>['requirements'],
+): string {
+  if (!requirements) return ''
+  const base = Object.fromEntries(
+    Object.entries(requirements).filter(
+      ([key, value]) => typeof value === 'number' && normalizeReqKeyToAbilityAbv(key),
+    ),
+  ) as Record<string, number>
+  const groups = Array.isArray(requirements.or) ? requirements.or : []
+  const alternatives = groups
+    .map((group) => {
+      const text = formatAbilityRequirementGroup(group, ' and ')
+      return groups.length > 1 && Object.keys(group).length > 1 ? `(${text})` : text
+    })
+    .filter(Boolean)
+    .join(' or ')
+  const mandatory = formatAbilityRequirementGroup(base, ' and ')
+  return mandatory && alternatives
+    ? `${mandatory} and (${alternatives})`
+    : mandatory || alternatives
+}
+
 /**
  * Check whether the given ability scores meet the multiclassing requirements
  * for a class, reading the requirements directly from the Class5e data.
@@ -136,20 +160,9 @@ export function checkMulticlassRequirements(
   const baseMet = hasBaseReqs ? checkGroup(baseGroup) : true
   const orMet = hasOrReqs ? (reqs.or as Array<Record<string, number>>).some(checkGroup) : true
 
-  const orPart = hasOrReqs
-    ? (reqs.or as Array<Record<string, number>>)
-        .map((group) => formatAbilityRequirementGroup(group, ' or '))
-        .filter(Boolean)
-        .join('; ')
-    : ''
-
-  const basePart = hasBaseReqs ? formatAbilityRequirementGroup(baseGroup) : ''
-
-  const requirementText = [orPart, basePart].filter(Boolean).join('; ')
-
   return {
     meetsRequirements: baseMet && orMet,
-    requirementText,
+    requirementText: getMulticlassRequirementsText(reqs),
   }
 }
 

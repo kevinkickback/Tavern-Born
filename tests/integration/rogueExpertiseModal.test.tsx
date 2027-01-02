@@ -83,6 +83,8 @@ test('Class proficiency hint appears only while actual proficiency choices remai
       'skills',
       name,
       adding,
+      undefined,
+      buildClassChoiceFeatureCatalogs(f.data),
     )
     useCharacterStore.getState().updateCharacter(active().id, {
       ...result.characterPatch,

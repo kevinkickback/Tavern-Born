@@ -84,7 +84,11 @@ export function DraftFeatPreview({ row }: { row: Row }) {
     domain === 'armor'
       ? [name === 'shield' ? 'Shields' : `${formatProficiencyLabel(name)} armor`]
       : domain === 'weapons'
-        ? [`${formatProficiencyLabel(name)} weapons`]
+        ? [
+            ['simple', 'martial'].includes(name)
+              ? `${formatProficiencyLabel(name)} weapons`
+              : formatProficiencyLabel(name),
+          ]
         : [],
   )
   const prerequisites = prerequisiteText(row.prerequisite)
