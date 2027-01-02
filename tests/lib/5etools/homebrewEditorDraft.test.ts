@@ -2,6 +2,10 @@ import { del, set } from 'idb-keyval'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
+import {
+  createHomebrewClassEquipmentValidator,
+  homebrewClassEquipment,
+} from '@/lib/5etools/homebrewOrigins'
 import { prepareHomebrewPack, projectInstalledHomebrew } from '@/lib/5etools/homebrewPack'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { canRewriteClassDraftFeatures } from '@/lib/homebrew/classDraftModel'
@@ -103,11 +107,30 @@ it('rebases same-pack spells and variant base printings while preserving externa
     name: 'Harbor Mage',
     source: 'Workshop',
     homebrewCasting: { spellList: ['Foghorn|Workshop', 'Shield|XPHB'] },
-    startingProficiencies: { weapons: ['{@item Harbor Blade|Workshop|our blades}', 'Dagger'] },
+    startingEquipment: {
+      defaultData: [{ A: [{ equipmentType: 'weaponSimple' }] }],
+      default: [
+        '(a) a {@filter simple weapon|items|source=Workshop|category=basic|type=simple weapon}',
+      ],
+      entries: [
+        'Use {@item Harbor Blade|Workshop|our blade}; keep {@item Longbow|XPHB}.',
+        '{@filter foreign|items|source=WorkshopOther|type=simple weapon}',
+      ],
+    },
+    startingProficiencies: {
+      weapons: ['{@item Harbor Blade|Workshop|our blades}', 'Dagger'],
+      tools: [
+        "{@item Smith's Tools| workshop |our tools}",
+        "{@item Smith's Tools|PHB}",
+        "Smith's Tools",
+      ],
+      toolProficiencies: [{ "smith's tools": true }],
+    },
     multiclassing: {
       proficienciesGained: {
         weapons: ['{@item Harbor Blade|Workshop}', '{@item Longbow|XPHB}'],
         weaponProficiencies: [{ 'Harbor Blade|Workshop': true, 'Longbow|XPHB': true }],
+        tools: ["{@item Smith's Tools|Workshop}"],
       },
     },
   })
@@ -128,17 +151,66 @@ it('rebases same-pack spells and variant base printings while preserving externa
   const updated = updateDraftSource(native, 'Harbor', 'HP', 'Harbor', '1', 'one')
   expect(editorRows(updated.document, 'class')[0]).toMatchObject({
     homebrewCasting: { spellList: ['Foghorn|Harbor', 'Shield|XPHB'] },
-    startingProficiencies: { weapons: ['{@item Harbor Blade|Harbor|our blades}', 'Dagger'] },
+    startingProficiencies: {
+      weapons: ['{@item Harbor Blade|Harbor|our blades}', 'Dagger'],
+      tools: [
+        "{@item Smith's Tools|Harbor|our tools}",
+        "{@item Smith's Tools|PHB}",
+        "Smith's Tools",
+      ],
+      toolProficiencies: [{ "smith's tools": true }],
+    },
     multiclassing: {
       proficienciesGained: {
         weapons: ['{@item Harbor Blade|Harbor}', '{@item Longbow|XPHB}'],
         weaponProficiencies: [{ 'Harbor Blade|Harbor': true, 'Longbow|XPHB': true }],
+        tools: ["{@item Smith's Tools|Harbor}"],
       },
     },
   })
   expect(editorRows(updated.document, 'class')[1]).toMatchObject({
     classSpells: ['Foghorn|Harbor', 'Shield|XPHB', 'Unseen Servant'],
   })
+  const equipment = asObject(editorRows(updated.document, 'class')[0]).startingEquipment
+  expect(equipment).toEqual({
+    defaultData: [{ A: [{ equipmentType: 'weaponSimple' }] }],
+    default: [
+      '(a) a {@filter simple weapon|items|source=Harbor|category=basic|type=simple weapon}',
+    ],
+    entries: [
+      'Use {@item Harbor Blade|Harbor|our blade}; keep {@item Longbow|XPHB}.',
+      '{@filter foreign|items|source=WorkshopOther|type=simple weapon}',
+    ],
+  })
+  const catalog = makeGameDataFixture({
+    itemsBase: [
+      {
+        name: 'Harbor Blade',
+        source: 'Harbor',
+        type: 'M|XPHB',
+        weapon: true,
+        weaponCategory: 'simple',
+        startingEquipmentCategory: 'Basic',
+      },
+    ],
+    itemTypes: [{ abbreviation: 'M', source: 'XPHB', name: 'Melee Weapon' }],
+  })
+  const validate = createHomebrewClassEquipmentValidator(catalog, new Set(['harbor']), 'one')
+  expect(
+    validate({ name: 'Harbor Mage', source: 'Harbor' }, homebrewClassEquipment.parse(equipment)),
+  ).toBeUndefined()
+  expect(
+    validate(
+      { name: 'Harbor Mage', source: 'Harbor' },
+      homebrewClassEquipment.parse(
+        asObject(editorRows(withClass.document, 'class')[0]).startingEquipment,
+      ),
+    ),
+  ).toBeDefined()
+  const inverse = updateDraftSource(updated, 'Workshop', 'WS', 'Workshop', '1', 'one')
+  expect(asObject(editorRows(inverse.document, 'class')[0]).startingEquipment).toEqual(
+    asObject(editorRows(withClass.document, 'class')[0]).startingEquipment,
+  )
   expect(editorRows(updated.document, 'magicvariant')[0]).toMatchObject({
     source: 'Harbor',
     type: 'GV|XDMG',

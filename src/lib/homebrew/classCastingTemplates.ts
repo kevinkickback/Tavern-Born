@@ -81,6 +81,7 @@ export function getClassCastingTemplates(catalog: GameData | undefined, edition:
     const casting: HomebrewClassCasting = {
       ability,
       mode,
+      ...(mode === 'known' && rule.preparation?.mode === 'level' && { preparedOnLevelUp: true }),
       progression,
       level,
       slots,

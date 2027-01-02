@@ -2,6 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { get, update } from 'idb-keyval'
 import { z } from 'zod'
+import { parseFilterTags } from '@/lib/5etools/choiceFilterTags'
 import {
   getClassFeatureIdentity,
   getDeclaredSubclassSelectionLevel,
@@ -220,25 +221,36 @@ function rebaseEquipment(blocks: unknown, rewriteUid: (uid: string) => string) {
   )
 }
 
-function rebaseWeaponTraining(value: unknown, rewriteUid: (uid: string) => string) {
+function rebaseItemTags(text: string, rewriteUid: (uid: string) => string) {
+  return text.replace(
+    /\{@item ([^{}|]+)\|([^{}|]+)(\|[^{}|]*)?\}/giu,
+    (original, name: string, source: string, display: string = '') => {
+      const uid = `${name}|${source}`
+      const rebased = rewriteUid(uid)
+      return rebased === uid ? original : `{@item ${rebased}${display}}`
+    },
+  )
+}
+
+function rebaseTraining(value: unknown, rewriteUid: (uid: string) => string) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value
   const training = asObject(value)
   return {
     ...training,
-    ...(Array.isArray(training.weapons) && {
-      weapons: training.weapons.map((weapon) =>
-        typeof weapon === 'string'
-          ? weapon.replace(
-              /\{@item ([^{}|]+)\|([^{}|]+)(\|[^{}|]*)?\}/giu,
-              (original, name: string, source: string, display: string = '') => {
-                const uid = `${name}|${source}`
-                const rebased = rewriteUid(uid)
-                return rebased === uid ? original : `{@item ${rebased}${display}}`
-              },
-            )
-          : weapon,
+    ...Object.fromEntries(
+      ['weapons', 'tools'].flatMap((field) =>
+        Array.isArray(training[field])
+          ? [
+              [
+                field,
+                training[field].map((entry) =>
+                  typeof entry === 'string' ? rebaseItemTags(entry, rewriteUid) : entry,
+                ),
+              ],
+            ]
+          : [],
       ),
-    }),
+    ),
     ...(Array.isArray(training.weaponProficiencies) && {
       weaponProficiencies: training.weaponProficiencies.map((block) =>
         block && typeof block === 'object' && !Array.isArray(block)
@@ -247,6 +259,43 @@ function rebaseWeaponTraining(value: unknown, rewriteUid: (uid: string) => strin
             )
           : block,
       ),
+    }),
+  }
+}
+
+function rebaseClassEquipmentRules(
+  value: unknown,
+  previous: string,
+  source: string,
+  rewriteUid: (uid: string) => string,
+) {
+  if (!isFormRecord(value)) return value
+  const rewrite = (entry: unknown) => {
+    if (typeof entry !== 'string') return entry
+    return rebaseItemTags(entry, rewriteUid).replace(/\{@filter\s+[^{}]+\}/giu, (original) => {
+      const [tag] = parseFilterTags(original)
+      if (tag?.entityType !== 'item' || normalizeOwnerIdentity(tag.filter.source) !== previous)
+        return original
+      if (tag.unsupportedClauses?.length)
+        throw new Error('Review this starting equipment filter in JSON before moving its source.')
+      return original.replace(
+        /((?:[|;])\s*source\s*=)([^|;={}]+)/giu,
+        (clause, prefix: string, printing: string) =>
+          normalizeOwnerIdentity(printing) === previous
+            ? `${prefix}${printing.replace(printing.trim(), source)}`
+            : clause,
+      )
+    })
+  }
+  return {
+    ...value,
+    ...Object.fromEntries(
+      ['default', 'entries'].flatMap((field) =>
+        Array.isArray(value[field]) ? [[field, value[field].map(rewrite)]] : [],
+      ),
+    ),
+    ...(Array.isArray(value.defaultData) && {
+      defaultData: rebaseEquipment(value.defaultData, rewriteUid),
     }),
   }
 }
@@ -340,18 +389,17 @@ export function updateDraftSource(
       if (previous === source) return next
       const rebased = replaceClassDraftFeatures(document, row, next)
       document.classFeature = rebased.featureRows
-      const kit = asObject(row.startingEquipment)
       const casting = asObject(row.homebrewCasting)
       const rewriteUid = rebaseReference(previousSource, source)
       return {
         ...next,
         ...(row.startingProficiencies !== undefined && {
-          startingProficiencies: rebaseWeaponTraining(row.startingProficiencies, rewriteUid),
+          startingProficiencies: rebaseTraining(row.startingProficiencies, rewriteUid),
         }),
         ...(asObject(row.multiclassing).proficienciesGained !== undefined && {
           multiclassing: {
             ...asObject(row.multiclassing),
-            proficienciesGained: rebaseWeaponTraining(
+            proficienciesGained: rebaseTraining(
               asObject(row.multiclassing).proficienciesGained,
               rewriteUid,
             ),
@@ -376,11 +424,13 @@ export function updateDraftSource(
             ),
           },
         }),
-        ...(Array.isArray(kit.defaultData) && {
-          startingEquipment: {
-            ...kit,
-            defaultData: rebaseEquipment(kit.defaultData, rewriteUid),
-          },
+        ...(row.startingEquipment !== undefined && {
+          startingEquipment: rebaseClassEquipmentRules(
+            row.startingEquipment,
+            previousSource,
+            source,
+            rewriteUid,
+          ),
         }),
         classFeatures: rebased.classFeatures,
       }

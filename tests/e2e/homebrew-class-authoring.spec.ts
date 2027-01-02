@@ -361,6 +361,20 @@ test('reopens and exports an authored class with its same-pack subclass', async 
     'Prepare from class list',
   )
   await expect(editor.getByLabel('Prepared spell limit', { exact: true })).toHaveValue('1')
+  const levelPack = structuredClone(preparedPack)
+  levelPack.class[0].preparedSpellsChange = 'level'
+  await json.fill(JSON.stringify(levelPack, null, 2))
+  await customize.click()
+  await expect
+    .poll(async () => JSON.parse(await json.inputValue()).class[0].homebrewCasting)
+    .toMatchObject({ mode: 'known', preparedOnLevelUp: true })
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Casting mode' }),
+    'Prepare from class list',
+  )
+  expect(
+    JSON.parse(await json.inputValue()).class[0].homebrewCasting.preparedOnLevelUp,
+  ).toBeUndefined()
   const bookPack = structuredClone(preparedPack)
   Object.assign(bookPack.class[0], {
     spellsKnownProgressionFixed: Array.from({ length: 20 }, (_, index) => (index < 2 ? 1 : 0)),

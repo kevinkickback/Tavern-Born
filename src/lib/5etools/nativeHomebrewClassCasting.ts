@@ -138,6 +138,7 @@ export function readNativeHomebrewClassCasting(
     ability: native.spellcastingAbility,
     progression: native.casterProgression,
     mode,
+    ...(native.preparedSpellsChange === 'level' && { preparedOnLevelUp: true }),
     level,
     slots: slots.data.map((row) => [...row, ...Array.from({ length: 9 - row.length }, () => 0)]),
     cantrips,

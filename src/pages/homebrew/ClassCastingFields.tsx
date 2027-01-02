@@ -119,6 +119,7 @@ export function ClassCastingFields({
               onChange={(mode) =>
                 set({
                   mode: mode as HomebrewClassCasting['mode'],
+                  preparedOnLevelUp: undefined,
                   preparationFormula: undefined,
                   preparation: mode === 'spellbook' ? zeros() : undefined,
                   spells: zeros(),

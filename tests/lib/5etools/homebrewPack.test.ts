@@ -3,6 +3,8 @@ import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { loadDataFromSource } from '@/lib/5etools/dataLoader'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
+import { homebrewCastingFields } from '@/lib/5etools/homebrewClassCasting'
+import { homebrewCastingSchema } from '@/lib/5etools/homebrewClassCastingSchema'
 import { homebrewBackgroundFields } from '@/lib/5etools/homebrewOrigins'
 import {
   prepareHomebrewPack,
@@ -31,6 +33,7 @@ import {
 } from '@/lib/calculations/characterEffects'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
 import { checkAllPrerequisites } from '@/lib/calculations/prerequisites'
+import { isLevelOnlyPreparedCaster } from '@/lib/calculations/spellProfiles.casting'
 import { toClassProfileId } from '@/lib/calculations/spellProfiles.constants'
 import {
   formatCastingTime,
@@ -82,6 +85,8 @@ import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { getProficiencyPrerequisiteEvidence } from '@/lib/character/proficiencyPrerequisiteEvidence'
 import { parseCharacterData } from '@/lib/character/savedCharacterAdmission'
+import { getIndependentPreparedNames } from '@/lib/character/selectedFeatureSpells'
+import { getClassCastingTemplates } from '@/lib/homebrew/classCastingTemplates'
 import { readHomebrewLibrary } from '@/lib/storage/homebrewLibrary'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import {
@@ -93,7 +98,10 @@ import {
   makeCharacterFixture,
   makePrereqCharacterSnapshotFixture,
 } from '../../fixtures/characterFixtures'
-import { makeBundledClassCastingLayer } from '../../fixtures/classCastingFixtures'
+import {
+  makeBundledClassCastingLayer,
+  makeClassCastingLayer,
+} from '../../fixtures/classCastingFixtures'
 import {
   makeClassFixture,
   makeGameDataFixture,
@@ -118,6 +126,24 @@ function makeCatalog() {
 }
 
 describe('standalone homebrew packs', () => {
+  it('retains level-only preparation from a verified ordinary casting template', () => {
+    const catalog = makeClassCastingLayer('class/class-sorcerer.json')
+    const template = getClassCastingTemplates(catalog, '2024').find(
+      ({ name, source }) => name === 'Sorcerer' && source === 'XPHB',
+    )
+    expect(template).toBeDefined()
+    if (!template) throw Error('Expected verified revised Sorcerer template')
+    expect(template.casting.preparedOnLevelUp).toBe(true)
+    const casting = homebrewCastingSchema.parse(JSON.parse(JSON.stringify(template.casting)))
+    expect(
+      isLevelOnlyPreparedCaster({
+        ...catalog.classes.find((row) => row.source === 'XPHB')!,
+        ...homebrewCastingFields(casting),
+      }),
+    ).toBe(true)
+    for (const change of [{ mode: 'daily' }, { mode: 'spellbook' }, { preparedOnLevelUp: false }])
+      expect(homebrewCastingSchema.safeParse({ ...casting, ...change }).success).toBe(false)
+  })
   it('keeps a generated shield bound to its exact base and rejects a concrete collision', () => {
     const base = makeCatalog()
     base.itemsBase = [
@@ -411,6 +437,7 @@ describe('standalone homebrew packs', () => {
       expect(native.casting?.listBase).toEqual({ name: 'Wizard', source: 'XPHB' })
       if (!native.casting) throw new Error(native.issue)
       expect(native.casting.mode).toBe(mode)
+      expect(native.casting.preparedOnLevelUp).toBe(producer === 'native-level' ? true : undefined)
       if (mode === 'spellbook') expect(native.casting.spells.slice(0, 3)).toEqual([1, 2, 2])
       const customized = replaceNativeHomebrewClassCasting(row, native.casting)
       expect(customized.spellcastingAbility).toBeUndefined()
@@ -609,6 +636,31 @@ describe('standalone homebrew packs', () => {
           }),
         },
       ]).data
+      const convertedContext = contextFor(reopened, convertedData)
+      expect(
+        isLevelOnlyPreparedCaster(convertedData.classes.find((row) => row.name === owner.name)),
+      ).toBe(producer === 'native-level')
+      if (producer === 'native-level') {
+        expect(convertedContext.classChoices.spellContext).toBeDefined()
+        expect(
+          getIndependentPreparedNames(
+            convertedContext.character,
+            convertedContext.classChoices.spellContext,
+          ),
+        ).toContain('shield')
+        expect(
+          getIndependentPreparedNames(dormant.character, dormant.classChoices.spellContext),
+        ).not.toContain('shield')
+        expect(
+          getManagedClassSpellSlots(
+            reopened.classProgression[0],
+            reopened,
+            convertedContext.classChoices.spellContext?.catalogs,
+          ),
+        ).toEqual(
+          getManagedClassSpellSlots(reopened.classProgression[0], reopened, spellContext.catalogs),
+        )
+      }
       expect(contextFor(reopened, convertedData).character.spells.spellProfiles).toContainEqual(
         expect.objectContaining({
           className: owner.name,

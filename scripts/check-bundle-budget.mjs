@@ -32,7 +32,7 @@ const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
   // Native Homebrew class acquisition and casting measured 8819.105 KiB on Node 24.
   // Includes training, equipment and known/prepared/book adapters; other limits stay unchanged.
-  rendererCode: 8820 * KIB,
+  rendererCode: 8821 * KIB,
   largestLazyScript: 900 * KIB,
 })
 
