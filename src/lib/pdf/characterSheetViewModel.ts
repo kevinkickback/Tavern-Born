@@ -78,11 +78,11 @@ import {
   getCalculatedCompanionRoster,
   getCompanionExportCandidates,
 } from '@/lib/character/companionDetails'
+import { getCurrentOriginFeatGrants } from '@/lib/character/currentOriginFeatGrants'
 import { isDeclaredRevisedInvocationOption } from '@/lib/character/declaredInvocationPrerequisites'
 import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
 import { getCurrentEldritchAdepts } from '@/lib/character/eldritchAdept'
 import { hasCurrentFeatCastingOwner } from '@/lib/character/featCastingOwner'
-import { getCurrentOriginFeatGrants } from '@/lib/character/featPrerequisiteEvidence'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import {
   getFeatureOptionSelectionStates,

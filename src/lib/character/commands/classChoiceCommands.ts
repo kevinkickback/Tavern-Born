@@ -610,6 +610,7 @@ function currentLiteralChoice(
           {
             ...createClassChoiceCatalogs(authority.catalogs),
             classes: authority.catalogs.classes ?? authority.classes,
+            feats: authority.feats ?? authority.catalogs.featExpertiseFeats ?? [],
           },
           [],
           owner?.levels ?? 0,

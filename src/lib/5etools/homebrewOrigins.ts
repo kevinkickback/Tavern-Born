@@ -7,9 +7,16 @@ import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeGenericToolChoice, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { Background5e, Feat5e, GameData, Item5e } from '@/types/5etools'
+import type { StartingItemReference } from '@/types/character'
+import { buildItemTypeLookup } from './lookups'
 import { isPublicCoreItem } from './playerItemAvailability'
 import { DAMAGE_TYPE_LABEL_FALLBACKS } from './rulesetMetadata'
+import type { EquipmentEntry } from './startingEquipment'
 import { exactStartingItemUid, startingItemKey } from './startingEquipmentIdentity'
+import {
+  createStartingEquipmentPolicy,
+  getStartingEquipmentCandidates,
+} from './startingEquipmentPolicy'
 
 const edition = z.enum(['classic', 'one']).optional()
 const ability = z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha'])
@@ -248,18 +255,43 @@ const gear = z.union([
   z.strictObject({ special: gearLabel, quantity, containsValue: copper.optional() }),
   z.strictObject({ value: copper }),
 ])
-const equipmentBlocks = z
-  .array(
-    z
-      .record(z.string().regex(/^(?:_|[a-zA-Z])$/), z.array(gear).min(1).max(32))
-      .refine((block) => Object.keys(block).length > 0 && unique(Object.keys(block))),
-  )
-  .max(16)
+const blocksOf = <T extends z.ZodType>(entry: T) =>
+  z
+    .array(
+      z
+        .record(z.string().regex(/^(?:_|[a-zA-Z])$/), z.array(entry).min(1).max(32))
+        .refine((block) => Object.keys(block).length > 0 && unique(Object.keys(block))),
+    )
+    .max(16)
+
+const equipmentBlocks = blocksOf(gear)
+export const homebrewEquipmentChoiceTypes = [
+  'weaponSimple',
+  'weaponSimpleMelee',
+  'weaponMartial',
+  'weaponMartialMelee',
+  'instrumentMusical',
+  'toolArtisan',
+  'setGaming',
+] as const
+const classEquipmentBlocks = blocksOf(
+  z.union([
+    ...gear.options,
+    z.strictObject({
+      equipmentType: z.enum(homebrewEquipmentChoiceTypes),
+      quantity,
+      displayName: gearLabel.optional(),
+      containsValue: copper.optional(),
+    }),
+  ]),
+)
 
 export const homebrewClassEquipment = z.strictObject({
-  defaultData: equipmentBlocks
-    .length(1)
-    .refine(([block]) => Object.keys(block).length === 1 && Object.keys(block)[0] === '_'),
+  defaultData: classEquipmentBlocks.min(1),
+  additionalFromBackground: z.boolean().optional(),
+  default: z.array(z.string().max(8192)).max(16).optional(),
+  entries: z.array(z.string().max(8192)).max(32).optional(),
+  goldAlternative: z.string().max(8192).optional(),
 })
 
 export const homebrewBackgroundFields = {
@@ -292,7 +324,7 @@ function createHomebrewOriginSourceValidator(
   }
 }
 
-export function createHomebrewStartingEquipmentValidator(
+export function createHomebrewItemReferenceResolver(
   data: GameData,
   incomingSources: ReadonlySet<string>,
   edition: 'classic' | 'one',
@@ -304,23 +336,90 @@ export function createHomebrewStartingEquipmentValidator(
     const key = startingItemKey(item)
     items.set(key, items.has(key) ? undefined : item)
   }
-  return (source: string, blocks: z.infer<typeof equipmentBlocks> | undefined) =>
+  return (source: string, reference: StartingItemReference): Item5e | undefined => {
+    const item = items.get(startingItemKey(reference))
+    return item &&
+      (canUse(item.source, source) || isPublicCoreItem(item, ruleset)) &&
+      isSelectableEquipmentItem(item) &&
+      !item.sourceIdentityConflict
+      ? item
+      : undefined
+  }
+}
+
+function createHomebrewStartingEquipmentValidator(
+  data: GameData,
+  incomingSources: ReadonlySet<string>,
+  edition: 'classic' | 'one',
+) {
+  const resolveItem = createHomebrewItemReferenceResolver(data, incomingSources, edition)
+  return (
+    source: string,
+    blocks: readonly Record<string, readonly EquipmentEntry[]>[] | undefined,
+  ) =>
     (blocks ?? []).every((block) =>
       Object.values(block).every((entries) =>
         entries.every((entry) => {
           const uid = typeof entry === 'string' ? entry : 'item' in entry ? entry.item : undefined
           if (!uid) return true
           const reference = exactStartingItemUid(uid)
-          const item = reference && items.get(startingItemKey(reference))
-          return (
-            !!item &&
-            (canUse(item.source, source) || isPublicCoreItem(item, ruleset)) &&
-            isSelectableEquipmentItem(item) &&
-            !item.sourceIdentityConflict
-          )
+          return !!reference && !!resolveItem(source, reference)
         }),
       ),
     )
+}
+
+/** Certify native class selectors with the same declaration, pool and address used at selection. */
+export function createHomebrewClassEquipmentValidator(
+  data: GameData,
+  incomingSources: ReadonlySet<string>,
+  edition: 'classic' | 'one',
+) {
+  const validateFixed = createHomebrewStartingEquipmentValidator(data, incomingSources, edition)
+  const resolveItem = createHomebrewItemReferenceResolver(data, incomingSources, edition)
+  const items = [...data.items, ...data.itemsBase]
+  const itemTypes = buildItemTypeLookup(data.itemTypes)
+  return (owner: { name: string; source: string }, kit: z.infer<typeof homebrewClassEquipment>) => {
+    if (!validateFixed(owner.source, kit.defaultData))
+      return 'Starting items must name exact compatible printings from Game Data or this source.'
+    const generic = kit.defaultData.flatMap((block, blockIndex) =>
+      Object.entries(block).flatMap(([option, entries]) =>
+        entries.flatMap((entry, entryIndex) =>
+          typeof entry === 'object' && 'equipmentType' in entry
+            ? [{ entry, block: blockIndex, option, entryIndex }]
+            : [],
+        ),
+      ),
+    )
+    if (!generic.length) return undefined
+    const eligible = items.filter((item) => resolveItem(owner.source, item))
+    const policy = createStartingEquipmentPolicy(
+      {
+        originSystem: edition === 'one' ? '2024' : '2014',
+        allowedSources: [...new Set([owner.source, ...eligible.map(({ source }) => source)])],
+      },
+      { ...owner, kind: 'class' },
+      kit,
+      eligible,
+      eligible,
+      itemTypes,
+    )
+    for (const { entry, block, option, entryIndex } of generic) {
+      if (!kit.default?.[block]?.trim())
+        return 'Add native equipment rules for every block with an item choice.'
+      const pool = getStartingEquipmentCandidates(policy, block, entry.equipmentType, undefined, {
+        option,
+        entry: entryIndex,
+        displayName: entry.displayName,
+      })
+      if (pool.diagnostic) return pool.diagnostic
+      if (pool.relation !== 'any')
+        return 'Proficiency-dependent class equipment choices need manual review.'
+      if (!pool.candidates.length)
+        return 'This starting item choice has no compatible available equipment.'
+    }
+    return undefined
+  }
 }
 
 /** Check exact structured grant dependencies before the native parser can publish the option. */

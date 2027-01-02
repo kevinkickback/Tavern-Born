@@ -2,7 +2,10 @@ import { expect, test } from 'vitest'
 import { splitInlineTagFields, splitInlineTagSegments } from '@/lib/5etools/inlineTagSegments'
 import { buildItemLookup } from '@/lib/5etools/startingEquipment'
 import { startingFilterRule, startingGroupRule } from '@/lib/5etools/startingEquipmentClauses'
-import { createStartingEquipmentPolicy } from '@/lib/5etools/startingEquipmentPolicy'
+import {
+  createStartingEquipmentPolicy,
+  getStartingEquipmentCandidates,
+} from '@/lib/5etools/startingEquipmentPolicy'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { makeStartingEquipmentScenario } from '../../fixtures/startingEquipmentFixtures'
 
@@ -228,4 +231,34 @@ test('an unknown generic restriction cannot issue equipment through the command'
     ),
   ).toThrow()
   expect(character.equipment.some((item) => item.name === 'Warhammer')).toBe(false)
+  // Admission has no character ledger: only qualified background pools require that context.
+  const instrument = {
+    name: 'Flute',
+    source: 'PHB',
+    type: 'INS',
+    startingEquipmentCategory: 'Basic' as const,
+  }
+  const narrow = { originSystem: character.originSystem, allowedSources: ['PHB'] }
+  const pool = (kind: 'class' | 'background', qualifier: string) => {
+    const text = `A {@filter musical instrument|items|source=PHB|type=instrument} ${qualifier}`
+    const owner = {
+      name: 'Musician',
+      source: 'PHB',
+      kind,
+      entries: [{ type: 'entries', name: 'Equipment:', entries: [text] }],
+    }
+    return getStartingEquipmentCandidates(
+      createStartingEquipmentPolicy(narrow, owner, { default: [text] }, [instrument], undefined, {
+        INS: 'Instrument',
+      }),
+      0,
+      'instrumentMusical',
+      undefined,
+      { option: 'a', entry: 0 },
+    )
+  }
+  expect(pool('class', 'you are proficient with').candidates).toEqual([instrument])
+  expect(pool('background', '').candidates).toEqual([instrument])
+  expect(pool('background', 'you are proficient with').candidates).toEqual([])
+  expect(pool('background', '(same as above)').candidates).toEqual([])
 })

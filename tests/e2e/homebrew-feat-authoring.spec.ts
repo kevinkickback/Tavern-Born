@@ -15,6 +15,9 @@ import { openCharacterFromHome, readPersistedCharacters, seedAppState } from './
 test('authors a playable feat, installs it, and keeps its exact selected bonus after reopening', async ({
   page,
 }) => {
+  await page.route('https://fonts.googleapis.com/**', (route) =>
+    route.fulfill({ contentType: 'text/css', body: '' }),
+  )
   const character = makeCharacterFixture({
     name: 'Workshop Feat Tester',
     classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
@@ -50,6 +53,21 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
   await editor.getByLabel('Increase amount').fill('2')
   await editor.getByLabel('Minimum character level').fill('1')
   await editor.getByRole('checkbox', { name: 'Grant skills', exact: true }).check()
+  await editor.getByRole('checkbox', { name: 'Grant armor training', exact: true }).check()
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Add armor training', exact: true }),
+    'Heavy',
+  )
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Add armor training', exact: true }),
+    'Shield',
+  )
+  await editor.getByRole('checkbox', { name: 'Grant weapon training', exact: true }).check()
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'Add weapon category', exact: true }),
+    'Martial',
+  )
+
   await editor.getByLabel('Number of skills to choose').fill('1')
   await editor.getByLabel('Eligible skills (empty allows any skill)').fill('arcana\nhistory')
   await editor.getByLabel('Minimum Intelligence').fill('31')
@@ -86,6 +104,8 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
       ability: [{ choose: { from: ['int', 'wis'], amount: 2 } }],
       entries: ['Keep your {@b focus} under pressure.'],
       skillProficiencies: [{ choose: { from: ['arcana', 'history'], count: 1 } }],
+      armorProficiencies: [{ heavy: true, shield: true }],
+      weaponProficiencies: [{ martial: true }],
     },
   ])
   await applyHomebrewEntry(page, 'Add feat')
@@ -160,6 +180,10 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
   await page.goto('/#/')
   await openCharacterFromHome(page, character.name)
   await nav.getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('link', { name: /^Overview\b/ }).click()
+  const proficiencies = page.getByRole('region', { name: 'Skills and saving throws' })
+  await expect(proficiencies).toContainText(/heavy/i)
+  await expect(proficiencies).toContainText(/martial/i)
   await page.getByRole('link', { name: 'Ability Scores', exact: true }).click()
   const wisdom = page.getByRole('button', { name: 'Show wisdom details', exact: true })
   await expect(wisdom.getByText('Total 12', { exact: true })).toBeVisible()

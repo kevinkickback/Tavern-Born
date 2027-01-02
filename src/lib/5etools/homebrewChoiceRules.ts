@@ -78,6 +78,21 @@ export const homebrewPrerequisites = z
   .max(16)
   .optional()
 
+export const homebrewFixedArmorGrants = z
+  .tuple([
+    z
+      .partialRecord(z.enum(['light', 'medium', 'heavy', 'shield']), z.literal(true))
+      .refine((row) => Object.keys(row).length > 0),
+  ])
+  .optional()
+export const homebrewFixedWeaponCategoryGrants = z
+  .tuple([
+    z
+      .partialRecord(z.enum(['simple', 'martial']), z.literal(true))
+      .refine((row) => Object.keys(row).length > 0),
+  ])
+  .optional()
+
 const count = z.number().int().min(0).max(32)
 const schedule = z.union([
   z.array(count).min(1).max(20),
@@ -139,11 +154,13 @@ export function getDeclaredFeatOptionGroups(feat: Feat5e) {
 
 /** Fixed values only; confirmed choices stay separate as source-dependent intent. */
 export function getFixedHomebrewFeatProficiencies(feat: Feat5e) {
-  return (['skills', 'tools', 'languages'] as const).flatMap((domain) => {
+  return (['skills', 'tools', 'languages', 'armor', 'weapons'] as const).flatMap((domain) => {
     const field = {
       skills: 'skillProficiencies',
       tools: 'toolProficiencies',
       languages: 'languageProficiencies',
+      armor: 'armorProficiencies',
+      weapons: 'weaponProficiencies',
     }[domain]
     return [...iterateProficiencyBlocks(toProficiencyBlocks(asArray(feat[field])), domain)].flatMap(
       (entry) => (entry.kind === 'fixed' ? [{ domain, name: entry.key }] : []),

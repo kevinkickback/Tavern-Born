@@ -20,6 +20,7 @@ export const homebrewCastingSchema = z
   .strictObject({
     ability: z.enum(['int', 'wis', 'cha', 'str', 'dex', 'con']),
     mode: z.enum(['known', 'daily', 'spellbook']),
+    preparedOnLevelUp: z.literal(true).optional(),
     progression: z.enum(['full', '1/2', '1/3', 'artificer', 'pact']),
     level: z.number().int().min(1).max(20),
     slots: z.array(z.array(count).length(9)).length(20),
@@ -37,6 +38,8 @@ export const homebrewCastingSchema = z
       casting
     const issue = (path: string, message: string) =>
       ctx.addIssue({ code: 'custom', path: [path], message })
+    if (casting.preparedOnLevelUp && mode !== 'known')
+      issue('preparedOnLevelUp', 'Level-up preparation uses the known-spell acquisition mode.')
     if (!slots.some((row) => row.some(Boolean)) && !cantrips.some(Boolean))
       issue('slots', 'Enter spell slots or cantrips at a casting level.')
     if (mode === 'spellbook' && !preparation && !preparationFormula)
@@ -86,6 +89,7 @@ const draftTotals = z.array(z.number()).length(20)
 const draftCastingShape = z.object({
   ability: homebrewCastingSchema.shape.ability,
   mode: homebrewCastingSchema.shape.mode,
+  preparedOnLevelUp: homebrewCastingSchema.shape.preparedOnLevelUp,
   progression: homebrewCastingSchema.shape.progression,
   level: z.number(),
   slots: z.array(z.array(z.number()).length(9)).length(20),

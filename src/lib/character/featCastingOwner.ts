@@ -10,9 +10,9 @@ import {
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Character } from '@/types/character'
 import { getFeatSelectionKey, isSameGrantSource } from './commands/featCommandIdentity'
-import { getEffectiveClassChoiceFeatureRoutes } from './effectiveClassChoiceFeatures'
+import { getCurrentClassChoiceSelections } from './currentClassChoiceSelections'
+import { getCurrentOriginFeatGrants } from './currentOriginFeatGrants'
 import { getFeatClassSlot } from './featClassSlot'
-import { getCurrentOriginFeatGrants } from './featPrerequisiteEvidence'
 import type { resolveFeatSetupOwner } from './featSetupOwners'
 import { getRevisedClassFeatSlot } from './revisedClassFeatSlot'
 
@@ -26,7 +26,7 @@ export function hasCurrentFeatCastingOwner(
   if (!data) return false
   const key = getFeatSelectionKey(target)
   if (target.classFeatChoiceId)
-    return getEffectiveClassChoiceFeatureRoutes(
+    return getCurrentClassChoiceSelections(
       character,
       lookups.classChoiceFeatureCatalogs,
     ).selectedOptions.some(

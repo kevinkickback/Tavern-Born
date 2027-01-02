@@ -17,33 +17,24 @@ import {
   getCurrentSelectedClass,
   getEarnedDirectClassFeature,
 } from '@/lib/5etools/earnedClassFeatureSource'
-import {
-  type EntityLookupSet,
-  resolveBackgroundReference,
-  resolveRaceReference,
-} from '@/lib/5etools/entityResolvers'
+import { type EntityLookupSet, resolveBackgroundReference } from '@/lib/5etools/entityResolvers'
 import { getEarnedSubclassFeatureSource } from '@/lib/5etools/ownedSubclassFeature'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { collectUnconditionalFeatureReferences } from '@/lib/5etools/unconditionalFeatureReferences'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
-import {
-  normalizeBackgroundForOriginSystem,
-  normalizeRaceSelectionForOriginSystem,
-} from '@/lib/calculations/originSystem'
 import type { PrereqCharacterSnapshot } from '@/lib/calculations/prerequisiteRules'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { getTotalClassLevels } from '@/lib/characterUtils'
-import { applyFeatGrantBlocks } from '@/lib/provenance/applyFeatAndOptionalFeatureGrants'
 import {
   getFeatSelectionKey,
   isExactOriginFeatChoice,
 } from '@/lib/provenance/featSelectionIdentity'
-import { emptyProvenance } from '@/lib/provenance/ledger'
 import { normalizeOwnerIdentity as norm, normalizeKey } from '@/lib/provenance/normalization'
 import type { Class5e, Feat5e } from '@/types/5etools'
 import type { Character, CharacterClassEntry } from '@/types/character'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { isBackgroundFeatSpellListOption, sources } from './classSpellAuthority'
+import { getCurrentOriginFeatGrants } from './currentOriginFeatGrants'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { isOnExactFeatSpellPool } from './featSpellChoices'
 import { getProficiencyPrerequisiteEvidence } from './proficiencyPrerequisiteEvidence'
@@ -132,6 +123,7 @@ type FeatEvidence = Pick<
   | 'unverifiedArmorProficiencyCategories'
   | 'armorProficiencyCategories'
   | 'weaponProficiencyCategories'
+  | 'unverifiedWeaponProficiencyCategories'
   | 'selectedBackground'
 >
 
@@ -140,54 +132,6 @@ interface FeatEvidenceContext {
   maximumLevel?: number
   rawClasses?: Readonly<Record<string, Class5e | undefined>>
   originLookups?: Pick<EntityLookupSet, 'backgroundsByKey' | 'racesByKey' | 'spellsByKey'>
-}
-
-export function getCurrentOriginFeatGrants(character: Character, lookups: EntityLookupSet = {}) {
-  const { parentRace, subraceData } = resolveRaceReference(
-    {
-      name: character.race,
-      source: character.raceSource,
-      subraceName: character.subrace,
-      subraceSource: character.subraceSource,
-    },
-    lookups,
-  )
-  const subrace = subraceData && !subraceData.sourceIdentityConflict && subraceData
-  const selectedRace =
-    parentRace && !parentRace.sourceIdentityConflict && (!character.subrace || subrace)
-      ? normalizeRaceSelectionForOriginSystem(
-          parentRace,
-          subrace || undefined,
-          character.originSystem,
-        )
-      : undefined
-  const rawBackground = resolveBackgroundReference(
-    {
-      name: character.background,
-      source: character.backgroundSource,
-    },
-    lookups,
-  )
-  const background =
-    rawBackground &&
-    !rawBackground.sourceIdentityConflict &&
-    normalizeBackgroundForOriginSystem(rawBackground, character.originSystem)
-  let grants = emptyProvenance()
-  if (selectedRace?.race) {
-    const { race, subrace } = selectedRace
-    grants = applyFeatGrantBlocks(grants, race.feats, 'race', race.name, race.source)
-    if (subrace)
-      grants = applyFeatGrantBlocks(grants, subrace.feats, 'subrace', subrace.name, subrace.source)
-  }
-  if (background)
-    grants = applyFeatGrantBlocks(
-      grants,
-      background.feats,
-      'background',
-      background.name,
-      background.source,
-    )
-  return grants
 }
 
 export function getFeatPrerequisiteEvidence(
@@ -205,6 +149,7 @@ export function getFeatPrerequisiteEvidence(
   const proficiencies = getProficiencyPrerequisiteEvidence(character, catalogs, {
     progression,
     maximumLevel,
+    featCatalog: feats,
     originLookups: originLookups ?? catalogs?.featOriginLookups,
   })
   const allowed = sources(character, catalogs?.sourceCatalog)

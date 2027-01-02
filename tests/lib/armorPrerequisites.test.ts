@@ -149,6 +149,67 @@ test('historical evidence preserves initial training but does not invent multicl
       maximumLevel: 5,
     }).armorProficiencyCategories.has('heavy'),
   ).toBe(true)
+  const feat = {
+    name: 'Bonus Training',
+    source: 'HB',
+    installedHomebrew: true as const,
+    armorProficiencies: [{ heavy: true }],
+    weaponProficiencies: [{ martial: true }],
+  }
+  const bonus = makeCharacterFixture({
+    classProgression: [{ name: 'Wizard', source: 'PHB', levels: 8 }],
+    allowedSources: ['PHB', 'HB'],
+    specialFeats: [{ id: 'bonus-training', name: feat.name, source: feat.source, description: '' }],
+  })
+  const trainingCatalog = {
+    classes: [makeClassFixture()],
+    classFeatures: [],
+    subclassFeatures: [],
+    featExpertiseFeats: [feat],
+    sourceCatalog: [
+      {
+        abbreviation: 'HB',
+        name: 'Training',
+        group: 'other' as const,
+        homebrewInternal: true as const,
+      },
+    ],
+  }
+  const history = { progression: [{ name: 'Wizard', source: 'PHB', levels: 1 }], maximumLevel: 8 }
+  const previous = getProficiencyPrerequisiteEvidence(bonus, trainingCatalog, {
+    progression: history.progression,
+  })
+  expect(previous.armorProficiencyCategories.has('heavy')).toBe(false)
+  expect(previous.unverifiedArmorProficiencyCategories.has('heavy')).toBe(true)
+  expect(previous.weaponProficiencyCategories.has('martial')).toBe(false)
+  expect(previous.unverifiedWeaponProficiencyCategories.has('martial')).toBe(true)
+  expect(
+    evaluate([{ proficiency: [{ armor: 'heavy', weapon: 'martial' }] }], {
+      progression: history.progression,
+      ...previous,
+    }).status,
+  ).toBe('unsupported')
+  const timed = {
+    ...bonus,
+    specialFeats: [],
+    feats: [
+      {
+        id: 'ordinary-training',
+        name: feat.name,
+        source: feat.source,
+        description: '',
+        className: 'Wizard',
+        classSource: 'PHB',
+        classLevel: 4,
+      },
+    ],
+  }
+  const earned = getProficiencyPrerequisiteEvidence(timed, trainingCatalog, {
+    ...history,
+    progression: [{ name: 'Wizard', source: 'PHB', levels: 4 }],
+  })
+  expect(earned.armorProficiencyCategories.has('heavy')).toBe(true)
+  expect(earned.weaponProficiencyCategories.has('martial')).toBe(true)
 })
 
 test('origin armor uses exact current parent, normalized fixed grants and valid current choice selections', () => {

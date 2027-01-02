@@ -3,6 +3,9 @@ import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { loadDataFromSource } from '@/lib/5etools/dataLoader'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
+import { homebrewCastingFields } from '@/lib/5etools/homebrewClassCasting'
+import { homebrewCastingSchema } from '@/lib/5etools/homebrewClassCastingSchema'
+import { homebrewBackgroundFields } from '@/lib/5etools/homebrewOrigins'
 import {
   prepareHomebrewPack,
   projectInstalledHomebrew,
@@ -12,9 +15,14 @@ import {
 } from '@/lib/5etools/homebrewPack'
 import * as lookupBuilders from '@/lib/5etools/lookups'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import {
+  readNativeHomebrewClassCasting,
+  replaceNativeHomebrewClassCasting,
+} from '@/lib/5etools/nativeHomebrewClassCasting'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { buildItemLookup } from '@/lib/5etools/startingEquipment'
+import { createStartingEquipmentPolicy } from '@/lib/5etools/startingEquipmentPolicy'
 import { getEarnedSubclassSpellGrants } from '@/lib/5etools/subclassSpells'
 import { computeEffectiveCharacterArmorClass } from '@/lib/calculations/armorClass'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
@@ -25,6 +33,7 @@ import {
 } from '@/lib/calculations/characterEffects'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
 import { checkAllPrerequisites } from '@/lib/calculations/prerequisites'
+import { isLevelOnlyPreparedCaster } from '@/lib/calculations/spellProfiles.casting'
 import { toClassProfileId } from '@/lib/calculations/spellProfiles.constants'
 import {
   formatCastingTime,
@@ -33,6 +42,10 @@ import {
   formatRange,
   isRitualSpell,
 } from '@/lib/calculations/spellUtils'
+import {
+  getCurrentWeaponProficiencies,
+  isProficientWithWeapon,
+} from '@/lib/calculations/weaponProficiency'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import {
   createClassChoiceCatalogs,
@@ -45,6 +58,12 @@ import {
   applyBackgroundSelectionCommand,
 } from '@/lib/character/commands/backgroundCommands'
 import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
+import {
+  addMulticlass,
+  applyClassEquipmentChoiceCommand,
+  applyClassSelectionCommand,
+  removeMulticlass,
+} from '@/lib/character/commands/classCommands'
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import { setDailyClassSpellPreparedCommand } from '@/lib/character/commands/dailyClassSpellCommands'
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
@@ -64,8 +83,12 @@ import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
+import { getProficiencyPrerequisiteEvidence } from '@/lib/character/proficiencyPrerequisiteEvidence'
 import { parseCharacterData } from '@/lib/character/savedCharacterAdmission'
+import { getIndependentPreparedNames } from '@/lib/character/selectedFeatureSpells'
+import { getClassCastingTemplates } from '@/lib/homebrew/classCastingTemplates'
 import { readHomebrewLibrary } from '@/lib/storage/homebrewLibrary'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import {
   MAX_HOMEBREW_PACK_BYTES,
   MAX_HOMEBREW_PACK_MIB,
@@ -75,7 +98,10 @@ import {
   makeCharacterFixture,
   makePrereqCharacterSnapshotFixture,
 } from '../../fixtures/characterFixtures'
-import { makeBundledClassCastingLayer } from '../../fixtures/classCastingFixtures'
+import {
+  makeBundledClassCastingLayer,
+  makeClassCastingLayer,
+} from '../../fixtures/classCastingFixtures'
 import {
   makeClassFixture,
   makeGameDataFixture,
@@ -100,6 +126,24 @@ function makeCatalog() {
 }
 
 describe('standalone homebrew packs', () => {
+  it('retains level-only preparation from a verified ordinary casting template', () => {
+    const catalog = makeClassCastingLayer('class/class-sorcerer.json')
+    const template = getClassCastingTemplates(catalog, '2024').find(
+      ({ name, source }) => name === 'Sorcerer' && source === 'XPHB',
+    )
+    expect(template).toBeDefined()
+    if (!template) throw Error('Expected verified revised Sorcerer template')
+    expect(template.casting.preparedOnLevelUp).toBe(true)
+    const casting = homebrewCastingSchema.parse(JSON.parse(JSON.stringify(template.casting)))
+    expect(
+      isLevelOnlyPreparedCaster({
+        ...catalog.classes.find((row) => row.source === 'XPHB')!,
+        ...homebrewCastingFields(casting),
+      }),
+    ).toBe(true)
+    for (const change of [{ mode: 'daily' }, { mode: 'spellbook' }, { preparedOnLevelUp: false }])
+      expect(homebrewCastingSchema.safeParse({ ...casting, ...change }).success).toBe(false)
+  })
   it('keeps a generated shield bound to its exact base and rejects a concrete collision', () => {
     const base = makeCatalog()
     base.itemsBase = [
@@ -285,10 +329,33 @@ describe('standalone homebrew packs', () => {
   it.each([
     'known',
     'daily',
-  ] as const)('keeps authored %s spell intent dormant without its class and restores it after reopen', (mode) => {
+    'native',
+    'native-daily',
+    'native-table',
+    'native-book',
+    'native-level',
+  ] as const)('keeps %s spell intent dormant without its class and restores it after reopen', (producer) => {
+    const isNative = producer.startsWith('native')
+    const mode =
+      producer === 'native-book'
+        ? 'spellbook'
+        : producer === 'native-daily' || producer === 'native-table'
+          ? 'daily'
+          : isNative
+            ? 'known'
+            : producer
     const base = makeCatalog()
     base.spells = parseSpells([
       makeSpellFixture({ name: 'Shield', source: 'XPHB', level: 1 }),
+      ...(isNative
+        ? [
+            makeSpellFixture({
+              name: 'Magic Missile',
+              source: 'XPHB',
+              classes: { fromClassList: [{ name: 'Wizard', source: 'XPHB' }] },
+            }),
+          ]
+        : []),
     ]) as typeof base.spells
     const owner = { name: 'Lantern Mage', source }
     const feature = {
@@ -321,13 +388,144 @@ describe('standalone homebrew packs', () => {
       ],
       classFeature: [feature],
     })
-    const preview = prepareHomebrewPack(document, base, [], undefined, true)
+    const raw = JSON.parse(document)
+    if (isNative) {
+      raw.classFeature[0].entries.push(
+        { type: 'abilityDc', name: 'Spell', attributes: ['int'] },
+        { type: 'abilityAttackMod', name: 'Spell', attributes: ['int'] },
+      )
+      const row = raw.class[0]
+      const { homebrewCasting } = row
+      delete row.homebrewCasting
+      Object.assign(row, {
+        spellcastingAbility: 'int',
+        casterProgression: 'full',
+        cantripProgression: homebrewCasting.cantrips,
+        spellsKnownProgression: homebrewCasting.spells,
+        classSpells: [
+          'Shield|XPHB',
+          'Unseen Servant',
+          { className: 'Wizard', classSource: 'XPHB' },
+        ],
+        classTableGroups: [
+          { title: 'Clarity', colLabels: ['Clarity'], rows: Array.from({ length: 20 }, () => [2]) },
+          { colLabels: ['1st'], rowsSpellProgression: Array.from({ length: 20 }, () => [2]) },
+        ],
+      })
+      if (producer !== 'native') {
+        delete row.spellsKnownProgression
+        row.preparedSpellsChange = producer === 'native-level' ? 'level' : 'restLong'
+        if (producer === 'native-daily') {
+          row.preparedSpells = '<$level$> + <$int_mod$>'
+          raw.classFeature[0].entries.push(
+            'You prepare your spells, choosing a number of spells equal to your class level plus your Intelligence modifier (minimum of one spell).',
+          )
+          raw.classFeature[0].entries.push(
+            'You can change your list of prepared spells when you finish a long rest.',
+          )
+          delete row.preparedSpellsChange
+        } else row.preparedSpellsProgression = Array.from({ length: 20 }, () => 1)
+        if (producer === 'native-book') {
+          row.spellsKnownProgressionFixed = Array.from({ length: 20 }, (_, index) =>
+            index < 2 ? 1 : 0,
+          )
+          row.spellsKnownProgressionFixedAllowLowerLevel = true
+        }
+      }
+      const native = readNativeHomebrewClassCasting(row)
+      expect(native.casting?.spellList).toEqual(['Shield|XPHB', 'Unseen Servant|PHB'])
+      expect(native.casting?.listBase).toEqual({ name: 'Wizard', source: 'XPHB' })
+      if (!native.casting) throw new Error(native.issue)
+      expect(native.casting.mode).toBe(mode)
+      expect(native.casting.preparedOnLevelUp).toBe(producer === 'native-level' ? true : undefined)
+      if (mode === 'spellbook') expect(native.casting.spells.slice(0, 3)).toEqual([1, 2, 2])
+      const customized = replaceNativeHomebrewClassCasting(row, native.casting)
+      expect(customized.spellcastingAbility).toBeUndefined()
+      expect(customized.classSpells).toBeUndefined()
+      expect(customized.classTableGroups).toEqual([row.classTableGroups[0]])
+      expect(
+        prepareHomebrewPack(
+          JSON.stringify({ ...raw, class: [customized] }),
+          base,
+          [],
+          undefined,
+          true,
+        ),
+      ).toMatchObject({ ok: true, counts: { classes: 1 } })
+      for (const invalid of [
+        { ...row, classTableGroups: [] },
+        { ...row, classTableGroups: [...row.classTableGroups, row.classTableGroups[1]] },
+        { ...row, homebrewCasting },
+        { ...row, classSpells: ['Shield|XPHB|ignored'] },
+        { ...row, classSpells: ['Shield|XPHB', 'shield|xphb'] },
+        {
+          ...row,
+          classSpells: [
+            { className: 'Wizard', classSource: 'PHB' },
+            { className: 'Wizard', classSource: 'XPHB' },
+          ],
+        },
+        { ...row, preparedSpellsChange: 'restShort' },
+        {
+          ...row,
+          preparedSpells: '<$level$> + <$int_mod$>',
+          spellsKnownProgression: homebrewCasting.spells,
+        },
+        {
+          ...row,
+          preparedSpells: '<$level$> + <$wis_mod$>',
+          preparedSpellsProgression: undefined,
+          spellsKnownProgression: undefined,
+        },
+        ...(producer === 'native-book'
+          ? [
+              { ...row, spellsKnownProgressionFixedAllowLowerLevel: false },
+              { ...row, spellsKnownProgressionFixedAllowLowerLevel: undefined },
+            ]
+          : []),
+      ]) {
+        const rejected = prepareHomebrewPack(
+          JSON.stringify({ ...raw, class: [invalid] }),
+          base,
+          [],
+          undefined,
+          true,
+        )
+        expect(rejected.ok).toBe(true)
+        if (rejected.ok) expect(rejected.counts.classes ?? 0).toBe(0)
+      }
+    }
+    if (producer === 'native-daily') {
+      for (const entries of [
+        [...raw.classFeature[0].entries, 'You prepare spells from your spellbook.'],
+        raw.classFeature[0].entries.filter(
+          (entry: unknown) => typeof entry !== 'string' || !entry.includes('minimum of one'),
+        ),
+        raw.classFeature[0].entries.filter(
+          (entry: unknown) => typeof entry !== 'string' || !entry.startsWith('You can change'),
+        ),
+        raw.classFeature[0].entries.map((entry: unknown) =>
+          typeof entry === 'string' ? entry.replace('You can change', 'You cannot change') : entry,
+        ),
+      ]) {
+        const rejected = prepareHomebrewPack(
+          JSON.stringify({ ...raw, classFeature: [{ ...raw.classFeature[0], entries }] }),
+          base,
+          [],
+          undefined,
+          true,
+        )
+        expect(rejected.ok && rejected.counts.classes).toBeFalsy()
+      }
+    }
+    const installedDocument = JSON.stringify(raw)
+    const preview = prepareHomebrewPack(installedDocument, base, [], undefined, true)
     if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
     expect(preview.counts.classes).toBe(1)
     const installed = {
       id: 'lantern-spells',
       filename: 'lantern-spells.json',
-      document,
+      document: installedDocument,
       sources: [{ id: source, name: 'Oakfield Workshop', version: '1.0.0' }],
       selection: preview.partial?.selection,
     }
@@ -338,6 +536,13 @@ describe('standalone homebrew packs', () => {
       allowedSources: ['XPHB', source],
     })
     const live = projectInstalledHomebrew(base, [installed]).data
+    if (isNative) {
+      const cls = live.classes.find((row) => row.name === owner.name)
+      expect(cls?.classTableGroups).toEqual(
+        expect.arrayContaining([raw.class[0].classTableGroups[0]]),
+      )
+      expect(JSON.parse(installed.document).class[0].homebrewCasting).toBeUndefined()
+    }
     const contextFor = (character: typeof actor, data = live) =>
       getCachedCharacterCalculationContext(
         character,
@@ -355,14 +560,25 @@ describe('standalone homebrew packs', () => {
         spellContext.catalogs,
       )
       expect(slot?.slice(1)).toEqual([
-        'class-known',
-        `homebrew-spellcasting|lantern mage|${source.toLowerCase()}|1|known`,
+        mode === 'spellbook' ? 'class-spellbook' : 'class-known',
+        `homebrew-spellcasting|lantern mage|${source.toLowerCase()}|1|${mode}`,
         1,
         0,
       ])
       expect(getManagedClassSpellPool(actor, slot, spellContext).defaultReferences).toEqual(
-        new Set(['shield|xphb']),
+        new Set(isNative ? ['shield|xphb', 'magic missile|xphb'] : ['shield|xphb']),
       )
+      if (isNative) {
+        const withoutProvider = {
+          ...live,
+          classes: live.classes.filter(({ name }) => name !== 'Wizard'),
+        }
+        const withoutProviderContext = contextFor(actor, withoutProvider).classChoices.spellContext
+        if (!withoutProviderContext) throw new Error('Expected casting without the list provider')
+        expect(
+          getManagedClassSpellPool(actor, slot, withoutProviderContext).defaultReferences,
+        ).toEqual(new Set(['shield|xphb']))
+      }
       return setManagedClassSpellChoiceCommand(
         actor,
         actor.provenance,
@@ -372,13 +588,14 @@ describe('standalone homebrew packs', () => {
           expectedEmptyRevision: 0,
           target: { name: 'Shield', source: 'XPHB' },
           policy: 'default',
+          ...(mode === 'spellbook' && { prepare: true }),
         },
         spellContext,
       )
     }
     const chosen = applyCharacterCommandResult(
       actor,
-      mode === 'known'
+      mode !== 'daily'
         ? chooseKnown()
         : setDailyClassSpellPreparedCommand(
             actor,
@@ -393,7 +610,7 @@ describe('standalone homebrew packs', () => {
     if (!reopened) throw new Error(error ?? 'Character failed to reopen')
     const dormant = contextFor(reopened, base)
     expect(dormant.classCasting.slots.shared[1]).toBeUndefined()
-    if (mode === 'known') expect(dormant.character.managedClassSpellChoices).toHaveLength(1)
+    if (mode !== 'daily') expect(dormant.character.managedClassSpellChoices).toHaveLength(1)
     else
       expect(reopened.spells.spellProfiles).toContainEqual(
         expect.objectContaining({
@@ -407,6 +624,50 @@ describe('standalone homebrew packs', () => {
         [mode === 'known' ? 'spellsKnown' : 'preparedSpells']: ['Shield|XPHB'],
       }),
     )
+    if (isNative) {
+      const { casting } = readNativeHomebrewClassCasting(raw.class[0])
+      if (!casting) throw new Error('Expected native casting')
+      const convertedData = projectInstalledHomebrew(base, [
+        {
+          ...installed,
+          document: JSON.stringify({
+            ...raw,
+            class: [replaceNativeHomebrewClassCasting(raw.class[0], casting)],
+          }),
+        },
+      ]).data
+      const convertedContext = contextFor(reopened, convertedData)
+      expect(
+        isLevelOnlyPreparedCaster(convertedData.classes.find((row) => row.name === owner.name)),
+      ).toBe(producer === 'native-level')
+      if (producer === 'native-level') {
+        expect(convertedContext.classChoices.spellContext).toBeDefined()
+        expect(
+          getIndependentPreparedNames(
+            convertedContext.character,
+            convertedContext.classChoices.spellContext,
+          ),
+        ).toContain('shield')
+        expect(
+          getIndependentPreparedNames(dormant.character, dormant.classChoices.spellContext),
+        ).not.toContain('shield')
+        expect(
+          getManagedClassSpellSlots(
+            reopened.classProgression[0],
+            reopened,
+            convertedContext.classChoices.spellContext?.catalogs,
+          ),
+        ).toEqual(
+          getManagedClassSpellSlots(reopened.classProgression[0], reopened, spellContext.catalogs),
+        )
+      }
+      expect(contextFor(reopened, convertedData).character.spells.spellProfiles).toContainEqual(
+        expect.objectContaining({
+          className: owner.name,
+          [mode === 'known' ? 'spellsKnown' : 'preparedSpells']: ['Shield|XPHB'],
+        }),
+      )
+    }
   })
 
   it('preserves native charge metadata independently of the recharge timing code', () => {
@@ -2997,5 +3258,438 @@ it('admits ordinary psionic talents with scoped label metadata and retains forei
     if (!redefined.ok) throw new Error(JSON.stringify(redefined.issues))
     expect(redefined.counts.psionics ?? 0).toBe(0)
     expect(redefined.partial?.references).toHaveLength(1)
+  }
+})
+
+it('imports native class training and fixed package alternatives through initial and multiclass ownership', () => {
+  const base = makeCatalog()
+  base.itemsBase = [
+    {
+      name: 'Longbow',
+      source: 'XPHB',
+      type: 'R|XPHB',
+      weapon: true,
+      weaponCategory: 'martial',
+      startingEquipmentCategory: 'Basic',
+    },
+    {
+      name: 'Longbow',
+      source: 'PHB',
+      type: 'R|PHB',
+      weapon: true,
+      weaponCategory: 'martial',
+      startingEquipmentCategory: 'Basic',
+    },
+    {
+      name: 'Dagger',
+      source: 'XPHB',
+      type: 'M|XPHB',
+      weapon: true,
+      weaponCategory: 'simple',
+      startingEquipmentCategory: 'Basic',
+    },
+  ]
+  base.itemTypes.push({ abbreviation: 'M', source: 'XPHB', name: 'Melee Weapon' })
+  const owner = {
+    name: 'Harbor Guard',
+    source,
+    hd: { number: 1, faces: 10 },
+    proficiency: ['str', 'con'],
+    primaryAbility: [{ str: true, con: true }],
+    subclassTitle: 'Harbor specialty',
+    startingProficiencies: {
+      armor: ['light', 'medium', 'shield'],
+      armorProficiencies: [{ light: true, medium: true, shield: true }],
+      weapons: ['simple', '{@item Longbow|XPHB|longbows}', 'Dagger'],
+      tools: ["{@item Smith's Tools|XPHB}"],
+      toolProficiencies: [{ "smith's tools": true }],
+      skills: [{ choose: { from: ['athletics', 'perception', 'survival'], count: 2 } }],
+    },
+    multiclassing: {
+      requirements: { str: 13 },
+      proficienciesGained: {
+        armor: ['light'],
+        armorProficiencies: [{ light: true }],
+        weapons: ['{@item Longbow|XPHB}'],
+        weaponProficiencies: [{ 'Longbow|XPHB': true }],
+        skills: [{ any: 1 }],
+      },
+    },
+    startingEquipment: {
+      additionalFromBackground: true,
+      entries: ['Choose a wrap and two gold pieces, or fifty gold pieces.'],
+      default: [
+        `(a) {@item Canvas Wrap|${source}} and two gold pieces or (b) fifty gold pieces or (c) two {@filter martial weapons|items|source=XPHB|category=basic|type=martial weapon}`,
+      ],
+      defaultData: [
+        {
+          A: [`Canvas Wrap|${source}`, { value: 200 }],
+          B: [{ value: 5000 }],
+          C: [{ equipmentType: 'weaponMartial', quantity: 2 }],
+        },
+      ],
+    },
+    classTableGroups: [
+      { colLabels: ['Guard rank'], rows: Array.from({ length: 20 }, () => ['Novice']) },
+    ],
+    classFeatures: [
+      { classFeature: `Watch|Harbor Guard|${source}|1`, gainSubclassFeature: false },
+      { classFeature: `Specialty|Harbor Guard|${source}|2`, gainSubclassFeature: true },
+    ],
+  }
+  const features = ['Watch', 'Specialty'].map((name, index) => ({
+    name,
+    source,
+    className: owner.name,
+    classSource: source,
+    level: index + 1,
+    entries: [{ type: 'entries', name: 'Harbor rules', entries: ['You watch over the harbor.'] }],
+  }))
+  const input = {
+    ...pack,
+    class: [owner],
+    classFeature: features,
+    subclass: [
+      {
+        name: 'Lookout',
+        shortName: 'Lookout',
+        source,
+        className: owner.name,
+        classSource: source,
+        subclassFeatures: [`Lookout|Harbor Guard|${source}|Lookout|${source}|2`],
+      },
+    ],
+    subclassFeature: [
+      {
+        name: 'Lookout',
+        source,
+        className: owner.name,
+        classSource: source,
+        subclassShortName: 'Lookout',
+        subclassSource: source,
+        level: 2,
+        entries: ['You keep watch from the harbor tower.'],
+      },
+    ],
+  }
+  const preview = prepareHomebrewPack(JSON.stringify(input), base, [], undefined, true)
+  if (!preview.ok) throw new Error(JSON.stringify(preview.issues))
+  expect(preview.counts).toMatchObject({ classes: 1, subclasses: 1 })
+  const cls = preview.data.classes.find(({ name }) => name === owner.name)!
+  expect(cls.classFeatureRefs?.map(({ gainSubclassFeature }) => gainSubclassFeature)).toEqual([
+    false,
+    true,
+  ])
+  expect(cls.classFeatureRefs?.[0].feature?.entries).toEqual(features[0].entries)
+  expect(cls.subclasses?.[0].subclassFeatureRefs?.[0].level).toBe(2)
+  expect(cls.normalizedRules?.resources).toEqual([])
+  const items = buildItemLookup([...preview.data.items, ...preview.data.itemsBase])
+  const actor = makeCharacterFixture({
+    originSystem: '2024',
+    equipment: [],
+    currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
+    allowedSources: ['XPHB', source],
+  })
+  let primary = applyCharacterCommandResult(
+    actor,
+    applyClassSelectionCommand(actor, actor.provenance, cls, undefined, items),
+  )
+  expect(primary.proficiencies.tools).toContain("Smith's Tools")
+  const currentWeapons = getCurrentWeaponProficiencies(primary, preview.data.classes)
+  expect(isProficientWithWeapon(currentWeapons, { name: 'Longbow', source: 'XPHB' })).toBe(true)
+  expect(isProficientWithWeapon(currentWeapons, { name: 'Longbow', source: 'PHB' })).toBe(false)
+  expect(isProficientWithWeapon(currentWeapons, { name: 'Dagger', source: 'PHB' })).toBe(true)
+  expect(
+    getProficiencyPrerequisiteEvidence(
+      primary,
+      buildClassChoiceFeatureCatalogs(preview.data),
+    ).weaponProficiencyCategories.has('martial'),
+  ).toBe(true)
+  expect(getCurrentWeaponProficiencies(primary, base.classes)).toEqual([])
+  expect(
+    getCurrentWeaponProficiencies(primary, [...base.classes, { ...cls, source: 'PHB' }]),
+  ).toEqual([])
+  expect(primary.proficiencies.tools.some((name) => name.includes('{@'))).toBe(false)
+  expect(primary.provenance.choices.find(({ domain }) => domain === 'skills')).toMatchObject({
+    chooseCount: 2,
+    optionPool: ['athletics', 'perception', 'survival'],
+  })
+  expect(primary.equipment.map(({ name }) => name)).toContain('Canvas Wrap')
+  expect(primary.currency?.gp).toBe(2)
+  primary = applyCharacterCommandResult(
+    primary,
+    applyClassEquipmentChoiceCommand(primary, primary.provenance, cls, 0, 'B', items),
+  )
+  expect(primary.equipment.map(({ name }) => name)).not.toContain('Canvas Wrap')
+  expect(primary.currency?.gp).toBe(50)
+  primary = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(primary)))
+  primary = applyCharacterCommandResult(
+    primary,
+    applyClassEquipmentChoiceCommand(primary, primary.provenance, cls, 0, 'A', items),
+  )
+  expect(primary.currency?.gp).toBe(2)
+  expect(primary.equipment.filter(({ name }) => name === 'Canvas Wrap')).toHaveLength(1)
+  expect(getCurrentWeaponProficiencies(primary, preview.data.classes)).toEqual(currentWeapons)
+  const refs = {
+    '0:c:0': [
+      { name: 'Longbow', source: 'XPHB' },
+      { name: 'Longbow', source: 'XPHB' },
+    ],
+  }
+  let genericActor = applyCharacterCommandResult(
+    primary,
+    applyClassEquipmentChoiceCommand(primary, primary.provenance, cls, 0, 'C', items, refs),
+  )
+  expect(
+    genericActor.equipment
+      .filter(({ name }) => name === 'Longbow')
+      .reduce((sum, item) => sum + item.quantity, 0),
+  ).toBe(2)
+  expect(genericActor.currency?.gp).toBe(0)
+  genericActor = applyCharacterCommandResult(
+    genericActor,
+    addManualEquipmentBatchCommand(genericActor, genericActor.provenance, [base.itemsBase[0]]),
+  )
+  genericActor = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(genericActor)))
+  const dormantChoices = structuredClone(genericActor.classEquipmentItemChoices)
+  genericActor = applyCharacterCommandResult(
+    genericActor,
+    applyClassEquipmentChoiceCommand(genericActor, genericActor.provenance, cls, 0, 'B', items),
+  )
+  expect(
+    genericActor.equipment
+      .filter(({ name }) => name === 'Longbow')
+      .reduce((sum, item) => sum + item.quantity, 0),
+  ).toBe(1)
+  expect(genericActor.classEquipmentItemChoices).toEqual(dormantChoices)
+  genericActor = applyCharacterCommandResult(
+    genericActor,
+    applyClassEquipmentChoiceCommand(genericActor, genericActor.provenance, cls, 0, 'C', items),
+  )
+  expect(
+    genericActor.equipment
+      .filter(({ name }) => name === 'Longbow')
+      .reduce((sum, item) => sum + item.quantity, 0),
+  ).toBe(3)
+  const unavailablePolicy = createStartingEquipmentPolicy(
+    { originSystem: '2024', allowedSources: ['XPHB'] },
+    { ...cls, kind: 'class' },
+    cls.startingEquipment,
+    [...items.values()],
+  )
+  expect(() =>
+    applyClassEquipmentChoiceCommand(
+      genericActor,
+      genericActor.provenance,
+      cls,
+      0,
+      'C',
+      items,
+      refs,
+      unavailablePolicy,
+    ),
+  ).toThrow()
+  expect(
+    homebrewBackgroundFields.startingEquipment.safeParse([
+      { _: [{ equipmentType: 'weaponMartial' }] },
+    ]).success,
+  ).toBe(false)
+  const multiclass = applyCharacterCommandResult(
+    actor,
+    addMulticlass(actor, actor.provenance, cls.name, cls),
+  )
+  expect(multiclass.proficiencies.armor).toEqual(['light'])
+  expect(multiclass.proficiencies.weapons).toEqual(['Longbow'])
+  expect(multiclass.proficiencies.savingThrows).toEqual(actor.proficiencies.savingThrows)
+  expect(multiclass.provenance.choices.find(({ domain }) => domain === 'skills')).toMatchObject({
+    chooseCount: 1,
+  })
+  expect(multiclass.equipment).toEqual(actor.equipment)
+  expect(multiclass.currency).toEqual(actor.currency)
+  const removed = applyCharacterCommandResult(
+    multiclass,
+    removeMulticlass(multiclass, multiclass.provenance, cls.name, cls.source),
+  )
+  expect(removed.proficiencies).toEqual(actor.proficiencies)
+  expect(characterPersistenceSchema.safeParse(removed).success).toBe(true)
+  const independent = structuredClone(multiclass)
+  independent.provenance.proficiencies.weapons.longbow.push({
+    sourceType: 'manual',
+    sourceName: 'User Choice',
+    grantType: 'fixed',
+    label: 'User Choice',
+  })
+  const removedWithManual = applyCharacterCommandResult(
+    independent,
+    removeMulticlass(independent, independent.provenance, cls.name, cls.source),
+  )
+  expect(removedWithManual.proficiencies.weapons).toEqual(['Longbow'])
+  expect(
+    isProficientWithWeapon(getCurrentWeaponProficiencies(removedWithManual, base.classes), {
+      name: 'Longbow',
+      source: 'PHB',
+    }),
+  ).toBe(true)
+  const localWeapon = {
+    name: 'Harbor Blade',
+    source,
+    type: 'M|XPHB',
+    rarity: 'none',
+    weaponCategory: 'martial',
+    dmg1: '1d6',
+    dmgType: 'S',
+    entries: ['A harbor blade.'],
+  }
+  const trainingOnly = {
+    ...owner,
+    startingEquipment: undefined,
+    startingProficiencies: { weapons: [`{@item Harbor Blade|${source}}`] },
+  }
+  expect(
+    prepareHomebrewPack(
+      JSON.stringify({ ...input, item: [...input.item, localWeapon], class: [trainingOnly] }),
+      base,
+      [],
+      undefined,
+      true,
+    ),
+  ).toMatchObject({ ok: true, counts: { classes: 1 } })
+  for (const invalidItems of [
+    base.itemsBase.filter(({ source }) => source !== 'XPHB'),
+    [...base.itemsBase, base.itemsBase[0]],
+    [{ ...base.itemsBase[0], sourceIdentityConflict: true }, ...base.itemsBase.slice(1)],
+    [
+      { ...base.itemsBase[0], weapon: false, weaponCategory: undefined, type: 'G' },
+      ...base.itemsBase.slice(1),
+    ],
+  ]) {
+    const rejected = prepareHomebrewPack(
+      JSON.stringify(input),
+      { ...base, itemsBase: invalidItems },
+      [],
+      undefined,
+      true,
+    )
+    expect(rejected.ok && rejected.counts.classes).toBeFalsy()
+  }
+  const blankRules = prepareHomebrewPack(
+    JSON.stringify({
+      ...input,
+      classFeature: [{ ...features[0], entries: ['   '] }, features[1]],
+    }),
+    base,
+    [],
+    undefined,
+    true,
+  )
+  expect(blankRules.ok && blankRules.partial?.selection.class?.length).toBeFalsy()
+  for (const invalid of [
+    ...['you are proficient with', '(same as above)'].map((qualifier) => ({
+      ...owner,
+      startingEquipment: {
+        ...owner.startingEquipment,
+        default: [`(c) {@filter weapons|items|source=XPHB|type=martial weapon} ${qualifier}`],
+      },
+    })),
+    { ...owner, startingEquipment: { ...owner.startingEquipment, default: undefined } },
+    {
+      ...owner,
+      startingEquipment: {
+        ...owner.startingEquipment,
+        default: ['(c) {@filter weapons|items|source=Missing|type=martial weapon}'],
+      },
+    },
+    {
+      ...owner,
+      startingEquipment: {
+        ...owner.startingEquipment,
+        default: [
+          '(c) {@filter weapons|items|source=XPHB|type=martial weapon} or {@filter weapons|items|source=PHB|type=martial weapon}',
+        ],
+      },
+    },
+    {
+      ...owner,
+      startingEquipment: {
+        ...owner.startingEquipment,
+        default: ['(c) {@filter weapons|items|source=XPHB|type=martial weapon} (only Longbows)'],
+      },
+    },
+    {
+      ...owner,
+      startingEquipment: {
+        ...owner.startingEquipment,
+        defaultData: [{ _: [{ equipmentType: 'weaponSpecial' }] }],
+      },
+    },
+    {
+      ...owner,
+      startingEquipment: {
+        ...owner.startingEquipment,
+        defaultData: [{ _: [{ equipmentType: 'weaponMartial', item: 'Longbow|XPHB' }] }],
+      },
+    },
+    {
+      ...owner,
+      startingProficiencies: { weapons: ['{@item Longbow|XPHB}', '{@item longbow|xphb|Bow}'] },
+    },
+    {
+      ...owner,
+      startingProficiencies: {
+        weapons: ['{@item Longbow|XPHB}'],
+        weaponProficiencies: [{ 'Longbow|PHB': true }],
+      },
+    },
+    {
+      ...owner,
+      startingProficiencies: {
+        weapons: ['{@item Longbow|XPHB}'],
+        weaponProficiencies: [{ longbow: true }],
+      },
+    },
+    { ...owner, startingProficiencies: { weapons: ['{@item Longbow| }'] } },
+    { ...owner, startingProficiencies: { weapons: ['{@item constructor|XPHB}'] } },
+    { ...owner, startingProficiencies: { weapons: ['{@filter a weapon|items}'] } },
+    { ...owner, startingProficiencies: { weapons: ['martial melee weapons'] } },
+    {
+      ...owner,
+      startingProficiencies: {
+        ...owner.startingProficiencies,
+        armorProficiencies: [{ heavy: true }],
+      },
+    },
+    {
+      ...owner,
+      startingProficiencies: {
+        ...owner.startingProficiencies,
+        toolProficiencies: [{ "thieves' tools": true }],
+      },
+    },
+    { ...owner, startingProficiencies: { tools: ['__proto__'] } },
+    { ...owner, startingProficiencies: { tools: ['{@item  |XPHB}'] } },
+    { ...owner, startingProficiencies: { tools: ["{@item Smith's Tools| }"] } },
+    {
+      ...owner,
+      startingProficiencies: { tools: ['anyTool'], toolProficiencies: [{ anyTool: true }] },
+    },
+    { ...owner, multiclassing: { requirementsSpecial: 'Choose two abilities' } },
+    { ...owner, multiclassing: { requirements: { or: [{ str: 13, dex: 13 }] } } },
+    {
+      ...owner,
+      startingEquipment: { defaultData: [{ A: [`Canvas Wrap|${source}`], B: ['Missing|XPHB'] }] },
+    },
+    {
+      ...owner,
+      classTableGroups: [{ rowsSpellProgression: Array.from({ length: 20 }, () => [2]) }],
+    },
+  ]) {
+    const rejected = prepareHomebrewPack(
+      JSON.stringify({ ...input, class: [invalid] }),
+      base,
+      [],
+      undefined,
+      true,
+    )
+    expect(rejected.ok && rejected.partial?.selection.class?.length).toBeFalsy()
   }
 })

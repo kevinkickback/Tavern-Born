@@ -69,7 +69,7 @@ function preparationFormula(casting: HomebrewClassCasting) {
   return `${level} + <$${casting.ability}_mod$>`
 }
 
-export function homebrewCastingFields(casting: HomebrewClassCasting) {
+export function homebrewCastingFields(casting: HomebrewClassCasting, displayTables?: unknown[]) {
   const { ability, mode, progression, slots, cantrips, spells, preparation } = casting
   return {
     spellcastingAbility: ability,
@@ -88,13 +88,23 @@ export function homebrewCastingFields(casting: HomebrewClassCasting) {
             },
           ]
         : [
+            ...(displayTables ?? []).filter(
+              (group) =>
+                group &&
+                typeof group === 'object' &&
+                !Array.isArray(group) &&
+                !('rowsSpellProgression' in group),
+            ),
             {
               title: 'Spell slots per spell level',
               colLabels: slots[0].map((_, index) => String(index + 1)),
               rowsSpellProgression: slots,
             },
           ],
-    ...(mode === 'known' && { spellsKnownProgression: spells }),
+    ...(mode === 'known' &&
+      (casting.preparedOnLevelUp
+        ? { preparedSpellsChange: 'level', preparedSpellsProgression: spells }
+        : { spellsKnownProgression: spells })),
     ...(mode === 'spellbook' && { spellsKnownProgression: spells }),
     ...(mode !== 'known' && {
       preparedSpellsChange: 'restLong',
@@ -135,6 +145,15 @@ export function makeHomebrewCastingRule(
       ...(mode === 'known' && { 'class-known': gains(spells) }),
       ...(mode === 'spellbook' && { 'class-spellbook': gains(spells) }),
     },
+    ...(mode === 'known' &&
+      casting.preparedOnLevelUp && {
+        preparation: {
+          mode: 'level' as const,
+          ability,
+          capacity: { kind: 'progression' as const, values: spells },
+          maximumByLevel: spells,
+        },
+      }),
     ...(mode !== 'known' && {
       preparation: {
         mode,

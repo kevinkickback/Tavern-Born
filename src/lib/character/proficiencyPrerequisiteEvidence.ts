@@ -5,6 +5,7 @@ import {
 } from '@/lib/5etools/earnedClassFeatureSource'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { resolveRaceReference } from '@/lib/5etools/entityResolvers'
+import { getFixedHomebrewFeatProficiencies } from '@/lib/5etools/homebrewChoiceRules'
 import { normalizeRaceSelectionForOriginSystem } from '@/lib/calculations/originSystem'
 import { getWeaponProficiencyCategories } from '@/lib/calculations/weaponProficiency'
 import { getTotalClassLevels } from '@/lib/characterUtils'
@@ -16,10 +17,15 @@ import { emptyProvenance } from '@/lib/provenance/ledger'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { makeSourceTag } from '@/lib/provenance/sourceLabels'
 import type { SourceTag } from '@/lib/provenance/types'
+import type { Feat5e } from '@/types/5etools'
 import type { Character, CharacterClassEntry } from '@/types/character'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
+import { getFeatOptionSourceTag, isSameFeatOptionSource } from './commands/featCommandIdentity'
+import { hasCurrentFeatCastingOwner } from './featCastingOwner'
+import { getFeatSetupOwners } from './featSetupOwners'
 import { getCurrentFixedProficiencies } from './fixedProficiencyAuthority'
 import { grantFixedProficiencies } from './fixedProficiencyOwnership'
+import { isHomebrewFeatEnabled } from './homebrewFeatAbility'
 
 const category = (value: string) => {
   const name = normalizeKey(value)
@@ -49,13 +55,17 @@ export function getProficiencyPrerequisiteEvidence(
     progression = character.classProgression,
     maximumLevel = getTotalClassLevels(progression),
     originLookups = catalogs?.featOriginLookups,
+    featCatalog = catalogs?.featExpertiseFeats ?? [],
   }: {
+    featCatalog?: readonly Feat5e[]
     progression?: readonly CharacterClassEntry[]
     maximumLevel?: number
     originLookups?: Pick<EntityLookupSet, 'racesByKey'>
   } = {},
 ) {
   const fullCharacter = character
+  const historical =
+    getTotalClassLevels(progression) < getTotalClassLevels(character.classProgression)
   const initial = findClassReference(
     character.initialClass ?? character.classProgression[0] ?? {},
     character.classProgression,
@@ -133,8 +143,62 @@ export function getProficiencyPrerequisiteEvidence(
       )
     }
   }
+  const homebrew = new Set(
+    catalogs?.sourceCatalog
+      ?.filter((source) => source.homebrewInternal)
+      .map((source) => normalizeOwnerIdentity(source.abbreviation)),
+  )
+  const uncertainArmorTraining = new Set<string>()
+  const uncertainWeaponTraining = new Set<string>()
+  const fixedTraining = getFeatSetupOwners(character, featCatalog).flatMap((owner) => {
+    const feat = owner.data
+    if (
+      !feat?.installedHomebrew ||
+      feat.sourceIdentityConflict ||
+      !isHomebrewFeatEnabled(character, feat.source, catalogs?.sourceCatalog) ||
+      !hasCurrentFeatCastingOwner(character, owner, {
+        ...catalogs?.featOriginLookups,
+        classChoiceFeatureCatalogs: catalogs,
+        sourceCatalog: catalogs?.sourceCatalog,
+      })
+    )
+      return []
+    const grants = getFixedHomebrewFeatProficiencies(feat).filter(
+      ({ domain }) => domain === 'armor' || domain === 'weapons',
+    )
+    if (historical) {
+      const selected =
+        character.classFeatChoices?.find(
+          (choice) => choice.id === owner.target.classFeatChoiceId,
+        ) ?? owner.target
+      const gain = owner.target.classLevel
+      if (gain && selected.className && selected.classSource) {
+        const atGain = findClassReference(
+          { name: selected.className, source: selected.classSource },
+          progression,
+        )
+        if (!atGain || atGain.levels < gain) return []
+      } else if (!owner.provider && !owner.target.provenanceChoiceId) {
+        for (const grant of grants) {
+          if (grant.domain === 'armor') {
+            const key = category(grant.name)
+            if (key) uncertainArmorTraining.add(key)
+          } else uncertainWeaponTraining.add(grant.name)
+        }
+        return []
+      }
+    }
+    return grants.map((grant) => ({ ...grant, tag: getFeatOptionSourceTag(owner.target) }))
+  })
+  const currentTraining = (tag: SourceTag, domain: 'armor' | 'weapons', name: string) =>
+    fixedTraining.some(
+      (grant) =>
+        grant.domain === domain &&
+        normalizeKey(grant.name) === normalizeKey(name) &&
+        isSameFeatOptionSource(tag, grant.tag),
+    )
   const result = new Set<string>()
-  const unverified = new Set<string>()
+  const unverified = uncertainArmorTraining
   for (const value of character.proficiencies.armor) {
     const key = category(value)
     if (!key) continue
@@ -144,6 +208,13 @@ export function getProficiencyPrerequisiteEvidence(
       continue
     }
     const valid = tags.some((tag) => {
+      if (tag.sourceType === 'feat' && homebrew.has(normalizeOwnerIdentity(tag.sourceRef)))
+        return fixedTraining.some(
+          (grant) =>
+            grant.domain === 'armor' &&
+            category(grant.name) === key &&
+            isSameFeatOptionSource(tag, grant.tag),
+        )
       if (tag.sourceType === 'class' && tag.grantType === 'fixed' && !tag.grantVariant) {
         const owner = findClassReference(
           { name: tag.sourceName, source: tag.sourceRef },
@@ -214,22 +285,54 @@ export function getProficiencyPrerequisiteEvidence(
     const key = category(value)
     if (key) result.add(key)
   }
+  for (const grant of fixedTraining) {
+    const key = grant.domain === 'armor' && category(grant.name)
+    if (key) {
+      result.add(key)
+      unverified.delete(key)
+    }
+  }
+  const weapons = character.proficiencies.weapons.filter((name) => {
+    const tags = character.provenance.proficiencies.weapons[normalizeKey(name)] ?? []
+    return (
+      !tags.length ||
+      tags.some(
+        (tag) =>
+          tag.sourceType !== 'feat' ||
+          !homebrew.has(normalizeOwnerIdentity(tag.sourceRef)) ||
+          currentTraining(tag, 'weapons', name),
+      )
+    )
+  })
+  const weaponProficiencyCategories = getWeaponProficiencyCategories(
+    { ...character, proficiencies: { ...character.proficiencies, weapons } },
+    catalogs?.classes,
+    catalogs?.itemsBase,
+    catalogs?.sourceCatalog,
+  )
+  for (const grant of fixedTraining)
+    if (grant.domain === 'weapons') weaponProficiencyCategories.add(grant.name)
+  const unverifiedWeaponProficiencyCategories = uncertainWeaponTraining
   if (getTotalClassLevels(known) < maximumLevel) {
-    const possible = getProficiencyPrerequisiteEvidence(fullCharacter, catalogs, { originLookups })
+    const possible = getProficiencyPrerequisiteEvidence(fullCharacter, catalogs, {
+      originLookups,
+      featCatalog,
+    })
     for (const key of [
       ...possible.armorProficiencyCategories,
       ...possible.unverifiedArmorProficiencyCategories,
     ])
       if (!result.has(key)) unverified.add(key)
+    for (const key of [
+      ...possible.weaponProficiencyCategories,
+      ...possible.unverifiedWeaponProficiencyCategories,
+    ])
+      if (!weaponProficiencyCategories.has(key)) unverifiedWeaponProficiencyCategories.add(key)
   }
   return {
     armorProficiencyCategories: result,
     unverifiedArmorProficiencyCategories: unverified,
-    weaponProficiencyCategories: getWeaponProficiencyCategories(
-      character,
-      catalogs?.classes,
-      catalogs?.itemsBase,
-      catalogs?.sourceCatalog,
-    ),
+    weaponProficiencyCategories,
+    unverifiedWeaponProficiencyCategories,
   }
 }

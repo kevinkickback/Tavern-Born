@@ -64,6 +64,8 @@ export interface FeatureCastOnlyRules {
 export interface HomebrewClassCasting {
   ability: 'int' | 'wis' | 'cha' | 'str' | 'dex' | 'con'
   mode: 'known' | 'daily' | 'spellbook'
+  /** Uses known-spell acquisition while retaining preparation-at-level-up semantics. */
+  preparedOnLevelUp?: true
   progression: 'full' | '1/2' | '1/3' | 'artificer' | 'pact'
   level: number
   slots: number[][]

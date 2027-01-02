@@ -371,7 +371,7 @@ function OverviewSkillsPanel({
   calculation: CharacterCalculationContext
   skills: SkillsState['skills']
 }) {
-  const { character } = calculation
+  const character = calculation.effectiveCharacter
   const toolsHeadingId = useId()
   const { savingThrows } = useSavingThrows()
   const editingStore = useCharacterEditingStore()

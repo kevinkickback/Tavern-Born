@@ -27,9 +27,9 @@ import {
   isSameFeatOptionSource,
   isSameGrantSource,
 } from './commands/featCommandIdentity'
+import { getCurrentOriginFeatGrants } from './currentOriginFeatGrants'
 import { getCurrentEpicBoonDeclaration, getEpicBoonClaims } from './epicBoonAuthority'
 import { getFeatClassSlot } from './featClassSlot'
-import { getCurrentOriginFeatGrants } from './featPrerequisiteEvidence'
 import { getFeatSetupOwners } from './featSetupOwners'
 
 /** Full Feats setup obeys the same new-pick authority as the selective circle command. */

@@ -16,29 +16,23 @@ import {
 } from '@/components/ui/dialog'
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { readHomebrewCastingDraft } from '@/lib/5etools/homebrewClassCastingSchema'
+import {
+  getNativeHomebrewPreparationIssue,
+  hasNativeHomebrewClassCasting,
+  readNativeHomebrewClassCasting,
+  replaceNativeHomebrewClassCasting,
+} from '@/lib/5etools/nativeHomebrewClassCasting'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import { formatSourcePage } from '@/lib/5etools/sourceCitation'
 import { canRewriteClassDraftFeatures, classDraftFeatures } from '@/lib/homebrew/classDraftModel'
-import {
-  isFormRecord,
-  readClassEquipment,
-  readFormArray,
-  readPrimaryAbility,
-  readSavingThrows,
-} from '@/lib/homebrew/formProjection'
+import { readPrimaryAbility, readSavingThrows } from '@/lib/homebrew/formProjection'
 import type { GameData } from '@/types/5etools'
 import { MAX_HOMEBREW_CLASS_FEATURES } from '@/types/homebrew'
 import { OptionProgressionFields } from './CharacterOptionFields'
 import { ClassCastingFields } from './ClassCastingFields'
-import {
-  ChoiceField,
-  FieldGroup,
-  JsonFieldNotice,
-  LinesField,
-  RulesText,
-  str,
-  TextField,
-} from './EditorFields'
+import { ClassEquipmentFields } from './ClassEquipmentFields'
+import { ClassTrainingFields } from './ClassTrainingFields'
+import { ChoiceField, FieldGroup, JsonFieldNotice, RulesText, str, TextField } from './EditorFields'
 
 type Row = Record<string, unknown>
 const abilities = [
@@ -91,24 +85,17 @@ export function ClassEditorFields({
   const feature = features[selected]
   const casting = readHomebrewCastingDraft(row.homebrewCasting)
   const invalidCasting = row.homebrewCasting !== undefined && !casting
+  const nativeCasting = readNativeHomebrewClassCasting(row)
+  const nativeIssue =
+    nativeCasting.issue ??
+    (nativeCasting.casting &&
+      getNativeHomebrewPreparationIssue(row, nativeCasting.casting, features))
   const opener = useRef<HTMLButtonElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const editButton = useRef<HTMLButtonElement>(null)
   const saveProjection = readSavingThrows(row.proficiency)
   const saves = saveProjection ?? []
   const primary = readPrimaryAbility(row.primaryAbility)
-  const proficiencies = asObject(row.startingProficiencies)
-  const startingEditable =
-    row.startingProficiencies === undefined || isFormRecord(row.startingProficiencies)
-  const kit = readClassEquipment(row.startingEquipment)
-  const gear = kit?.items ?? []
-  const updateKit = (items: string[], copper: unknown) => {
-    const contents = typeof copper === 'number' ? [...items, { value: copper }] : items
-    patch({
-      ...row,
-      startingEquipment: contents.length ? { defaultData: [{ _: contents }] } : undefined,
-    })
-  }
 
   function saveFeature(event: FormEvent) {
     event.preventDefault()
@@ -199,87 +186,53 @@ export function ClassEditorFields({
       </FieldGroup>
       {!locked && (
         <>
-          <FieldGroup label="Starting proficiencies">
-            {!startingEditable ? (
-              <JsonFieldNotice label="Starting proficiencies" />
-            ) : (
-              (
-                [
-                  [
-                    'armor',
-                    [
-                      ['light', 'Light armor'],
-                      ['medium', 'Medium armor'],
-                      ['heavy', 'Heavy armor'],
-                      ['shield', 'Shields'],
-                    ],
-                  ],
-                  [
-                    'weapons',
-                    [
-                      ['simple', 'Simple weapons'],
-                      ['martial', 'Martial weapons'],
-                    ],
-                  ],
-                ] as const
-              ).map(([group, options]) => {
-                const current = readFormArray(proficiencies[group])
-                if (!current)
-                  return <JsonFieldNotice key={group} label={`Starting ${group} proficiencies`} />
-                return (
-                  <div key={group} className="flex flex-wrap gap-3">
-                    {options.map(([value, label]) => (
-                      <label key={value} className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={current.includes(value)}
-                          onChange={(event) => {
-                            const next = event.target.checked
-                              ? [...current, value]
-                              : current.filter((item) => item !== value)
-                            patch({
-                              ...row,
-                              startingProficiencies: { ...proficiencies, [group]: next },
-                            })
-                          }}
-                        />
-                        {label}
-                      </label>
-                    ))}
-                  </div>
-                )
-              })
-            )}
-          </FieldGroup>
-          <FieldGroup label="Starting equipment">
-            {kit ? (
-              <>
-                <LinesField
-                  label="Starting items"
-                  values={gear}
-                  hint="Enter one item per line with its exact source, such as Rope|PHB. You can also use items from this bundle's source."
-                  onChange={(items) => updateKit(items, kit.money)}
-                />
-                <TextField
-                  label="Starting money (cp)"
-                  value={kit.money ?? ''}
-                  numeric
-                  min={0}
-                  max={1000000}
-                  onChange={(value) => updateKit(gear, value === '' ? undefined : Number(value))}
-                />
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Structured starting equipment is kept in JSON. Edit it there.
-              </p>
-            )}
-          </FieldGroup>
+          <ClassTrainingFields row={row} patch={patch} />
+          <ClassEquipmentFields row={row} patch={patch} />
         </>
       )}
       {invalidCasting ? (
         <FieldGroup label="Spellcasting">
           <CastingDraftNotice />
+        </FieldGroup>
+      ) : hasNativeHomebrewClassCasting(row) ? (
+        <FieldGroup label="Spellcasting">
+          {nativeCasting.casting && !nativeIssue ? (
+            <>
+              <p>
+                Native{' '}
+                {nativeCasting.casting.mode === 'daily'
+                  ? 'prepared-spell'
+                  : nativeCasting.casting.mode === 'spellbook'
+                    ? 'spellbook'
+                    : 'spells-known'}{' '}
+                progression · Level {nativeCasting.casting.level} ·{' '}
+                {abilities.find(([ability]) => ability === nativeCasting.casting?.ability)?.[1]}
+              </p>
+              {!locked && (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Customize converts the native casting fields into an editable progression. Spell
+                    choices and display tables are retained.
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      nativeCasting.casting &&
+                      patch(replaceNativeHomebrewClassCasting(row, nativeCasting.casting))
+                    }
+                  >
+                    Customize casting progression
+                  </Button>
+                </>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {nativeIssue} Review the native declarations and Spellcasting feature in JSON.
+            </p>
+          )}
         </FieldGroup>
       ) : (
         <ClassCastingFields
