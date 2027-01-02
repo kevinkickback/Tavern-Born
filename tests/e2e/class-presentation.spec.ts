@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import type { Class5e, ClassFeature } from '@/types/5etools'
@@ -7,17 +7,13 @@ import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCannyFixture } from '../fixtures/cannyFixtures'
 import { makeOptionalClassSourceData } from '../fixtures/optionalClassFeatureFixtures'
 import {
-  ensureStartupPromptResolved,
   failNextCharacterWrite,
   readPersistedCharacters,
   seedAppState,
   selectCharacterFromHome,
 } from './helpers/startup'
 
-test('@focused Class header, level filter and replacement choices preserve independent choices through reopening', async ({
-  page,
-}, info) => {
-  await page.setViewportSize({ width: 2560, height: 1440 })
+function makePresentationFixture() {
   const fixture = makeCannyFixture(6)
   const { data } = makeOptionalClassSourceData()
   data.skills = fixture.data.skills
@@ -67,15 +63,25 @@ test('@focused Class header, level filter and replacement choices preserve indep
     name: 'Single Class Presentation',
     classProgression: [character.classProgression[0]],
   }
+  return { data, character, capped, level20Ranger, singleClass, subclass }
+}
+
+async function openPresentation(page: Page) {
+  await page.setViewportSize({ width: 2560, height: 1440 })
+  const fixture = makePresentationFixture()
   await page.goto('/')
-  await ensureStartupPromptResolved(page, 'e2e-class-presentation', data)
   await seedAppState(page, {
     sourcePath: 'e2e-class-presentation',
-    gameData: data,
-    characters: [character, capped, level20Ranger, singleClass],
-    activeCharacterId: character.id,
+    gameData: fixture.data,
+    characters: [fixture.character, fixture.capped, fixture.level20Ranger, fixture.singleClass],
+    activeCharacterId: fixture.character.id,
   })
   await page.reload()
+  return fixture
+}
+
+test('@focused Class caps and keyboard access preserve class navigation', async ({ page }) => {
+  const { capped, level20Ranger, singleClass } = await openPresentation(page)
   const switcherHint = page.getByRole('button', { name: 'Dismiss class switcher hint' })
   const switcherTip = page.getByRole('status').filter({ has: switcherHint })
   const multiclassHint = page.getByRole('button', { name: 'Dismiss multiclass hint' })
@@ -131,85 +137,18 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await expect(page.getByRole('option', { name: 'Level 1', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(level20Filter).toBeFocused()
-  await page.setViewportSize({ width: 2560, height: 1440 })
-  await page.getByRole('button', { name: 'Characters', exact: true }).click()
+})
+
+test('@focused Class replacements preserve independent owners through failed save and reopen', async ({
+  page,
+}) => {
+  const { character } = await openPresentation(page)
   await selectCharacterFromHome(page, character.name)
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   const header = page.getByRole('region', { name: 'Selected class' })
-  await expect(header.getByRole('heading', { name: 'Ranger', exact: true })).toBeVisible()
-  await expect(header.locator('img')).toHaveAttribute('src', /ranger\.svg/)
-  await expect(header.getByRole('link')).toHaveCount(0)
-  await expect(header.getByRole('button', { name: 'Add a level to Ranger' })).toBeVisible()
-  const paneHeading = page.getByRole('heading', { name: 'Current class', exact: true })
-  const paneHeader = paneHeading.locator('..')
-  const multiclass = paneHeader.getByRole('button', { name: 'Multiclass', exact: true })
-  const switcher = paneHeader.getByRole('combobox', { name: 'Switch class' })
-  await expect(multiclass).toBeEnabled()
-  await expect(switcher).toBeVisible()
-  await expect(switcherTip).toContainText(/switch between your classes/i)
-  await expect(multiclassHint).toHaveCount(0)
-  await multiclass.click()
-  const multiclassDialog = page.getByRole('dialog', { name: 'Multiclass', exact: true })
-  await expect(multiclassDialog).toBeVisible()
-  await expect(switcherHint).toHaveCount(0)
-  await multiclassDialog.press('Escape')
-  await expect(multiclassDialog).toBeHidden()
-  await expect(header.getByText('PHB', { exact: true })).toBeVisible()
-  await expect(header.getByText(subclass.name, { exact: true })).toHaveCount(0)
-  await expect(header.getByRole('status', { name: 'Class level' })).toHaveText('Level 6')
   const options = page.getByRole('region', { name: 'Class Options' })
-  const height = () => options.evaluate((section) => section.getBoundingClientRect().height)
-  const combinedHeight = () => options.evaluate((section) => section.parentElement!.clientHeight)
-  const initial = await height()
-  expect(initial / (await combinedHeight())).toBeGreaterThanOrEqual(0.15)
-  expect(initial / (await combinedHeight())).toBeLessThanOrEqual(0.5)
-  const resize = options.getByRole('separator', { name: 'Resize Class Options' })
-  const grip = (await resize.boundingBox())!
-  const gripX = grip.x + grip.width / 2
-  const gripY = grip.y + grip.height / 2
-  await page.mouse.move(gripX, gripY)
-  await page.mouse.down()
-  await page.mouse.move(gripX, gripY - 64, { steps: 4 })
-  await page.mouse.up()
-  await expect.poll(height).toBeCloseTo(initial + 64, 0)
-  const manualHeight = await height()
-  const filter = options.getByRole('combobox', { name: 'Filter class options by level' })
   const level = options.getByRole('region', { name: 'Level 1 options' })
-  const levelTwo = options.getByRole('region', { name: 'Level 2 options' })
-  await expect(filter).toHaveText('All levels')
-  await expect(level).toBeVisible()
-  await expect(levelTwo).toBeVisible()
-  await filter.click()
-  await page.getByRole('option', { name: 'Level 2', exact: true }).click()
-  await expect(level).toHaveCount(0)
-  await expect(levelTwo).toBeVisible()
-  expect(await height()).toBe(manualHeight)
-  await resize.dblclick()
-  await expect.poll(height).toBeLessThan(manualHeight)
-  const bodyId = await resize.getAttribute('aria-controls')
-  const optionBody = options.locator(`[id="${bodyId}"]`)
-  await expect
-    .poll(() => optionBody.evaluate((body) => body.scrollHeight - body.clientHeight))
-    .toBe(0)
-  const features = page.getByRole('region', { name: 'Class features', exact: true })
-  const equipment = features.getByRole('button', { name: 'Starting equipment', exact: true })
-  await expect(equipment.getByText('Lvl 1', { exact: true })).toBeVisible()
-  expect(
-    await equipment.evaluate((button) =>
-      Number.parseFloat(getComputedStyle(button.parentElement!).rowGap),
-    ),
-  ).toBeGreaterThan(0)
-  const feature = features.getByRole('button', { name: 'Spellcasting', exact: true })
-  await expect(feature.getByText('Lvl 2', { exact: true })).toBeVisible()
-  await feature.click()
-  await expect(
-    page.getByRole('heading', { level: 3, name: 'Spellcasting', exact: true }),
-  ).toBeVisible()
-  await header.getByRole('button', { name: 'Ranger', exact: true }).locator('img').click()
-  await expect(page.getByRole('heading', { name: 'Class details', exact: true })).toBeVisible()
-  await filter.click()
-  await page.getByRole('option', { name: 'All levels', exact: true }).click()
-  await expect(level).toBeVisible()
+  const switcher = page.getByRole('combobox', { name: 'Switch class' })
   const choose = async (label: string, name: string) => {
     const group = level.getByRole('group', { name: label })
     await group.getByRole('combobox').click()
@@ -294,6 +233,92 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await page.getByRole('option', { name: 'Ranger · Level 6' }).click()
   await expect(header.getByRole('heading', { name: 'Ranger', exact: true })).toBeVisible()
   await choose(natural, 'Deft Explorer')
+})
+
+test('@focused Class header, filters and responsive panes retain their layout', async ({
+  page,
+}, info) => {
+  const { character, subclass } = await openPresentation(page)
+  const switcherHint = page.getByRole('button', { name: 'Dismiss class switcher hint' })
+  const switcherTip = page.getByRole('status').filter({ has: switcherHint })
+  const multiclassHint = page.getByRole('button', { name: 'Dismiss multiclass hint' })
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  const header = page.getByRole('region', { name: 'Selected class' })
+  await expect(header.getByRole('heading', { name: 'Ranger', exact: true })).toBeVisible()
+  await expect(header.locator('img')).toHaveAttribute('src', /ranger\.svg/)
+  await expect(header.getByRole('link')).toHaveCount(0)
+  await expect(header.getByRole('button', { name: 'Add a level to Ranger' })).toBeVisible()
+  const paneHeading = page.getByRole('heading', { name: 'Current class', exact: true })
+  const paneHeader = paneHeading.locator('..')
+  const multiclass = paneHeader.getByRole('button', { name: 'Multiclass', exact: true })
+  const switcher = paneHeader.getByRole('combobox', { name: 'Switch class' })
+  await expect(multiclass).toBeEnabled()
+  await expect(switcher).toBeVisible()
+  await expect(switcherTip).toContainText(/switch between your classes/i)
+  await expect(multiclassHint).toHaveCount(0)
+  await multiclass.click()
+  const multiclassDialog = page.getByRole('dialog', { name: 'Multiclass', exact: true })
+  await expect(multiclassDialog).toBeVisible()
+  await expect(switcherHint).toHaveCount(0)
+  await multiclassDialog.press('Escape')
+  await expect(multiclassDialog).toBeHidden()
+  await expect(header.getByText('PHB', { exact: true })).toBeVisible()
+  await expect(header.getByText(subclass.name, { exact: true })).toHaveCount(0)
+  await expect(header.getByRole('status', { name: 'Class level' })).toHaveText('Level 6')
+  const options = page.getByRole('region', { name: 'Class Options' })
+  const height = () => options.evaluate((section) => section.getBoundingClientRect().height)
+  const combinedHeight = () => options.evaluate((section) => section.parentElement!.clientHeight)
+  const initial = await height()
+  expect(initial / (await combinedHeight())).toBeGreaterThanOrEqual(0.15)
+  expect(initial / (await combinedHeight())).toBeLessThanOrEqual(0.5)
+  const resize = options.getByRole('separator', { name: 'Resize Class Options' })
+  const grip = (await resize.boundingBox())!
+  const gripX = grip.x + grip.width / 2
+  const gripY = grip.y + grip.height / 2
+  await page.mouse.move(gripX, gripY)
+  await page.mouse.down()
+  await page.mouse.move(gripX, gripY - 64, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(height).toBeCloseTo(initial + 64, 0)
+  const manualHeight = await height()
+  const filter = options.getByRole('combobox', { name: 'Filter class options by level' })
+  const level = options.getByRole('region', { name: 'Level 1 options' })
+  const levelTwo = options.getByRole('region', { name: 'Level 2 options' })
+  await expect(filter).toHaveText('All levels')
+  await expect(level).toBeVisible()
+  await expect(levelTwo).toBeVisible()
+  await filter.click()
+  await page.getByRole('option', { name: 'Level 2', exact: true }).click()
+  await expect(level).toHaveCount(0)
+  await expect(levelTwo).toBeVisible()
+  expect(await height()).toBe(manualHeight)
+  await resize.dblclick()
+  await expect.poll(height).toBeLessThan(manualHeight)
+  const bodyId = await resize.getAttribute('aria-controls')
+  const optionBody = options.locator(`[id="${bodyId}"]`)
+  await expect
+    .poll(() => optionBody.evaluate((body) => body.scrollHeight - body.clientHeight))
+    .toBe(0)
+  const features = page.getByRole('region', { name: 'Class features', exact: true })
+  const equipment = features.getByRole('button', { name: 'Starting equipment', exact: true })
+  await expect(equipment.getByText('Lvl 1', { exact: true })).toBeVisible()
+  expect(
+    await equipment.evaluate((button) =>
+      Number.parseFloat(getComputedStyle(button.parentElement!).rowGap),
+    ),
+  ).toBeGreaterThan(0)
+  const feature = features.getByRole('button', { name: 'Spellcasting', exact: true })
+  await expect(feature.getByText('Lvl 2', { exact: true })).toBeVisible()
+  await feature.click()
+  await expect(
+    page.getByRole('heading', { level: 3, name: 'Spellcasting', exact: true }),
+  ).toBeVisible()
+  await header.getByRole('button', { name: 'Ranger', exact: true }).locator('img').click()
+  await expect(page.getByRole('heading', { name: 'Class details', exact: true })).toBeVisible()
+  await filter.click()
+  await page.getByRole('option', { name: 'All levels', exact: true }).click()
+  await expect(level).toBeVisible()
   const addFocus = levelTwo.getByRole('button', { name: 'Add Spellcasting Focus', exact: true })
   const removeFocus = levelTwo.getByRole('button', {
     name: 'Remove Spellcasting Focus',

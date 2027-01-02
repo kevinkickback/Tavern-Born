@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
@@ -12,9 +12,7 @@ import {
 import { chooseSelectOption } from './helpers/select'
 import { openCharacterFromHome, readPersistedCharacters, seedAppState } from './helpers/startup'
 
-test('authors a playable feat, installs it, and keeps its exact selected bonus after reopening', async ({
-  page,
-}) => {
+async function openFeatWorkspace(page: Page) {
   await page.route('https://fonts.googleapis.com/**', (route) =>
     route.fulfill({ contentType: 'text/css', body: '' }),
   )
@@ -44,6 +42,13 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
   const editor = workspace.locator('[data-slot=split-pane-left]')
   const preview = workspace.locator('[data-slot=split-pane-right]')
 
+  return { character, nav, editor, preview }
+}
+
+async function fillWorkshopFocus(page: Page, invalidDraft = false) {
+  const editor = page
+    .getByRole('region', { name: 'Homebrew editor' })
+    .locator('[data-slot=split-pane-left]')
   await newHomebrewEntry(page, 'New feat')
   await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Workshop Focus')
   await chooseSelectOption(editor.getByRole('combobox', { name: 'Feat category' }), 'General')
@@ -72,11 +77,20 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
 
   await editor.getByLabel('Number of skills to choose').fill('1')
   await editor.getByLabel('Eligible skills (empty allows any skill)').fill('arcana\nhistory')
-  await editor.getByLabel('Minimum Intelligence').fill('31')
+  await editor.getByLabel('Minimum Intelligence').fill(invalidDraft ? '31' : '10')
   await editor
     .getByRole('textbox', { name: 'Rules text' })
     .fill('Keep your {@b focus} under pressure.')
 
+  if (!invalidDraft) {
+    await editor.getByRole('checkbox', { name: 'Intelligence', exact: true }).check()
+    await editor.getByRole('checkbox', { name: 'Wisdom', exact: true }).check()
+  }
+}
+
+test('validates feat choices and restores exact durable draft JSON', async ({ page }) => {
+  const { editor, preview } = await openFeatWorkspace(page)
+  await fillWorkshopFocus(page, true)
   await saveHomebrewDraft(page)
   await expect(preview.getByRole('alert')).toContainText('select the abilities')
   await editor.getByRole('checkbox', { name: 'Intelligence', exact: true }).check()
@@ -110,6 +124,18 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
       weaponProficiencies: [{ Longbow: true, martial: true }],
     },
   ])
+})
+
+test('authors a playable feat, installs it, and keeps its exact selected bonus after reopening', async ({
+  page,
+}) => {
+  const { character, nav, editor, preview } = await openFeatWorkspace(page)
+  await fillWorkshopFocus(page)
+  await preview.getByRole('tab', { name: 'JSON' }).click()
+  const json = JSON.parse(
+    await preview.getByRole('textbox', { name: 'Entry JSON text' }).inputValue(),
+  )
+  const homebrewSourceId = json._meta.sources[0].json
   await applyHomebrewEntry(page, 'Add feat')
   await expect(editor.getByRole('textbox', { name: 'Name', exact: true })).toBeDisabled()
   await expect(editor.getByText(/Installed feat mechanics are locked/)).toBeVisible()
@@ -180,6 +206,7 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
   await applyHomebrewEntry(page, 'Save changes')
 
   await page.goto('/#/')
+  await page.reload()
   await openCharacterFromHome(page, character.name)
   await nav.getByRole('button', { name: 'Editor', exact: true }).click()
   await page.getByRole('link', { name: /^Overview\b/ }).click()
