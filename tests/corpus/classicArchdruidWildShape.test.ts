@@ -122,12 +122,24 @@ test.each([
       createCharacterCalculationContext(at19, active, current),
       createCharacterCalculationContext(at20, active, current),
       { name: 'Druid', source: 'PHB' },
-      [],
+      [
+        {
+          colLabels: ['Practice die', 'Displayed bonus', 'Displayed speed'],
+          rows: Array.from({ length: 20 }, (_, index) => [
+            { type: 'dice', toRoll: [{ number: 1, faces: index === 19 ? 8 : 6 }] },
+            { type: 'bonus', value: index === 19 ? -2 : 2 },
+            { type: 'bonusSpeed', value: index === 19 ? 10 : 0 },
+          ]),
+        },
+      ],
       20,
     )
   expect(gains(current)).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ label: 'Wild Shape', from: '2', to: 'Unlimited' }),
+      expect.objectContaining({ label: 'Practice die', from: '1d6', to: '1d8' }),
+      expect.objectContaining({ label: 'Displayed bonus', from: '+2', to: '-2' }),
+      expect.objectContaining({ label: 'Displayed speed', from: '—', to: '+10 ft.' }),
     ]),
   )
   expect(gains(absent).some((change) => change.to === 'Unlimited')).toBe(false)

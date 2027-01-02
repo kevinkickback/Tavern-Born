@@ -8,13 +8,63 @@ import {
   isExactOriginFeatChoice,
 } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import type { SourceTag } from '@/lib/provenance/types'
+import type { Feat5e, SourceBook } from '@/types/5etools'
 import type { Character } from '@/types/character'
-import { getFeatSelectionKey, isSameGrantSource } from './commands/featCommandIdentity'
+import {
+  getFeatOptionSourceTag,
+  getFeatSelectionKey,
+  isFixedFeatExpertiseGrant,
+  isSameFeatOptionSource,
+  isSameGrantSource,
+} from './commands/featCommandIdentity'
 import { getCurrentClassChoiceSelections } from './currentClassChoiceSelections'
 import { getCurrentOriginFeatGrants } from './currentOriginFeatGrants'
 import { getFeatClassSlot } from './featClassSlot'
-import type { resolveFeatSetupOwner } from './featSetupOwners'
+import { getFeatSetupOwners, type resolveFeatSetupOwner } from './featSetupOwners'
+import { isHomebrewFeatEnabled } from './homebrewFeatAbility'
 import { getRevisedClassFeatSlot } from './revisedClassFeatSlot'
+
+export function isFeatSetupMaterialization(tag: SourceTag): boolean {
+  return (
+    tag.sourceType === 'feat' &&
+    /^(expertise:)?(selection:|class:|choice:|fixed:)/u.test(tag.grantVariant ?? '')
+  )
+}
+
+/** Filter effective benefits only; exact copy ownership and saved intent remain unchanged. */
+export function createFeatSetupGrantFilter(
+  character: Character,
+  feats: readonly Feat5e[],
+  sourceCatalog: readonly SourceBook[] | undefined,
+  ownerAvailable: (owner: ReturnType<typeof getFeatSetupOwners>[number]) => boolean,
+) {
+  const active = getFeatSetupOwners(character, feats).filter(
+    (owner) =>
+      owner.data &&
+      !owner.data.sourceIdentityConflict &&
+      isHomebrewFeatEnabled(character, owner.target.source, sourceCatalog) &&
+      ownerAvailable(owner),
+  )
+  return (
+    tag: SourceTag,
+    valid?: (owner: ReturnType<typeof getFeatSetupOwners>[number]) => boolean,
+  ) => {
+    if (!isFeatSetupMaterialization(tag)) return true
+    const setup = isFixedFeatExpertiseGrant(tag)
+      ? {
+          ...tag,
+          grantType: 'choice' as const,
+          grantVariant: (tag.grantVariant ?? '').slice('expertise:'.length),
+        }
+      : tag
+    return active.some(
+      (owner) =>
+        isSameFeatOptionSource(setup, getFeatOptionSourceTag(owner.target)) &&
+        (!valid || valid(owner)),
+    )
+  }
+}
 
 /** Current acquisition is separate from whether the owner finished its casting setup. */
 export function hasCurrentFeatCastingOwner(

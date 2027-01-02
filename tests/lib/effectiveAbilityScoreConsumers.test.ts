@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { buildClassLookup, buildFeatLookup, buildRaceLookup } from '@/lib/5etools/lookups'
+import {
+  buildBackgroundLookup,
+  buildClassLookup,
+  buildFeatLookup,
+  buildRaceLookup,
+} from '@/lib/5etools/lookups'
 import { buildPrerequisiteSnapshot, checkPrerequisite } from '@/lib/calculations/prerequisites'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
@@ -211,13 +216,23 @@ describe('effective ability score consumers', () => {
 
   test('uses the exact feat limit for a fixed variant ability grant', () => {
     const feat: Feat5e = { name: 'Training', source: 'HOMEBREW', ability: [{ cha: 1 }] }
-    const base = makeCharacterFixture({ background: 'Acolyte', backgroundSource: 'XPHB' })
+    const background = {
+      name: 'Training Background',
+      source: 'HOMEBREW',
+      feats: [{ 'Training; Stalwart|HOMEBREW': true }],
+    }
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      background: background.name,
+      backgroundSource: background.source,
+      allowedSources: ['HOMEBREW'],
+    })
     const ledger = applyFeatGrantBlocks(
       base.provenance,
       [{ 'Training; Stalwart|HOMEBREW': true }],
       'background',
-      'Acolyte',
-      'XPHB',
+      background.name,
+      background.source,
     )
     const selected = applyCharacterCommandResult(
       base,
@@ -235,11 +250,22 @@ describe('effective ability score consumers', () => {
       variantRules: { allowAbilityScoresAbove20: false },
     })
     const literalNameMatch = { ...feat, name: 'Training; Stalwart', ability: [{ cha: 1, max: 30 }] }
-    const exactPrinting = { featsByKey: buildFeatLookup([feat, literalNameMatch]) }
+    const currentProvider = { backgroundsByKey: buildBackgroundLookup([background]) }
+    const exactPrinting = {
+      ...currentProvider,
+      featsByKey: buildFeatLookup([feat, literalNameMatch]),
+    }
     expect(
       createCurrentCharacterSheetViewModel(actor, exactPrinting).effectiveAbilityScores.charisma,
     ).toBe(20)
-    expect(createCurrentCharacterSheetViewModel(actor, {}).effectiveAbilityScores.charisma).toBe(21)
+    expect(createCurrentCharacterSheetViewModel(actor, {}).effectiveAbilityScores.charisma).toBe(20)
+    const belowCap = { ...actor, abilityScores: { ...actor.abilityScores, charisma: 19 } }
+    expect(
+      createCurrentCharacterSheetViewModel(belowCap, exactPrinting).effectiveAbilityScores.charisma,
+    ).toBe(20)
+    expect(createCurrentCharacterSheetViewModel(belowCap, {}).effectiveAbilityScores.charisma).toBe(
+      19,
+    )
 
     const extended = {
       ...actor,
@@ -247,8 +273,13 @@ describe('effective ability score consumers', () => {
       variantRules: { allowAbilityScoresAbove20: true },
     }
     const higherCapPrinting = {
+      ...currentProvider,
       featsByKey: buildFeatLookup([{ ...feat, ability: [{ cha: 1, max: 24 }] }, literalNameMatch]),
     }
+    expect(
+      createCurrentCharacterSheetViewModel(actor, higherCapPrinting).effectiveAbilityScores
+        .charisma,
+    ).toBe(21)
     expect(
       createCurrentCharacterSheetViewModel(extended, higherCapPrinting).effectiveAbilityScores
         .charisma,

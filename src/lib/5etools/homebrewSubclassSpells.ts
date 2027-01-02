@@ -7,6 +7,7 @@ import { parseAdditionalSpellBlocks } from './additionalSpells'
 import { getClassSpellProfilePolicy } from './classCastingRules'
 import { hasUniqueSpellRouteSource } from './spellRouteSources'
 import { parseSpellToken } from './spellTokens'
+import { parseSubclassSpells } from './subclassSpells'
 
 const spellToken = z
   .string()
@@ -24,7 +25,9 @@ export const homebrewSubclassSpellBlocks = z.tuple([
   z.strictObject({
     prepared: classSchedule.optional(),
     known: classSchedule.optional(),
-    expanded: z.record(z.string().regex(/^s[1-9]$/), homebrewSubclassSpellList).optional(),
+    expanded: z
+      .record(z.string().regex(/^(?:s[1-9]|[1-9]|1[0-9]|20)$/), homebrewSubclassSpellList)
+      .optional(),
   }),
 ])
 
@@ -51,7 +54,13 @@ export function createHomebrewSubclassSpellParser(base: GameData, edition: '2014
         spellIndex.set(key, spellIndex.has(key) ? undefined : spell)
       }
     }
-    const [parsed] = parseAdditionalSpellBlocks(blocks)
+    const expanded = Object.entries(blocks[0].expanded ?? {})
+    const [parsed] = parseAdditionalSpellBlocks([
+      {
+        ...blocks[0],
+        expanded: Object.fromEntries(expanded.filter(([key]) => key.startsWith('s'))),
+      },
+    ])
     const candidates = [
       ...parsed.grants.map((grant) => ({
         reference: grant.spellName,
@@ -66,6 +75,20 @@ export function createHomebrewSubclassSpellParser(base: GameData, edition: '2014
         spellMode: 'expanded' as const,
         expectsCantrip: false,
         expandedRank: grant.spellLevel,
+      })),
+      ...parseSubclassSpells(
+        [
+          {
+            expanded: Object.fromEntries(expanded.filter(([key]) => !key.startsWith('s'))),
+          },
+        ],
+        20,
+      ).map((grant) => ({
+        reference: grant.spellName,
+        classLevel: Math.max(selectionLevel, grant.level),
+        spellMode: 'expanded' as const,
+        expectsCantrip: grant.isCantrip,
+        expandedRank: undefined,
       })),
     ]
     const spells: HomebrewSubclassSpell[] = []
@@ -91,7 +114,8 @@ export function createHomebrewSubclassSpellParser(base: GameData, edition: '2014
           !(allowPreparedCantrip && grant.expectsCantrip)) ||
         (grant.spellMode === 'known' && target.level > 0 && mode !== 'known') ||
         (grant.spellMode === 'expanded'
-          ? target.level !== grant.expandedRank || !hasUniqueSpellRouteSource(target)
+          ? (grant.expandedRank !== undefined && target.level !== grant.expandedRank) ||
+            !hasUniqueSpellRouteSource(target)
           : target.level >
             getMaxSpellLevelForClassLevel(parent, grant.classLevel, base.classes, edition))
       )

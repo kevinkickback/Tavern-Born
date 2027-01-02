@@ -195,7 +195,7 @@ function getCurrentRevisedInvocationClass(
     : undefined
 }
 
-/** Only the configured declaration explicitly permits choices beyond its literal links. */
+/** General supplemental casts need the explicit extension. Bounded native casts separately use the exact current pool. */
 export function hasCurrentRevisedInvocationExtension(
   choice: NormalizedCharacterChoice,
   catalogs: InvocationCatalog | undefined,

@@ -11,6 +11,15 @@ import {
 } from './optionalClassDeclarationStructure'
 
 type Row = Record<string, unknown>
+
+/** Native Pact Magic and ordinary Spellcasting retain distinct owned root identities. */
+export function isClassCastingFeatureName(name: unknown, progression: string, native = false) {
+  const normalized = typeof name === 'string' ? name.trim().toLowerCase() : ''
+  return (
+    normalized === 'spellcasting' ||
+    (native && progression === 'pact' && normalized === 'pact magic')
+  )
+}
 // These fields are validated by their own class consumers. They cannot grant or limit casting.
 const independentClassFields = new Set([
   'hd',

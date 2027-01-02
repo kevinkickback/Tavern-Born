@@ -3,12 +3,14 @@ import {
   hasSupplementalInvocationSpellDeclaration,
   readDeclaredInvocationCast,
   readFixedInvocationSpell,
+  readNativeInvocationCast,
   readSupplementalInvocationCast,
 } from '@/lib/5etools/declaredInvocationCasting'
 import { optionalDeclarationObject as record } from '@/lib/5etools/optionalClassDeclarationStructure'
 import {
   hasCurrentRevisedInvocationExtension,
   hasCurrentRevisedInvocationOption,
+  isCurrentRevisedInvocationCantripPool,
   isRevisedInvocationPoolId,
 } from '@/lib/5etools/warlockInvocationCantripSource'
 import { prereqPactToFull } from '@/lib/calculations/prerequisiteRules'
@@ -58,18 +60,26 @@ export function getDeclaredInvocationLeaf(
     feature.featureType[0] === 'EI' &&
     (hasCurrentRevisedInvocationOption(choice, catalogs, option) ||
       (readSupplementalInvocationCast(feature) &&
-        hasCurrentRevisedInvocationExtension(choice, catalogs)))
+        (hasCurrentRevisedInvocationExtension(choice, catalogs) ||
+          // The bounded native cast format shares Homebrew's earned-pool extension.
+          (readNativeInvocationCast(feature) &&
+            isCurrentRevisedInvocationCantripPool(choice, catalogs)))))
     ? feature
     : undefined
 }
 
 function readRequirement(feature: OptionalFeatureLike, owner: NormalizedCharacterChoice['owner']) {
   const supplemental = readSupplementalInvocationCast(feature)
+  const native = readNativeInvocationCast(feature)
   const raw = feature.prerequisite
   if (raw === undefined || (Array.isArray(raw) && !raw.length))
-    return supplemental ? undefined : { level: 1 }
+    return supplemental && !native ? undefined : { level: 1 }
   if (!Array.isArray(raw) || raw.length !== 1) return undefined
   const clause = record(raw[0])
+  if (native && typeof clause.level === 'number' && Object.keys(clause).length === 1)
+    return Number.isInteger(clause.level) && clause.level >= 1 && clause.level <= 20
+      ? { level: clause.level }
+      : undefined
   const level = record(clause.level)
   const cls = record(level.class)
   const namedOwner =

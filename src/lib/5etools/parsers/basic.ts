@@ -13,6 +13,7 @@ import { auditConditionalOptionalFeatures } from '../conditionalProficiencySourc
 import { auditFixedLayerMultiplicity } from '../fixedProficiencySource'
 import { stripMagicVariantLineage } from '../itemEntries'
 import { parseMagicVariantTemplates, resolveMagicVariants } from '../magicVariants'
+import { prepareNativeFeatMechanics } from '../nativeFeatMechanics'
 import { parsePrimaryItemTypes } from '../primaryItemTypes'
 import { SOURCE_FALLBACKS } from '../sourceFallbacks'
 import { subclassProficiencyDigest } from '../subclassProficiencyCertificates'
@@ -51,9 +52,13 @@ export function parseFeats(data: unknown): Feat5e[] {
   const feats = obj.feat ? asArray(obj.feat) : asArray(data)
   return auditFixedLayerMultiplicity(
     (feats as Feat5e[]).map((row) => {
-      if (!row || !Object.getOwnPropertyDescriptor(row, 'installedHomebrew')) return row
-      const { installedHomebrew, ...native } = row
-      return native
+      if (!row) return row
+      const {
+        installedHomebrew: _rawHomebrew,
+        declaredFeatMechanics: _rawDeclared,
+        ...native
+      } = row
+      return prepareNativeFeatMechanics(native)
     }),
     'named',
   )

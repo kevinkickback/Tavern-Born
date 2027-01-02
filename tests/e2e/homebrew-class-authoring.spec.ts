@@ -11,6 +11,7 @@ import {
   applyHomebrewEntry,
   createHomebrewBundle,
   newHomebrewEntry,
+  openHomebrewSections,
   saveHomebrewDraft,
   waitForHomebrewWork,
 } from './helpers/homebrew'
@@ -495,21 +496,54 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   Object.assign(nativeClass, {
     spellcastingAbility: nativeCasting.ability,
     casterProgression: nativeCasting.progression,
-    cantripProgression: nativeCasting.cantrips,
-    spellsKnownProgression: nativeCasting.spells,
     classSpells: ['Shield'],
     classTableGroups: [
-      { colLabels: ['1st'], rowsSpellProgression: Array.from({ length: 20 }, () => [2]) },
+      {
+        title: 'Harbor Training',
+        colLabels: ['Practice die'],
+        rows: Array.from({ length: 20 }, () => [
+          { type: 'dice', toRoll: [{ number: 1, faces: 6 }] },
+        ]),
+      },
+      {
+        colLabels: ['Cantrips Known', 'Spells Known', '{@filter 1st|spells|level=1}', 'Practice'],
+        colStyles: ['cantrips', 'known', 'slots', 'practice'],
+        rows: Array.from({ length: 20 }, (_, index) => ['—', index ? '2' : '1', '2', 'Study']),
+      },
     ],
   })
   nativeClass.startingProficiencies.weaponProficiencies = [{ simple: true, 'Longbow|PHB': true }]
   nativePack.classFeature
     .find((feature: { name: string }) => feature.name === 'Spellcasting')
     .entries.push({ type: 'abilityDc', name: 'Spell', attributes: ['int'] })
+  nativePack.classFeature[0].entries.push({
+    type: 'table',
+    rows: [[{ type: 'bonus', value: 2 }, 'Harbor practice']],
+  })
   const json = preview.getByRole('textbox', { name: 'Entry JSON text' })
   await json.fill(JSON.stringify(nativePack, null, 2))
   const customize = editor.getByRole('button', { name: 'Customize casting progression' })
   await expect(customize).toBeVisible()
+  await chooseSelectOption(
+    editor.getByRole('combobox', { name: 'View native casting at level' }),
+    '2',
+  )
+  await expect(editor.getByLabel('Native casting totals')).toContainText('Rank 1: 2')
+  await expect(
+    editor.getByLabel('Native casting totals').getByText('2', { exact: true }),
+  ).toBeVisible()
+  await waitForHomebrewWork(page)
+  await page.reload()
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  expect(JSON.parse(await json.inputValue()).class[0].spellsKnownProgression).toBeUndefined()
+  expect(JSON.parse(await json.inputValue()).class[0].classTableGroups[1].colLabels).toEqual(
+    nativeClass.classTableGroups[1].colLabels,
+  )
+  await preview.getByRole('tab', { name: 'Preview', exact: true }).click()
+  await expect(preview.getByText('Harbor Training', { exact: true })).toBeVisible()
+  await expect(preview.getByRole('cell', { name: '1d6', exact: true })).toHaveCount(20)
+  await expect(preview.getByRole('cell', { name: '+2', exact: true })).toBeVisible()
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
   await editor
     .getByRole('group', { name: 'Starting proficiencies', exact: true })
     .getByRole('checkbox', { name: 'Simple weapons', exact: true })
@@ -540,9 +574,77 @@ test('reopens and exports an authored class with its same-pack subclass', async 
       homebrewCasting: { mode: 'known', spellList: ['Shield|PHB'] },
     })
   expect(JSON.parse(await json.inputValue()).class[0].spellcastingAbility).toBeUndefined()
+  expect(JSON.parse(await json.inputValue()).class[0].classTableGroups[1]).toMatchObject({
+    colLabels: ['Practice'],
+    colStyles: ['practice'],
+    rows: Array.from({ length: 20 }, () => ['Study']),
+  })
+  await chooseSelectOption(editor.getByRole('combobox', { name: 'Edit casting at level' }), '2')
+  await expect(editor.getByLabel('Total spells learned')).toHaveValue('2')
+  await editor.getByLabel('Total spells learned').fill('3')
+  await editor.getByRole('button', { name: 'Copy this row through level 20' }).click()
+  await waitForHomebrewWork(page)
+  await page.reload()
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  expect(JSON.parse(await json.inputValue()).class[0].homebrewCasting.spells[1]).toBe(3)
+  expect(JSON.parse(await json.inputValue()).class[0].homebrewCasting.spells[19]).toBe(3)
+  await editor.getByRole('button', { name: 'Remove spellcasting progression' }).click()
+  await waitForHomebrewWork(page)
+  await page.reload()
+  await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const clearedCasting = JSON.parse(await json.inputValue()).class[0]
+  expect(clearedCasting.homebrewCasting).toBeUndefined()
+  expect(clearedCasting.classTableGroups[1].colLabels).toEqual(['Practice'])
+  await expect(customize).toHaveCount(0)
+  await openHomebrewSections(page, ['Spellcasting'])
+  await expect(editor.getByRole('button', { name: 'Create casting progression' })).toBeVisible()
+  const pactPack = structuredClone(nativePack)
+  const pactClass = pactPack.class[0]
+  pactClass.cantripProgression = nativeCasting.cantrips
+  pactClass.spellsKnownProgression = nativeCasting.spells
+  pactClass.casterProgression = 'pact'
+  pactClass.classFeatures = pactClass.classFeatures.map(
+    (reference: string | { classFeature: string }) => {
+      if (typeof reference === 'string') return reference.replace(/^Spellcasting\|/, 'Pact Magic|')
+      return {
+        ...reference,
+        classFeature: reference.classFeature.replace(/^Spellcasting\|/, 'Pact Magic|'),
+      }
+    },
+  )
+  const pactFeature = pactPack.classFeature.find(
+    (feature: { name: string }) => feature.name === 'Spellcasting',
+  )
+  pactFeature.name = 'Pact Magic'
+  pactClass.classTableGroups[1] = {
+    title: 'Pact Magic',
+    colLabels: ['Spell Slots', 'Slot Level', 'Invocations Known'],
+    rows: Array.from({ length: 20 }, () => ['2', '1st', 0]),
+  }
+  await json.fill(JSON.stringify(pactPack, null, 2))
+  await expect(editor.getByText(/Native Pact Magic spells-known progression/)).toBeVisible()
+  await customize.click()
+  const convertedPact = JSON.parse(await json.inputValue())
+  expect(convertedPact.class[0].homebrewCasting.progression).toBe('pact')
+  expect(convertedPact.class[0].classTableGroups[1].colLabels).toEqual(['Invocations Known'])
+  expect(
+    convertedPact.classFeature.filter((feature: { name: string }) => feature.name === 'Pact Magic'),
+  ).toHaveLength(0)
+  expect(
+    convertedPact.classFeature.find((feature: { name: string }) => feature.name === 'Spellcasting')
+      .entries,
+  ).toEqual(pactFeature.entries)
+  expect(
+    convertedPact.class[0].classFeatures.some((reference: string | { classFeature: string }) =>
+      (typeof reference === 'string' ? reference : reference.classFeature).startsWith(
+        'Pact Magic|',
+      ),
+    ),
+  ).toBe(false)
   // Native preparation and book fields share the existing editable controls after explicit conversion.
   const preparedPack = structuredClone(nativePack)
   delete preparedPack.class[0].spellsKnownProgression
+  preparedPack.class[0].cantripProgression = nativeCasting.cantrips
   Object.assign(preparedPack.class[0], {
     preparedSpellsProgression: Array.from({ length: 20 }, () => 1),
     preparedSpellsChange: 'restLong',
@@ -763,6 +865,7 @@ test('reopens and exports an authored class with its same-pack subclass', async 
       .join(' ')
     for (const phrase of [
       'harbor currents',
+      'Harbor practice',
       'Choose a harbor specialty.',
       'hidden paths between the piers',
       'cross flooded docks',

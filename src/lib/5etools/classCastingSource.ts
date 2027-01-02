@@ -12,6 +12,7 @@ import {
   getClassCastingCopyParent,
   getClassCastingProducersForOwner,
   getReplacementSpellcasting,
+  isCatalogCastingCopyOwner,
   replacementSpellcastingAddress,
 } from './classCastingRules'
 import generated from './classCastingRuntime.generated'
@@ -26,6 +27,7 @@ import {
   getClassCastingRoots,
   getPlainCastingCopyParent,
   hasEquivalentReplacementSpellcasting,
+  isClassCastingFeatureName,
 } from './classCastingStructure'
 import { getEffectiveSpellcastingClassData } from './classData'
 import { getClassFeatureIdentity, getClassFeatureReferenceLevel } from './classFeatureIdentity'
@@ -447,7 +449,9 @@ export function getCurrentClassCastingProducer(
     const [effective] = rows
     if (
       rows.length !== 1 ||
-      !effective.installedHomebrew ||
+      effective.sourceIdentityConflict ||
+      !isCatalogCastingCopyOwner(owner) ||
+      (!effective.installedHomebrew && !effective.nativeClassCasting) ||
       optionalDeclarationDigest(effective.homebrewCasting) !== optionalDeclarationDigest(casting) ||
       optionalDeclarationDigest(effective.spellSlotProgression) !==
         optionalDeclarationDigest(casting.slots) ||
@@ -458,13 +462,50 @@ export function getCurrentClassCastingProducer(
       )
     )
       return undefined
-    const featureTarget = `class-feature|spellcasting|${owner[1]}|${owner[2]}|${level}|${owner[2]}`
-    if (catalog.ambiguousClassFeatureTargets?.has(featureTarget)) return undefined
-    const feature = getCurrentDirectClassFeature(effective, catalog, featureTarget)
-    const reference = effective.classFeatureRefs?.find(
-      (row) => getClassFeatureIdentity(row) === featureTarget,
+    if (effective.nativeClassCasting) {
+      const declaredRoots =
+        effective.classFeatures?.filter((reference) => {
+          const uid =
+            typeof reference === 'string'
+              ? reference
+              : optionalDeclarationObject(reference).classFeature
+          return (
+            typeof uid === 'string' &&
+            isClassCastingFeatureName(uid.split('|')[0], casting.progression, true)
+          )
+        }) ?? []
+      if (declaredRoots.length !== 1) return undefined
+    }
+    const conventionalTarget = `class-feature|spellcasting|${owner[1]}|${owner[2]}|${level}|${owner[2]}`
+    const roots =
+      effective.classFeatureRefs?.filter((reference) =>
+        effective.nativeClassCasting
+          ? isClassCastingFeatureName(reference.name, casting.progression, true)
+          : getClassFeatureIdentity(reference) === conventionalTarget,
+      ) ?? []
+    if (roots.length !== 1) return undefined
+    const reference = roots[0]
+    const featureTarget = getClassFeatureIdentity(reference)
+    const expectedTarget = `class-feature|${reference.name.trim().toLowerCase()}|${owner[1]}|${owner[2]}|${level}|${owner[2]}`
+    if (
+      !featureTarget ||
+      featureTarget !== expectedTarget ||
+      catalog.ambiguousClassFeatureTargets?.has(featureTarget)
     )
-    if (!feature || !reference) return undefined
+      return undefined
+    const feature = getCurrentDirectClassFeature(effective, catalog, featureTarget)
+    if (!feature || !reference || reference.gainSubclassFeature || feature.gainSubclassFeature)
+      return undefined
+    if (effective.nativeClassCasting) {
+      const nativeProofs = proofs(catalog).filter(
+        (proof) => proof.kind === 'homebrew-casting' && proof.target === JSON.stringify(owner),
+      )
+      if (
+        nativeProofs.length !== 1 ||
+        nativeProofs[0].nativeRoot !== optionalDeclarationDigest(feature.entries)
+      )
+        return undefined
+    }
     const rule = makeHomebrewCastingRule(owner, casting)
     return {
       rule,

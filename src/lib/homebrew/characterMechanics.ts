@@ -1,11 +1,21 @@
 import { canonicalProficiencyName } from '@/lib/5etools/classProficiencyIdentity'
+import { hasDeclaredFeatMechanics } from '@/lib/5etools/declaredFeatAuthority'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { resolveRaceReference } from '@/lib/5etools/entityResolvers'
+import { getFixedFeatExpertise } from '@/lib/5etools/featExpertiseRules'
+import {
+  getResilientFeatRule,
+  isClassicWeaponMaster,
+  isResilientFeat,
+} from '@/lib/5etools/featProficiencyRules'
+import { isAuditedSkilledFeat, isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { getFixedHomebrewFeatProficiencies } from '@/lib/5etools/homebrewChoiceRules'
 import { resolveItemReference } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
+import { toAbilityName } from '@/lib/calculations/abilityNames'
 import { normalizeRaceMovement } from '@/lib/calculations/movement'
 import { getNativeRacialSpellOwners } from '@/lib/calculations/nativeRacialSpells'
+import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { parseSpellReference } from '@/lib/calculations/spellIdentity'
 import {
   getFeatOptionGrantName,
@@ -13,14 +23,28 @@ import {
   isSameFeatOptionSource,
 } from '@/lib/character/commands/featCommandIdentity'
 import {
-  areHomebrewFeatSelectionsValid,
   getCurrentHomebrewFeatProficiencyPicks,
   getDeclaredFeatOptionSetup,
 } from '@/lib/character/declaredFeatOptions'
-import { hasCurrentFeatCastingOwner } from '@/lib/character/featCastingOwner'
+import {
+  createFeatSetupGrantFilter,
+  hasCurrentFeatCastingOwner,
+  isFeatSetupMaterialization,
+} from '@/lib/character/featCastingOwner'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
+import {
+  getFeatProficiencyPickerPools,
+  validateFeatProficiencySelections,
+} from '@/lib/character/featProficiencyChoices'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
-import { isHomebrewFeatEnabled } from '@/lib/character/homebrewFeatAbility'
+import {
+  canChooseSkilledProficiencies,
+  getSkilledToolChoices,
+} from '@/lib/character/featSkillSelections'
+import {
+  isCurrentFeatAbilityBonus,
+  isHomebrewFeatEnabled,
+} from '@/lib/character/homebrewFeatAbility'
 import { buildRacialDefenseState } from '@/lib/character/racialDefenseState'
 import { renderEntriesToText } from '@/lib/entryText'
 import { addGrant } from '@/lib/provenance/ledger'
@@ -40,7 +64,25 @@ export function projectHomebrewCharacterMechanics(
       .filter((source) => source.homebrewInternal)
       .map((source) => source.abbreviation.toUpperCase()),
   )
-  if (!homebrew.size) return character
+  const proficiencyDomains = Object.keys(
+    character.proficiencies,
+  ) as (keyof Character['proficiencies'])[]
+  const hasMaterializedSetup =
+    character.provenance.abilityBonuses.some(({ sourceTag }) =>
+      isFeatSetupMaterialization(sourceTag),
+    ) ||
+    character.provenance.choices.some(({ sourceTag }) => isFeatSetupMaterialization(sourceTag)) ||
+    proficiencyDomains.some((domain) =>
+      Object.values(character.provenance.proficiencies[domain] ?? {}).some((owners) =>
+        owners.some(isFeatSetupMaterialization),
+      ),
+    )
+  if (
+    !homebrew.size &&
+    !hasMaterializedSetup &&
+    !Object.values(lookups.featsByKey ?? {}).some(hasDeclaredFeatMechanics)
+  )
+    return character
   const custom = (source?: string) => homebrew.has(source?.trim().toUpperCase() ?? '')
   const exact = <T>(
     rows: Readonly<Record<string, T>> | undefined,
@@ -77,6 +119,12 @@ export function projectHomebrewCharacterMechanics(
     character,
     lookups.featExpertiseFeats ?? Object.values(lookups.featsByKey ?? {}),
   )
+  const setupGrantActive = createFeatSetupGrantFilter(
+    character,
+    lookups.featExpertiseFeats ?? Object.values(lookups.featsByKey ?? {}),
+    lookups.sourceCatalog ?? lookups.classChoiceFeatureCatalogs?.sourceCatalog,
+    (owner) => hasCurrentFeatCastingOwner(character, owner, lookups),
+  )
   const currentFeatTags = featOwners
     .filter((owner) => hasCurrentFeatCastingOwner(character, owner, lookups))
     .map((owner) => getFeatOptionSourceTag(owner.target))
@@ -99,6 +147,7 @@ export function projectHomebrewCharacterMechanics(
     })
     .map((owner) => getFeatOptionSourceTag(owner.target))
   const ownerActive = (tag: SourceTag) => {
+    if (!setupGrantActive(tag)) return false
     if (
       tag.sourceType === 'feat' &&
       inactiveFeatTags.some((expected) => isSameFeatOptionSource(tag, expected)) &&
@@ -127,9 +176,9 @@ export function projectHomebrewCharacterMechanics(
     )
   }
   const proficiencies = { ...character.proficiencies }
-  const activeHomebrewFeats = featOwners.filter(
+  const activeDeclaredFeats = featOwners.filter(
     (owner) =>
-      owner.data?.installedHomebrew &&
+      hasDeclaredFeatMechanics(owner.data) &&
       !owner.data.sourceIdentityConflict &&
       isHomebrewFeatEnabled(
         character,
@@ -138,42 +187,114 @@ export function projectHomebrewCharacterMechanics(
       ) &&
       hasCurrentFeatCastingOwner(character, owner, lookups),
   )
-  for (const domain of Object.keys(proficiencies) as (keyof typeof proficiencies)[]) {
+  const proficiencyActive = (tag: SourceTag, domain: keyof typeof proficiencies, value: string) =>
+    ownerActive(tag) &&
+    setupGrantActive(tag, (owner) => {
+      const feat = owner.data
+      if (!feat) return false
+      const same = (name: string) =>
+        canonicalProficiencyName(name) === canonicalProficiencyName(value)
+      if (
+        getFixedHomebrewFeatProficiencies(feat).some(
+          (grant) => grant.domain === domain && same(grant.name),
+        )
+      )
+        return true
+      const options = owner.options
+      if (domain === 'expertise') {
+        const fixed = getFixedFeatExpertise(feat)
+        if (fixed?.expertise && same(fixed.expertise)) return proficiencies.skills.some(same)
+        return (
+          !!options?.expertiseSkill &&
+          same(options.expertiseSkill) &&
+          getFeatExpertiseSkillPool(
+            character,
+            { ...character, proficiencies },
+            owner.target,
+            options,
+            lookups.featExpertiseFeats ?? Object.values(lookups.featsByKey ?? {}),
+            lookups.classChoiceFeatureCatalogs,
+          ).some(same)
+        )
+      }
+      if (!options) return false
+      if (isSkilledFeatTarget(feat)) {
+        if (!isAuditedSkilledFeat(feat) || (domain !== 'skills' && domain !== 'tools')) return false
+        return (
+          canChooseSkilledProficiencies(
+            {
+              pool: [...ALL_SKILLS],
+              toolPool: [
+                ...getSkilledToolChoices(
+                  feat.source,
+                  lookups.startingEquipmentItems ??
+                    lookups.classChoiceFeatureCatalogs?.allConcreteTools ??
+                    [],
+                ),
+              ],
+            },
+            options,
+          ) && (options[domain] ?? []).some(same)
+        )
+      }
+      if (domain === 'savingThrows' && isResilientFeat(feat)) {
+        const rule = getResilientFeatRule(feat)
+        return (
+          !!rule &&
+          toAbilityName(options.abilityScore ?? '') === toAbilityName(value) &&
+          rule.from.some((ability) => toAbilityName(ability) === toAbilityName(value))
+        )
+      }
+      if (domain === 'weapons' && isClassicWeaponMaster(feat)) {
+        const pools = getFeatProficiencyPickerPools(feat, undefined, undefined, undefined, lookups)
+        return (
+          !!pools.weaponRule &&
+          validateFeatProficiencySelections(pools, options) &&
+          (options.weapons ?? []).some(same)
+        )
+      }
+      return getCurrentHomebrewFeatProficiencyPicks(
+        feat,
+        options,
+        lookups.classChoiceFeatureCatalogs,
+      ).some((pick) => pick.domain === domain && same(pick.name))
+    })
+  // Expertise depends on the independently validated skill foundations.
+  const orderedDomains = [
+    ...proficiencyDomains.filter((domain) => domain !== 'expertise'),
+    'expertise' as const,
+  ]
+  for (const domain of orderedDomains) {
     const grants = character.provenance.proficiencies[domain] ?? {}
     proficiencies[domain] = (proficiencies[domain] ?? []).filter((value) => {
       const tags = Object.entries(grants)
         .filter(([name]) => canonicalProficiencyName(name) === canonicalProficiencyName(value))
         .flatMap(([, tags]) => tags)
-      return (
-        !tags.length ||
-        tags.some((tag) => {
-          if (!ownerActive(tag)) return false
-          const owner = activeHomebrewFeats.find((owner) =>
-            isSameFeatOptionSource(tag, getFeatOptionSourceTag(owner.target)),
-          )
-          if (owner?.data && (domain === 'armor' || domain === 'weapons'))
-            return getFixedHomebrewFeatProficiencies(owner.data).some(
-              (grant) =>
-                grant.domain === domain &&
-                canonicalProficiencyName(grant.name) === canonicalProficiencyName(value),
-            )
-          if (!owner?.data || !['skills', 'tools', 'languages', 'expertise'].includes(domain))
-            return true
-          const options = owner.options
-          if (!options || !areHomebrewFeatSelectionsValid(owner.data, options)) return false
-          const selected =
-            domain === 'expertise'
-              ? [options.expertiseSkill]
-              : (options[domain as 'skills' | 'tools' | 'languages'] ?? [])
-          return selected.some((name) => name && normalizeKey(name) === normalizeKey(value))
-        })
-      )
+      return !tags.length || tags.some((tag) => proficiencyActive(tag, domain, value))
     })
+  }
+  const proficiencyProvenance = { ...character.provenance.proficiencies }
+  for (const domain of proficiencyDomains) {
+    const grants = proficiencyProvenance[domain]
+    if (!grants) continue
+    proficiencyProvenance[domain] = Object.fromEntries(
+      Object.entries(grants)
+        .map(
+          ([name, owners]) =>
+            [name, owners.filter((tag) => proficiencyActive(tag, domain, name))] as const,
+        )
+        .filter(([, owners]) => owners.length),
+    )
   }
   let provenance = {
     ...character.provenance,
-    abilityBonuses: character.provenance.abilityBonuses.filter(({ sourceTag }) =>
-      ownerActive(sourceTag),
+    proficiencies: proficiencyProvenance,
+    abilityBonuses: character.provenance.abilityBonuses.filter(
+      (record) =>
+        ownerActive(record.sourceTag) &&
+        setupGrantActive(record.sourceTag, (owner) =>
+          isCurrentFeatAbilityBonus(owner.data, owner.options, record),
+        ),
     ),
     choices: character.provenance.choices.filter(({ sourceTag }) => ownerActive(sourceTag)),
   }
@@ -194,7 +315,7 @@ export function projectHomebrewCharacterMechanics(
       ]),
     )
   }
-  for (const owner of activeHomebrewFeats) {
+  for (const owner of activeDeclaredFeats) {
     if (!owner.data) continue
     const tag = { ...getFeatOptionSourceTag(owner.target), grantType: 'fixed' as const }
     for (const { domain, name } of getFixedHomebrewFeatProficiencies(owner.data)) {
@@ -237,7 +358,7 @@ export function projectHomebrewCharacterMechanics(
       provenance = addGrant(provenance, 'features', pick.name, getFeatOptionSourceTag(owner.target))
     }
   }
-  for (const owner of activeHomebrewFeats) {
+  for (const owner of activeDeclaredFeats) {
     const expertise = owner.options?.expertiseSkill
     if (!expertise || !owner.options?.deriveGrantsFromHomebrew) continue
     const pool = getFeatExpertiseSkillPool(

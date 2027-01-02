@@ -1,3 +1,4 @@
+import { hasDeclaredFeatMechanics } from '@/lib/5etools/declaredFeatAuthority'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
@@ -47,14 +48,16 @@ export function getFeatSkillChoiceBlocks(feat: Feat5e) {
         return [{ count, pool: rule.from.includes('anySkill') ? [] : (rule.from as string[]) }]
     }
     if (
-      (allowsExpertise || feat.installedHomebrew) &&
+      (allowsExpertise || hasDeclaredFeatMechanics(feat)) &&
       typeof any === 'number' &&
       Number.isSafeInteger(any) &&
       any > 0
     ) {
       // The mirror stores one for Channeled Prowess. The adjacent authored clauses specify two.
       const lines =
-        !feat.installedHomebrew && any === 1 && blocks.length === 1 ? featRuleLines(feat) : []
+        !hasDeclaredFeatMechanics(feat) && any === 1 && blocks.length === 1
+          ? featRuleLines(feat)
+          : []
       const twoSkills = lines.some(
         (line, index) => line === twoSkillRule && lines[index + 1] === linkedExpertiseRule,
       )

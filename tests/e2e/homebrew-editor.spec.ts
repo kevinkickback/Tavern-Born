@@ -86,6 +86,18 @@ test('creates standalone entries, reopens local work, saves independently and ma
   credited._meta.sources[0].authors = ['Revised author']
   expect(credited.spell[0].page).toBe('Revised Spells')
   credited.spell[0].page = '12–14'
+  credited.spell[0].foundryAdvice = { ignored: true }
+  credited.spell[0].conditionInflict = { ignoredIndex: true }
+  const simpleEntries = credited.spell[0].entries
+  credited.spell[0].entries = [
+    ...simpleEntries,
+    { type: 'image', href: { type: 'external', url: 'https://example.test/unused.webp' } },
+    'Rules after the image.',
+  ]
+  credited.spell[0].fluff = {
+    entries: ['Description beside ignored media.'],
+    images: [{ ignored: true }],
+  }
   await creditsJson.fill(JSON.stringify(credited, null, 2))
   await expect(form.getByLabel('Authors', { exact: true })).toHaveValue('Revised author')
   await expect(form.getByLabel('Page or section', { exact: true })).toHaveValue('12–14')
@@ -94,6 +106,17 @@ test('creates standalone entries, reopens local work, saves independently and ma
   await page.reload()
   await expect(name).toHaveValue('Lantern Spark')
   await expect(form.getByLabel('Page or section', { exact: true })).toHaveValue('12–14')
+  await expect(preview).toContainText('Rules after the image.')
+  await workspace.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const preserved = JSON.parse(await creditsJson.inputValue()).spell[0]
+  expect(preserved.entries).toEqual(credited.spell[0].entries)
+  expect(preserved.fluff).toEqual(credited.spell[0].fluff)
+  // Return to simple rules for the form-edit/discard part of this journey.
+  // Structured media stays editable through JSON rather than a lossy text field.
+  const simpleDocument = JSON.parse(await creditsJson.inputValue())
+  simpleDocument.spell[0].entries = simpleEntries
+  await creditsJson.fill(JSON.stringify(simpleDocument, null, 2))
+  await workspace.getByRole('tab', { name: 'Preview', exact: true }).click()
   await waitForHomebrewWork(page)
   await form.getByRole('button', { name: 'New spell', exact: true }).click()
   const leave = page.getByRole('alertdialog', { name: 'Save this spell before leaving?' })

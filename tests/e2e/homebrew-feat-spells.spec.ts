@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { PDFDocument } from '@cantoo/pdf-lib'
 import { expect, type Page, test } from '@playwright/test'
+import { parseFeats } from '@/lib/5etools/parsers/basic'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
 import type { GameData } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -82,7 +83,7 @@ test('authors a linked Homebrew spell grant and reopens its exact casting choice
   page,
 }) => {
   test.setTimeout(90_000)
-  const { character, editor, preview } = await openSpellEditor(page)
+  const { character, editor, preview, spells } = await openSpellEditor(page)
   await editor.getByLabel('Name', { exact: true }).fill('Field Magic')
   await editor
     .getByRole('textbox', { name: 'Rules text', exact: true })
@@ -193,6 +194,43 @@ test('authors a linked Homebrew spell grant and reopens its exact casting choice
   await page.goto('/#/spells')
   await expect(page.getByText('Sleep', { exact: true })).toBeVisible()
   await expect(page.getByText('Detect Magic', { exact: true })).toHaveCount(0)
+  // Reopen the authored native declaration through normal Game Data and edit the same saved package.
+  const source = doc.feat[0].source as string
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('keyval-store')
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction('keyval', 'readwrite')
+          // This isolated test now exercises Game Data alone, with no Homebrew pack to overlay it.
+          tx.objectStore('keyval').delete('tb:homebrew-library')
+          tx.oncomplete = () => {
+            db.close()
+            resolve()
+          }
+          tx.onerror = () => reject(tx.error)
+        }
+      }),
+  )
+  await seedAppState(page, {
+    sourcePath: 'native-feat-parity',
+    characters: [{ ...switched, allowedSources: ['XPHB', source] }],
+    gameData: makeGameDataFixture({
+      spells,
+      feats: parseFeats(doc),
+      classes: [makeClassFixture({ name: 'Fighter', source: 'XPHB' })],
+      sources: [
+        { name: 'Core', abbreviation: 'XPHB', group: 'core' },
+        { name: 'Native options', abbreviation: source, group: 'homebrew' },
+      ],
+    }),
+  })
+  await page.reload()
+  await openCharacterFromHome(page, character.name)
+  await page.goto('/#/spells')
+  await expect(page.getByText('Sleep', { exact: true })).toBeVisible()
   await page.goto('/#/feats?view=bonus')
   await page.getByRole('button', { name: 'Select Field Magic', exact: true }).click()
   await page.getByRole('button', { name: 'Edit feat options', exact: true }).click()
@@ -208,6 +246,12 @@ test('authors a linked Homebrew spell grant and reopens its exact casting choice
     'aria-pressed',
     'true',
   )
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  const [nativeSaved] = characterPersistenceSchema
+    .array()
+    .parse(await readPersistedCharacters(page))
+  expect(nativeSaved.specialFeats?.[0].options?.homebrewSpellSelections?.blocks).toHaveLength(2)
 })
 
 test('scheduled editor controls and feat setup retain future choices through a lower-level edit', async ({

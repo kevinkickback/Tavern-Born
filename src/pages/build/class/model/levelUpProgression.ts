@@ -5,6 +5,7 @@ import {
 } from '@/lib/5etools/archdruidSource'
 import { resolveClassReference } from '@/lib/5etools/entityResolvers'
 import { splitInlineTagSegments } from '@/lib/5etools/inlineTagSegments'
+import { formatNativeDisplayValue } from '@/lib/5etools/nativeDisplayValue'
 import { optionalDeclarationObject } from '@/lib/5etools/optionalClassDeclarationStructure'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getCharacterClassResources } from '@/lib/calculations/classResources'
@@ -22,19 +23,7 @@ function tableText(value: unknown, descriptive = false) {
     return renderEntriesToText([text]) || undefined
   }
 
-  const cell = optionalDeclarationObject(value)
-  if (typeof cell.value === 'number') {
-    if (cell.type === 'bonus') return `+${cell.value}`
-    if (cell.type === 'bonusSpeed') return `${cell.value} ft.`
-  }
-  if (cell.type === 'dice' && Array.isArray(cell.toRoll)) {
-    const dice = cell.toRoll.map((part: unknown) => {
-      const { number, faces } = optionalDeclarationObject(part)
-      return typeof number === 'number' && typeof faces === 'number' ? `${number}d${faces}` : ''
-    })
-    if (dice.length && dice.every(Boolean)) return dice.join(' + ')
-  }
-  return undefined
+  return formatNativeDisplayValue(value)
 }
 
 function classResources(context: CharacterCalculationContext) {

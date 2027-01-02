@@ -10,6 +10,7 @@ import {
   hasAuthoredSpellAttack,
   isAlignmentSpellListLabel,
 } from '@/lib/5etools/coreFeatSpellRules'
+import { hasDeclaredFeatMechanics } from '@/lib/5etools/declaredFeatAuthority'
 import {
   getCurrentSelectedClass,
   permitsClassRuleSource,
@@ -565,7 +566,10 @@ export function resolveCoreFeatSpellCasting(
   options: FeatOptionSelections | undefined,
   lookups?: EntityLookupSet,
 ): CoreCasting | undefined {
-  if (feat.installedHomebrew) {
+  const declared =
+    hasDeclaredFeatMechanics(feat) &&
+    (feat.installedHomebrew || !getCoreFeatSpellRule(feat) || options?.deriveGrantsFromHomebrew)
+  if (declared) {
     const owner = resolveFeatSetupOwner(character, [feat], target)
     const sources = lookups?.sourceCatalog ?? lookups?.classChoiceFeatureCatalogs?.sourceCatalog
     if (
@@ -594,7 +598,7 @@ export function resolveCoreFeatSpellCasting(
   const spellsByKey = lookups?.spellsByKey
   if (!rule || !options || !spellsByKey) return
   const permitsSpell = (spell: Spell5e) =>
-    !feat.installedHomebrew ||
+    !hasDeclaredFeatMechanics(feat) ||
     isHomebrewFeatEnabled(
       character,
       spell.source,
@@ -628,7 +632,7 @@ export function resolveCoreFeatSpellCasting(
       cantrips: cantrip ? [`${cantrip.name}|${cantrip.source}`] : [],
       leveled,
       complete:
-        !feat.installedHomebrew ||
+        !hasDeclaredFeatMechanics(feat) ||
         (leveled.length === getFixedFeatSpellReferences(rule, character).length &&
           (!rule.cantrip || !!cantrip)),
       fixedSpellPrepared: rule.prepared,
@@ -662,7 +666,7 @@ export function resolveCoreFeatSpellCasting(
       leveled: [fixed, selected].flatMap((spell) =>
         spell ? [`${spell.name}|${spell.source}`] : [],
       ),
-      complete: !!selected && (!feat.installedHomebrew || !!fixed),
+      complete: !!selected && (!hasDeclaredFeatMechanics(feat) || !!fixed),
       fixedSpellPrepared: rule.prepared,
     }
   }
@@ -980,7 +984,7 @@ export function projectCoreFeatSpells(
       !hasCurrentFeatCastingOwner(character, owner, lookups)
     )
       continue
-    const rule = data.installedHomebrew
+    const rule = hasDeclaredFeatMechanics(data)
       ? getHomebrewFeatSpellRule(data, options)
       : getCoreFeatSpellRule(data)
     const targeting = rule?.kind === 'fixed-ability' ? rule.targeting : undefined

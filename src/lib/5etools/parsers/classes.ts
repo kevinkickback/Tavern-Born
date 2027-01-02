@@ -37,6 +37,7 @@ import {
   isInheritedOathSourceFeature,
 } from '@/lib/5etools/legacyPaladinOathSpells'
 import { isDirectMysticFeatureTarget } from '@/lib/5etools/mysticFeatureIdentity'
+import { prepareNativeClassCasting } from '@/lib/5etools/nativeClassCasting'
 import {
   auditInheritedSubclassRoots,
   isDirectArtificerRuleTarget,
@@ -345,8 +346,19 @@ function parsePreparedClasses(data: unknown, scope = subclassFeatureScope(data))
     const {
       installedHomebrew: _rawHomebrew,
       homebrewCasting: _rawCasting,
+      nativeClassCasting: _rawNativeCasting,
       ...clsObj
     } = asObject(cls)
+    const native = asArray(obj.nativeCastingCopies).includes(
+      JSON.stringify([clsObj.name, clsObj.source]),
+    )
+      ? undefined
+      : prepareNativeClassCasting(
+          clsObj,
+          asArray(obj.classFeature),
+          String(obj.nativeCastingOrigin ?? 'class-document'),
+        )
+    Object.assign(clsObj, native?.fields)
     const key = `${String(clsObj.name ?? '')}|${String(clsObj.source ?? '')}`
     const nested = subclassMap.get(key)
     const classFeatureRefs = parseClassFeatureReferences(clsObj, classFeatureIndex)
@@ -654,6 +666,9 @@ function prepareClassDocument(
   const classRecords = asArray(obj.class).map(asObject)
   const subclassRecords = asArray(obj.subclass).map(asObject)
   const origin = sourceId ?? `class-document:${subclassProficiencyDigest(obj)}`
+  const nativeCastingCopies = classRecords
+    .filter((row) => Object.getOwnPropertyDescriptor(row, '_copy'))
+    .map((row) => JSON.stringify([row.name, row.source]))
   const packages = auditSubclassProficiencyPackages(classRecords, subclassRecords, records, origin)
   const materializedSubclasses = auditInheritedDomainSpellRoots(
     subclassRecords,
@@ -725,6 +740,8 @@ function prepareClassDocument(
       subclass,
       optionalClassFeatureSources,
       classCastingSources,
+      nativeCastingOrigin: origin,
+      nativeCastingCopies,
     }
   return {
     ...obj,
@@ -733,6 +750,8 @@ function prepareClassDocument(
     subclass,
     optionalClassFeatureSources,
     classCastingSources,
+    nativeCastingOrigin: origin,
+    nativeCastingCopies,
     subclassFeature: auditSubclassProficiencyFeatures(
       records,
       auditNativeSubclassCopies(records, auditFeatureOptionSources(materialized)),
@@ -759,15 +778,36 @@ export function parseClassDocument(
 }
 
 function parsePreparedClassDocument(prepared: unknown, scope = subclassFeatureScope(prepared)) {
+  const classes = parsePreparedClasses(prepared, scope)
+  const obj = asObject(prepared)
+  const nativeSources = asArray(obj.class).flatMap((raw) => {
+    const {
+      homebrewCasting: _rawCasting,
+      nativeClassCasting: _rawNative,
+      installedHomebrew: _rawHomebrew,
+      ...row
+    } = asObject(raw)
+    const native = asArray(obj.nativeCastingCopies).includes(JSON.stringify([row.name, row.source]))
+      ? undefined
+      : prepareNativeClassCasting(
+          row,
+          asArray(obj.classFeature),
+          String(obj.nativeCastingOrigin ?? 'class-document'),
+        )
+    return native ? [native.proof] : []
+  })
   return {
-    classes: parsePreparedClasses(prepared, scope),
+    classes,
     classFeatures: parsePreparedClassFeatures(prepared, scope),
     optionalClassFeatureSources: asArray(
       asObject(prepared).optionalClassFeatureSources,
     ) as import('@/types/5etools').OptionalClassFeatureSourceProof[],
-    classCastingSources: asArray(
-      asObject(prepared).classCastingSources,
-    ) as import('@/types/classCasting').ClassCastingSourceProof[],
+    classCastingSources: [
+      ...(asArray(
+        obj.classCastingSources,
+      ) as import('@/types/classCasting').ClassCastingSourceProof[]),
+      ...nativeSources,
+    ],
   }
 }
 

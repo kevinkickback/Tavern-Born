@@ -1,3 +1,4 @@
+import { readNativeClassSpellSlotTable } from '@/lib/5etools/classSpellSlotTable'
 import type { Class5e, Subclass5e } from '@/types/5etools'
 
 export type CasterProgression = 'full' | '1/2' | '1/3' | 'pact' | 'artificer' | 'none'
@@ -62,62 +63,6 @@ export function getEffectiveSpellcastingAbility(
   return subclassData?.spellcastingAbility ?? classData?.spellcastingAbility
 }
 
-function findColumnIndex(labels: unknown[], matcher: (text: string) => boolean): number {
-  return labels.findIndex((label) => {
-    if (typeof label !== 'string') return false
-    return matcher(label.toLowerCase())
-  })
-}
-
-function getPactMagicSlotsFromClassData(
-  classData: Class5e,
-  level: number,
-): SpellSlotsResult | null {
-  const classTableGroups = Array.isArray(classData.classTableGroups)
-    ? (classData.classTableGroups as Array<{ colLabels?: unknown[]; rows?: unknown[] }>)
-    : []
-
-  for (const group of classTableGroups) {
-    const labels = Array.isArray(group.colLabels) ? group.colLabels : []
-    const rows = Array.isArray(group.rows) ? group.rows : []
-    if (labels.length === 0 || rows.length < level) continue
-
-    const slotsIndex = findColumnIndex(labels, (text) => text.includes('spell slots'))
-    const slotLevelIndex = findColumnIndex(labels, (text) => text.includes('slot level'))
-    if (slotsIndex < 0 || slotLevelIndex < 0) continue
-
-    const row = rows[level - 1]
-    if (!Array.isArray(row)) continue
-
-    const slotCount = row[slotsIndex]
-    const rawSlotLevel = row[slotLevelIndex]
-    if (typeof slotCount !== 'number' || slotCount <= 0) return {}
-
-    // Slot level may be a number or a 5etools filter tag like "{@filter 1st|spells|level=1|...}"
-    let pactSlotLevel: number
-    if (typeof rawSlotLevel === 'number') {
-      pactSlotLevel = rawSlotLevel
-    } else if (typeof rawSlotLevel === 'string') {
-      const match = rawSlotLevel.match(/level=(\d+)/)
-      if (!match) return null
-      pactSlotLevel = Number.parseInt(match[1], 10)
-    } else {
-      return null
-    }
-    if (pactSlotLevel <= 0) return {}
-
-    return {
-      [pactSlotLevel]: {
-        max: slotCount,
-        used: 0,
-        isPactMagic: true,
-      },
-    }
-  }
-
-  return null
-}
-
 /**
  * Read spell slot maximums directly from a class object's `classTableGroups` data.
  * This is the preferred approach — it handles all progression types correctly,
@@ -132,19 +77,28 @@ export function getSpellSlotsFromClassData(
   level: number,
 ): SpellSlotsResult | null {
   if (classData.casterProgression === 'pact') {
-    const pact = getPactMagicSlotsFromClassData(classData, level)
-    if (pact) return pact
+    const row = readNativeClassSpellSlotTable(classData)?.rows[level - 1]
+    if (!row) return null
+    return Object.fromEntries(
+      row.flatMap((count, index) =>
+        count ? [[index + 1, { max: count, used: 0, isPactMagic: true }]] : [],
+      ),
+    )
   }
 
   const classTableGroups = (classData.classTableGroups ?? []) as Array<{
     rowsSpellProgression?: unknown[]
   }>
 
+  const hasExplicit = classTableGroups.some(
+    (group) => group && typeof group === 'object' && 'rowsSpellProgression' in group,
+  )
   const row =
     classData.spellSlotProgression?.[level - 1] ??
-    classTableGroups.find((g) => Array.isArray(g.rowsSpellProgression))?.rowsSpellProgression?.[
+    classTableGroups.find((g) => Array.isArray(g?.rowsSpellProgression))?.rowsSpellProgression?.[
       level - 1
-    ]
+    ] ??
+    (!hasExplicit ? readNativeClassSpellSlotTable(classData)?.rows[level - 1] : undefined)
   if (!Array.isArray(row)) return null
 
   const result: SpellSlotsResult = {}

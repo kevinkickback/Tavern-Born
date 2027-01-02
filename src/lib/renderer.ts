@@ -3,6 +3,7 @@ import {
   decodeClassFeatureReference,
   decodeSubclassFeatureReference,
 } from '@/lib/5etools/classFeatureIdentity'
+import { formatNativeDisplayValue } from '@/lib/5etools/nativeDisplayValue'
 import { ABILITY_ABBREV_TO_TITLE } from '@/lib/calculations/abilityNames'
 
 export const ITEM_TAG_DEFAULT_SOURCE = 'DMG'
@@ -137,6 +138,8 @@ export function renderEntry(entry: unknown): string {
       optionalfeature?: string
       attributes?: unknown
     }
+    if (['dice', 'bonus', 'bonusSpeed'].includes(entryObj.type ?? ''))
+      return formatNativeDisplayValue(entry) ?? ''
     if (entryObj.type === 'abilityDc' || entryObj.type === 'abilityAttackMod') {
       const attributes = entryObj.attributes
       if (
@@ -224,7 +227,7 @@ export function renderEntry(entry: unknown): string {
         .join('')
       const notes = entryArray(entryObj.footnotes).map(renderEntry).filter(Boolean)
       const footer = notes.length
-        ? `<tfoot><tr><td colspan="${entryArray(entryObj.colLabels).length || 1}">${notes.join(' ')}</td></tr></tfoot>`
+        ? `<tfoot><tr><td colspan="${entryArray(entryObj.colLabels).length || entryArray(entryArray(entryObj.rows)[0]).length || 1}">${notes.join(' ')}</td></tr></tfoot>`
         : ''
       return sanitizeRenderedHtml(
         `<table class="w-full border-collapse my-3">${caption}${thead}<tbody>${tbody}</tbody>${footer}</table>`,

@@ -217,7 +217,7 @@ export function deriveFeatOptionSteps(
           ]
         : block
           ? deriveFeatOptionSteps(
-              { ...block.feat, installedHomebrew: undefined },
+              { ...block.feat, installedHomebrew: undefined, declaredFeatMechanics: undefined },
               characterLevel,
             ).map((step) =>
               step.kind === 'spells'

@@ -84,7 +84,7 @@ function spellSchedule(row: Row, selectionLevel = 1) {
                 name,
                 source,
                 displayLevel:
-                  mode === 'expanded'
+                  mode === 'expanded' && level.startsWith('s')
                     ? `Rank ${level.slice(1)}`
                     : `Class level ${Math.max(Number(level), selectionLevel)}`,
               },
@@ -133,6 +133,7 @@ function SubclassSpellFields({
   const id = useId()
   const [mode, setMode] = useState<SpellMode>('prepared')
   const [classLevel, setClassLevel] = useState<string>()
+  const [expandedTiming, setExpandedTiming] = useState<'rank' | 'class'>('rank')
   const [reference, setReference] = useState('')
   const [issue, setIssue] = useState('')
   const selectionLevel = subclassLevels(parent)[0]
@@ -186,7 +187,7 @@ function SubclassSpellFields({
     const token = `${spell.name}|${spell.source}${spell.level === 0 ? '#c' : ''}`
     const earnedLevel = classLevel === undefined ? selectionLevel : Number(classLevel)
     if (
-      mode !== 'expanded' &&
+      (mode !== 'expanded' || expandedTiming === 'class') &&
       (!selectionLevel ||
         !earnedLevel ||
         !Number.isInteger(earnedLevel) ||
@@ -196,7 +197,8 @@ function SubclassSpellFields({
       setIssue('Enter a class level from the subclass selection level through 20.')
       return
     }
-    const level = mode === 'expanded' ? `s${spell.level}` : String(earnedLevel)
+    const level =
+      mode === 'expanded' && expandedTiming === 'rank' ? `s${spell.level}` : String(earnedLevel)
     const addition = changeSpellSchedule(row, mode, level, token)
     const parsed = homebrewSubclassSpellBlocks.safeParse(addition)
     if (
@@ -264,7 +266,21 @@ function SubclassSpellFields({
                   setIssue('')
                 }}
               />
-              {mode !== 'expanded' && (
+              {mode === 'expanded' && (
+                <ChoiceField
+                  label="Expanded list availability"
+                  value={expandedTiming}
+                  options={[
+                    ['rank', 'When this spell rank is available'],
+                    ['class', 'At a class level'],
+                  ]}
+                  onChange={(value) => {
+                    setExpandedTiming(value as 'rank' | 'class')
+                    setIssue('')
+                  }}
+                />
+              )}
+              {(mode !== 'expanded' || expandedTiming === 'class') && (
                 <TextField
                   label="Spell class level"
                   value={classLevel ?? selectionLevel ?? ''}

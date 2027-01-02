@@ -8,6 +8,7 @@ import {
 } from '@/lib/5etools/homebrewFeatSpells'
 import { prepareHomebrewPack } from '@/lib/5etools/homebrewPack'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseFeats } from '@/lib/5etools/parsers/basic'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
@@ -1398,4 +1399,150 @@ test('shared schedule pools keep one owner-addressed allowance through counted p
       use.note.includes('Cast a number of times equal to your proficiency bonus'),
     ),
   ).toBe(true)
+})
+
+test('normal Game Data shares native feat package setup, strict reopen, projection and current-source inverses', () => {
+  const training: Feat5e = {
+    name: 'Field Training',
+    source,
+    entries: ['Training.', { type: 'image', href: {} }],
+    foundryAdvice: { unused: true },
+    soundClip: 'unused.ogg',
+    ability: [{ str: 1 }],
+    armorProficiencies: [{ light: true }],
+    skillProficiencies: [{ any: 1 }],
+    toolProficiencies: [{ anyArtisansTool: 1 }],
+  }
+  for (const row of [alternatives(), authored(scheduled)]) {
+    const installed = catalog(row)
+    const normal = {
+      ...base,
+      feats: parseFeats({ feat: [row, training] }),
+      sources: [
+        ...base.sources,
+        { abbreviation: source, name: 'Native data', group: 'homebrew' as const },
+      ],
+    }
+    expect(normal.feats[0]).toMatchObject({ declaredFeatMechanics: true })
+    expect(normal.feats[0].installedHomebrew).toBeUndefined()
+    expect(deriveFeatOptionSteps(normal.feats[0])).toEqual(
+      deriveFeatOptionSteps(installed.feats.find((feat) => feat.name === row.name)!),
+    )
+    const opening = { ...actor(), allowedSources: ['XPHB', source] }
+    const options =
+      Array.isArray(row.additionalSpells) && row.additionalSpells.length === 2
+        ? declarationOptions(normal, 0, 'Detect Magic|XPHB')
+        : scheduledOptions(normal)
+    const saved = select(opening, normal, options)
+    const read = parseCharacterData(JSON.parse(JSON.stringify(saved)))
+    expect(read.error).toBeNull()
+    if (!read.data) throw new Error('Expected strict reopen')
+    const live = authority(read.data, normal)
+    expect(
+      getFeatSetupStatus(
+        read.data,
+        live.effectiveCharacter,
+        target,
+        live.feats,
+        undefined,
+        live.lookups,
+      ).complete,
+    ).toBe(true)
+    expect(live.context.featCastings).toHaveLength(1)
+    const lost = authority(read.data, { ...normal, feats: [] })
+    expect(lost.context.featCastings).toEqual([])
+    expect(authority(read.data, normal).context.featCastings[0].profile).toEqual(
+      live.context.featCastings[0].profile,
+    )
+    const cleared = applyCharacterCommandResult(
+      read.data,
+      confirmFeatOptionsCommand(
+        read.data,
+        target,
+        read.data.specialFeats![0].options!,
+        {},
+        authority(read.data, { ...normal, feats: [] }),
+      ),
+    )
+    expect(parseCharacterData(cleared).data).not.toBeNull()
+    expect(authority(cleared, normal).context.featCastings).toEqual([])
+    expect(
+      authority({ ...read.data, allowedSources: ['XPHB'] }, normal).context.featCastings,
+    ).toEqual([])
+  }
+  const [native] = parseFeats({ feat: [training] })
+  expect(native).toMatchObject({
+    declaredFeatMechanics: true,
+    foundryAdvice: training.foundryAdvice,
+    soundClip: training.soundClip,
+  })
+  expect(native.entries).toEqual(training.entries)
+  expect(deriveFeatOptionSteps(native)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: 'proficiency', domain: 'tools' }),
+      expect.objectContaining({ kind: 'proficiency', domain: 'skills' }),
+    ]),
+  )
+  const normalTraining = {
+    ...base,
+    feats: parseFeats({ feat: [{ ...training, toolProficiencies: undefined }] }),
+    sources: [
+      ...base.sources,
+      { abbreviation: source, name: 'Native data', group: 'homebrew' as const },
+    ],
+  }
+  const trainingTarget = { name: training.name, source, selectionKind: 'bonus' as const }
+  const opening = { ...actor(), allowedSources: ['XPHB', source] }
+  const acquired = applyCharacterCommandResult(
+    opening,
+    replaceBonusFeatSelectionsCommand(opening, opening.provenance, [trainingTarget]),
+  )
+  const trained = applyCharacterCommandResult(
+    acquired,
+    confirmFeatOptionsCommand(
+      acquired,
+      trainingTarget,
+      {},
+      { skills: ['arcana'] },
+      authority(acquired, normalTraining),
+    ),
+  )
+  const computed = authority(trained, normalTraining).context
+  expect(computed.effectiveCharacter.proficiencies.skills).toContain('arcana')
+  expect(computed.effectiveCharacter.proficiencies.armor).toContain('light')
+  expect(computed.abilityScores.total.strength).toBe(trained.abilityScores.strength + 1)
+  const legacyFixed = {
+    ...trained,
+    provenance: addAbilityBonus(trained.provenance, {
+      ability: 'strength',
+      value: 1,
+      sourceTag: getFeatOptionSourceTag(trainingTarget),
+    }),
+  }
+  expect(authority(legacyFixed, normalTraining).context.abilityScores.total.strength).toBe(
+    trained.abilityScores.strength + 1,
+  )
+  expect(parseCharacterData(trained).data).not.toBeNull()
+  expect(
+    authority(trained, { ...normalTraining, feats: [] }).effectiveCharacter.proficiencies.skills,
+  ).not.toContain('arcana')
+  const rejected = parseFeats({
+    feat: [
+      {
+        ...training,
+        savingThrowProficiencies: [{ wis: true }],
+        installedHomebrew: true,
+        declaredFeatMechanics: true,
+      },
+      {
+        ...training,
+        name: 'Magic Initiate',
+        source: 'XPHB',
+        installedHomebrew: true,
+        declaredFeatMechanics: true,
+      },
+      { ...training, _copy: { name: 'Other', source }, declaredFeatMechanics: true },
+    ],
+  })
+  expect(rejected.every((row) => !row.declaredFeatMechanics && !row.installedHomebrew)).toBe(true)
 })

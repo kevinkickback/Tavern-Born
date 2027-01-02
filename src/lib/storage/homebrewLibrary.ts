@@ -178,6 +178,7 @@ const collectionSchema = z.strictObject({
         z.literal(11),
         z.literal(12),
         z.literal(13),
+        z.literal(14),
       ]),
       basis: z.string().regex(/^[a-f0-9]{64}$/),
     })
