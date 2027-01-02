@@ -14,7 +14,7 @@ export function CreatorChoiceDetails({
   hasChoices = !!choices,
   layoutKey,
 }: {
-  entity?: { name: string; source: string; page?: number }
+  entity?: { name: string; source: string; page?: import('@/types/5etools').SourcePage }
   kind: 'Race' | 'Class' | 'Background'
   subtitle?: string
   description: ReactNode

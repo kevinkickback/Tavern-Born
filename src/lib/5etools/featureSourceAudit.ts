@@ -2,6 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import type { ClassFeature } from '@/types/5etools'
 import { featureOptionRulesSignature } from './featureRulesSignature'
+import { isSourcePage } from './sourceCitation'
 
 export interface ClassFeatureSourceCatalog {
   classFeatures: readonly ClassFeature[]
@@ -50,7 +51,7 @@ export function hasFeatureSourceShape(feature: object, fields: ReadonlySet<strin
 
 /** A source can add a citation page without changing a verified rule. */
 export function hasSourceCitationPage(value: unknown): boolean {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+  return isSourcePage(value) && (typeof value === 'string' || value > 0)
 }
 
 export function withoutSourceCitationPage(row: Record<string, unknown>) {

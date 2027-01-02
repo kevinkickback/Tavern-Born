@@ -1,8 +1,9 @@
+import { formatSourcePage } from '@/lib/5etools/sourceCitation'
 export interface SkillDetail {
   name: string
   entries: unknown[]
   source?: string
-  page?: number
+  page?: import('@/types/5etools').SourcePage
 }
 
 export function formatTitleCase(input: string): string {
@@ -23,7 +24,7 @@ export function buildSkillDetailsMap(rawSkills: unknown): Record<string, SkillDe
       name?: unknown
       entries?: unknown[]
       source?: string
-      page?: number
+      page?: import('@/types/5etools').SourcePage
     }
 
     if (!skillObj?.name || !Array.isArray(skillObj.entries)) continue
@@ -54,7 +55,9 @@ export function buildSkillSourceTags(selectedSkillDetails: SkillDetail[]): strin
       selectedSkillDetails
         .map((skill) => {
           if (!skill.source) return null
-          return skill.page ? `${skill.source}, p. ${skill.page}` : skill.source
+          return skill.page !== undefined
+            ? `${skill.source}, ${formatSourcePage(skill.page)}`
+            : skill.source
         })
         .filter((value): value is string => Boolean(value)),
     ),

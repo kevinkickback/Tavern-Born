@@ -4,6 +4,7 @@ import {
   projectEffectiveClassChoiceFeatures,
 } from '@/lib/character/effectiveClassChoiceFeatures'
 import { getFeatPrerequisiteEvidence } from '@/lib/character/featPrerequisiteEvidence'
+import { getProficiencyPrerequisiteEvidence } from '@/lib/character/proficiencyPrerequisiteEvidence'
 import type { Feat5e } from '@/types/5etools'
 import { buildEffectivePrerequisiteSnapshot } from './prerequisiteSnapshot'
 
@@ -32,11 +33,17 @@ export function buildPrerequisiteSnapshot({
     : null
   return {
     ...buildEffectivePrerequisiteSnapshot({ ...params, character }),
-    ...(featCatalog &&
-      getFeatPrerequisiteEvidence(character, classChoiceFeatureCatalogs, featCatalog, {
-        progression: params.classProgression,
-        rawClasses: params.classLookup,
-        originLookups: featOriginLookups,
-      })),
+    ...(featCatalog
+      ? getFeatPrerequisiteEvidence(character, classChoiceFeatureCatalogs, featCatalog, {
+          progression: params.classProgression,
+          rawClasses: params.classLookup,
+          originLookups: featOriginLookups,
+        })
+      : character
+        ? getProficiencyPrerequisiteEvidence(character, classChoiceFeatureCatalogs, {
+            progression: params.classProgression,
+            originLookups: featOriginLookups ?? classChoiceFeatureCatalogs?.featOriginLookups,
+          })
+        : {}),
   }
 }

@@ -55,7 +55,11 @@ import {
   isFeatSetupHistoryOwner,
   isOriginFeatHistoryOwner,
 } from '@/lib/provenance/featSelectionIdentity'
-import { getInvalidFeatSelectionPaths } from '@/lib/provenance/featSelectionValidation'
+import {
+  getInvalidFeatSelectionPaths,
+  hasAddressedHomebrewSpellIntent,
+  hasDerivedHomebrewFeatIntent,
+} from '@/lib/provenance/featSelectionValidation'
 import {
   getInvalidNativeRacialSpellPaths,
   validateNativeRacialSpellDescriptor,
@@ -916,8 +920,52 @@ const featSetupHistorySpellRefs = nativeHistorySpellSelection.min(1).refine((ref
   return keys.every((key, index) => !index || keys[index - 1] < key)
 })
 const featSpellcastingAbilitySchema = z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha'])
+const homebrewSpellSelectionsSchema = z
+  .strictObject({
+    activeBlock: z.string().regex(/^[a-f0-9]{64}$/),
+    blocks: z
+      .array(
+        z.strictObject({
+          id: z.string().regex(/^[a-f0-9]{64}$/),
+          label: z.string().trim().min(1).max(80).optional(),
+          spellcastingAbility: featSpellcastingAbilitySchema.optional(),
+          abilityScore: z
+            .string()
+            .refine((value) => !!normalizeAbilityName(value))
+            .optional(),
+          choices: z
+            .array(
+              z.strictObject({
+                id: z.string().regex(/^[a-f0-9]{64}$/),
+                spells: z
+                  .array(
+                    z
+                      .string()
+                      .max(260)
+                      .refine((value) => isPlainSpellReference(value)),
+                  )
+                  .min(1)
+                  .max(6)
+                  .refine(
+                    (rows) =>
+                      new Set(rows.map((value) => getSpellReferenceKey(value))).size ===
+                      rows.length,
+                  ),
+              }),
+            )
+            .max(8)
+            .refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length),
+        }),
+      )
+      .min(1)
+      .max(32)
+      .refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length),
+  })
+  .refine(({ activeBlock, blocks }) => blocks.some(({ id }) => id === activeBlock))
+
 const featSetupHistoryValue = z
   .object({
+    homebrewSpellSelections: homebrewSpellSelectionsSchema.optional(),
     spellcastingClass: featSetupHistoryName.optional(),
     spellListOwner: nonBlankHistoryText.optional(),
     spellcastingAbility: featSpellcastingAbilitySchema.optional(),
@@ -1635,6 +1683,7 @@ const replacementGainUnique = (
   ).size === rows.length
 
 const featOptionSelectionsShape = {
+  homebrewSpellSelections: homebrewSpellSelectionsSchema.optional(),
   spellcastingClass: z.string().optional(),
   spellListOwner: z.string().min(1).optional(),
   spellcastingAbility: featSpellcastingAbilitySchema.optional(),
@@ -1694,6 +1743,7 @@ const featOptionSelectionsShape = {
     .optional(),
   abilityScore: z.string().optional(),
   deriveAbilityFromHomebrew: z.literal(true).optional(),
+  deriveGrantsFromHomebrew: z.literal(true).optional(),
   optionalFeature: z.string().optional(),
   optionalFeatures: z.array(exactOptionReferenceSchema).optional(),
   optionalFeatureFollowUps: z
@@ -1740,8 +1790,12 @@ const featOptionSelectionsShape = {
 const featOptionSelectionsSchema = z
   .object(featOptionSelectionsShape)
   .refine(
-    ({ deriveAbilityFromHomebrew, abilityScore }) =>
-      !deriveAbilityFromHomebrew || !!normalizeAbilityName(abilityScore ?? ''),
+    ({ deriveAbilityFromHomebrew, abilityScore, homebrewSpellSelections }) =>
+      !deriveAbilityFromHomebrew ||
+      !!normalizeAbilityName(abilityScore ?? '') ||
+      homebrewSpellSelections?.blocks.some(
+        ({ abilityScore }) => !!normalizeAbilityName(abilityScore ?? ''),
+      ) === true,
     { path: ['abilityScore'], message: 'A homebrew ability choice requires an ability score.' },
   )
 
@@ -2820,6 +2874,37 @@ export function readSavedCharacter(value: unknown) {
     value !== null &&
     typeof value === 'object' &&
     'schemaVersion' in value &&
+    value.schemaVersion === 19
+  ) {
+    const migrated = characterPersistenceSchema.safeParse({
+      ...value,
+      schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION,
+    })
+    return migrated.success && hasAddressedHomebrewSpellIntent(migrated.data)
+      ? characterPersistenceSchema.safeParse(value)
+      : migrated
+  }
+
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    'schemaVersion' in value &&
+    value.schemaVersion === 18
+  ) {
+    const migrated = characterPersistenceSchema.safeParse({
+      ...value,
+      schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION,
+    })
+    return migrated.success &&
+      (hasDerivedHomebrewFeatIntent(migrated.data) ||
+        hasAddressedHomebrewSpellIntent(migrated.data))
+      ? characterPersistenceSchema.safeParse(value)
+      : migrated
+  }
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    'schemaVersion' in value &&
     value.schemaVersion === V1_0_CHARACTER_SCHEMA_VERSION
   ) {
     const migrated = characterPersistenceSchema.safeParse({
@@ -2829,6 +2914,8 @@ export function readSavedCharacter(value: unknown) {
     if (!migrated.success) return migrated
 
     const v17 = migrated.data
+    if (hasDerivedHomebrewFeatIntent(v17) || hasAddressedHomebrewSpellIntent(v17))
+      return characterPersistenceSchema.safeParse(value)
     const hasNewStatistics = (stats?: ManualCompanionStatistics) =>
       !!stats &&
       (stats.ownerScaling !== undefined ||

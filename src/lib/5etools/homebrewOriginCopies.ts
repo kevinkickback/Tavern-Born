@@ -5,6 +5,7 @@ import type { GameData } from '@/types/5etools'
 import { MAX_HOMEBREW_PACK_BYTES } from '@/types/homebrew'
 import { resolveCopiedRecords } from './copyResolution'
 import { asObject } from './parsers/shared'
+import { isSourcePage } from './sourceCitation'
 
 type Kind = 'race' | 'background'
 type Origin = Record<string, unknown> & { name: string; source: string }
@@ -102,7 +103,10 @@ function stripCopiedEntryPages(entries: unknown, depth = 3) {
   if (!depth || !Array.isArray(entries)) return
   for (const entry of entries) {
     const node = asObject(entry)
-    if (typeof node.page === 'number' && Number.isInteger(node.page) && node.page >= 0)
+    if (
+      (typeof node.page === 'number' && Number.isInteger(node.page) && node.page >= 0) ||
+      (typeof node.page === 'string' && isSourcePage(node.page))
+    )
       delete node.page
     stripCopiedEntryPages(node.entries, depth - 1)
     stripCopiedEntryPages(node.items, depth - 1)

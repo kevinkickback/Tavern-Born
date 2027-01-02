@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { registerCatalogTransport } from '@/lib/5etools/catalogClient'
 import type { CatalogWorkerMessage } from '@/lib/5etools/catalogProtocol'
 import { createCatalogWorkerRunner } from '@/lib/5etools/catalogWorkerRunner'
+import { asObject } from '@/lib/5etools/parsers/shared'
 import {
   createGameDataAvailabilityIndex,
   getUnavailableCharacterContent,
@@ -685,6 +686,54 @@ test('large mixed imports admit every valid direct entry through native reopen',
     201,
   )
   expect(library.origins![0].originalDocument).toBe(raw)
+})
+
+test('unchanged cached catalogs recheck prior citation references once under the new support revision', async () => {
+  await openCatalog()
+  const document = JSON.stringify({
+    _meta: homebrewPackFixture._meta,
+    feat: [
+      {
+        name: 'Armor Practice',
+        page: 'Revised Feats',
+        source: homebrewSource,
+        prerequisite: [{ proficiency: [{ armor: 'shield' }] }],
+        entries: ['Practice with shields.'],
+      },
+      {
+        name: 'Narrative Practice',
+        source: homebrewSource,
+        prerequisite: [{ other: 'Custom approval' }],
+        entries: ['A manual condition.'],
+      },
+    ],
+  })
+  await state().changeHomebrew(state().gameData!, { ...install, document, allowMixed: true })
+  const previous = serializeHomebrewLibrary(state().homebrewLibrary!)
+  previous.supportValidation = { ...previous.supportValidation!, version: 8 }
+  previous.entries = previous.entries.map((entry) => ({ ...entry, approved: false }))
+  previous.origins = previous.origins.map((origin) => ({
+    ...origin,
+    selection: { spell: [], item: [], feat: [] },
+  }))
+  await set(HOMEBREW_LIBRARY_KEY, previous)
+  await state().loadFromCache()
+  const current = state().homebrewLibrary!
+  expect(current.supportValidation?.version).toBe(10)
+  expect(
+    asObject(current.entries!.find((entry) => asObject(entry.row).name === 'Armor Practice')!.row)
+      .page,
+  ).toBe('Revised Feats')
+  expect(
+    current.entries!.find((entry) => asObject(entry.row).name === 'Armor Practice')?.approved,
+  ).toBe(true)
+  expect(
+    current.entries!.find((entry) => asObject(entry.row).name === 'Narrative Practice')?.approved,
+  ).toBe(false)
+  expect(current.bundles).toEqual(previous.bundles)
+  const revision = current.revision
+  await state().loadFromCache()
+  expect(state().homebrewLibrary!.revision).toBe(revision)
 })
 
 test('fresh catalog activation persists reviewed legacy spell approvals together with its catalog', async () => {

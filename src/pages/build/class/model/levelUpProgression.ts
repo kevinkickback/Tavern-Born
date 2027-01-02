@@ -49,6 +49,7 @@ function classResources(context: CharacterCalculationContext) {
     (entry) => resolveClassReference(entry, lookups.primary, lookups.raw),
     {
       catalogs: classChoices.catalogs,
+      featCastings: context.featCastings,
       charismaModifier: abilityScores.modifiers.charisma,
       abilityModifiers: abilityScores.modifiers,
       effects: effects.declarations,

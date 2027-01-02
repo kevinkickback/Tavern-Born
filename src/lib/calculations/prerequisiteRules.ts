@@ -16,6 +16,8 @@ export interface PrereqCharacterSnapshot {
   /** Upper bound when only part of the progression at a class gain can be verified. */
   maximumCharacterLevel?: number
   hasSpellcastingFeature?: boolean
+  unverifiedArmorProficiencyCategories?: ReadonlySet<string>
+  armorProficiencyCategories?: ReadonlySet<string>
   weaponProficiencyCategories?: ReadonlySet<string>
   race?: string
   raceSource?: string
@@ -397,26 +399,59 @@ export function checkPrerequisite(
     if (result.status === 'unsupported') reviewReasons.push('background requirement')
   }
   if (prereq.proficiency !== undefined) {
-    const categories = character.weaponProficiencyCategories
     const requirements = prereq.proficiency
-    if (
-      !categories ||
-      !Array.isArray(requirements) ||
-      !requirements.length ||
-      !requirements.every(
-        (requirement) =>
-          isRecord(requirement) &&
-          Object.keys(requirement).length === 1 &&
-          (requirement.weapon === 'simple' || requirement.weapon === 'martial'),
-      )
-    )
+    if (!Array.isArray(requirements) || !requirements.length)
       reviewReasons.push('proficiency requirement')
-    else if (!requirements.some(({ weapon }) => categories.has(weapon)))
-      return {
-        met: false,
-        reason: `Requires proficiency with a ${requirements.map(({ weapon }) => weapon).join(' or ')} weapon`,
+    else {
+      const results = requirements.map((row) => {
+        if (!isRecord(row) || !Object.keys(row).length) return undefined
+        const checks: Array<boolean | undefined> = Object.keys(row).some(
+          (key) => !['armor', 'weapon'].includes(key),
+        )
+          ? [undefined]
+          : []
+        if ('weapon' in row)
+          checks.push(
+            typeof row.weapon === 'string' && ['simple', 'martial'].includes(row.weapon)
+              ? character.weaponProficiencyCategories?.has(row.weapon)
+              : undefined,
+          )
+        if ('armor' in row)
+          checks.push(
+            typeof row.armor === 'string' &&
+              ['light', 'medium', 'heavy', 'shield'].includes(row.armor)
+              ? character.armorProficiencyCategories?.has(row.armor)
+                ? true
+                : character.unverifiedArmorProficiencyCategories?.has(row.armor)
+                  ? undefined
+                  : character.armorProficiencyCategories?.has(row.armor)
+              : undefined,
+          )
+        return checks.includes(false) ? false : checks.includes(undefined) ? undefined : true
+      })
+      if (!results.includes(true)) {
+        if (results.includes(undefined)) reviewReasons.push('proficiency requirement')
+        else
+          return {
+            met: false,
+            reason: `Requires proficiency with ${requirements
+              .map((row) =>
+                Object.entries(row)
+                  .map(([key, value]) =>
+                    key === 'armor'
+                      ? value === 'shield'
+                        ? 'shields'
+                        : `${value} armor`
+                      : `${value} weapons`,
+                  )
+                  .join(' and '),
+              )
+              .join(' or ')}`,
+          }
       }
+    }
   }
+
   if (prereq.spellcasting !== undefined && prereq.spellcasting !== true)
     reviewReasons.push('spellcasting requirement')
   if (prereq.spellcasting === true) {

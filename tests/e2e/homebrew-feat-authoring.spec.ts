@@ -49,6 +49,9 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
   )
   await editor.getByLabel('Increase amount').fill('2')
   await editor.getByLabel('Minimum character level').fill('1')
+  await editor.getByRole('checkbox', { name: 'Grant skills', exact: true }).check()
+  await editor.getByLabel('Number of skills to choose').fill('1')
+  await editor.getByLabel('Eligible skills (empty allows any skill)').fill('arcana\nhistory')
   await editor.getByLabel('Minimum Intelligence').fill('31')
   await editor
     .getByRole('textbox', { name: 'Rules text' })
@@ -82,6 +85,7 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
       prerequisite: [{ level: 1, ability: [{ int: 10 }] }],
       ability: [{ choose: { from: ['int', 'wis'], amount: 2 } }],
       entries: ['Keep your {@b focus} under pressure.'],
+      skillProficiencies: [{ choose: { from: ['arcana', 'history'], count: 1 } }],
     },
   ])
   await applyHomebrewEntry(page, 'Add feat')
@@ -119,6 +123,8 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
   if (!(await options.isVisible()))
     await page.getByRole('button', { name: 'Complete setup' }).click()
   await options.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await options.getByRole('button', { name: 'Next', exact: true }).click()
+  await options.getByRole('checkbox', { name: 'Arcana', exact: true }).check()
   await options.getByRole('button', { name: 'Finish', exact: true }).click()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect
@@ -136,6 +142,8 @@ test('authors a playable feat, installs it, and keeps its exact selected bonus a
           options: expect.objectContaining({
             abilityScore: 'wis',
             deriveAbilityFromHomebrew: true,
+            skills: ['arcana'],
+            deriveGrantsFromHomebrew: true,
           }),
         }),
       ]),

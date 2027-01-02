@@ -286,8 +286,11 @@ function parseSchedule(
         visit(items, undefined, 'rest:' + uses)
       }
       for (const [uses, items] of Object.entries(schedule.daily ?? {})) {
-        const dailyUses =
-          uses === 'pb' ? 'pb' : /^[1-9]\d*e?$/.test(uses) ? Number.parseInt(uses, 10) : NaN
+        const dailyUses = /^pbe?$/.test(uses)
+          ? 'pb'
+          : /^[1-9]\d*e?$/.test(uses)
+            ? Number.parseInt(uses, 10)
+            : NaN
         if (dailyUses === 'pb' || (Number.isSafeInteger(dailyUses) && Number(dailyUses) > 0))
           visit(items, dailyUses, 'daily:' + uses)
         else throw new Error('Invalid native spell daily limit.')

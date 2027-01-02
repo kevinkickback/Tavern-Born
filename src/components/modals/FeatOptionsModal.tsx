@@ -29,6 +29,7 @@ import { getCoreFeatSpellKind, getCoreFeatSpellRule } from '@/lib/5etools/coreFe
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import { getHomebrewFeatSpellDeclarations } from '@/lib/5etools/homebrewFeatSpells'
 import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
 import {
   deriveClassicBackgroundSetupSteps,
@@ -90,6 +91,7 @@ import {
 } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
 import { isHomebrewFeatEnabled } from '@/lib/character/homebrewFeatAbility'
+import { getHomebrewSpellSetup } from '@/lib/character/homebrewSpellSelections'
 import { getInheritedSpellAbility, resolveAdeptSpell } from '@/lib/character/inheritedFeatCasting'
 import {
   getOptionalFeatureFollowUp,
@@ -122,6 +124,7 @@ function getStepValue(stepSels: StepSelections, idx: number): string | string[] 
 function isStepComplete(step: FeatOptionStep, stepSels: StepSelections, idx: number): boolean {
   const val = getStepValue(stepSels, idx)
   switch (step.kind) {
+    case 'homebrewSpellBlock':
     case 'spellcastingClass':
       return typeof val === 'string' && step.classOptions.some((option) => option.name === val)
     case 'featVariant':
@@ -156,7 +159,10 @@ const SpellcastingClassStep = memo(function SpellcastingClassStep({
   eligibleLists,
   placeholder,
 }: {
-  step: Extract<FeatOptionStep, { kind: 'spellcastingClass' | 'featVariant' }>
+  step: Extract<
+    FeatOptionStep,
+    { kind: 'spellcastingClass' | 'featVariant' | 'homebrewSpellBlock' }
+  >
   value: string
   onChange: (v: string) => void
   disabled?: boolean
@@ -167,7 +173,7 @@ const SpellcastingClassStep = memo(function SpellcastingClassStep({
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">{step.label}</p>
       <Select value={value} onValueChange={onChange} disabled={disabled}>
-        <SelectTrigger>
+        <SelectTrigger aria-label={step.kind === 'homebrewSpellBlock' ? step.label : undefined}>
           <SelectValue
             placeholder={
               placeholder ?? (step.kind === 'featVariant' ? 'Choose an option…' : 'Choose a class…')
@@ -627,12 +633,36 @@ function seedStepSelections(
   init: FeatOptionSelections,
   spellLookup: Readonly<Record<string, Spell5e>>,
   matchesClass?: (spell: Spell5e, name: string) => boolean,
+  futureChoices: readonly string[] = [],
 ): { stepSels: StepSelections; unassignedSpells: string[] } {
-  const assigned = assignSavedFeatSpells(steps, init.spells ?? [], spellLookup, matchesClass)
+  const addressed = init.homebrewSpellSelections
+  const block = addressed?.blocks.find(({ id }) => id === addressed.activeBlock)
+  const assigned = addressed
+    ? {
+        selections: Object.fromEntries(
+          steps.flatMap((step, index) =>
+            step.kind === 'spells' && step.declarationId
+              ? [[index, block?.choices.find(({ id }) => id === step.declarationId)?.spells ?? []]]
+              : [],
+          ),
+        ),
+        unassigned:
+          block?.choices
+            .filter(
+              ({ id }) =>
+                !futureChoices.includes(id) &&
+                !steps.some((step) => step.kind === 'spells' && step.declarationId === id),
+            )
+            .flatMap(({ spells }) => spells) ?? [],
+      }
+    : assignSavedFeatSpells(steps, init.spells ?? [], spellLookup, matchesClass)
   const result: StepSelections = { ...assigned.selections }
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i]
     switch (step.kind) {
+      case 'homebrewSpellBlock':
+        if (addressed) result[i] = addressed.activeBlock
+        break
       case 'spellcastingClass':
         if (init.spellcastingClass) result[i] = init.spellcastingClass
         break
@@ -640,7 +670,8 @@ function seedStepSelections(
         if (init.spellListOwner) result[i] = init.spellListOwner
         break
       case 'spellcastingAbility':
-        if (init.spellcastingAbility) result[i] = init.spellcastingAbility
+        if (block?.spellcastingAbility ?? init.spellcastingAbility)
+          result[i] = block?.spellcastingAbility ?? init.spellcastingAbility ?? ''
         break
       case 'featVariant':
         if (init.featVariant) result[i] = init.featVariant
@@ -660,7 +691,8 @@ function seedStepSelections(
         else if (step.domain === 'weapons' && init.weapons?.length) result[i] = [...init.weapons]
         break
       case 'abilityScore':
-        if (init.abilityScore) result[i] = init.abilityScore
+        if (block?.abilityScore ?? init.abilityScore)
+          result[i] = block?.abilityScore ?? init.abilityScore ?? ''
         break
       case 'weaponMastery':
         if (init.weaponMastery) result[i] = init.weaponMastery
@@ -713,7 +745,11 @@ function initWizardState(
         )
       : strixhavenCollege
         ? deriveStrixhavenFeatSteps(feat, strixhavenCollege)
-        : deriveFeatOptionSteps(feat, characterLevel)
+        : deriveFeatOptionSteps(
+            feat,
+            characterLevel,
+            initialSelections?.homebrewSpellSelections?.activeBlock,
+          )
   const validatedFixedClass = validateFixedSpellcastingClass(feat, fixedSpellcastingClass)
   const seededSelections = validatedFixedClass
     ? {
@@ -751,7 +787,16 @@ function initWizardState(
 
   return {
     steps,
-    ...seedStepSelections(steps, seededSelections ?? {}, spellLookup, matchesClass),
+    ...seedStepSelections(
+      steps,
+      seededSelections ?? {},
+      spellLookup,
+      matchesClass,
+      getHomebrewFeatSpellDeclarations(feat)
+        .find((block) => block.id === seededSelections?.homebrewSpellSelections?.activeBlock)
+        ?.choices.filter(({ descriptor }) => (descriptor?.level ?? 0) > (characterLevel ?? 1))
+        .map(({ id }) => id),
+    ),
   }
 }
 
@@ -823,7 +868,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const coreRule = useMemo(() => getCoreFeatSpellRule(feat), [feat])
   const inheritedListRule = coreRule?.kind === 'inherited-list' ? coreRule : undefined
   const alignmentRule = coreRule?.kind === 'alignment-list' ? coreRule : undefined
-  const increasedAbilityCasting = coreRule?.kind === 'increased-ability'
+  const homebrewSpellBlocks = useMemo(() => getHomebrewFeatSpellDeclarations(feat), [feat])
+  const increasedAbilityCasting =
+    coreRule?.kind === 'increased-ability' || homebrewSpellBlocks.length > 0
   const alignmentList =
     alignmentRule && activeCharacter
       ? getAlignmentFeatSpellList(activeCharacter, alignmentRule)
@@ -870,14 +917,19 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const savedSpells = useMemo(
     () =>
       Object.fromEntries(
-        (initialSelections?.spells ?? []).map((reference) => [
+        [
+          ...(initialSelections?.spells ?? []),
+          ...(initialSelections?.homebrewSpellSelections?.blocks ?? []).flatMap((block) =>
+            block.choices.flatMap(({ spells }) => spells),
+          ),
+        ].map((reference) => [
           reference,
           parseSpellReference(reference).source
             ? resolveSpellReference(reference, rawSpellLookup)
             : undefined,
         ]),
       ),
-    [initialSelections?.spells, rawSpellLookup],
+    [initialSelections?.spells, initialSelections?.homebrewSpellSelections, rawSpellLookup],
   )
   const skillNames = useSkillList()
   const validatedFixedSpellcastingClass = validateFixedSpellcastingClass(
@@ -895,9 +947,19 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const optionalFeatPool = useMemo(
     () =>
       effectiveCharacter
-        ? getFeatOptionalFeaturePool(effectiveCharacter, feat, calculation?.classChoices.catalogs)
+        ? getFeatOptionalFeaturePool(
+            effectiveCharacter,
+            feat,
+            calculation?.classChoices.catalogs,
+            calculation?.abilityScores.total,
+          )
         : [],
-    [calculation?.classChoices.catalogs, effectiveCharacter, feat],
+    [
+      calculation?.classChoices.catalogs,
+      calculation?.abilityScores.total,
+      effectiveCharacter,
+      feat,
+    ],
   )
   const [stepIndex, setStepIndex] = useState(0)
   const repairFollowUp =
@@ -907,6 +969,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       feat,
       initialSelections,
       calculation?.classChoices.catalogs,
+      calculation?.abilityScores.total,
     )
   const [followUps, setFollowUps] = useState(
     repairFollowUp ? repairFollowUp.followUps : (initialSelections?.optionalFeatureFollowUps ?? []),
@@ -949,6 +1012,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       additionalClassicCount,
       activeCharacter ? getTotalCharacterLevel(activeCharacter) : undefined,
     ),
+  )
+  const [blockDrafts, setBlockDrafts] = useState(
+    initialSelections?.homebrewSpellSelections?.blocks ?? [],
   )
   const [wizard, setWizard] = useState(openingWizard)
   const { steps: allSteps, stepSels, unassignedSpells } = wizard
@@ -1335,6 +1401,39 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       ),
     )
     if (currentFollowUps.length) result.optionalFeatureFollowUps = currentFollowUps
+    if (homebrewSpellBlocks.length) {
+      const packageIndex = allSteps.findIndex((step) => step.kind === 'homebrewSpellBlock')
+      const activeBlock =
+        packageIndex >= 0 ? String(stepSels[packageIndex] ?? '') : homebrewSpellBlocks[0].id
+      const block = {
+        id: activeBlock,
+        label: homebrewSpellBlocks.find(({ id }) => id === activeBlock)?.label,
+        ...(result.abilityScore && { abilityScore: result.abilityScore }),
+        ...(result.spellcastingAbility && { spellcastingAbility: result.spellcastingAbility }),
+        choices: [
+          ...(blockDrafts.find(({ id }) => id === activeBlock)?.choices ?? []).filter(
+            (choice) =>
+              !allSteps.some((step) => step.kind === 'spells' && step.declarationId === choice.id),
+          ),
+          ...allSteps.flatMap((step, index) =>
+            step.kind === 'spells' &&
+            step.declarationId &&
+            Array.isArray(stepSels[index]) &&
+            stepSels[index].length
+              ? [{ id: step.declarationId, spells: stepSels[index] as string[] }]
+              : [],
+          ),
+        ],
+      }
+      const blocks = [...blockDrafts.filter(({ id }) => id !== activeBlock), block]
+      return {
+        homebrewSpellSelections: { activeBlock, blocks },
+        deriveGrantsFromHomebrew: true,
+        ...(blocks.some(({ abilityScore }) => abilityScore) && {
+          deriveAbilityFromHomebrew: true as const,
+        }),
+      }
+    }
     return result
   }, [
     allSteps,
@@ -1347,12 +1446,53 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     followUps,
     ritualBook.copies,
     selectedInheritedList,
+    homebrewSpellBlocks,
+    blockDrafts,
   ])
+
+  const chooseHomebrewSpellBlock = (id: string) => {
+    const selections = buildSelections().homebrewSpellSelections
+    const blocks =
+      selections?.blocks.filter(
+        (block) =>
+          block.id && (block.abilityScore || block.spellcastingAbility || block.choices.length),
+      ) ?? blockDrafts
+    setBlockDrafts(blocks)
+    const steps = deriveFeatOptionSteps(
+      feat,
+      activeCharacter ? getTotalCharacterLevel(activeCharacter) : 1,
+      id,
+    )
+    setWizard({
+      steps,
+      ...seedStepSelections(
+        steps,
+        { homebrewSpellSelections: { activeBlock: id, blocks } },
+        rawSpellLookup,
+        matchesClass,
+        homebrewSpellBlocks
+          .find((block) => block.id === id)
+          ?.choices.filter(
+            ({ descriptor }) =>
+              (descriptor?.level ?? 0) >
+              (activeCharacter ? getTotalCharacterLevel(activeCharacter) : 1),
+          )
+          .map(({ id }) => id),
+      ),
+    })
+    setStepIndex(0)
+  }
 
   const isLast = stepIndex === allSteps.length - 1
   const stepValue = getStepValue(stepSels, stepIndex)
   const spellReferencesToCheck = isLast
-    ? (buildSelections().spells ?? [])
+    ? (getHomebrewSpellSetup(
+        feat,
+        buildSelections(),
+        activeCharacter ? getTotalCharacterLevel(activeCharacter) : 1,
+      )?.options.spells ??
+      buildSelections().spells ??
+      [])
     : currentStep?.kind === 'spells' && Array.isArray(stepValue)
       ? stepValue
       : []
@@ -1414,7 +1554,10 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               effectiveCharacter,
               optionTarget,
               feat,
-              buildSelections(),
+              {
+                ...buildSelections(),
+                ...(feat.installedHomebrew && { deriveGrantsFromHomebrew: true as const }),
+              },
               calculation?.lookups.primary,
             )?.complete)))) &&
     ((currentStep.kind !== 'weaponMastery' && !isLast) || masteryStep < 0 || !!weaponMastery) &&
@@ -1436,6 +1579,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           feat,
           buildSelections(),
           calculation?.classChoices.catalogs,
+          calculation?.abilityScores.total,
         )?.complete)) &&
     (!hasMissingSpell || canSaveOnlyBook) &&
     (!isLast ||
@@ -1494,6 +1638,15 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const missingAlignment = !!alignmentRule && !alignmentList
   if (!currentStep || fixedSpellMissing || missingAlignment) {
     const savedChoices = [
+      [
+        'Saved spell packages',
+        initialSelections?.homebrewSpellSelections?.blocks
+          .map(
+            (block) =>
+              `${block.label ?? 'Saved package'}: ${[block.abilityScore, block.spellcastingAbility, ...block.choices.flatMap(({ spells }) => spells)].filter(Boolean).join(', ')}`,
+          )
+          .join('; '),
+      ],
       ['Spellcasting class', initialSelections?.spellcastingClass],
       [
         'Spellcasting ability',
@@ -1627,6 +1780,15 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
         )}
 
         <div className="py-2">
+          {initialSelections?.homebrewSpellSelections &&
+            !homebrewSpellBlocks.some(
+              ({ id }) => id === initialSelections.homebrewSpellSelections?.activeBlock,
+            ) && (
+              <p role="status" className="mb-3 text-sm text-muted-foreground">
+                Your saved spell package is unavailable or has changed. Choose a current package to
+                configure it. Previous choices stay saved for exact restoration.
+              </p>
+            )}
           {unassignedSpells.length > 0 && (
             <div className="mb-4 space-y-2 rounded-md border p-3" role="status">
               <p className="text-sm font-medium">Saved spells need attention</p>
@@ -1659,6 +1821,14 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
                 )
               })}
             </div>
+          )}
+          {currentStep.kind === 'homebrewSpellBlock' && (
+            <SpellcastingClassStep
+              step={currentStep}
+              value={typeof currentValue === 'string' ? currentValue : ''}
+              onChange={chooseHomebrewSpellBlock}
+              placeholder="Choose a spell package…"
+            />
           )}
           {currentStep.kind === 'spellcastingClass' && (
             <SpellcastingClassStep

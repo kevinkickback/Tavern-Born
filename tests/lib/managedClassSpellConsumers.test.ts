@@ -18,6 +18,7 @@ import {
 import { pruneNonracialSpellSelections } from '@/lib/character/commands/sourceSpellPruningCommand'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { projectManagedClassSpellState } from '@/lib/character/managedClassSpells'
+import { parseCharacterData } from '@/lib/character/savedCharacterAdmission'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { addSpellGrant } from '@/lib/provenance/ledger'
 import { makeSourceTag } from '@/lib/provenance/sourceLabels'
@@ -196,9 +197,11 @@ describe('shared current numeric spell consumers', () => {
   })
 
   test('current fixed provenance follows provider loss and restoration while preserving independent grants', () => {
-    const saved: Character = characterPersistenceSchema.parse(
+    const imported = parseCharacterData(
       JSON.parse(readFileSync('tests/fixtures/full-coverage-character-2014.tbc', 'utf8')),
     )
+    expect(imported.error).toBeNull()
+    const saved: Character = characterPersistenceSchema.parse(imported.data)
     saved.provenance = addSpellGrant(saved.provenance, 'Bless|PHB', {
       ...makeSourceTag('feat', 'Magic Initiate', 'choice', 'PHB'),
       grantSource: 'PHB',

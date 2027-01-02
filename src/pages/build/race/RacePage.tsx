@@ -192,6 +192,8 @@ export function BuildRacePage() {
   const supportingChoices = useMemo(() => {
     if (!calculationContext) return undefined
     const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'race', {
+      lookups: calculationContext.lookups.primary,
+      effectiveAbilityScores: calculationContext.abilityScores.total,
       retainedToolPools,
       effective: calculationContext.effectiveCharacter,
       authority: useGameDataStore.getState().gameData ?? undefined,

@@ -316,6 +316,12 @@ export interface ClassicBackgroundFeatCasting {
     ignoresMaterial?: true
     castOnly?: true
     castingTime?: string
+    sharedResource?: {
+      key: string
+      maximum: number | 'pb'
+      restType: 'short' | 'long'
+      label: string
+    }
   }>
 }
 

@@ -7,6 +7,7 @@ import { rulesPreviewCardClass } from '@/components/editor/RulesPreviewShell'
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { homebrewBackgroundFields } from '@/lib/5etools/homebrewOrigins'
 import { asObject } from '@/lib/5etools/parsers/shared'
+import { formatSourcePage } from '@/lib/5etools/sourceCitation'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { formatBackgroundAbilityPatterns } from '@/lib/calculations/abilityScoreDisplay'
 import { getBackgroundAbilityData } from '@/lib/calculations/abilityScores'
@@ -91,7 +92,9 @@ export function DraftBackgroundPreview({
     <article className={cn(rulesPreviewCardClass, 'border-border')}>
       <GenericRulesPreviewContent
         title={str(row.name) || 'Untitled background'}
-        subtitle={[`${edition} Background`, str(row.source)].filter(Boolean).join(' • ')}
+        subtitle={[`${edition} Background`, str(row.source), formatSourcePage(row.page)]
+          .filter(Boolean)
+          .join(' • ')}
         scrollable={false}
       >
         {!!grants.length && (

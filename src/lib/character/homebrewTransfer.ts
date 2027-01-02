@@ -11,6 +11,7 @@ import {
   MAX_HOMEBREW_PACK_SOURCES,
   MAX_HOMEBREW_PACKS,
 } from '@/types/homebrew'
+import { getFeatSetupOwners } from './featSetupOwners'
 import { getSavedSpellReferences } from './savedSpellReferences'
 
 const packSource = z.strictObject({
@@ -35,6 +36,15 @@ function identifyPack(pack: InstalledHomebrewPack) {
   }
 }
 
+function getSavedFeatOptionReferences(character: Character) {
+  return getFeatSetupOwners(character, []).flatMap(({ options }) =>
+    (options?.optionalFeatures ?? []).map((reference) => {
+      const [name, source] = reference.split('|')
+      return { name, source }
+    }),
+  )
+}
+
 function usesUnavailableEntry(
   character: Character,
   entry: { family: string; name: string; source: string; names?: string[] },
@@ -50,6 +60,11 @@ function usesUnavailableEntry(
     (entry.family === 'race' && matches(character.race, character.raceSource)) ||
     (entry.family === 'subrace' && matches(character.subrace, character.subraceSource)) ||
     (entry.family === 'background' && matches(character.background, character.backgroundSource))
+  )
+    return true
+  if (
+    entry.family === 'optionalfeature' &&
+    getSavedFeatOptionReferences(character).some(({ name, source }) => matches(name, source))
   )
     return true
   if (entry.family === 'spell')
@@ -106,6 +121,7 @@ export function collectHomebrewDependencies(
       ...(character.classChoiceSelections ?? []).flatMap(({ selected }) =>
         selected.flatMap(({ source, invocationCantrip }) => [source, invocationCantrip?.source]),
       ),
+      ...getSavedFeatOptionReferences(character).map(({ source }) => source),
       ...getSavedSpellReferences(character).map(
         (reference) => parseSpellReference(reference).source,
       ),

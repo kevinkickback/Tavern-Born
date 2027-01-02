@@ -21,6 +21,7 @@ import {
   homebrewSubclassSpellBlocks,
 } from '@/lib/5etools/homebrewSubclassSpells'
 import { asObject } from '@/lib/5etools/parsers/shared'
+import { formatSourcePage } from '@/lib/5etools/sourceCitation'
 import { parseSpellToken } from '@/lib/5etools/spellTokens'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { readSubclassSchedule } from '@/lib/homebrew/formProjection'
@@ -35,6 +36,7 @@ import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import { cn } from '@/lib/utils'
 import { toast } from '@/store/notificationToast'
 import type { Class5e, GameData } from '@/types/5etools'
+import { OptionProgressionFields } from './CharacterOptionFields'
 import {
   ChoiceField,
   FieldGroup,
@@ -473,6 +475,7 @@ export function SubclassEditorFields({
           }}
         />
       </div>
+      {!locked && <OptionProgressionFields row={row} patch={patch} />}
       <FieldGroup label="Subclass features">
         {!locked && (
           <p className="text-sm text-muted-foreground">
@@ -660,6 +663,7 @@ export function DraftSubclassPreview({
         subtitle={[
           str(row.className) && `${str(row.className)} (${str(row.classSource)})`,
           str(row.source),
+          formatSourcePage(row.page),
         ]
           .filter(Boolean)
           .join(' · ')}

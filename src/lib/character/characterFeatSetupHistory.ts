@@ -145,7 +145,19 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
     },
   )
   const expertiseSkill = normalizeKey(options.expertiseSkill)
+  const homebrewSpellSelections = options.homebrewSpellSelections && {
+    activeBlock: options.homebrewSpellSelections.activeBlock,
+    blocks: options.homebrewSpellSelections.blocks
+      .map((block) => ({
+        ...block,
+        choices: block.choices
+          .map((choice) => ({ ...choice, spells: exactSpells(choice.spells) }))
+          .sort((a, b) => a.id.localeCompare(b.id)),
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+  }
   return {
+    ...(homebrewSpellSelections && { homebrewSpellSelections }),
     ...(spellcastingClass && { spellcastingClass }),
     ...(options.spellListOwner && { spellListOwner: options.spellListOwner }),
     ...(options.spellcastingAbility && { spellcastingAbility: options.spellcastingAbility }),

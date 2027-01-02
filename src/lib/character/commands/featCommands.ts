@@ -4,7 +4,10 @@ import {
   isWarlikeFamiliar,
 } from '@/lib/5etools/arcanaFeatSpellRules'
 import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
-import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
+import {
+  getFeatOptionalFeatureStorageRule,
+  getGenericFeatOptionStorageRule,
+} from '@/lib/5etools/featOptionalFeatureRules'
 import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
@@ -685,7 +688,8 @@ export function commitFeatOptionsCommand(
     selections.maneuverAbility !== undefined ||
     selections.optionalFeatureFollowUps !== undefined
   ) {
-    const rule = getFeatOptionalFeatureStorageRule(feat)
+    const rule =
+      getFeatOptionalFeatureStorageRule(feat) ?? getGenericFeatOptionStorageRule(feat, selections)
     if (
       !rule ||
       rule.maneuverAbility !== !!selections.maneuverAbility ||
@@ -926,7 +930,7 @@ function commitResolvedFeatOptions(
       proficiencies = { ...proficiencies, weapons: [...proficiencies.weapons, weapon.name] }
   }
 
-  if (selections.abilityScore) {
+  if (selections.abilityScore && !selections.deriveAbilityFromHomebrew) {
     const ability = normalizeAbilityName(selections.abilityScore)
     if (ability) {
       if (isResilientFeat(feat)) {

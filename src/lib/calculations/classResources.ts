@@ -41,6 +41,7 @@ import {
 import { getStandardSubclassResources } from '@/lib/5etools/standardSubclassResources'
 import { getAuthoredSubclassResource } from '@/lib/5etools/subclassResourceCasting'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
+import type { ClassicBackgroundFeatCasting } from '@/lib/character/classicBackgroundFeatSpells'
 import { getManeuverGrantResources } from '@/lib/character/maneuverGrants'
 import { getMetamagicAdeptResources } from '@/lib/character/metamagicAdept'
 import { getTotalCharacterLevel } from '@/lib/characterUtils'
@@ -113,6 +114,7 @@ export function getCharacterClassResources(
   resolveClass: (entry: CharacterClassEntry) => Class5e | undefined,
   options: {
     catalogs?: ClassChoiceFeatureCatalogs
+    featCastings?: readonly ClassicBackgroundFeatCasting[]
     charismaModifier: number
     abilityModifiers?: AbilityScores
     effects?: readonly CharacterEffect[]
@@ -272,5 +274,40 @@ export function getCharacterClassResources(
     ...resources,
     ...getManeuverGrantResources(character, catalogs),
     ...getMetamagicAdeptResources(character, catalogs),
+    ...(options.featCastings ?? []).flatMap((casting) => {
+      const pools = new Map<
+        string,
+        NonNullable<ClassicBackgroundFeatCasting['spellUses'][number]['sharedResource']>
+      >()
+      for (const { sharedResource } of casting.spellUses) {
+        if (sharedResource) pools.set(sharedResource.key, sharedResource)
+      }
+      return [...pools.values()].map((pool) => {
+        const id = `feat-spell:${encodeURIComponent(casting.profile.id)}:${encodeURIComponent(pool.key)}`
+        const max = pool.maximum === 'pb' ? proficiencyBonus : pool.maximum
+        const recovery =
+          pool.restType === 'short'
+            ? { shortRest: 'all' as const, longRest: 'all' as const }
+            : { longRest: 'all' as const }
+        return {
+          id,
+          label: `${casting.profile.label} · ${pool.label}`,
+          current: Math.max(0, Math.min(max, stored[id] ?? max)),
+          max,
+          restType: pool.restType,
+          recovery,
+          recoveryText: formatClassResourceRecovery(recovery),
+          usageText: 'Spend 1 use per casting; all spells in this pool share this allowance.',
+          className: casting.profile.label,
+          classSource: casting.source,
+          featOwner: true as const,
+          declarationTarget: undefined,
+          previewEntries: casting.spellUses
+            .filter((use) => use.sharedResource?.key === pool.key)
+            .map((use) => `{@spell ${use.reference}}`),
+          inherited: false,
+        }
+      })
+    }),
   ]
 }

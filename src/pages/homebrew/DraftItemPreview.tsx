@@ -6,6 +6,7 @@ import {
 import { rulesPreviewCardClass } from '@/components/editor/RulesPreviewShell'
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { associatePrimaryItemTypes } from '@/lib/5etools/primaryItemTypes'
+import { isSourcePage } from '@/lib/5etools/sourceCitation'
 import { getItemPreviewEntries, getItemPreviewSubtitle } from '@/lib/renderer/recursiveTooltip'
 import { cn } from '@/lib/utils'
 import type { GameData, Item5e } from '@/types/5etools'
@@ -26,7 +27,7 @@ export function DraftItemPreview({
     wondrous: row.wondrous === true,
     rarity: str(row.rarity),
     reqAttune: typeof row.reqAttune === 'string' ? row.reqAttune : row.reqAttune === true,
-    page: typeof row.page === 'number' ? row.page : undefined,
+    page: isSourcePage(row.page) ? row.page : undefined,
     weight: typeof row.weight === 'number' ? row.weight : undefined,
     value: typeof row.value === 'number' ? row.value : undefined,
     weaponCategory: str(row.weaponCategory) || undefined,

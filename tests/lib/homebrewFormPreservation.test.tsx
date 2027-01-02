@@ -4,6 +4,11 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test } from 'vitest'
 import type { EditorFamily } from '@/lib/homebrew/editorDraft'
+import {
+  FeatGrantFields,
+  OptionProgressionFields,
+  PrerequisiteFields,
+} from '@/pages/homebrew/CharacterOptionFields'
 import { ClassEditorFields } from '@/pages/homebrew/ClassEditorFields'
 import { EditorFields, RulesText } from '@/pages/homebrew/EditorFields'
 import { MagicVariantFields } from '@/pages/homebrew/MagicVariantFields'
@@ -375,16 +380,116 @@ function Form({
       />
     )
   return (
-    <EditorFields
-      family={family}
-      row={row}
-      lockedName={false}
-      edition={edition}
-      draftFeats={[]}
-      patch={patch}
-    />
+    <>
+      <EditorFields
+        family={family}
+        row={row}
+        lockedName={false}
+        edition={edition}
+        draftFeats={[]}
+        patch={patch}
+      />
+      {family === 'feat' && (
+        <>
+          <PrerequisiteFields row={row} patch={patch} />
+          <FeatGrantFields row={row} patch={patch} />
+        </>
+      )}
+    </>
   )
 }
+
+test('multiple fixed feat grant blocks remain in JSON while another grant field is edited', () => {
+  const skills = [{ arcana: true }, { history: true, retained: { text: 'unchanged' } }]
+  let latest: Row = {}
+  render(
+    <Form
+      family="feat"
+      initial={{
+        name: 'Careful Training',
+        skillProficiencies: skills,
+        languageProficiencies: [{ common: true }],
+      }}
+      changed={(row) => {
+        latest = row
+      }}
+    />,
+  )
+  expect(screen.getByText(/skills grants is kept in JSON/)).toBeTruthy()
+  expect(screen.queryByLabelText('Fixed skills (one per line)')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Fixed languages (one per line)'), {
+    target: { value: 'Common\nElvish' },
+  })
+  expect(latest.skillProficiencies).toBe(skills)
+  expect(latest.languageProficiencies).toEqual([{ common: true, elvish: true }])
+})
+
+test('unrepresented feat choices survive a fixed grant edit and cannot be rewritten as a count', () => {
+  const choose = { from: { retainedFilter: true }, count: 2, note: 'keep this declaration' }
+  let latest: Row = {}
+  render(
+    <Form
+      family="feat"
+      initial={{ name: 'Careful Pool', skillProficiencies: [{ arcana: true, choose }] }}
+      changed={(row) => {
+        latest = row
+      }}
+    />,
+  )
+  expect(screen.getByText(/skills choices is kept in JSON/)).toBeTruthy()
+  expect((screen.getByLabelText('Number of skills to choose') as HTMLInputElement).disabled).toBe(
+    true,
+  )
+  fireEvent.change(screen.getByLabelText('Fixed skills (one per line)'), {
+    target: { value: 'Arcana\nHistory' },
+  })
+  expect(latest.skillProficiencies).toEqual([{ choose, arcana: true, history: true }])
+})
+
+test('progression name edits preserve opaque counts and malformed collections become JSON-only', () => {
+  const progression = { 1: 1, 4: { retained: true } }
+  const declaration = { name: 'Careful Choices', featureType: ['HB:TEST'], progression }
+  let latest: Row = {}
+  const fields = (value: unknown) => (
+    <OptionProgressionFields
+      row={{ optionalfeatureProgression: value }}
+      patch={(row) => {
+        latest = row
+      }}
+    />
+  )
+  const view = render(fields([declaration]))
+  expect(screen.getByText(/Option progression counts is kept in JSON/)).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Choice name'), { target: { value: 'Renamed Choices' } })
+  expect(latest.optionalfeatureProgression).toEqual([{ ...declaration, name: 'Renamed Choices' }])
+  expect((latest.optionalfeatureProgression as Row[])[0].progression).toBe(progression)
+  latest = {}
+  view.rerender(fields(['retained raw declaration', declaration]))
+  expect(screen.getByText(/Class option progressions is kept in JSON/)).toBeTruthy()
+  expect(screen.queryByLabelText('Choice name')).toBeNull()
+  expect(latest).toEqual({})
+})
+
+test('rich prerequisite references survive an independent scalar edit without a lossy list control', () => {
+  const requiredClass = { name: 'Wizard', source: 'PHB', level: 3, retained: true }
+  let latest: Row = {}
+  render(
+    <Form
+      family="feat"
+      initial={{
+        name: 'Careful Requirement',
+        prerequisite: [{ level: 2, class: [requiredClass] }],
+      }}
+      changed={(row) => {
+        latest = row
+      }}
+    />,
+  )
+  expect(screen.getByText(/class prerequisites is kept in JSON/)).toBeTruthy()
+  expect(screen.queryByLabelText('Class requirements (one per line)')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Minimum character level'), { target: { value: '4' } })
+  expect(latest.prerequisite).toEqual([{ level: 4, class: [requiredClass] }])
+})
 
 test('rules text follows JSON replacement while retaining blank lines from its own edits', () => {
   let patch: Row = {}
@@ -560,12 +665,17 @@ test('feat scalar edits and clearing retain other prerequisite clauses and abili
     { level: 5, ability: [{ str: 13 }, { dex: 13 }] },
     alternative,
   ])
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Requires spellcasting' }))
+  const requirement = screen.getByRole('combobox', {
+    name: 'Spellcasting requirement',
+  })
+  fireEvent.keyDown(requirement, { key: 'Enter' })
+  fireEvent.click(screen.getByRole('option', { name: 'Can cast spells' }))
   expect(latest.prerequisite).toEqual([
     { level: 5, ability: [{ str: 13 }, { dex: 13 }], spellcasting: true },
     alternative,
   ])
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Requires spellcasting' }))
+  fireEvent.keyDown(requirement, { key: 'Enter' })
+  fireEvent.click(screen.getByRole('option', { name: 'None' }))
   change('Minimum Strength', '14')
   expect(latest.prerequisite).toEqual([
     { level: 5, ability: [{ str: 14 }, { dex: 13 }] },

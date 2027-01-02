@@ -552,18 +552,36 @@ function currentLiteralChoice(
         option.entityType === 'optionalFeature' &&
         authority?.catalogs?.optionalFeatures?.some(
           (row) =>
-            row.homebrewChoice &&
+            (row.homebrewChoice ||
+              authority.catalogs?.sourceCatalog?.some(
+                (book) =>
+                  book.homebrewInternal &&
+                  normalizeKey(book.abbreviation) === normalizeKey(row.source ?? ''),
+              )) &&
             normalizeKey(row.name) === normalizeKey(option.name) &&
             normalizeKey(row.source) === normalizeKey(option.source ?? ''),
         ),
     )
+    const homebrewOwner = authority?.catalogs?.sourceCatalog?.some(
+      (book) =>
+        book.homebrewInternal &&
+        [choice.owner.source, choice.owner.subclassSource].some(
+          (source) => normalizeKey(source) === normalizeKey(book.abbreviation),
+        ),
+    )
     if (
       optionalPool ||
+      homebrewOwner ||
       choosesHomebrew ||
       (selected.length && (isInvocationPoolId(choice.id) || battleMasterPool))
     ) {
       const owner = findOwner(character, choice)
-      const cls = authority && findClassReference(choice.owner, authority.classes)
+      const cls =
+        authority &&
+        findClassReference(
+          choice.owner,
+          homebrewOwner ? (authority.catalogs?.classes ?? []) : authority.classes,
+        )
       const current =
         cls &&
         owner &&
@@ -576,6 +594,16 @@ function currentLiteralChoice(
         ).find((row) => row.id === choice.id)
       if (!current || !authority?.catalogs)
         throw new RangeError('Current source rules cannot verify this optional feature pool.')
+      const prerequisites = choosesHomebrew
+        ? buildPrerequisiteSnapshot({
+            character,
+            classLookup: buildClassLookup([...authority.classes]),
+            classChoiceFeatureCatalogs: authority.catalogs,
+            classChoicePrerequisites: authority.prerequisites,
+            effectiveAbilityScores: authority.prerequisites?.effectiveAbilityScores,
+            effectiveSpellProfiles: authority.prerequisites?.effectiveSpellProfiles,
+          })
+        : undefined
       const eligible = new Set(
         resolveClassChoiceOptions(
           current,
@@ -587,7 +615,15 @@ function currentLiteralChoice(
           owner?.levels ?? 0,
           character,
         )
-          .filter((row) => row.availability === 'eligible')
+          .filter(
+            (row) =>
+              row.availability === 'eligible' &&
+              (!prerequisites ||
+                checkAllPrerequisites(row, prerequisites, {
+                  className: owner?.name,
+                  classSource: owner?.source,
+                }).met),
+          )
           .map((row) => getClassChoiceOptionKey(row.reference)),
       )
       const prior = new Set(

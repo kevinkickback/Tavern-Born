@@ -1237,8 +1237,18 @@ export function normalizeClassChoices(
     | 'optionalfeatureProgression'
   >,
   refs: readonly ClassFeatureReference[],
+  options?: { declarationsOnly: true },
 ): ChoiceNormalizationResult {
   const owner = classChoiceOwner(classData)
+  if (options?.declarationsOnly)
+    return {
+      choices: normalizeOptionalFeatureProgressions(
+        classData.optionalfeatureProgression ?? [],
+        refs,
+        owner,
+      ),
+      diagnostics: [],
+    }
   const misplacedBoons = isRevisedEpicBoonOwner(classData)
     ? refs.filter(
         (ref) =>

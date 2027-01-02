@@ -19,7 +19,11 @@ const featureKey = (row: unknown) => {
 }
 
 /** Derived catalog policy; original entity.source is never rewritten to a bundle. */
-export function projectHomebrewBundles(data: GameData, library: HomebrewLibrary): GameData {
+export function projectHomebrewBundles(
+  data: GameData,
+  library: HomebrewLibrary,
+  appliedOrigins: ReadonlySet<string> = new Set(),
+): GameData {
   const collection = homebrewCollection(library)
   const owners: Record<string, string[]> = {}
   const add = (key: string, id: string) => {
@@ -135,7 +139,20 @@ export function projectHomebrewBundles(data: GameData, library: HomebrewLibrary)
       ],
     })
   }
-  return { ...data, sources, homebrewActivation: { owners, bundles, sourceIds } }
+  const approvedSpells = new Set(
+    collection.entries
+      .filter(
+        (entry) => entry.family === 'spell' && entry.approved && appliedOrigins.has(entry.originId),
+      )
+      .map((entry) => entryIdentity('spell', entry.row)),
+  )
+  const spells = data.spells.map((spell) => {
+    const { installedHomebrew: _priorOwnership, ...native } = spell
+    return approvedSpells.has(entryIdentity('spell', spell))
+      ? { ...native, installedHomebrew: true as const }
+      : native
+  })
+  return { ...data, spells, sources, homebrewActivation: { owners, bundles, sourceIds } }
 }
 
 /** A selector policy is resolved once, before route/source expansion. */

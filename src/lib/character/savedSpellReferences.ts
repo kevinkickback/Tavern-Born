@@ -1,4 +1,5 @@
 import type { Character } from '@/types/character'
+import { getFeatSetupOwners } from './featSetupOwners'
 
 export function getSavedSpellReferences(character: Character) {
   return [
@@ -10,6 +11,11 @@ export function getSavedSpellReferences(character: Character) {
       ...(profile.alwaysPreparedSpells ?? []),
       ...(profile.choices ?? []).flatMap((choice) => choice.selected),
     ]),
-    ...Object.values(character.fixedFeatOptions ?? {}).flatMap((options) => options.spells ?? []),
+    ...getFeatSetupOwners(character, []).flatMap(({ options }) => [
+      ...(options?.spells ?? []),
+      ...(options?.homebrewSpellSelections?.blocks ?? []).flatMap((block) =>
+        block.choices.flatMap(({ spells }) => spells),
+      ),
+    ]),
   ]
 }

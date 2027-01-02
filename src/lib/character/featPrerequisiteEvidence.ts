@@ -32,7 +32,6 @@ import {
 } from '@/lib/calculations/originSystem'
 import type { PrereqCharacterSnapshot } from '@/lib/calculations/prerequisiteRules'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
-import { getWeaponProficiencyCategories } from '@/lib/calculations/weaponProficiency'
 import { getTotalClassLevels } from '@/lib/characterUtils'
 import { applyFeatGrantBlocks } from '@/lib/provenance/applyFeatAndOptionalFeatureGrants'
 import {
@@ -47,6 +46,7 @@ import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { isBackgroundFeatSpellListOption, sources } from './classSpellAuthority'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { isOnExactFeatSpellPool } from './featSpellChoices'
+import { getProficiencyPrerequisiteEvidence } from './proficiencyPrerequisiteEvidence'
 import { getEarnedSpellcasting } from './revisedClassFeatSlot'
 
 function getFightingStyle(
@@ -129,6 +129,8 @@ type FeatEvidence = Pick<
   | 'unverifiedFeats'
   | 'featVariantRequirements'
   | 'hasSpellcastingFeature'
+  | 'unverifiedArmorProficiencyCategories'
+  | 'armorProficiencyCategories'
   | 'weaponProficiencyCategories'
   | 'selectedBackground'
 >
@@ -200,6 +202,11 @@ export function getFeatPrerequisiteEvidence(
   }: FeatEvidenceContext = {},
 ): FeatEvidence {
   if (!character) return {}
+  const proficiencies = getProficiencyPrerequisiteEvidence(character, catalogs, {
+    progression,
+    maximumLevel,
+    originLookups: originLookups ?? catalogs?.featOriginLookups,
+  })
   const allowed = sources(character, catalogs?.sourceCatalog)
   const rawClassRows = Object.values(rawClasses ?? {}).filter((cls): cls is Class5e => !!cls)
   const featureChecks = {
@@ -382,18 +389,7 @@ export function getFeatPrerequisiteEvidence(
         ? { name: currentBackground.name, source: currentBackground.source }
         : null
       : undefined,
-    weaponProficiencyCategories: feats.some(
-      ({ prerequisite }) =>
-        Array.isArray(prerequisite) &&
-        prerequisite.some((condition) => condition?.proficiency !== undefined),
-    )
-      ? getWeaponProficiencyCategories(
-          { ...character, classProgression: [...progression] },
-          catalogs?.classes,
-          catalogs?.itemsBase,
-          catalogs?.sourceCatalog,
-        )
-      : undefined,
+    ...proficiencies,
     hasSpellcastingFeature:
       spellcasting === true || pactMagic === true
         ? true

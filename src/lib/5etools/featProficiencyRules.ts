@@ -1,4 +1,4 @@
-import type { ToolGenericKind } from '@/lib/character/toolProficiencyChoices'
+import { getGenericToolKind, type ToolGenericKind } from '@/lib/character/toolProficiencyChoices'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
 import { asArray, asObject } from './parsers/shared'
@@ -48,7 +48,22 @@ export function getFeatToolChoiceRule(feat: Feat5e) {
   if (feat.sourceIdentityConflict) return
   const key = featKey(feat.name, feat.source)
   const [block, ...other] = asArray(feat.toolProficiencies).map(asObject)
-  if (!block || other.length || Object.keys(block).length !== 1) return
+  if (!block || other.length) return
+  if (feat.installedHomebrew) {
+    const choices = Object.entries(block).flatMap(([field, value]) => {
+      const kind = getGenericToolKind(field)
+      const count = value === true ? 1 : value
+      return kind &&
+        typeof count === 'number' &&
+        Number.isSafeInteger(count) &&
+        count > 0 &&
+        count <= 6
+        ? [{ kind, count, names: undefined }]
+        : []
+    })
+    if (choices.length === 1) return choices[0]
+  }
+  if (Object.keys(block).length !== 1) return
   const rule = toolChoices.get(key)
   if (rule && block[rule.field] === rule.count)
     return { count: rule.count, kind: rule.kind, names: undefined }

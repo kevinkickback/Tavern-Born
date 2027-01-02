@@ -140,7 +140,16 @@ function racialSuite(value: string | null) {
 }
 
 function featSetup(value: FeatSetupHistoryChange['before']) {
+  const selected = value.homebrewSpellSelections?.blocks.find(
+    ({ id }) => id === value.homebrewSpellSelections?.activeBlock,
+  )
   return list([
+    selected && `Spell package: ${selected.label ?? 'Saved package'}`,
+    selected?.spellcastingAbility && `Spellcasting: ${ability(selected.spellcastingAbility)}`,
+    selected?.abilityScore && `${ability(selected.abilityScore)} +1`,
+    selected?.choices.length
+      ? `Spells: ${list(selected.choices.flatMap(({ spells }) => spells).map(spellRef))}`
+      : undefined,
     value.featVariant,
     value.spellcastingClass && `Spell list: ${value.spellcastingClass}`,
     value.spellcastingAbility && `Spellcasting: ${ability(value.spellcastingAbility)}`,

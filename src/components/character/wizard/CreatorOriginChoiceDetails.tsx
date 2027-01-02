@@ -59,6 +59,8 @@ function OriginChoiceDetails({ abilityChoices, ...details }: OriginChoiceDetails
   const [equipment, setEquipment] = useState(false)
   if (!character || !calculation) return <CreatorChoiceDetails {...details} />
   const groups = getCreatorChoiceGroups(character, rules, scope, {
+    lookups: calculation.lookups.primary,
+    effectiveAbilityScores: calculation.abilityScores.total,
     effective: calculation.effectiveCharacter,
     authority: useGameDataStore.getState().gameData ?? undefined,
     retainedToolPools,

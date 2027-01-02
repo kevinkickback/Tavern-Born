@@ -7,6 +7,7 @@ import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import type { Feat5e, SourceBook } from '@/types/5etools'
 import type { AbilityName, Character } from '@/types/character'
+import { getHomebrewSpellSetup } from './homebrewSpellSelections'
 
 export function isHomebrewFeatEnabled(
   character: Character,
@@ -33,11 +34,13 @@ export function getHomebrewFeatAbilityBonuses(
   character: Character,
   currentFeats: readonly Feat5e[],
   sourceCatalog?: readonly SourceBook[],
+  ownerAvailable?: (owner: ReturnType<typeof getFeatSetupOwners>[number]) => boolean,
 ) {
   if (!currentFeats.some((feat) => feat.installedHomebrew && feat.ability?.length)) return []
   const bonuses: { ability: AbilityName; value: number; maximum?: number }[] = []
   const seen = new Set<string>()
-  for (const { data, target, options } of getFeatSetupOwners(character, currentFeats)) {
+  for (const ownerRecord of getFeatSetupOwners(character, currentFeats)) {
+    const { data, target, options } = ownerRecord
     const block = data?.ability?.[0]
     if (
       !data?.installedHomebrew ||
@@ -46,12 +49,20 @@ export function getHomebrewFeatAbilityBonuses(
       !isHomebrewFeatEnabled(character, data.source, sourceCatalog)
     )
       continue
+    const spellIntent =
+      !!options?.homebrewSpellSelections ||
+      (!!data.additionalSpells && !!options?.deriveGrantsFromHomebrew)
+    const spellSetup = spellIntent && options ? getHomebrewSpellSetup(data, options) : undefined
+    if (spellIntent && (!spellSetup || !ownerAvailable?.(ownerRecord))) continue
+    const abilitySelection =
+      spellSetup?.options.abilityScore ??
+      (!options?.homebrewSpellSelections ? options?.abilityScore : undefined)
     const owner = JSON.stringify([getFeatSelectionKey(target), getFeatOptionOwnerKey(target)])
     if (seen.has(owner)) continue
     seen.add(owner)
     if (block.choose) {
       const choice = options?.deriveAbilityFromHomebrew
-        ? getHomebrewFeatAbilityChoice(data, options.abilityScore)
+        ? getHomebrewFeatAbilityChoice(data, abilitySelection)
         : undefined
       if (choice) bonuses.push({ ...choice, maximum: block.max })
     } else {

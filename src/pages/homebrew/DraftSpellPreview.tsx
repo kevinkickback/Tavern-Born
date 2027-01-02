@@ -4,6 +4,7 @@ import { type PreviewSpell, SpellPreviewContent } from '@/components/editor/Spel
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { getHomebrewSpellPreviewTiming } from '@/lib/5etools/homebrewPack'
 import { asObject } from '@/lib/5etools/parsers/shared'
+import { isSourcePage } from '@/lib/5etools/sourceCitation'
 import { cn } from '@/lib/utils'
 import { str } from './EditorFields'
 
@@ -19,7 +20,7 @@ function getDraftPreviewSpell(row: Record<string, unknown>): PreviewSpell {
     source: str(row.source),
     level: number(row.level) ?? 0,
     school: str(row.school),
-    page: number(row.page),
+    page: isSourcePage(row.page) ? row.page : undefined,
     subschools: Array.isArray(row.subschools)
       ? row.subschools.filter((value): value is string => typeof value === 'string')
       : undefined,

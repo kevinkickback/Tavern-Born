@@ -635,7 +635,7 @@ describe('standalone homebrew packs', () => {
                 items: {
                   type: 'entries',
                   name: 'Lookout',
-                  page: 'two',
+                  page: { invalid: 'two' },
                   entries: ['You stand watch.'],
                 },
               },
@@ -2801,4 +2801,87 @@ it('intermediate Homebrew reviews validate dependencies without building or expo
   } finally {
     build.mockRestore()
   }
+})
+
+it('preserves native descriptive associations and classless spells without inferring class rights', () => {
+  const row = {
+    ...pack.spell[0],
+    classes: { fromClassList: [], fromClassListVariant: [], fromSubclass: [] },
+    feats: [{ name: 'External feat', source: 'MissingReference' }],
+    backgrounds: [{ name: 'External background', source: 'MissingReference' }],
+    races: [{ name: 'Mark', source: 'MissingReference', baseName: 'Human', baseSource: 'PHB' }],
+    optionalfeatures: [{ name: 'Invocation', source: 'PHB', featureType: ['EI'] }],
+  }
+  const preview = prepareHomebrewPack(
+    JSON.stringify({ _meta: pack._meta, spell: [row] }),
+    makeCatalog(),
+    [],
+  )
+  expect(preview).toMatchObject({ ok: true, counts: { spells: 1 } })
+  if (!preview.ok) throw Error(JSON.stringify(preview.issues))
+  const spell = preview.data.spells.find((spell) => spell.source === source)!
+  expect(spell).toMatchObject({
+    feats: row.feats,
+    backgrounds: row.backgrounds,
+    races: row.races,
+    optionalfeatures: row.optionalfeatures,
+    classSpellRoutes: [],
+  })
+  expect(hasCurrentClassSpellListRoute(makeCharacterFixture(), wizard, spell, {})).toBe(false)
+  expect(parseSpells({ spell: [{ ...row, installedHomebrew: true }] })[0]).not.toHaveProperty(
+    'installedHomebrew',
+  )
+})
+
+it('keeps variant alternatives distinct while rejecting duplicate predicates and missing exact dependencies', () => {
+  const base = makeCatalog()
+  base.sources.push({ abbreviation: 'VariantRules', name: 'Variant Rules', group: 'supplement' })
+  const alternatives = [
+    { name: 'Wizard', source: 'XPHB' },
+    { name: 'Wizard', source: 'XPHB', definedInSource: 'VariantRules' },
+  ]
+  const input = {
+    _meta: pack._meta,
+    spell: [{ ...pack.spell[0], classes: { fromClassListVariant: alternatives } }],
+  }
+  const preview = prepareHomebrewPack(JSON.stringify(input), base, [])
+  expect(preview).toMatchObject({ ok: true, counts: { spells: 1 } })
+  if (!preview.ok) throw Error(JSON.stringify(preview.issues))
+  expect(preview.data.spells.find((row) => row.source === source)?.classSpellRoutes).toEqual([
+    [
+      'classSpellRoute',
+      'cinder signal',
+      source.toLowerCase(),
+      'wizard',
+      'xphb',
+      'classVariant',
+      'variantrules',
+    ],
+    [
+      'classSpellRoute',
+      'cinder signal',
+      source.toLowerCase(),
+      'wizard',
+      'xphb',
+      'classVariant',
+      null,
+    ],
+  ])
+  input.spell[0].classes.fromClassListVariant.push(alternatives[0])
+  expect(prepareHomebrewPack(JSON.stringify(input), base, [])).toMatchObject({
+    ok: false,
+    issues: [expect.objectContaining({ kind: 'conflict' })],
+  })
+  input.spell[0].classes.fromClassListVariant = [{ name: 'Wizard', source: 'PHB' }]
+  expect(prepareHomebrewPack(JSON.stringify(input), base, [])).toMatchObject({
+    ok: false,
+    issues: [expect.objectContaining({ kind: 'missing' })],
+  })
+  input.spell[0].classes.fromClassListVariant = [
+    { name: 'Wizard', source: 'XPHB', definedInSource: 'Unavailable' },
+  ]
+  expect(prepareHomebrewPack(JSON.stringify(input), base, [])).toMatchObject({
+    ok: false,
+    issues: [expect.objectContaining({ kind: 'missing' })],
+  })
 })

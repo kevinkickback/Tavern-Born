@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { characterPersistenceSchema } from '@/types/characterSchema'
+import { characterPersistenceSchema, readSavedCharacter } from '@/types/characterSchema'
 import {
   ensureStartupPromptResolved,
   MINIMAL_GAME_DATA,
@@ -305,7 +305,9 @@ test('adding the first inventory item returns focus to the remaining Add item bu
   page,
 }) => {
   const fixture = fs.readFileSync(path.resolve('tests/fixtures/equipment-e2e.tbc'), 'utf-8')
-  const character = characterPersistenceSchema.parse(JSON.parse(fixture))
+  const admitted = readSavedCharacter(JSON.parse(fixture))
+  if (!admitted.success) throw admitted.error
+  const character = characterPersistenceSchema.parse(admitted.data)
 
   await page.goto('/')
   await seedAppState(page, {

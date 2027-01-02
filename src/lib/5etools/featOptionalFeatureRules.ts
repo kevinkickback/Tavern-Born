@@ -1,4 +1,6 @@
+import { getSpellNameKey, isSourceQualifiedSpellReference } from '@/lib/calculations/spellIdentity'
 import type { Feat5e } from '@/types/5etools'
+import type { FeatOptionSelections } from '@/types/character'
 import {
   ELDRITCH_ADEPT_SPELLCASTING_ABILITIES,
   getEldritchAdeptRule,
@@ -50,6 +52,35 @@ export function getFeatOptionalFeatureStorageRule(feat: { name: string; source?:
         followUps: true,
         castingAbilities: ELDRITCH_ADEPT_SPELLCASTING_ABILITIES,
       }
+  }
+}
+
+/** Offline intent only. Current declarations and eligible pools authorize every new selection. */
+export function getGenericFeatOptionStorageRule(
+  feat: { name: string; source?: string },
+  options: FeatOptionSelections,
+) {
+  const picks = options.optionalFeatures
+  if (
+    getFeatOptionalFeatureKind(feat) ||
+    !picks?.length ||
+    picks.length > 32 ||
+    options.optionalFeature !== undefined ||
+    options.maneuverAbility !== undefined ||
+    options.optionalFeatureFollowUps !== undefined ||
+    options.optionalFeatureReplacements !== undefined ||
+    !picks.every(
+      (reference) => !/[#{}]/.test(reference) && isSourceQualifiedSpellReference(reference),
+    ) ||
+    new Set(picks.map(getSpellNameKey)).size !== picks.length
+  )
+    return
+  return {
+    count: picks.length,
+    maneuverAbility: false,
+    exchange: false,
+    followUps: false,
+    castingAbilities: undefined,
   }
 }
 

@@ -178,6 +178,8 @@ export function BuildBackgroundPage() {
   const choiceGroups = useMemo(() => {
     if (!selectedBg || !calculationContext) return undefined
     const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'background', {
+      lookups: calculationContext.lookups.primary,
+      effectiveAbilityScores: calculationContext.abilityScores.total,
       retainedToolPools,
       effective: calculationContext.effectiveCharacter,
       authority: useGameDataStore.getState().gameData ?? undefined,

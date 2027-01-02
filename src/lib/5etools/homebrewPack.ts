@@ -7,6 +7,10 @@ import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { isBladeDependentInvocation } from '@/lib/character/warlockInvocationSource'
 import { hasUnsafeJsonNumber } from '@/lib/homebrew/jsonNumbers'
 import { homebrewSourceCreditSchema } from '@/lib/homebrew/sourceCredits'
+import {
+  iterateProficiencyBlocks,
+  toProficiencyBlocks,
+} from '@/lib/provenance/applyProficiencyBlocks'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type {
@@ -48,12 +52,22 @@ import { readHomebrewInvocationCast } from './declaredInvocationCasting'
 import { getEntityLookupKey } from './entityIdentity'
 import { getHomebrewVariantBases } from './fixedBonusEquipment'
 import {
+  getDeclaredFeatOptionGroups,
+  homebrewClassOptionProgressions,
+  homebrewOptionProgressions,
+  homebrewPrerequisites,
+} from './homebrewChoiceRules'
+import {
   homebrewCastingAddress,
   homebrewCastingFields,
   makeHomebrewCastingProof,
   readHomebrewCastingAddress,
 } from './homebrewClassCasting'
 import { homebrewCastingSchema } from './homebrewClassCastingSchema'
+import {
+  createHomebrewFeatSpellValidator,
+  getHomebrewFeatSpellDeclarations,
+} from './homebrewFeatSpells'
 import { getHomebrewOptionalChoiceId } from './homebrewOptionalChoices'
 import { prepareHomebrewOriginCopies } from './homebrewOriginCopies'
 import {
@@ -81,6 +95,7 @@ import { asObject } from './parsers/shared'
 import { parseSpells } from './parsers/spells'
 import playtestSourceIds from './playtestSourceIds.json'
 import { associatePrimaryItemTypes } from './primaryItemTypes'
+import { isSourcePage } from './sourceCitation'
 import { hasUniqueSpellRouteSource } from './spellRouteSources'
 import { hasWarlockPatronSpellConfiguration } from './warlockPatronConfigurations'
 
@@ -104,6 +119,12 @@ const prose = z
   .min(1)
   .max(8192)
   .refine((value) => !value.includes('{#'), 'Entry references are unsupported.')
+const page = z
+  .custom<import('@/types/5etools').SourcePage>(
+    isSourcePage,
+    'Expected a non-negative page number or text citation.',
+  )
+  .optional()
 const entryList = (entry: z.ZodType) => z.array(entry).min(1).max(32)
 const tableText = z.union([prose, z.literal(''), z.number()])
 const rollValue = z.number().int().nonnegative()
@@ -142,6 +163,7 @@ function createEntrySchema(leaf: z.ZodType, listItem?: z.ZodType, allowFeatureMa
       z.discriminatedUnion('type', [
         z.strictObject({
           type: z.literal('entries'),
+          page,
           name: prose.optional(),
           entries: entryList(entry),
           ...(allowFeatureMarker && {
@@ -150,6 +172,7 @@ function createEntrySchema(leaf: z.ZodType, listItem?: z.ZodType, allowFeatureMa
         }),
         z.strictObject({
           type: z.enum(['section', 'inset', 'insetReadaloud']),
+          page,
           name: prose.optional(),
           entries: entryList(entry),
         }),
@@ -176,7 +199,6 @@ function createEntrySchema(leaf: z.ZodType, listItem?: z.ZodType, allowFeatureMa
 }
 const entry = createEntrySchema(prose)
 const entries = entryList(entry)
-const page = z.number().int().nonnegative().optional()
 const originEntry = createEntrySchema(prose, undefined, true)
 const originIdentity = {
   name: identity,
@@ -209,9 +231,6 @@ const subrace = z.strictObject({
 })
 const background = z.strictObject({ ...originIdentity, ...homebrewBackgroundFields })
 const abilityNames = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const
-const abilityRequirement = z
-  .partialRecord(z.enum(abilityNames), z.number().int().min(1).max(30))
-  .refine((record) => Object.keys(record).length > 0)
 const level = z.number().int().min(1).max(20)
 const featAbilityAmount = z.number().int().min(1).max(30)
 const fixedFeatAbility = featAbilityAmount.optional()
@@ -248,32 +267,72 @@ const feat = z
     page,
     entries,
     category: z.enum(['O', 'G', 'FS', 'EB']).optional(),
-    prerequisite: z
-      .array(
-        z
-          .strictObject({
-            level: level.optional(),
-            ability: z.array(abilityRequirement).min(1).max(6).optional(),
-            spellcasting: z.literal(true).optional(),
-            spellcasting2020: z.literal(true).optional(),
-            spellcastingFeature: z.literal(true).optional(),
-          })
-          .refine((record) => Object.keys(record).length > 0),
-      )
-      .min(1)
-      .max(12)
-      .optional(),
+    prerequisite: homebrewPrerequisites,
+    skillProficiencies: homebrewSpeciesFields.skillProficiencies,
+    toolProficiencies: homebrewSpeciesFields.toolProficiencies,
+    languageProficiencies: homebrewSpeciesFields.languageProficiencies,
+    expertise: z.tuple([z.strictObject({ anyProficientSkill: z.literal(1) })]).optional(),
+    optionalfeatureProgression: homebrewOptionProgressions,
+    additionalSpells: z.array(z.custom<AdditionalSpellBlock>()).min(1).max(6).optional(),
     ability: z.array(featAbility).length(1).optional(),
     repeatable: z.boolean().optional(),
     resist: homebrewSpeciesFields.resist,
     immune: homebrewSpeciesFields.immune,
     conditionImmune: homebrewSpeciesFields.conditionImmune,
   })
+  .refine(
+    (row) =>
+      !row.additionalSpells ||
+      (JSON.stringify(row.additionalSpells).length <= 8192 &&
+        getHomebrewFeatSpellDeclarations({ ...row, installedHomebrew: true }).length > 0),
+    'Use a supported spell package with matching casting rules text; additional training choices and class-option grants are unsupported.',
+  )
   .refine((row) => !row.ability || !row.repeatable)
+  .refine(
+    (row) =>
+      (['skills', 'tools', 'languages'] as const).every((domain) => {
+        const field = (
+          {
+            skills: 'skillProficiencies',
+            tools: 'toolProficiencies',
+            languages: 'languageProficiencies',
+          } as const
+        )[domain]
+        const declarations = [...iterateProficiencyBlocks(toProficiencyBlocks(row[field]), domain)]
+        return (
+          declarations.filter((entry) => entry.kind !== 'fixed').length <= 1 &&
+          declarations.every(
+            (entry) =>
+              entry.kind === 'fixed' ||
+              (entry.kind === 'choose' && domain === 'skills') ||
+              (entry.kind === 'generic-tool' && domain === 'tools') ||
+              (entry.kind === 'any-standard' && !entry.standardOnly),
+          )
+        )
+      }),
+    'Use fixed proficiencies and one supported choice pool per proficiency type.',
+  )
+  .refine(
+    (row) =>
+      !row.optionalfeatureProgression ||
+      getDeclaredFeatOptionGroups({ ...row, installedHomebrew: true }).length > 0,
+    'Feat option grants require one fixed-count progression and one option type.',
+  )
+  .refine(
+    (row) =>
+      !row.repeatable ||
+      (!row.skillProficiencies &&
+        !row.toolProficiencies &&
+        !row.languageProficiencies &&
+        !row.expertise &&
+        !row.optionalfeatureProgression &&
+        !row.additionalSpells),
+    'Repeatable grants require a separate acquisition model.',
+  )
 const classRow = z.strictObject({
   name: identity,
   source: identity,
-  page: z.number().int().positive().optional(),
+  page: page.refine((value) => value === undefined || typeof value === 'string' || value > 0),
   edition: z.enum(['classic', 'one']).optional(),
   hd: z.strictObject({
     number: z.literal(1),
@@ -309,6 +368,7 @@ const classRow = z.strictObject({
     .optional(),
   startingEquipment: homebrewClassEquipment.optional(),
   homebrewCasting: homebrewCastingSchema.optional(),
+  optionalfeatureProgression: homebrewClassOptionProgressions,
   classFeatures: z
     .array(
       z.union([
@@ -329,7 +389,7 @@ const classFeature = z.strictObject({
   className: identity,
   classSource: identity,
   level: z.number().int().min(1).max(20),
-  page: z.number().int().positive().optional(),
+  page: page.refine((value) => value === undefined || typeof value === 'string' || value > 0),
   entries: entryList(prose.refine((value) => value.trim().length > 0, 'Enter feature rules text.')),
 })
 
@@ -344,6 +404,7 @@ const subclass = z.strictObject({
   subclassFeatures: z.array(z.string().max(1024)).min(1).max(32),
   additionalSpells: homebrewSubclassSpellBlocks.optional(),
   subclassSpells: homebrewSubclassSpellList.optional(),
+  optionalfeatureProgression: homebrewClassOptionProgressions,
 })
 const subclassOwner = subclass.pick({
   name: true,
@@ -387,7 +448,11 @@ const optionalFeature = exactReference.extend({
   name: playableName,
   page,
   entries,
-  featureType: z.tuple([z.enum(['EI', 'MV:B'])]),
+  featureType: z
+    .array(identity)
+    .min(1)
+    .max(16)
+    .refine((rows) => new Set(rows).size === rows.length),
   additionalSpells: z.array(z.custom<AdditionalSpellBlock>()).length(1).optional(),
   consumes: z
     .strictObject({
@@ -395,24 +460,7 @@ const optionalFeature = exactReference.extend({
       amount: z.literal(1).optional(),
     })
     .optional(),
-  prerequisite: z
-    .tuple([
-      z.strictObject({
-        level: z.union([
-          level,
-          z.strictObject({
-            level,
-            class: z.strictObject({
-              name: z.enum(['Warlock', 'Fighter']),
-              source: z.enum(['PHB', 'XPHB']).optional(),
-              visible: z.boolean().optional(),
-              visibleStats: z.boolean().optional(),
-            }),
-          }),
-        ]),
-      }),
-    ])
-    .optional(),
+  prerequisite: homebrewPrerequisites,
 })
 const measuredDistance = z.strictObject({
   type: z.enum(['feet', 'yards', 'miles']),
@@ -599,7 +647,14 @@ const spell = z.strictObject({
   ]),
   classes: z
     .strictObject({
-      fromClassList: z.array(exactReference).min(1).max(MAX_HOMEBREW_SPELL_CLASSES).optional(),
+      fromClassList: z
+        .array(exactReference.extend({ definedInSource: identity.optional() }))
+        .max(MAX_HOMEBREW_SPELL_CLASSES)
+        .optional(),
+      fromClassListVariant: z
+        .array(exactReference.extend({ definedInSource: identity.optional() }))
+        .max(MAX_HOMEBREW_SPELL_CLASSES)
+        .optional(),
       fromSubclass: z
         .array(
           z.strictObject({
@@ -607,13 +662,22 @@ const spell = z.strictObject({
             subclass: exactReference.extend({ shortName: identity.optional() }),
           }),
         )
-        .min(1)
         .max(32)
         .optional(),
     })
-    .refine(({ fromClassList, fromSubclass }) => fromClassList || fromSubclass, {
-      message: 'Declare at least one class or subclass spell list.',
-    }),
+    .optional(),
+  feats: z.array(exactReference).max(256).optional(),
+  backgrounds: z.array(exactReference).max(256).optional(),
+  races: z
+    .array(
+      exactReference.extend({ baseName: identity.optional(), baseSource: identity.optional() }),
+    )
+    .max(256)
+    .optional(),
+  optionalfeatures: z
+    .array(exactReference.extend({ featureType: z.array(identity).max(32).optional() }))
+    .max(256)
+    .optional(),
 })
 
 export const homebrewWeaponTypes = ['M', 'R', 'M|PHB', 'R|PHB', 'M|XPHB', 'R|XPHB'] as const
@@ -959,6 +1023,7 @@ type PackPreview =
             | 'Background'
             | 'Maneuver'
             | 'Invocation'
+            | 'Class option'
           id: string
           requiredSources?: string[]
         }[]
@@ -1120,32 +1185,60 @@ function projectPlayableHomebrew(
     getSourceCompatibility(sourceBooks.get(sourceKey(source)) ?? source, edition).compatible
   for (const [index, row] of (pack.spell ?? []).entries()) {
     const routes = new Set<string>()
-    for (const [routeIndex, route] of (row.classes.fromClassList ?? []).entries()) {
-      const key = exactClassKey(route.name, route.source)
-      const path = `spell.${index}.classes.fromClassList.${routeIndex}`
-      const owners = classes.get(key)
-      if (!owners?.length) {
-        issues.push({
-          kind: 'missing',
-          path,
-          message: `Class ${route.name} (${route.source}) is unavailable.`,
-        })
-      } else if (owners.length !== 1 || owners[0].sourceIdentityConflict || routes.has(key)) {
-        issues.push({
-          kind: 'conflict',
-          path,
-          message: `Class ${route.name} (${route.source}) is ambiguous or declared twice.`,
-        })
-      } else if (!compatible(route.source)) {
-        issues.push({
-          kind: 'unsupported',
-          path,
-          message: `Class ${route.name} (${route.source}) is incompatible with the pack's rules edition.`,
-        })
+    for (const channel of ['fromClassList', 'fromClassListVariant'] as const) {
+      for (const [routeIndex, route] of (row.classes?.[channel] ?? []).entries()) {
+        const key = exactClassKey(route.name, route.source)
+        const routeKey = JSON.stringify([
+          channel,
+          key,
+          route.definedInSource?.trim().toLowerCase() ?? null,
+        ])
+        const path = `spell.${index}.classes.${channel}.${routeIndex}`
+        const owners = classes.get(key)
+        if (!owners?.length) {
+          issues.push({
+            kind: 'missing',
+            path,
+            message: `Class ${route.name} (${route.source}) is unavailable.`,
+          })
+        } else if (
+          owners.length !== 1 ||
+          owners[0].sourceIdentityConflict ||
+          routes.has(routeKey)
+        ) {
+          issues.push({
+            kind: 'conflict',
+            path,
+            message: `Class ${route.name} (${route.source}) is ambiguous or declared twice.`,
+          })
+        } else if (!compatible(route.source)) {
+          issues.push({
+            kind: 'unsupported',
+            path,
+            message: `Class ${route.name} (${route.source}) is incompatible with the pack's rules edition.`,
+          })
+        }
+        if (
+          route.definedInSource &&
+          !sourceBooks.has(sourceKey(route.definedInSource)) &&
+          !sources.has(sourceKey(route.definedInSource))
+        ) {
+          issues.push({
+            kind: 'missing',
+            path,
+            message: `Defining source ${route.definedInSource} is unavailable.`,
+          })
+        } else if (route.definedInSource && !compatible(route.definedInSource)) {
+          issues.push({
+            kind: 'unsupported',
+            path,
+            message: `Defining source ${route.definedInSource} is incompatible with the pack's rules edition.`,
+          })
+        }
+        routes.add(routeKey)
       }
-      routes.add(key)
     }
-    for (const [routeIndex, route] of (row.classes.fromSubclass ?? []).entries()) {
+    for (const [routeIndex, route] of (row.classes?.fromSubclass ?? []).entries()) {
       const parentKey = exactClassKey(route.class.name, route.class.source)
       const owners = classes.get(parentKey) ?? []
       const { name, source, shortName } = route.subclass
@@ -1879,19 +1972,38 @@ function projectDirectOptions(
           optionalFeature,
           rawFeatures.map(directOptionBody),
           saved ? (saved.optionalfeature ?? []) : undefined,
-        ).flatMap(({ row, index }) => {
+        ).flatMap<{
+          index: number
+          row: z.infer<typeof optionalFeature>
+          choice?: { id: string; minimumLevel: number; spell?: string; ignoresMaterial?: true }
+        }>(({ row, index }) => {
           const source = canonicalSource(row.source)
           const [type] = row.featureType
+          if (!source) return []
+          if (!row.featureType.some((type) => type === 'EI' || type === 'MV:B')) {
+            return row.additionalSpells || row.consumes
+              ? []
+              : [{ index, row: { ...row, source }, choice: undefined }]
+          }
+          if (
+            row.featureType.length !== 1 ||
+            (row.prerequisite &&
+              (row.prerequisite.length !== 1 ||
+                Object.keys(row.prerequisite[0]).some((key) => key !== 'level')))
+          )
+            return []
           const prerequisite = row.prerequisite?.[0].level
+          const prerequisiteClass =
+            typeof prerequisite === 'object' ? asObject(prerequisite.class) : undefined
           if (!source || (type === 'EI' && row.consumes) || (type !== 'EI' && row.additionalSpells))
             return []
           if (
             typeof prerequisite === 'object' &&
-            (prerequisite.class.name !== (type === 'EI' ? 'Warlock' : 'Fighter') ||
-              (prerequisite.class.source !== undefined &&
-                prerequisite.class.source !== classSource))
+            (prerequisiteClass?.name !== (type === 'EI' ? 'Warlock' : 'Fighter') ||
+              (prerequisiteClass.source !== undefined && prerequisiteClass.source !== classSource))
           )
             return []
+          if (type !== 'EI' && type !== 'MV:B') return []
           const id = getHomebrewOptionalChoiceId(base.classes, type, classSource)
           if (
             !id ||
@@ -2472,6 +2584,13 @@ function projectMixedHomebrew(
     spells = spells.filter((_, index) => !rejectedSpells.has(index))
     items = items.filter((_, index) => !rejectedItems.has(index))
   }
+  const validateFeatSpells = createHomebrewFeatSpellValidator(
+    playable.data,
+    _meta.edition === 'one' ? '2024' : '2014',
+  )
+  const feats = direct.feats.filter(({ row }) =>
+    validateFeatSpells({ ...row, installedHomebrew: true }),
+  )
   const { races, subraces } = direct.projectSpecies(playable.data)
   const optionalFeatures = direct.projectOptionalFeatures(playable.data)
   const variants = projectHomebrewVariants(
@@ -2489,7 +2608,7 @@ function projectMixedHomebrew(
     const validateBackground = createHomebrewBackgroundValidator(
       playable.data,
       new Set(_meta.sources.map(({ json }) => nameKey(json))),
-      direct.feats.map(({ row }) => row),
+      feats.map(({ row }) => row),
       _meta.edition,
     )
     backgrounds = backgrounds.filter(({ row }) => validateBackground(row as Background5e))
@@ -2515,7 +2634,7 @@ function projectMixedHomebrew(
   const selection: HomebrewSelection = saved ?? {
     spell: playable.counts.spells ? spells.map(({ index }) => index) : [],
     item: playable.counts.items ? items.map(({ index }) => index) : [],
-    ...(direct.feats.length && { feat: direct.feats.map(({ index }) => index) }),
+    ...(feats.length && { feat: feats.map(({ index }) => index) }),
     ...(classes.length && { class: classes.map(({ index }) => index) }),
     ...(direct.subclasses.length && { subclass: direct.subclasses.map(({ index }) => index) }),
     ...(optionalFeatures.length && {
@@ -2530,7 +2649,7 @@ function projectMixedHomebrew(
     ...selection.spell.map((index) => `spell.${index}`),
     ...selection.item.map((index) => `item.${index}`),
     ...variants.map(({ index }) => `magicvariant.${index}`),
-    ...direct.feats.map(({ index }) => `feat.${index}`),
+    ...feats.map(({ index }) => `feat.${index}`),
     ...classes.map(({ index }) => `class.${index}`),
     ...classes.flatMap(({ featureIndices }) =>
       featureIndices.map((index) => `classFeature.${index}`),
@@ -2553,7 +2672,7 @@ function projectMixedHomebrew(
   if (
     !Object.values(playable.counts).some(Boolean) &&
     !variantItems.length &&
-    !direct.feats.length &&
+    !feats.length &&
     !classes.length &&
     !direct.subclasses.length &&
     !optionalFeatures.length &&
@@ -2575,7 +2694,7 @@ function projectMixedHomebrew(
     }
   }
   const additionalOptions = [
-    ...direct.feats.map(({ index, row: { name, source } }) => ({
+    ...feats.map(({ index, row: { name, source } }) => ({
       name,
       source,
       id: `feat.${index}`,
@@ -2603,7 +2722,12 @@ function projectMixedHomebrew(
       name: row.name,
       source: row.source,
       id: `optionalfeature.${index}`,
-      kind: row.featureType[0] === 'MV:B' ? ('Maneuver' as const) : ('Invocation' as const),
+      kind:
+        row.featureType[0] === 'MV:B'
+          ? ('Maneuver' as const)
+          : row.featureType[0] === 'EI'
+            ? ('Invocation' as const)
+            : ('Class option' as const),
     })),
     ...(
       [
@@ -2627,7 +2751,7 @@ function projectMixedHomebrew(
     counts: {
       ...playable.counts,
       items: playable.counts.items + variantItems.length,
-      ...(direct.feats.length && { feats: direct.feats.length }),
+      ...(feats.length && { feats: feats.length }),
       ...(classes.length && { classes: classes.length }),
       ...(direct.subclasses.length && { subclasses: direct.subclasses.length }),
       ...(optionalFeatures.length && { optionalFeatures: optionalFeatures.length }),
@@ -2649,7 +2773,9 @@ function projectMixedHomebrew(
               `homebrew:${_meta.sources.map(({ json }) => json).join('|')}`,
             ).map((row, index) => ({
               ...asObject(row),
-              homebrewChoice: optionalFeatures[index].choice,
+              ...(optionalFeatures[index].choice && {
+                homebrewChoice: optionalFeatures[index].choice,
+              }),
             })),
           ]
         : base.optionalfeatures,
@@ -2670,10 +2796,10 @@ function projectMixedHomebrew(
             }) as Background5e[]),
           ]
         : base.backgrounds,
-      feats: direct.feats.length
+      feats: feats.length
         ? [
             ...playable.data.feats,
-            ...parseFeats({ feat: direct.feats.map(({ row }) => row) }).map((row) => ({
+            ...parseFeats({ feat: feats.map(({ row }) => row) }).map((row) => ({
               ...row,
               installedHomebrew: true as const,
             })),

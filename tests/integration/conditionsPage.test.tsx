@@ -59,7 +59,7 @@ vi.mock('@/hooks/data/useGameData', async (importOriginal) => ({
     {
       name: 'Exhaustion',
       source: 'PHB',
-      page: 291,
+      page: 0,
       _sourceType: 'condition',
       entries: [
         'Exhaustion effects are cumulative.',
@@ -134,6 +134,7 @@ describe('ConditionsPage', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Exhaustion' }))
 
+    expect(screen.getByText('PHB · p. 0')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: /Set exhaustion level/ })).toHaveLength(7)
     expect(
       screen.getByRole('button', { name: 'Set exhaustion level 2' }).getAttribute('aria-pressed'),

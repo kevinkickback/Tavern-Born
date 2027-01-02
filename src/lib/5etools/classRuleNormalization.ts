@@ -499,9 +499,11 @@ export function normalizeClassRules(
   const ritualCasting =
     !classData.installedHomebrew &&
     refs.some((ref) => /ritual casting/i.test(ref.name) || /ritual/.test(featureText(ref)))
-  const normalizedChoices = classData.installedHomebrew
-    ? { choices: [], diagnostics: [] }
-    : normalizeClassChoices(classData, refs)
+  const normalizedChoices = normalizeClassChoices(
+    classData,
+    refs,
+    classData.installedHomebrew ? { declarationsOnly: true } : undefined,
+  )
 
   return {
     resources,

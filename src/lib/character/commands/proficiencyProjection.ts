@@ -58,7 +58,9 @@ export function projectProficiencyCommandResult(
           if (tag.sourceType === 'manual') ledger = addGrant(ledger, domain, name, tag)
       }
     }
-  next = projectOwnedProficiencies({ ...next, provenance: ledger }, catalogs).effective
+  next = projectOwnedProficiencies({ ...next, provenance: ledger }, catalogs, {
+    persistable: true,
+  }).effective
   return {
     ...result,
     characterPatch: { ...result.characterPatch, proficiencies: next.proficiencies },

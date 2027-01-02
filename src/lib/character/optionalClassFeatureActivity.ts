@@ -165,7 +165,10 @@ function buildOptionalClassFeatureActivity(
     if (owner[0] !== 'class') return undefined
     const section = getCurrentOptionalClassSection(catalogs, target)
     if (!section || !equal(section.descriptor.owner, owner)) return undefined
-    const leaf = section.source.input!.leaf as { entries: unknown[]; page?: number }
+    const leaf = section.source.input!.leaf as {
+      entries: unknown[]
+      page?: import('@/types/5etools').SourcePage
+    }
     return {
       name: section.descriptor.name,
       source: section.descriptor.source,

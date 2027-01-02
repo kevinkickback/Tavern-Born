@@ -501,6 +501,9 @@ export function CharacterCreationWizard({
             retainedToolPools,
             effectiveCharacter: (draft) =>
               getCachedCharacterCalculationContext(draft, wizardData, gameData?.lookups).character,
+            effectiveAbilityScores: (draft) =>
+              getCachedCharacterCalculationContext(draft, wizardData, gameData?.lookups)
+                .abilityScores.total,
           },
         )
         const { data } = parseCharacterUpdate(character, {

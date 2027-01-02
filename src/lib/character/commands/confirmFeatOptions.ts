@@ -12,6 +12,8 @@ import {
 } from '@/lib/5etools/featOptionalFeatureRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import { getDeclaredFeatOptionGroups } from '@/lib/5etools/homebrewChoiceRules'
+import { getHomebrewFeatSpellRule } from '@/lib/5etools/homebrewFeatSpells'
 import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import {
@@ -47,6 +49,11 @@ import {
   isRitualBookOnlyEdit,
   resolveCoreFeatSpellCasting,
 } from '@/lib/character/coreFeatCasting'
+import {
+  areHomebrewFeatSelectionsValid,
+  getCurrentHomebrewFeatProficiencyPicks,
+  getDeclaredFeatOptionSetup,
+} from '@/lib/character/declaredFeatOptions'
 import { scopeInvocationFollowUpToExchange } from '@/lib/character/eldritchAdept'
 import { hasCurrentFeatCastingOwner } from '@/lib/character/featCastingOwner'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
@@ -77,6 +84,7 @@ import {
   getHomebrewFeatAbilityChoice,
   isHomebrewFeatEnabled,
 } from '@/lib/character/homebrewFeatAbility'
+import { retainHomebrewSpellSetup } from '@/lib/character/homebrewSpellSelections'
 import {
   getInheritedSpellAbility,
   hasCompleteInheritedFeatOptions,
@@ -90,7 +98,7 @@ import { validateRevisedWeaponMasterOption } from '@/lib/character/revisedWeapon
 import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoices'
 import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import type { Feat5e, Spell5e } from '@/types/5etools'
-import type { Character, FeatOptionSelections } from '@/types/character'
+import type { AbilityScores, Character, FeatOptionSelections } from '@/types/character'
 import { type FeatOptionTarget, getFeatSelectionKey } from './featCommandIdentity'
 import { applyCharacterCommandResult } from './featCommandSupport'
 import {
@@ -103,6 +111,7 @@ import { projectProficiencyCommandResult } from './proficiencyProjection'
 
 interface FeatOptionAuthority {
   effectiveCharacter: Character
+  effectiveAbilityScores?: AbilityScores
   feats: readonly Feat5e[]
   spells?: Spell5e[]
   catalogs?: ClassChoiceFeatureCatalogs
@@ -120,6 +129,7 @@ export function confirmFeatOptionsCommand(
   selections: FeatOptionSelections,
   {
     effectiveCharacter,
+    effectiveAbilityScores,
     feats,
     spells,
     catalogs,
@@ -185,6 +195,11 @@ export function confirmFeatOptionsCommand(
     throw new RangeError(
       'This feat changed while setup was open. Reopen it to use the current choices.',
     )
+  if (homebrew && selections.homebrewSpellSelections) {
+    selections = retainHomebrewSpellSetup(current, selections)
+    if ((selections.homebrewSpellSelections?.blocks.length ?? 0) > 32)
+      throw new RangeError('Clear saved spell setup before retaining more changed declarations.')
+  }
   if (
     homebrew &&
     Object.keys(selections).length &&
@@ -193,10 +208,43 @@ export function confirmFeatOptionsCommand(
       printing.source,
       lookups?.sourceCatalog ?? catalogs?.sourceCatalog,
     ) ||
-      Object.keys(selections).some((key) => key !== 'abilityScore') ||
-      !getHomebrewFeatAbilityChoice(printing, selections.abilityScore))
+      (Object.keys(selections).some((key) => key !== 'abilityScore') &&
+        (!owner || !lookups || !hasCurrentFeatCastingOwner(character, owner, lookups))) ||
+      !areHomebrewFeatSelectionsValid(printing, selections) ||
+      getCurrentHomebrewFeatProficiencyPicks(
+        printing,
+        selections,
+        catalogs ?? lookups?.classChoiceFeatureCatalogs,
+      ).length !==
+        (selections.skills?.length ?? 0) +
+          (selections.tools?.length ?? 0) +
+          (selections.languages?.length ?? 0) ||
+      (selections.abilityScore !== undefined &&
+        !getHomebrewFeatAbilityChoice(printing, selections.abilityScore)) ||
+      !validateFeatProficiencySelections(
+        getFeatProficiencyPickerPools(
+          printing,
+          effectiveCharacter,
+          target,
+          current,
+          lookups,
+          toolPools,
+        ),
+        selections,
+      ) ||
+      (selections.optionalFeatures !== undefined &&
+        (!getDeclaredFeatOptionGroups(printing).length ||
+          !getDeclaredFeatOptionSetup(
+            effectiveCharacter,
+            printing,
+            selections,
+            catalogs ?? lookups?.classChoiceFeatureCatalogs,
+            effectiveAbilityScores,
+          )?.complete)))
   )
-    throw new RangeError('Choose an ability from the current homebrew feat.')
+    throw new RangeError(
+      'Choose an ability or complete the other choices allowed by the current Homebrew feat.',
+    )
   const classicSpellSetup =
     fixedBackgroundSpells ||
     runeShaper ||
@@ -509,7 +557,17 @@ export function confirmFeatOptionsCommand(
         previousGrants ? applyCharacterCommandResult(character, previousGrants) : character,
         previousGrants?.provenanceUpdate ?? character.provenance,
         target,
-        selections.abilityScore ? { ...selections, deriveAbilityFromHomebrew: true } : selections,
+        {
+          ...selections,
+          ...((selections.abilityScore ||
+            selections.homebrewSpellSelections?.blocks.some(
+              (block) => block.abilityScore !== undefined,
+            )) && { deriveAbilityFromHomebrew: true as const }),
+          ...((getHomebrewFeatSpellRule(printing, selections) ||
+            Object.keys(selections).some((key) => key !== 'abilityScore')) && {
+            deriveGrantsFromHomebrew: true as const,
+          }),
+        },
       )
     : commitFeatOptionsCommand(character, character.provenance, target, selections, spells)
   const result = previousGrants
@@ -558,6 +616,7 @@ function canConfirmCoreSpellChoices(
     feat,
     {
       ...selections,
+      ...(feat.installedHomebrew && { deriveGrantsFromHomebrew: true as const }),
       ...(magicInitiateReplacements && { magicInitiateReplacements }),
       ...(current?.featSpellReplacements && hasSameInheritedSpellFoundation(current, selections)
         ? { featSpellReplacements: current.featSpellReplacements }

@@ -98,15 +98,30 @@ function routeAllowed(
     owner[2] === route[4]
   if (!ownSectionPath) return true
   const section = spellSections.find((row) => equal(row.owner, owner))
-  if (
-    !allowOptional ||
-    !section?.members.some(
-      ([kind, name, source]) =>
-        kind === 'spell' &&
-        getSpellReferenceKey(name, source) === getSpellReferenceKey(route[1], route[2]),
-    )
+  if (!allowOptional || !section) return false
+  const printedMember = section.members.some(
+    ([kind, name, source]) =>
+      kind === 'spell' &&
+      getSpellReferenceKey(name, source) === getSpellReferenceKey(route[1], route[2]),
   )
-    return false
+  if (!printedMember) {
+    // Homebrew authors declare target membership; the certified section still supplies adoption.
+    // Require the exact predicate on the current approved, bundle-filtered target, not stale text.
+    const candidates = Object.values(context.spellsByKey ?? {}).filter(
+      (spell) =>
+        getSpellReferenceKey(spell.name, spell.source) === getSpellReferenceKey(route[1], route[2]),
+    )
+    const current = candidates.length === 1 ? candidates[0] : undefined
+    const checked = current?.installedHomebrew
+      ? auditSpellRouteMultiplicity([current])[0]
+      : undefined
+    const authoredMember =
+      checked &&
+      hasUniqueSpellRouteSource(checked) &&
+      checked.classSpellRouteDiagnostics?.length === 0 &&
+      checked.classSpellRoutes?.some((candidate) => equal(candidate, route))
+    if (!authoredMember) return false
+  }
   return createOptionalClassFeatureActivity(character, context.catalogs).states.some(
     (row) =>
       row.root.target === section.target && equal(row.root.owner, owner) && row.state === 'active',

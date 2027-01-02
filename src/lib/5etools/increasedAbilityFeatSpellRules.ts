@@ -132,7 +132,8 @@ export function getMentalFeatAbilityIncrease(feat: Pick<Feat5e, 'ability'>) {
   if (
     increases.length !== 1 ||
     Object.keys(increases[0]).length !== 1 ||
-    Object.keys(increase).some((key) => key !== 'from' && key !== 'amount') ||
+    Object.keys(increase).some((key) => key !== 'from' && key !== 'amount' && key !== 'count') ||
+    (increase.count !== undefined && increase.count !== 1) ||
     (increase.amount !== undefined && increase.amount !== 1) ||
     abilities.length !== asArray(increase.from).length ||
     abilities.length !== mentalAbilities.length ||

@@ -86,7 +86,7 @@ import type {
   Spell5e,
 } from '@/types/5etools'
 import type { Character } from '@/types/character'
-import { characterSchema } from '@/types/characterSchema'
+import { characterSchema, readSavedCharacter } from '@/types/characterSchema'
 import { createCurrentCharacterSheetViewModel } from '../fixtures/pdfTemplates'
 
 const dataRoot = join(process.cwd(), 'data')
@@ -206,8 +206,14 @@ const featureKeys = new Set(
   ),
 )
 
+function admitFixture(value: unknown) {
+  const admitted = readSavedCharacter(value)
+  if (!admitted.success) throw admitted.error
+  return characterSchema.parse(admitted.data)
+}
+
 function loadFixture(edition: keyof typeof fixturePaths): Character {
-  return characterSchema.parse(readJson(fixturePaths[edition]))
+  return admitFixture(readJson(fixturePaths[edition]))
 }
 
 function expectCorpusReference(
@@ -277,7 +283,7 @@ describe.runIf(hasConfiguredCorpus)('full-coverage character fixtures', () => {
     '2024',
   ] as const)('%s fixture is importable and every game-data reference resolves against the corpus', (edition) => {
     const rawCharacter = readJson(fixturePaths[edition])
-    const character = characterSchema.parse(rawCharacter)
+    const character = admitFixture(rawCharacter)
 
     expect(validateCharacterData(rawCharacter)).toBeNull()
     expect(character.schemaVersion).toBe(CURRENT_CHARACTER_SCHEMA_VERSION)
@@ -631,7 +637,7 @@ describe.runIf(hasConfiguredCorpus)('full-coverage character fixtures', () => {
     '2024',
   ] as const)('%s companion character keeps a source-qualified, eligible Beast Master choice', (edition) => {
     const raw = readJson(companionPaths[edition])
-    const character = characterSchema.parse(raw)
+    const character = admitFixture(raw)
     expect(validateCharacterData(raw)).toBeNull()
     expect(
       character.spells.spellProfiles.find((profile) => profile.type === 'racial'),

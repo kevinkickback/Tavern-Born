@@ -93,10 +93,12 @@ export function parseSpells(
   const routeLookup = prepareSpellRouteLookup(options?.sourceLookup, spells.map(asObject))
   return auditSpellRouteMultiplicity(
     spells.map((spell, index) => {
-      const enriched = enrichSpellFromLookup(asObject(spell), options?.sourceLookup)
+      // Ownership is projected from current approved entries, never supplied by an imported row.
+      const { installedHomebrew: _rawHomebrew, ...native } = asObject(spell)
+      const enriched = enrichSpellFromLookup(native, options?.sourceLookup)
       // Keep original embedded routing evidence separate from subclass-only enrichment.
       const routed = parseSpellRouteSource(
-        asObject(spell) as unknown as Spell5e,
+        native as unknown as Spell5e,
         origin,
         String(index),
         routeLookup,

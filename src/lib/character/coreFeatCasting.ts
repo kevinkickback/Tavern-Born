@@ -16,6 +16,15 @@ import {
 } from '@/lib/5etools/earnedClassFeatureSource'
 import { type EntityLookupSet, resolveFeatReference } from '@/lib/5etools/entityResolvers'
 import {
+  getScheduledSpellResource,
+  getScheduledSpellUse,
+  sharesScheduledUses,
+} from '@/lib/5etools/homebrewFeatSpellSchedules'
+import {
+  getHomebrewFeatSpellDeclarations,
+  getHomebrewFeatSpellRule,
+} from '@/lib/5etools/homebrewFeatSpells'
+import {
   getIncreasedAbilityFeatSpellRule,
   hasLegacyIncreasedAbilitySpellSetup,
 } from '@/lib/5etools/increasedAbilityFeatSpellRules'
@@ -54,7 +63,9 @@ import {
   replayMagicInitiateSpells,
   replayRankedFeatSpells,
 } from './featOptionProgression'
-import { getFeatSetupOwners } from './featSetupOwners'
+import { getFeatSetupOwners, resolveFeatSetupOwner } from './featSetupOwners'
+import { isHomebrewFeatEnabled } from './homebrewFeatAbility'
+import { getHomebrewSpellSetup } from './homebrewSpellSelections'
 import { isPlainSpellReference } from './managedClassSpellIdentity'
 import { getClassFeatAcquisitionProgression } from './revisedClassFeatSlot'
 import {
@@ -194,7 +205,13 @@ type CoreFeatRule = NonNullable<ReturnType<typeof getCoreFeatSpellRule>>
 type FixedAbilityRule = Extract<CoreFeatRule, { kind: 'fixed-ability' }>
 type InheritedListRule = Extract<CoreFeatRule, { kind: 'inherited-list' }>
 type CoreCasting = {
-  kind: CoreFeatRule['kind']
+  kind: CoreFeatRule['kind'] | 'homebrew-schedule'
+  scheduled?: {
+    uses: ClassicBackgroundFeatCasting['spellUses']
+    known: string[]
+    prepared: string[]
+    fixed: string[]
+  }
   ability: string
   cantrips: string[]
   leveled: string[]
@@ -431,6 +448,116 @@ export function projectInheritedListFeatAbilityBonuses(
   return provenance === character.provenance ? character : { ...character, provenance }
 }
 
+function resolveScheduledFeatCasting(
+  character: Character,
+  feat: Feat5e,
+  selections: FeatOptionSelections,
+  setup: NonNullable<ReturnType<typeof getHomebrewSpellSetup>>,
+  lookups: EntityLookupSet,
+): CoreCasting | undefined {
+  const rule = setup.declaration.rule
+  if (rule.kind !== 'scheduled') return
+  const ability = rule.abilities.find((score) =>
+    rule.castingFromAbilityIncrease
+      ? normalizeAbilityName(score) === normalizeAbilityName(setup.options.abilityScore ?? '')
+      : score === setup.options.spellcastingAbility,
+  )
+  if (!ability) return
+  const level = getTotalCharacterLevel(character)
+  const stored = selections.homebrewSpellSelections?.blocks.find(
+    ({ id }) => id === setup.declaration.id,
+  )
+  if (!stored) return
+  const known: string[] = [],
+    prepared: string[] = [],
+    cantrips: string[] = [],
+    fixed: string[] = []
+  const uses: ClassicBackgroundFeatCasting['spellUses'] = []
+  let complete = true
+  const seen = new Set<string>()
+  const permits = (spell: Spell5e) =>
+    !spell.sourceIdentityConflict &&
+    hasUniqueSpellRouteSource(spell) &&
+    isHomebrewFeatEnabled(
+      character,
+      spell.source,
+      lookups.sourceCatalog ?? lookups.classChoiceFeatureCatalogs?.sourceCatalog,
+    )
+  const add = (
+    spell: Spell5e,
+    term: Parameters<typeof getScheduledSpellUse>[0],
+    castLevel?: number,
+  ) => {
+    const reference = `${spell.name}|${spell.source}`,
+      key = getSpellNameKey(reference)
+    if (seen.has(key)) {
+      complete = false
+      return
+    }
+    seen.add(key)
+    fixed.push(reference)
+    if (term.source !== 'innate') {
+      if (spell.level === 0) cantrips.push(reference)
+      else if (term.source === 'prepared') prepared.push(reference)
+      else known.push(reference)
+    }
+    const resource = getScheduledSpellResource(term)
+    uses.push({
+      reference,
+      ...getScheduledSpellUse(term, castLevel, sharesScheduledUses(term, rule.schedule)),
+      ...(resource && {
+        sharedResource: {
+          ...resource,
+          key: `${setup.declaration.id}:${resource.key}`,
+        },
+      }),
+    })
+  }
+  for (const grant of rule.schedule.grants.filter((grant) => grant.level <= level)) {
+    const spell = resolveSpellReference(grant.spellName, lookups.spellsByKey ?? {})
+    if (
+      spell &&
+      permits(spell) &&
+      (!grant.isCantrip || spell.level === 0) &&
+      (!grant.castLevel || (spell.level > 0 && grant.castLevel >= spell.level))
+    )
+      add(spell, { ...grant, usage: grant.usage ?? 'direct' }, grant.castLevel)
+    else complete = false
+  }
+  for (const { id, descriptor } of setup.declaration.choices) {
+    if (!descriptor || descriptor.level > level) continue
+    const picks = stored.choices.find((choice) => choice.id === id)?.spells ?? []
+    if (picks.length !== descriptor.count) complete = false
+    for (const reference of picks) {
+      const spell = resolveSpellReference(reference, lookups.spellsByKey ?? {})
+      if (
+        spell &&
+        permits(spell) &&
+        (!descriptor.isCantrip || spell.level === 0) &&
+        (descriptor.pool
+          ? descriptor.pool.some(
+              (ref) => getSpellReferenceKey(ref) === getSpellReferenceKey(reference),
+            )
+          : descriptor.filter &&
+            matchesCoreFeatChoice(character, feat, spell, {
+              ...descriptor,
+              filter: descriptor.filter,
+            }))
+      )
+        add(spell, descriptor)
+      else complete = false
+    }
+  }
+  return {
+    kind: 'homebrew-schedule',
+    ability,
+    cantrips,
+    leveled: [...known, ...prepared],
+    complete,
+    scheduled: { uses, known, prepared, fixed },
+  }
+}
+
 export function resolveCoreFeatSpellCasting(
   character: Character,
   target: FeatOptionTarget,
@@ -438,9 +565,41 @@ export function resolveCoreFeatSpellCasting(
   options: FeatOptionSelections | undefined,
   lookups?: EntityLookupSet,
 ): CoreCasting | undefined {
+  if (feat.installedHomebrew) {
+    const owner = resolveFeatSetupOwner(character, [feat], target)
+    const sources = lookups?.sourceCatalog ?? lookups?.classChoiceFeatureCatalogs?.sourceCatalog
+    if (
+      !getHomebrewFeatSpellRule(feat, options) ||
+      !options?.deriveGrantsFromHomebrew ||
+      !lookups ||
+      !owner ||
+      !isHomebrewFeatEnabled(character, feat.source, sources) ||
+      !hasCurrentFeatCastingOwner(character, owner, lookups)
+    )
+      return
+    const setup = getHomebrewSpellSetup(feat, options)
+    if (!setup) return
+    if (setup.declaration.rule.kind === 'scheduled')
+      return resolveScheduledFeatCasting(character, feat, options, setup, lookups)
+    feat = setup.declaration.feat
+    options = setup.options
+    const {
+      deriveAbilityFromHomebrew: _ability,
+      deriveGrantsFromHomebrew: _grants,
+      ...intent
+    } = options
+    options = intent
+  }
   const rule = getCoreFeatSpellRule(feat)
   const spellsByKey = lookups?.spellsByKey
   if (!rule || !options || !spellsByKey) return
+  const permitsSpell = (spell: Spell5e) =>
+    !feat.installedHomebrew ||
+    isHomebrewFeatEnabled(
+      character,
+      spell.source,
+      lookups?.sourceCatalog ?? lookups?.classChoiceFeatureCatalogs?.sourceCatalog,
+    )
   if (rule.kind === 'fixed-ability') {
     const key = rule.castingFromAbilityIncrease ? 'abilityScore' : 'spellcastingAbility'
     const ability = rule.castingFromAbilityIncrease
@@ -449,10 +608,12 @@ export function resolveCoreFeatSpellCasting(
             normalizeAbilityName(score) === normalizeAbilityName(options.abilityScore ?? ''),
         )
       : options.spellcastingAbility
-    const cantrip = rule.cantrip && resolveFixedFeatSpell(rule.cantrip, lookups, true)
+    const cantripCandidate = rule.cantrip && resolveFixedFeatSpell(rule.cantrip, lookups, true)
+    const cantrip =
+      cantripCandidate && permitsSpell(cantripCandidate) ? cantripCandidate : undefined
     const leveled = getFixedFeatSpellReferences(rule, character).flatMap((reference) => {
       const spell = resolveFixedFeatSpell(reference, lookups)
-      return spell ? [`${spell.name}|${spell.source}`] : []
+      return spell && permitsSpell(spell) ? [`${spell.name}|${spell.source}`] : []
     })
     if (
       !ability ||
@@ -466,7 +627,10 @@ export function resolveCoreFeatSpellCasting(
       ability,
       cantrips: cantrip ? [`${cantrip.name}|${cantrip.source}`] : [],
       leveled,
-      complete: true,
+      complete:
+        !feat.installedHomebrew ||
+        (leveled.length === getFixedFeatSpellReferences(rule, character).length &&
+          (!rule.cantrip || !!cantrip)),
       fixedSpellPrepared: rule.prepared,
       freeCastDamageCannotBreakConcentration: rule.freeCastDamageCannotBreakConcentration,
       freeCastNeedsNoConcentration: rule.freeCastNeedsNoConcentration,
@@ -477,7 +641,8 @@ export function resolveCoreFeatSpellCasting(
     const ability = rule.abilities.find((score) => normalizeAbilityName(score) === chosenAbility)
     if (!ability || Object.keys(options).some((key) => key !== 'abilityScore' && key !== 'spells'))
       return
-    const fixed = resolveFixedFeatSpell(rule.fixedReference, lookups)
+    const fixedCandidate = resolveFixedFeatSpell(rule.fixedReference, lookups)
+    const fixed = fixedCandidate && permitsSpell(fixedCandidate) ? fixedCandidate : undefined
     const [reference] = options.spells ?? []
     const choice =
       options.spells?.length === 1 && reference && isSourceQualifiedSpellReference(reference)
@@ -485,6 +650,7 @@ export function resolveCoreFeatSpellCasting(
         : undefined
     const selected =
       choice &&
+      permitsSpell(choice) &&
       getSpellReferenceKey(choice.name, choice.source) !== rule.fixedReference &&
       matchesCoreFeatChoice(character, feat, choice, rule.spellChoice)
         ? choice
@@ -496,7 +662,7 @@ export function resolveCoreFeatSpellCasting(
       leveled: [fixed, selected].flatMap((spell) =>
         spell ? [`${spell.name}|${spell.source}`] : [],
       ),
-      complete: !!selected,
+      complete: !!selected && (!feat.installedHomebrew || !!fixed),
       fixedSpellPrepared: rule.prepared,
     }
   }
@@ -689,7 +855,10 @@ export function isCoreFeatSpellSetupTarget(
   const kind = getCoreFeatSpellKind(target)
   return (
     (!!kind ||
-      (!!feat && (!!getDeclaredCoreFeatSpellRule(feat) || hasAlignmentFeatSpellLists(feat)))) &&
+      (!!feat &&
+        (getHomebrewFeatSpellDeclarations(feat).length > 0 ||
+          !!getDeclaredCoreFeatSpellRule(feat) ||
+          hasAlignmentFeatSpellLists(feat)))) &&
     !(
       kind === 'classic-initiate' &&
       target.fixedGrant &&
@@ -779,7 +948,10 @@ export function projectCoreFeatSpells(
   const owners = getFeatSetupOwners(character, feats)
   const declaredPrintings = new Set(
     [
-      ...feats.filter(getDeclaredCoreFeatSpellRule),
+      ...feats.filter(
+        (feat) =>
+          getHomebrewFeatSpellDeclarations(feat).length > 0 || getDeclaredCoreFeatSpellRule(feat),
+      ),
       ...Object.values(rawFeatLookup ?? {}).filter(
         (feat) => hasAlignmentFeatSpellLists(feat) || getIncreasedAbilityFeatSpellRule(feat),
       ),
@@ -808,7 +980,9 @@ export function projectCoreFeatSpells(
       !hasCurrentFeatCastingOwner(character, owner, lookups)
     )
       continue
-    const rule = getCoreFeatSpellRule(data)
+    const rule = data.installedHomebrew
+      ? getHomebrewFeatSpellRule(data, options)
+      : getCoreFeatSpellRule(data)
     const targeting = rule?.kind === 'fixed-ability' ? rule.targeting : undefined
     if (
       targeting &&
@@ -827,7 +1001,11 @@ export function projectCoreFeatSpells(
       }
     }
     const casting = resolveCoreFeatSpellCasting(character, target, data, options, lookups)
-    if (!casting || (!casting.cantrips.length && !casting.leveled.length)) continue
+    if (
+      !casting ||
+      (!casting.cantrips.length && !casting.leveled.length && !casting.scheduled?.uses.length)
+    )
+      continue
     const { ability, cantrips, leveled, kind } = casting
     const prepared =
       kind === 'revised-initiate' ||
@@ -881,26 +1059,37 @@ export function projectCoreFeatSpells(
             : data.name,
         castingAbility: ability,
         cantrips,
-        spellsKnown: prepared ? [] : leveled,
-        preparedSpells: prepared ? leveled : [],
-        alwaysPreparedSpells: prepared ? leveled : [],
-        fixedSpells: [...cantrips, ...leveled],
+        spellsKnown: casting.scheduled?.known ?? (prepared ? [] : leveled),
+        preparedSpells: casting.scheduled?.prepared ?? (prepared ? leveled : []),
+        alwaysPreparedSpells: casting.scheduled?.prepared ?? (prepared ? leveled : []),
+        fixedSpells: casting.scheduled?.fixed ?? [...cantrips, ...leveled],
       },
-      spellUses: leveled.map((reference) => ({
-        reference,
-        allowsSpellSlots: !!prepared || classicClassSlots || grantsFreeCastAndSlots,
-        ...(kind === 'classic-ritual' && { ritualOnly: true }),
-        note:
-          kind === 'classic-ritual'
-            ? 'Cast only as a ritual while holding your ritual book. Casting takes 10 minutes longer than normal.'
-            : kind === 'revised-ritual'
-              ? 'Always prepared. Cast as a ritual or with an appropriate spell slot.'
-              : grantsFreeCastAndSlots
-                ? freeCastNote
-                : classicClassSlots
-                  ? 'Cast once per long rest at its lowest level. You can also cast it with your class’s spell slots.'
-                  : 'Cast once per long rest at its lowest level. Regular slot casting follows your class spellcasting rules.',
-      })),
+      spellUses:
+        casting.scheduled?.uses.map((use) => ({
+          ...use,
+          ...(use.sharedResource && {
+            note: `${owner.label}: ${use.note}`,
+            sharedResource: {
+              ...use.sharedResource,
+              label: `${owner.label} · ${use.sharedResource.label}`,
+            },
+          }),
+        })) ??
+        leveled.map((reference) => ({
+          reference,
+          allowsSpellSlots: !!prepared || classicClassSlots || grantsFreeCastAndSlots,
+          ...(kind === 'classic-ritual' && { ritualOnly: true }),
+          note:
+            kind === 'classic-ritual'
+              ? 'Cast only as a ritual while holding your ritual book. Casting takes 10 minutes longer than normal.'
+              : kind === 'revised-ritual'
+                ? 'Always prepared. Cast as a ritual or with an appropriate spell slot.'
+                : grantsFreeCastAndSlots
+                  ? freeCastNote
+                  : classicClassSlots
+                    ? 'Cast once per long rest at its lowest level. You can also cast it with your class’s spell slots.'
+                    : 'Cast once per long rest at its lowest level. Regular slot casting follows your class spellcasting rules.',
+        })),
     })
   }
 

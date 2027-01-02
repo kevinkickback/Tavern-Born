@@ -17,6 +17,7 @@ import {
 import { useRawRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { readHomebrewCastingDraft } from '@/lib/5etools/homebrewClassCastingSchema'
 import { asObject } from '@/lib/5etools/parsers/shared'
+import { formatSourcePage } from '@/lib/5etools/sourceCitation'
 import { canRewriteClassDraftFeatures, classDraftFeatures } from '@/lib/homebrew/classDraftModel'
 import {
   isFormRecord,
@@ -27,6 +28,7 @@ import {
 } from '@/lib/homebrew/formProjection'
 import type { GameData } from '@/types/5etools'
 import { MAX_HOMEBREW_CLASS_FEATURES } from '@/types/homebrew'
+import { OptionProgressionFields } from './CharacterOptionFields'
 import { ClassCastingFields } from './ClassCastingFields'
 import {
   ChoiceField,
@@ -148,6 +150,9 @@ export function ClassEditorFields({
         }}
         onBlur={() => setNameInput(undefined)}
       />
+      {!locked && (
+        <OptionProgressionFields row={row} patch={(change) => patch({ ...row, ...change })} />
+      )}
       <FieldGroup label="Class basics">
         <div className="grid gap-3 @min-[24rem]:grid-cols-2">
           <ChoiceField
@@ -490,7 +495,9 @@ export function DraftClassPreview({ row, document }: { row: Row; document: Row }
     <div className={rulesPreviewCardClass}>
       <GenericRulesPreviewContent
         title={str(row.name) || 'Untitled class'}
-        subtitle={`d${String(asObject(row.hd).faces ?? 8)} Hit Die`}
+        subtitle={[`d${String(asObject(row.hd).faces ?? 8)} Hit Die`, formatSourcePage(row.page)]
+          .filter(Boolean)
+          .join(' • ')}
         scrollable={false}
       >
         <div className="space-y-3">

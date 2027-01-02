@@ -6,6 +6,7 @@ import { getItemRulesEntries, type ItemTextContext } from '@/lib/5etools/itemTyp
 import { buildItemPropertyLookup } from '@/lib/5etools/lookups'
 import { getPsionicEntries } from '@/lib/5etools/psionicEntries'
 import { resolvePsionic } from '@/lib/5etools/psionics'
+import { formatSourcePage } from '@/lib/5etools/sourceCitation'
 import { itemGroupMemberReference } from '@/lib/5etools/startingEquipmentIdentity'
 import { collectLayerSubclassFeatures } from '@/lib/5etools/subclassFeatureCatalog'
 import {
@@ -34,7 +35,7 @@ interface TooltipEntityLike {
   name?: string
   shortName?: string
   source?: string
-  page?: number
+  page?: import('@/types/5etools').SourcePage
   level?: number
   sourceIdentityConflict?: boolean
   _sourceType?: string
@@ -458,7 +459,7 @@ export function getCreatureTooltipData(
 ): RecursiveTooltipData {
   return {
     title: creature.name,
-    subtitle: `Creature${creature.source ? ` • ${creature.source}` : ''}${creature.page ? ` p. ${creature.page}` : ''}`,
+    subtitle: `Creature${creature.source ? ` • ${creature.source}` : ''}${creature.page !== undefined ? ` ${formatSourcePage(creature.page)}` : ''}`,
     html: entries.length
       ? entries.map((entry) => `<div>${getEntryWithHoverTitles(entry)}</div>`).join('')
       : undefined,
@@ -641,7 +642,7 @@ export function getRecursiveTooltipData(
 
     return {
       title: entity.name ?? reference.name,
-      subtitle: `${ownedPreviewLabels[normalizedKind]}${entity.source ? ` • ${entity.source}` : ''}${entity.page ? ` p. ${entity.page}` : ''}`,
+      subtitle: `${ownedPreviewLabels[normalizedKind]}${entity.source ? ` • ${entity.source}` : ''}${entity.page !== undefined ? ` ${formatSourcePage(entity.page)}` : ''}`,
       html: getPreviewHtml(entity.entries),
     }
   }
@@ -668,7 +669,7 @@ export function getRecursiveTooltipData(
     subtitle:
       normalizedKind === 'items'
         ? getItemPreviewSubtitle(entity as Item5e)
-        : `${previewKindLabels[kind]}${entity.source ? ` • ${entity.source}` : ''}${entity.page ? ` p. ${entity.page}` : ''}`,
+        : `${previewKindLabels[kind]}${entity.source ? ` • ${entity.source}` : ''}${entity.page !== undefined ? ` ${formatSourcePage(entity.page)}` : ''}`,
     html:
       (normalizedKind === 'items' || normalizedKind === 'psionics') && previewEntries?.length
         ? previewEntries.map(getEntryWithHoverTitles).join('')
@@ -682,7 +683,7 @@ export function getItemPreviewSubtitle(item: Item5e) {
   const attunement = item.reqAttune
     ? ` (requires attunement${item.reqAttune === true ? '' : ` ${item.reqAttune}`})`
     : ''
-  return `${label}${rarity}${attunement}${item.source ? ` • ${item.source}` : ''}${item.page ? ` p. ${item.page}` : ''}`
+  return `${label}${rarity}${attunement}${item.source ? ` • ${item.source}` : ''}${item.page !== undefined ? ` ${formatSourcePage(item.page)}` : ''}`
 }
 
 export function getItemPreviewEntries(

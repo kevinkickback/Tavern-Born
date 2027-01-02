@@ -1538,6 +1538,7 @@ export function projectCharacterSheetViewModel(
       (entry) => resolveClassReference(entry, rawLookups),
       {
         catalogs: primaryLookups.classChoiceFeatureCatalogs,
+        featCastings: calculationContext.featCastings,
         charismaModifier: calculationContext.abilityScores.modifiers.charisma,
         abilityModifiers: calculationContext.abilityScores.modifiers,
         effects: calculationContext.effects.declarations,

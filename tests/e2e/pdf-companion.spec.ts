@@ -27,7 +27,7 @@ import { setOptionalClassAdoptionCommand } from '@/lib/character/commands/option
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { companionDetailsPath } from '@/lib/navigation/companionNavigation'
 import type { Class5e, ClassFeature, Creature5e, Race5e, Spell5e } from '@/types/5etools'
-import { characterPersistenceSchema } from '@/types/characterSchema'
+import { characterPersistenceSchema, readSavedCharacter } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeClassCastingLayer } from '../fixtures/classCastingFixtures'
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
@@ -198,11 +198,13 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     ].every((file) => fs.existsSync(path.resolve(file))),
     'Requires the external 5etools corpus',
   )
-  let character = characterPersistenceSchema.parse(
+  const admitted = readSavedCharacter(
     JSON.parse(
       fs.readFileSync(path.resolve('tests/fixtures/companion-choice-character-2014.tbc'), 'utf8'),
     ),
   )
+  if (!admitted.success) throw admitted.error
+  let character = characterPersistenceSchema.parse(admitted.data)
   const creature = (name: string, source: string) => {
     const raw = JSON.parse(
       fs.readFileSync(

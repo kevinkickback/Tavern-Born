@@ -1,13 +1,14 @@
 import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import type { Feat5e } from '@/types/5etools'
-import type { Character } from '@/types/character'
+import type { AbilityScores, Character } from '@/types/character'
 import type {
   FeatOptionSelections,
   OptionalFeatureFollowUpSelection,
   OptionalFeatureReplacement,
 } from '@/types/feat'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
+import { getDeclaredFeatOptionPool, getDeclaredFeatOptionSetup } from './declaredFeatOptions'
 import { getEldritchAdeptOptions, getEldritchAdeptSelections } from './eldritchAdept'
 import { getFightingInitiateOptions, getFightingInitiateSelections } from './fightingInitiate'
 import { getMartialAdeptOptions, getMartialAdeptSelections } from './martialAdept'
@@ -29,6 +30,7 @@ export function getFeatOptionalFeaturePool(
   character: Character,
   feat: Feat5e,
   catalogs?: ClassChoiceFeatureCatalogs,
+  effectiveAbilityScores?: AbilityScores,
 ) {
   const kind = getFeatOptionalFeatureKind(feat)
   switch (kind) {
@@ -41,7 +43,7 @@ export function getFeatOptionalFeaturePool(
     case 'invocation':
       return getEldritchAdeptOptions(character, feat, catalogs)
     default:
-      return []
+      return getDeclaredFeatOptionPool(character, feat, catalogs, effectiveAbilityScores)
   }
 }
 
@@ -50,8 +52,11 @@ export function getFeatOptionalFeatureSetup(
   feat: Feat5e,
   options: FeatOptionSelections | undefined,
   catalogs?: ClassChoiceFeatureCatalogs,
+  effectiveAbilityScores?: AbilityScores,
 ): FeatOptionalFeatureSetup | undefined {
   const kind = getFeatOptionalFeatureKind(feat)
+  if (!kind)
+    return getDeclaredFeatOptionSetup(character, feat, options, catalogs, effectiveAbilityScores)
   switch (kind) {
     case 'maneuvers':
       return getMartialAdeptSelections(character, feat, options, catalogs)
@@ -84,9 +89,16 @@ export function getCurrentExchangedFeatOptionSetup(
   feat: Feat5e,
   options: FeatOptionSelections | undefined,
   catalogs?: ClassChoiceFeatureCatalogs,
+  effectiveAbilityScores?: AbilityScores,
 ) {
   if (!options?.optionalFeatureReplacements?.length) return
-  const setup = getFeatOptionalFeatureSetup(character, feat, options, catalogs)
+  const setup = getFeatOptionalFeatureSetup(
+    character,
+    feat,
+    options,
+    catalogs,
+    effectiveAbilityScores,
+  )
   if (!setup?.current) return
   return {
     parents: setup.picks.map(({ reference }) => reference),

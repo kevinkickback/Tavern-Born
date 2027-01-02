@@ -693,18 +693,6 @@ export function validateEditorDraft(
         message: 'Only the rules text of installed class features can be edited.',
       })
   }
-  const existingSpells = previous ? editorRows(previous, 'spell').length : 0
-  for (const index of draft.changed.spell) {
-    if (index < existingSpells) continue
-    const row = asObject(editorRows(draft.document, 'spell')[index])
-    const classList = asObject(row.classes).fromClassList
-    if (!Array.isArray(classList) || classList.length === 0)
-      problems.push({
-        path: `spell.${index}.classes`,
-        kind: 'missing',
-        message: 'Choose at least one class printing for this spell.',
-      })
-  }
   const existingSpecies = previous ? editorRows(previous, 'race').length : 0
   for (const index of draft.changed.race) {
     if (index < existingSpecies) continue

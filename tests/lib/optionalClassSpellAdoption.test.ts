@@ -2,11 +2,14 @@
 import { readFileSync } from 'node:fs'
 import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
 import { describe, expect, test } from 'vitest'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
+import { buildSpellLookup } from '@/lib/5etools/lookups'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { deriveSpellActions } from '@/lib/calculations/actions'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
 import { ensureSpellProfiles } from '@/lib/calculations/spellProfiles.profiles'
+import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
 import { applyClassProgressionUpdate } from '@/lib/character/commands/classCommands'
 import type { CharacterCommandResult } from '@/lib/character/commands/commandResult'
@@ -21,6 +24,7 @@ import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlot
 import type { ManagedClassSpellContext } from '@/lib/character/managedClassSpells'
 import { projectManagedClassSpellState } from '@/lib/character/managedClassSpells'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
+import { projectHomebrewOnBase } from '@/lib/homebrew/prepareHomebrewChange'
 import {
   createCharacterSheetViewModel,
   withoutSheetDescriptions,
@@ -30,6 +34,7 @@ import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVe
 import type { Spell5e } from '@/types/5etools'
 import type { Character, OptionalClassFeatureAdoption } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
+import type { HomebrewLibrary } from '@/types/homebrew'
 import { selectBonusSpellFixture } from '../fixtures/bonusSpellSelection'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeOptionalClassSpellFixtures } from '../fixtures/optionalClassSpellFixtures'
@@ -486,4 +491,164 @@ test.each([
     .flatMap((field) => (field instanceof PDFTextField ? [field.getText() ?? ''] : []))
     .join('\n')
   expect(text.includes('Aura of Vitality')).toBe(active)
+})
+
+test('current approved Homebrew variants require exact adoption, current predicates and enabled pack ownership', async () => {
+  const f = setup(0)
+  const { srd: _srd, ...raw } = JSON.parse(
+    readFileSync('resources/srd/data/spells/spells-phb.json', 'utf8'),
+  ).spell.find((row: Spell5e) => row.name === 'Command')
+  const spell = {
+    ...raw,
+    name: 'Authored Command',
+    source: 'AuthoredLists',
+    classes: { fromClassListVariant: [{ name: 'Bard', source: 'PHB', definedInSource: 'TCE' }] },
+  }
+  const document = JSON.stringify({
+    _meta: {
+      edition: 'classic',
+      dateAdded: 1780000000,
+      dateLastModified: 1780000000,
+      sources: [
+        { json: 'AuthoredLists', full: 'Authored Lists', abbreviation: 'AL', version: '1' },
+      ],
+    },
+    spell: [spell],
+  })
+  const library: HomebrewLibrary = {
+    revision: 'one',
+    packs: [
+      {
+        id: 'authored',
+        document,
+        filename: 'authored.json',
+        sources: [{ id: 'AuthoredLists', name: 'Authored Lists', version: '1' }],
+      },
+    ],
+  }
+  const base = {
+    ...fixture.gameData,
+    sources: [
+      { abbreviation: 'PHB', name: 'Player’s Handbook', group: 'core' },
+      { abbreviation: 'TCE', name: 'Tasha’s Cauldron of Everything', group: 'supplement' },
+    ],
+  }
+  const projected = await projectHomebrewOnBase(base, library)
+  expect(projected.blocked).toEqual({})
+  expect(projected.applied.has('authored')).toBe(true)
+  const selector = projected.data.sources.find((row) =>
+    row.homebrewSourceIds?.includes('AUTHOREDLISTS'),
+  )!.abbreviation
+  const initial = { ...f.character, allowedSources: ['PHB', 'TCE', selector] }
+  const view = filterCharacterGameData(projected.data, initial)
+  const current = view.spells.find((row) => row.name === 'Authored Command')!
+  expect(current?.installedHomebrew).toBe(true)
+  const context = {
+    catalogs: buildClassChoiceFeatureCatalogs(view),
+    spellsByKey: buildSpellLookup(view.spells),
+  }
+  expect(hasCurrentClassSpellListRoute(initial, f.entry, current, context)).toBe(false)
+  const adopted = adopt(initial, f.adoption, true, context)
+  expect(hasCurrentClassSpellListRoute(adopted, f.entry, current, context)).toBe(true)
+  const slot = getManagedClassSpellSlots(f.entry).find(
+    (row) => row[1] === 'class-known' && row[3] === 1,
+  )!
+  const saved = apply(
+    adopted,
+    setManagedClassSpellChoiceCommand(
+      adopted,
+      adopted.provenance,
+      {
+        slot,
+        expected: null,
+        expectedEmptyRevision: 0,
+        target: { name: current.name, source: current.source },
+        policy: 'default',
+      },
+      context,
+    ),
+  )
+  const known = (context: ManagedClassSpellContext) =>
+    effective(saved, context).spells.spellProfiles.find((row) => row.id === f.profileId)
+      ?.spellsKnown
+  expect(known(context)).toContain('Authored Command|AuthoredLists')
+  const lookups = {
+    ...fixture.lookups,
+    spellsByKey: context.spellsByKey,
+    classChoiceFeatureCatalogs: context.catalogs,
+    sourceCatalog: view.sources,
+  }
+  const model = createCharacterSheetViewModel(saved, lookups, lookups)
+  expect(model.spellRows.some((row) => row.name === 'Authored Command')).toBe(true)
+  const effectiveActor = effective(saved, context)
+  expect(
+    deriveSpellActions(effectiveActor, context.spellsByKey, {
+      effectiveSpellProfiles: effectiveActor.spells.spellProfiles,
+    }).some((row) => row.name === 'Authored Command'),
+  ).toBe(true)
+  const bytes = await generateTestCharacterSheet(model, '2014-official')
+  const pdfText = (await PDFDocument.load(bytes))
+    .getForm()
+    .getFields()
+    .flatMap((field) => (field instanceof PDFTextField ? [field.getText() ?? ''] : []))
+    .join('\n')
+  expect(pdfText).toContain('Authored Command')
+
+  expect(characterPersistenceSchema.parse(JSON.parse(JSON.stringify(saved)))).toEqual(saved)
+  const changed = parseSpells({
+    spell: [
+      {
+        ...spell,
+        classes: {
+          fromClassListVariant: [{ name: 'Druid', source: 'PHB', definedInSource: 'TCE' }],
+        },
+      },
+    ],
+  })[0] as Spell5e
+  const unapproved = { ...current, installedHomebrew: undefined }
+  const conflicting = buildSpellLookup([current, { ...current }])
+  for (const spellsByKey of [
+    {},
+    buildSpellLookup([unapproved]),
+    buildSpellLookup([{ ...changed, installedHomebrew: true }]),
+    conflicting,
+  ]) {
+    const withdrawn = { ...context, spellsByKey }
+    expect(hasCurrentClassSpellListRoute(adopted, f.entry, current, withdrawn)).toBe(false)
+    expect(known(withdrawn)).not.toContain('Authored Command|AuthoredLists')
+    expect(known(context)).toContain('Authored Command|AuthoredLists')
+  }
+  expect(
+    hasCurrentClassSpellListRoute(adopted, f.entry, current, {
+      ...context,
+      spellsByKey: undefined,
+    }),
+  ).toBe(false)
+  for (const allowedSources of [
+    ['PHB', selector],
+    ['PHB', 'TCE'],
+  ]) {
+    const actor = { ...saved, allowedSources }
+    const withdrawn = filterCharacterGameData(projected.data, actor)
+    const authority = {
+      catalogs: buildClassChoiceFeatureCatalogs(withdrawn),
+      spellsByKey: buildSpellLookup(withdrawn.spells),
+    }
+    expect(
+      effective(actor, authority).spells.spellProfiles.find((row) => row.id === f.profileId)
+        ?.spellsKnown,
+    ).not.toContain('Authored Command|AuthoredLists')
+  }
+  const collided = await projectHomebrewOnBase(
+    {
+      ...base,
+      spells: [...fixture.gameData.spells, ...(parseSpells({ spell: [spell] }) as Spell5e[])],
+    },
+    library,
+  )
+  expect(collided.sourceCollisions).toContain('AuthoredLists')
+  expect(collided.applied.size).toBe(0)
+  expect(
+    collided.data.spells.find((row) => row.name === spell.name)?.installedHomebrew,
+  ).toBeUndefined()
 })
