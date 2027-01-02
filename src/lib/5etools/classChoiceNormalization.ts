@@ -19,7 +19,11 @@ import {
   getNormalizedClassChoiceId as buildChoiceId,
   normalizedChoiceIdPart as normalizedIdPart,
 } from './classChoiceId'
-import { getFeatProgressionCounts, getFeatProgressionIssue } from './classFeatProgression'
+import {
+  getConflictingFeatProgressionNames,
+  getFeatProgressionCounts,
+  getFeatProgressionIssue,
+} from './classFeatProgression'
 import {
   decodeClassFeatureReference,
   decodeSubclassFeatureReference,
@@ -1393,6 +1397,7 @@ export function normalizeClassChoices(
   const owner = classChoiceOwner(classData)
   const revisedEpicBoon = isRevisedEpicBoonOwner(classData)
   const progressionIssue = getFeatProgressionIssue(classData)
+  const conflictingNames = getConflictingFeatProgressionNames(classData)
   // The level-19 advancement stays reserved even when its current declaration is lost.
   const reservedEpicBoon =
     revisedEpicBoon &&
@@ -1430,7 +1435,7 @@ export function normalizeClassChoices(
     refs,
     owner,
   )
-  const progression = [...(progressionIssue ? [] : optional), ...feats.choices]
+  const progression = [...optional, ...feats.choices]
   // A rejected declaration cannot fall back to a second prose-derived gain.
   if (feats.diagnostics.length) {
     const names = new Set(
@@ -1460,9 +1465,9 @@ export function normalizeClassChoices(
     )
   if (options?.declarationsOnly)
     return {
-      choices: [...direct.choices.filter((choice) => !sameFeatGain(choice)), ...progression].sort(
-        (left, right) => left.level - right.level || left.id.localeCompare(right.id),
-      ),
+      choices: [...direct.choices.filter((choice) => !sameFeatGain(choice)), ...progression]
+        .filter((choice) => !conflictingNames.has(normalizedIdPart(choice.label)))
+        .sort((left, right) => left.level - right.level || left.id.localeCompare(right.id)),
       diagnostics: [...feats.diagnostics, ...direct.diagnostics],
     }
   const psionic = normalizePsionicChoices({ ...classData, classFeatureRefs: [...refs] }, undefined)
@@ -1490,9 +1495,9 @@ export function normalizeClassChoices(
     accumulated,
     owner,
   )
-  const choices = [...accumulated, ...singleFilters.choices].sort(
-    (left, right) => left.level - right.level || left.id.localeCompare(right.id),
-  )
+  const choices = [...accumulated, ...singleFilters.choices]
+    .filter((choice) => !conflictingNames.has(normalizedIdPart(choice.label)))
+    .sort((left, right) => left.level - right.level || left.id.localeCompare(right.id))
   return {
     choices,
     diagnostics: [
@@ -1554,6 +1559,7 @@ export function normalizeSubclassRules(
   const proficiencies = normalizeSubclassProficiencyChoices(owner, subclass as Subclass5e, refs)
   let expandedRefs = collectSubclassChoiceFeatureRefs(refs)
   const optionalFeatureProgressions = subclass.optionalfeatureProgression ?? []
+  const conflictingNames = getConflictingFeatProgressionNames(subclass)
   const feats = normalizeFeatProgressions(subclass, expandedRefs, owner)
   if (feats.diagnostics.length) {
     const names = new Set(
@@ -1564,15 +1570,13 @@ export function normalizeSubclassRules(
     expandedRefs = expandedRefs.filter((ref) => !names.has(normalizedIdPart(ref.name)))
   }
   const progression = [
-    ...(getFeatProgressionIssue(subclass)
-      ? []
-      : normalizeOptionalFeatureProgressions(
-          optionalFeatureProgressions,
-          expandedRefs,
-          owner,
-          'optionalfeatureProgression',
-          { ...subclass, subclassFeatureRefs: [...refs] } as Subclass5e,
-        )),
+    ...normalizeOptionalFeatureProgressions(
+      optionalFeatureProgressions,
+      expandedRefs,
+      owner,
+      'optionalfeatureProgression',
+      { ...subclass, subclassFeatureRefs: [...refs] } as Subclass5e,
+    ),
     ...feats.choices,
   ]
   const direct = normalizeFeatureOptionChoices(
@@ -1607,9 +1611,9 @@ export function normalizeSubclassRules(
     resources: [],
     asiLevels: [],
     ritualCasting: false,
-    choices: [...accumulated, ...singleFilters.choices].sort(
-      (left, right) => left.level - right.level || left.id.localeCompare(right.id),
-    ),
+    choices: [...accumulated, ...singleFilters.choices]
+      .filter((choice) => !conflictingNames.has(normalizedIdPart(choice.label)))
+      .sort((left, right) => left.level - right.level || left.id.localeCompare(right.id)),
     choiceDiagnostics: [
       ...feats.diagnostics,
       ...psionic.diagnostics.filter((row) => !!row.subclassName),

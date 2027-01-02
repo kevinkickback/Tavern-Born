@@ -146,6 +146,23 @@ function subclassFeatureRef(
   }
 }
 
+test('a malformed feat with a colliding raw name cannot recover an invocation pool through prose or tables', () => {
+  const raw = JSON.parse(readFileSync('resources/srd/data/class/class-warlock.json', 'utf8')) as {
+    class: Class5e[]
+  }
+  const warlock = raw.class.find(({ name, source }) => name === 'Warlock' && source === 'PHB')!
+  warlock.featProgression = [
+    { name: 'Eldritch Invocations!', category: ['G'], progression: { '2': -1 } },
+  ]
+  const parsed = (parseClasses(raw) as Class5e[]).find(({ source }) => source === 'PHB')!
+  expect(
+    parsed.normalizedRules?.choices.some(({ label }) => label === 'Eldritch Invocations'),
+  ).toBe(false)
+  expect(parsed.normalizedRules?.choiceDiagnostics).toContainEqual(
+    expect.objectContaining({ featureName: 'Feat progression' }),
+  )
+})
+
 describe('class choice normalization', () => {
   test('normalizes a classic Beast Master companion as a filtered creature choice', () => {
     const rules = normalizeSubclassRules(

@@ -44,23 +44,37 @@ export const nativeFeatProgressions = z
   .max(16)
   .optional()
 
-export function getFeatProgressionIssue(row: {
+type ProgressionDeclarations = {
   featProgression?: unknown
   optionalfeatureProgression?: unknown
-}): string | undefined {
-  const parsed = nativeFeatProgressions.safeParse(row.featProgression)
-  if (!parsed.success)
-    return 'Use named feat categories and nondecreasing class-level totals from 1 to 20.'
-  if (!parsed.data) return undefined
+}
+
+/** Shared addresses stay ambiguous even when a feat schedule cannot be admitted. */
+export function getConflictingFeatProgressionNames(row: ProgressionDeclarations): Set<string> {
+  if (!Array.isArray(row.featProgression)) return new Set()
   const names = [
-    ...parsed.data.map(({ name }) => name),
+    ...row.featProgression.map((value: { name?: unknown } | null) => value?.name),
     ...(Array.isArray(row.optionalfeatureProgression)
       ? row.optionalfeatureProgression.map((value: { name?: unknown }) => value?.name)
       : []),
   ]
     .filter((value): value is string => typeof value === 'string')
     .map(normalizedChoiceIdPart)
-  if (new Set(names).size !== names.length)
+  const seen = new Set<string>()
+  const conflicts = new Set<string>()
+  for (const name of names) {
+    if (seen.has(name)) conflicts.add(name)
+    seen.add(name)
+  }
+  return conflicts
+}
+
+export function getFeatProgressionIssue(row: ProgressionDeclarations): string | undefined {
+  const parsed = nativeFeatProgressions.safeParse(row.featProgression)
+  if (!parsed.success)
+    return 'Use named feat categories and nondecreasing class-level totals from 1 to 20.'
+  if (!parsed.data) return undefined
+  if (getConflictingFeatProgressionNames(row).size)
     return 'Use different choice names across feat and class option progressions.'
   return undefined
 }
