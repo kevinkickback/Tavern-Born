@@ -6,7 +6,12 @@ import {
   makeSpellFixture,
 } from '../fixtures/gameDataFixtures'
 import { homebrewPackFixture } from '../fixtures/homebrewPackFixture'
-import { applyHomebrewEntry, createHomebrewBundle, waitForHomebrewWork } from './helpers/homebrew'
+import {
+  applyHomebrewEntry,
+  createHomebrewBundle,
+  newHomebrewEntry,
+  waitForHomebrewWork,
+} from './helpers/homebrew'
 import { chooseSelectOption } from './helpers/select'
 import { seedAppState } from './helpers/startup'
 
@@ -394,6 +399,8 @@ test('opening editor pages does not create unfinished entries', async ({ page })
     'Subclasses',
     'Class Options',
     'Magic Variants',
+    'Creatures',
+    'Psionics',
   ]) {
     await navigation.getByRole('link', { name: type, exact: true }).click()
     await expect(
@@ -565,6 +572,12 @@ test('bundle row editing manages membership, Undo and optional global deletion w
   const renamed = bundleRows
     .locator('button[data-entry-selection]')
     .filter({ hasText: 'Travel collection' })
+  // The update overlay hides other dialogs before the durable save completes.
+  await expect(renamed).toBeVisible()
+  await expect(
+    details.getByRole('button', { name: homebrewPackFixture.item[0].name, exact: true }),
+  ).toHaveCount(0)
+  await page.reload()
   await expect(renamed).toBeVisible()
   await renamed.click()
   await renamed
@@ -832,10 +845,13 @@ test('edits armor prerequisite alternatives in forms and JSON without losing wea
     .toEqual([{ level: 4, proficiency: [{ armor: 'heavy', weapon: 'martial' }] }])
 })
 
-test('authors classless spells and edits variant source conditions with descriptive references', async ({
+test('authors classless spells, fixed creatures and ordinary talents with form and JSON roundtrips', async ({
   page,
 }, testInfo) => {
   test.setTimeout(60_000)
+  await page.route('https://fonts.googleapis.com/**', (route) =>
+    route.fulfill({ contentType: 'text/css', body: '' }),
+  )
   await page.setViewportSize({ width: 1050, height: 780 })
   await page.goto('/')
   await seedAppState(page, {
@@ -927,4 +943,87 @@ test('authors classless spells and edits variant source conditions with descript
   expect(classless.feats).toEqual(authored.feats)
   expect(classless.backgrounds).toEqual(authored.backgrounds)
   await page.screenshot({ path: testInfo.outputPath('spell-availability.png') })
+  await page.setViewportSize({ width: 1450, height: 900 })
+  await page
+    .getByRole('complementary', { name: 'Homebrew navigation' })
+    .getByRole('link', { name: 'Creatures', exact: true })
+    .click()
+  await newHomebrewEntry(page, 'New creature')
+  await form.getByLabel('Name', { exact: true }).fill('Workshop Guardian')
+  await form.getByLabel('Armor class', { exact: true }).fill('')
+  await expect(form.getByLabel('Armor class', { exact: true })).toBeVisible()
+  await form.getByLabel('Armor class', { exact: true }).fill('12')
+  await form.getByLabel('Hit point average', { exact: true }).fill('26')
+  await form.getByLabel('Strength', { exact: true }).fill('14')
+  await form
+    .locator('summary')
+    .filter({ hasText: /^Action$/ })
+    .click()
+  await form.getByRole('button', { name: 'Add action', exact: true }).click()
+  await form.getByLabel('Action name', { exact: true }).fill('Guard')
+  await form.getByLabel('Action rules text', { exact: true }).fill('The guardian stands watch.')
+  await form.getByLabel('Action rules text', { exact: true }).fill('')
+  await expect(form.getByLabel('Action rules text', { exact: true })).toBeVisible()
+  await form.getByLabel('Action rules text', { exact: true }).fill('The guardian stands watch.')
+  await applyHomebrewEntry(page, 'Add creature')
+  await workspace
+    .getByRole('tablist', { name: 'Homebrew preview' })
+    .getByRole('tab', { name: 'JSON', exact: true })
+    .click()
+  const creatureDocument = JSON.parse(await json.inputValue())
+  expect(creatureDocument.monster).toHaveLength(1)
+  expect(creatureDocument.spell).toBeUndefined()
+  creatureDocument.monster[0].hp.average = 31
+  creatureDocument.monster[0].action[0].entries = [
+    { type: 'entries', name: 'Vigil', entries: ['The guardian remains watchful.'] },
+  ]
+  await json.fill(JSON.stringify(creatureDocument, null, 2))
+  await workspace
+    .getByRole('tablist', { name: 'Homebrew preview' })
+    .getByRole('tab', { name: 'Preview', exact: true })
+    .click()
+  await expect(
+    workspace.getByRole('region', { name: 'Workshop Guardian stat block' }),
+  ).toContainText('31')
+  await expect(form.getByLabel('Hit point average', { exact: true })).toHaveValue('31')
+  await expect(
+    form.getByText('Structured rules text is preserved. View it in Preview or JSON.'),
+  ).toBeVisible()
+  await form.getByLabel('Hit point average', { exact: true }).fill('32')
+  await applyHomebrewEntry(page, 'Save changes')
+  await page.reload()
+  await expect(form.getByLabel('Hit point average', { exact: true })).toHaveValue('32')
+  await expect(
+    workspace.getByRole('region', { name: 'Workshop Guardian stat block' }),
+  ).toContainText('The guardian remains watchful.')
+  await page.screenshot({ path: testInfo.outputPath('creature-authoring.png') })
+  await page
+    .getByRole('complementary', { name: 'Homebrew navigation' })
+    .getByRole('link', { name: 'Psionics', exact: true })
+    .click()
+  await newHomebrewEntry(page, 'New psionic entry')
+  await form.getByLabel('Name', { exact: true }).fill('Workshop Insight')
+  await form.getByLabel('Rules text', { exact: true }).fill('You notice a small change.')
+  await applyHomebrewEntry(page, 'Add psionic entry')
+  await workspace
+    .getByRole('tablist', { name: 'Homebrew preview' })
+    .getByRole('tab', { name: 'JSON', exact: true })
+    .click()
+  const talent = JSON.parse(await json.inputValue())
+  expect(talent.psionic).toHaveLength(1)
+  expect(talent.monster).toBeUndefined()
+  talent.psionic[0].entries = ['You notice a hidden change.']
+  await json.fill(JSON.stringify(talent, null, 2))
+  await workspace
+    .getByRole('tablist', { name: 'Homebrew preview' })
+    .getByRole('tab', { name: 'Preview', exact: true })
+    .click()
+  await expect(form.getByLabel('Rules text', { exact: true })).toHaveValue(
+    'You notice a hidden change.',
+  )
+  await applyHomebrewEntry(page, 'Save changes')
+  await page.reload()
+  await expect(form.getByLabel('Rules text', { exact: true })).toHaveValue(
+    'You notice a hidden change.',
+  )
 })

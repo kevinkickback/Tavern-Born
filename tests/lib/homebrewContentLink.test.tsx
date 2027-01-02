@@ -4,7 +4,11 @@ import type { RulesPreviewDescriptor } from '@/components/editor/rulesPreviewSta
 import { HomebrewContentLink } from '@/components/homebrew/HomebrewContentLink'
 import type { HomebrewEntry } from '@/lib/homebrew/libraryEntries'
 import { buildRecursiveLookup } from '@/lib/renderer/recursiveTooltip'
-import { homebrewPackFixture } from '../fixtures/homebrewPackFixture'
+import {
+  homebrewCreatureFixture,
+  homebrewPackFixture,
+  homebrewPsionicFixture,
+} from '../fixtures/homebrewPackFixture'
 
 let preview: RulesPreviewDescriptor
 let lookup = buildRecursiveLookup({})
@@ -66,7 +70,7 @@ test('archived feat hover renders its own saved text instead of the active print
   expect(result.html).not.toContain('Active focus text.')
 })
 
-test('archived spell hover retains the structured spell card and its own casting details', () => {
+test('archived spell, creature and psionic hovers retain their own structured rules', () => {
   const row = homebrewPackFixture.spell[0]
   lookup = buildRecursiveLookup({ spells: [{ ...row, level: 9, entries: ['Active spell text.'] }] })
   const result = show('spell', row)
@@ -75,6 +79,15 @@ test('archived spell hover retains the structured spell card and its own casting
   expect(result.spell.level).toBe(1)
   expect(result.spell.time).toEqual([{ number: 1, unit: 'action' }])
   expect(result.spell.entries).toEqual(row.entries)
+  const creature = show('monster', homebrewCreatureFixture)
+  expect(creature.kind).toBe('generic')
+  if (creature.kind !== 'generic') throw new Error('Expected a creature card')
+  expect(creature.creature).toEqual(homebrewCreatureFixture)
+  const psionic = show('psionic', homebrewPsionicFixture)
+  expect(psionic.kind).toBe('generic')
+  if (psionic.kind !== 'generic') throw new Error('Expected psionic rules')
+  expect(psionic.html).toContain('Psionic talent')
+  expect(psionic.html).toContain(homebrewPsionicFixture.entries[0])
 })
 
 test('item hover shows structured weight and value even when the saved item has no prose', () => {

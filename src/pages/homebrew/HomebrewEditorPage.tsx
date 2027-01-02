@@ -105,7 +105,9 @@ import { useGameDataStore } from '@/store/gameDataStore'
 import { toast } from '@/store/notificationToast'
 import { FeatGrantFields, PrerequisiteFields } from './CharacterOptionFields'
 import { ClassEditorFields, DraftClassPreview } from './ClassEditorFields'
+import { CreatureEditorFields } from './CreatureEditorFields'
 import { DraftBackgroundPreview } from './DraftBackgroundPreview'
+import { DraftCreaturePreview } from './DraftCreaturePreview'
 import { DraftFeatPreview } from './DraftFeatPreview'
 import { DraftItemPreview } from './DraftItemPreview'
 import { DraftSpeciesPreview } from './DraftSpeciesPreview'
@@ -127,6 +129,7 @@ import { focusHomebrewIssue, HomebrewFormIssues } from './HomebrewForm'
 import { HomebrewLibraryPage } from './HomebrewLibraryPage'
 import { DraftMagicVariantPreview, MagicVariantFields } from './MagicVariantFields'
 import { DraftOptionalFeaturePreview, OptionalFeatureEditor } from './OptionalFeatureEditor'
+import { DraftPsionicPreview, PsionicEditorFields } from './PsionicEditorFields'
 import { SpeciesSpellEditor } from './SpeciesSpellEditor'
 import { DraftSubclassPreview, SubclassEditorFields } from './SubclassEditorFields'
 
@@ -140,6 +143,8 @@ const emptyPack = {
 }
 
 const headings = {
+  psionic: 'Psionics',
+  monster: 'Creatures',
   spell: 'Spells',
   item: 'Items',
   feat: 'Feats',
@@ -152,6 +157,8 @@ const headings = {
   magicvariant: 'Magic Variants',
 } as const
 const labels = {
+  psionic: 'Psionic entry',
+  monster: 'Creature',
   spell: 'Spell',
   item: 'Item',
   feat: 'Feat',
@@ -165,6 +172,23 @@ const labels = {
 } as const
 const entryDefaults = { name: '', entries: [] }
 const defaults = {
+  psionic: { name: '', type: 'T', entries: [] },
+  monster: {
+    name: '',
+    size: ['M'],
+    type: 'beast',
+    alignment: ['U'],
+    ac: [10],
+    hp: { average: 4, formula: '1d8' },
+    speed: { walk: 30 },
+    str: 10,
+    dex: 10,
+    con: 10,
+    int: 10,
+    wis: 10,
+    cha: 10,
+    cr: '0',
+  },
   spell: spellDefaults,
   item: itemDefaults,
   feat: entryDefaults,
@@ -177,6 +201,8 @@ const defaults = {
   magicvariant: { name: '', requires: [], inherits: { rarity: 'uncommon', entries: [] } },
 }
 const routeFamilies = new Map<string, EditorFamily>([
+  ['psionics', 'psionic'],
+  ['creatures', 'monster'],
   ['spells', 'spell'],
   ['items', 'item'],
   ['feats', 'feat'],
@@ -237,6 +263,19 @@ const speciesFieldGuidance: Readonly<Record<string, string>> = {
 }
 
 const guidanceByFamily: Record<EditorFamily, Readonly<Record<string, string>>> = {
+  psionic: {
+    name: fieldGuidance.name,
+    entries: 'Enter the talent rules.',
+    type: 'Only ordinary psionic talents are available for character use.',
+  },
+  monster: {
+    name: fieldGuidance.name,
+    size: 'Choose at least one size.',
+    ac: 'Enter one unconditional armor class.',
+    hp: 'Enter a whole hit point average and a formula.',
+    speed: 'Enter at least one whole movement speed.',
+    cr: 'Choose a challenge rating.',
+  },
   item: itemFieldGuidance,
   spell: fieldGuidance,
   feat: featFieldGuidance,
@@ -1163,7 +1202,33 @@ export function HomebrewEditorPage() {
                     <HomebrewFormIssues issues={issues}>
                       <fieldset disabled={busy || unappliedJson} className="mt-4">
                         {row &&
-                          (canEdit && family === 'magicvariant' ? (
+                          (canEdit && family === 'psionic' ? (
+                            <PsionicEditorFields
+                              key={`${draft.id}-psionic-${selection}`}
+                              row={row}
+                              edition={edition}
+                              locked={original}
+                              patch={(patch) => {
+                                setDraft(
+                                  writeEditorRow(draft, family, selection, { ...row, ...patch }),
+                                )
+                                resetReview()
+                              }}
+                            />
+                          ) : canEdit && family === 'monster' ? (
+                            <CreatureEditorFields
+                              key={`${draft.id}-creature-${selection}`}
+                              row={row}
+                              edition={edition}
+                              locked={original}
+                              patch={(patch) => {
+                                setDraft(
+                                  writeEditorRow(draft, family, selection, { ...row, ...patch }),
+                                )
+                                resetReview()
+                              }}
+                            />
+                          ) : canEdit && family === 'magicvariant' ? (
                             <MagicVariantFields
                               key={`${draft.id}-variant-${selection}`}
                               row={row}
@@ -1475,7 +1540,7 @@ export function HomebrewEditorPage() {
                     <ul className="mt-2 list-disc space-y-1 pl-5">
                       {issues.map(({ path, message }) => {
                         const match =
-                          /^(spell|item|feat|background|race|subrace|class|subclass|optionalfeature|magicvariant)\.(\d+)(?:\.(.+))?$/.exec(
+                          /^(spell|item|feat|background|race|subrace|class|subclass|optionalfeature|magicvariant|monster|psionic)\.(\d+)(?:\.(.+))?$/.exec(
                             path,
                           )
                         const issueFamily = (match?.[1] as EditorFamily | undefined) ?? family
@@ -1529,7 +1594,11 @@ export function HomebrewEditorPage() {
                   </div>
                 )}
                 {row ? (
-                  family === 'magicvariant' ? (
+                  family === 'psionic' ? (
+                    <DraftPsionicPreview row={row} />
+                  ) : family === 'monster' ? (
+                    <DraftCreaturePreview row={row} />
+                  ) : family === 'magicvariant' ? (
                     <DraftMagicVariantPreview row={row} />
                   ) : family === 'spell' ? (
                     <DraftSpellPreview row={row} />

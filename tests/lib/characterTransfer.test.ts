@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { getPsionicChoiceId } from '@/lib/5etools/psionicIdentity'
 import {
   decodeCharacterImport,
   duplicateCharacter,
@@ -11,9 +12,14 @@ import {
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
 import {
+  getCustomCompanionCreatureReferences,
+  manualCompanionFormKey,
+} from '@/lib/character/companionBestiary'
+import {
   collectHomebrewDependencies,
   createHomebrewTransferNotice,
 } from '@/lib/character/homebrewTransfer'
+import { customCompanionSchema } from '@/lib/schema/customCompanionSchema'
 import { validateCharacterData } from '@/store/characterStore'
 import type { Character } from '@/types/character'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -324,6 +330,34 @@ test('feat option picks retain a cross-pack dependency and a deleted option rece
     receipt,
   }
   expect(collectHomebrewDependencies([character], [], [retired])).toEqual([[receipt]])
+  const psionicReceipt = { ...retired, family: 'psionic' as const }
+  const unrelatedFeat = makeCharacterFixture({
+    specialFeats: [{ id: 'unrelated', name: 'Footwork', source: 'OPTIONS', description: '' }],
+  })
+  expect(collectHomebrewDependencies([unrelatedFeat], [], [psionicReceipt])).toBeUndefined()
+  const psionicActor = makeCharacterFixture({
+    classProgression: [{ name: 'Mystic', source: 'UATheMysticClass', levels: 1 }],
+    classChoiceSelections: [
+      {
+        choiceId: getPsionicChoiceId(
+          { type: 'class', name: 'Mystic', source: 'UATheMysticClass' },
+          'talent',
+        ),
+        label: 'Psionic Talents',
+        kind: 'psionic',
+        className: 'Mystic',
+        classSource: 'UATheMysticClass',
+        classLevel: 1,
+        selected: [{ entityType: 'psionic', name: 'Footwork', source: 'OPTIONS', slotLevel: 1 }],
+      },
+    ],
+  })
+  expect(collectHomebrewDependencies([psionicActor], [pack])).toEqual(dependencies)
+  expect(collectHomebrewDependencies([psionicActor], [], [psionicReceipt])).toEqual([[receipt]])
+  const psionicFile = prepareCharacterDownload(psionicActor, [pack])
+  expect(
+    prepareCharacterImport(psionicFile.text, psionicFile.filename, validateCharacterData).failures,
+  ).toEqual([])
   const downloaded = prepareCharacterDownload(character, [pack])
   expect(
     decodeCharacterImport(downloaded.text, downloaded.filename).characters[0].homebrew,
@@ -392,4 +426,92 @@ test('inactive addressed spell choices retain their portable dependency and dele
   const receipt = { sources: [{ id: 'OPTIONS', version: 'old' }], digest: 'd'.repeat(64) }
   const retired = { family: 'spell' as const, name: 'Lost Spell', source: 'OPTIONS', receipt }
   expect(collectHomebrewDependencies([character], [], [retired])).toEqual([[receipt]])
+})
+
+test('companion-only current and dormant creature intent travels without treating snapshots or spell tuples as dependencies', () => {
+  const target = { name: 'Bull', source: 'CURRENT' }
+  const dormant = { name: 'Old Bull', source: 'DORMANT' }
+  const wrapped = { name: 'Other Bull', source: 'WRAPPED' }
+  const spellSetup = {
+    spell: { name: 'Find Familiar', source: 'SPELL' },
+    profileId: 'profile',
+    level: 1,
+  }
+  const bad = JSON.stringify([
+    'spell',
+    JSON.stringify(['spell', 'spell']),
+    'profile',
+    'unknown spirit',
+    'bestiary:["invalid","INVALID"]',
+  ])
+  const companion = customCompanionSchema.parse({
+    id: '00000000-0000-4000-8000-000000000001',
+    name: 'Scout',
+    companionType: 'pet',
+    size: 'L',
+    bestiary: target,
+    formEdits: {
+      [manualCompanionFormKey(undefined, dormant)]: { size: 'L' },
+      [manualCompanionFormKey(undefined, wrapped, spellSetup)]: { size: 'L' },
+      [bad]: { size: 'M' },
+      'future:bestiary:["unknown","INVALID"]': { size: 'M' },
+      [manualCompanionFormKey(undefined, { name: 'x'.repeat(2000), source: 'INVALID' })]: {
+        size: 'M',
+      },
+    },
+  })
+  const actor = makeCharacterFixture({ customCompanions: [companion], allowedSources: [] })
+  const packs = ['CURRENT', 'DORMANT', 'WRAPPED', 'SPELL', 'INVALID'].map((source) => ({
+    id: source,
+    filename: `${source}.json`,
+    document: '{}',
+    sources: [{ id: source, name: source, version: '1' }],
+  }))
+  const dependencies = collectHomebrewDependencies([actor], packs)!
+  expect(dependencies[0].map(({ sources }) => sources[0].id)).toEqual([
+    'CURRENT',
+    'DORMANT',
+    'WRAPPED',
+  ])
+  const download = prepareCharacterDownload(actor, packs)
+  const reopened = prepareCharacterImport(download.text, download.filename, validateCharacterData)
+  expect(reopened.failures).toEqual([])
+  expect(reopened.characters[0].character.customCompanions).toEqual([companion])
+  const receipt = { sources: [{ id: 'CURRENT', version: 'old' }], digest: 'e'.repeat(64) }
+  const retired = { family: 'monster' as const, ...target, receipt }
+  expect(collectHomebrewDependencies([actor], [], [retired])).toEqual([[receipt]])
+  const snapshot = customCompanionSchema.parse({
+    ...companion,
+    formEdits: undefined,
+    snapshot: { ...target, size: ['L'], hp: { average: 36 } },
+    spellSetup: { spell: { name: 'Simulacrum', source: 'PHB' }, profileId: 'profile', level: 7 },
+  })
+  expect(
+    collectHomebrewDependencies(
+      [makeCharacterFixture({ customCompanions: [snapshot] })],
+      [packs[0]],
+      [retired],
+    ),
+  ).toBeUndefined()
+  const familiar = { ...companion, formEdits: undefined, spellSetup }
+  expect(getCustomCompanionCreatureReferences([familiar])).toEqual([target])
+
+  // Actual producer outputs can exceed the old 500-character key bound after JSON escaping.
+  const long = { name: '\u0130'.repeat(160), source: 'S'.repeat(128) }
+  const escapedSetup = {
+    ...spellSetup,
+    profileId: '\u0001'.repeat(250),
+    summonForm: '\u0002'.repeat(160),
+    battleForm: 'Brute' as const,
+  }
+  const key = manualCompanionFormKey(undefined, long, escapedSetup)
+  expect(key.length).toBeGreaterThan(500)
+  const escaped = customCompanionSchema.parse({
+    ...companion,
+    bestiary: long,
+    formEdits: { [key]: { size: 'M' } },
+  })
+  expect(getCustomCompanionCreatureReferences([{ ...escaped, bestiary: undefined }])).toEqual([
+    { name: long.name.toLowerCase(), source: long.source.toLowerCase() },
+  ])
 })

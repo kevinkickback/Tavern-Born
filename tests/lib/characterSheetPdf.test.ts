@@ -3,22 +3,26 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PDFDict, PDFDocument, PDFName, TextAlignment } from '@cantoo/pdf-lib'
 import { describe, expect, test, vi } from 'vitest'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { prepareHomebrewPack } from '@/lib/5etools/homebrewPack'
 import {
   buildBackgroundLookup,
   buildClassLookup,
   buildFeatLookup,
+  buildGameDataLookups,
   buildRaceLookup,
   buildSpellLookup,
 } from '@/lib/5etools/lookups'
 import { parseClasses } from '@/lib/5etools/parsers'
 import { buildItemLookup } from '@/lib/5etools/startingEquipment'
+import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
 import {
   createClassChoiceCatalogs,
   getCharacterClassChoices,
   resolveClassChoiceOptions,
 } from '@/lib/character/classChoiceOptions'
 import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
+import { saveCompanionCommand } from '@/lib/character/commands/companionCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
   removeFeatChoiceCommand,
@@ -50,11 +54,17 @@ import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { selectBonusSpellFixture } from '../fixtures/bonusSpellSelection'
 import { makeCharacterFixture, makeProficienciesFixture } from '../fixtures/characterFixtures'
-import { homebrewPackFixture, homebrewSource } from '../fixtures/homebrewPackFixture'
+import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
+import {
+  homebrewCreatureFixture,
+  homebrewPackFixture,
+  homebrewSource,
+} from '../fixtures/homebrewPackFixture'
 import {
   authorManagedClassSpellFixture,
   makeManagedClassSpellFixtures,
 } from '../fixtures/managedClassSpellFixtures'
+import { createManagedHomebrewFixture } from '../fixtures/managedHomebrew'
 import {
   addRangerArchetypeGain,
   makeOptionalDeclarationCatalog,
@@ -1224,13 +1234,70 @@ describe('characterSheetPdf', () => {
     )
   })
 
-  test('keeps Unicode companion names and notes in editable unified PDF fields', async () => {
-    const vm = createCurrentCharacterSheetViewModel(makeCharacterFixture(), {})
-    vm.companions = [{ name: 'Sable 雪', baseName: 'Wolf', notes: 'Waits at the ford. 雪' }]
+  test('keeps imported Homebrew creature stats, Unicode names and notes in editable unified PDF fields', async () => {
+    const { data, selector } = await createManagedHomebrewFixture(
+      {
+        _meta: { ...homebrewPackFixture._meta, edition: 'classic' },
+        monster: [homebrewCreatureFixture],
+      },
+      makeGameDataFixture(),
+    )
+    const opening = makeCharacterFixture({
+      originSystem: '2014',
+      allowedSources: ['PHB', selector],
+    })
+    const available = filterCharacterGameData(data, {
+      originSystem: opening.originSystem,
+      allowedSources: opening.allowedSources,
+    })
+    const calculation = getCachedCharacterCalculationContext(
+      opening,
+      available,
+      buildGameDataLookups(data),
+    )
+    const actor = characterPersistenceSchema.parse({
+      ...opening,
+      ...saveCompanionCommand(opening, calculation, {
+        draft: {
+          kind: 'manual',
+          record: {
+            id: '00000000-0000-4000-8000-000000000001',
+            name: 'Sable \u96ea',
+            notes: 'Waits at the ford. \u96ea',
+            companionType: 'pet',
+            size: 'L',
+            bestiary: { name: homebrewCreatureFixture.name, source: homebrewSource },
+            maxHp: 41,
+          },
+        },
+      }).characterPatch,
+    })
+    const current = (creatures: Creature5e[]) =>
+      createCurrentCharacterSheetViewModel(actor, {
+        classChoiceFeatureCatalogs: { creatures, classFeatures: [], subclassFeatures: [] },
+      })
+    const vm = current(available.creatures ?? [])
+    expect(vm.companions[0].creature?.hp?.average).toBe(41)
+    expect(vm.companions[0].creature?.action).toEqual(homebrewCreatureFixture.action)
+    expect(current([]).companions).toEqual([])
+    const disabled = filterCharacterGameData(data, {
+      originSystem: actor.originSystem,
+      allowedSources: ['PHB'],
+    })
+    expect(current(disabled.creatures ?? []).companions).toEqual([])
+    expect(current([{ ...homebrewCreatureFixture, source: 'Wrong' }]).companions).toEqual([])
+    expect(current([homebrewCreatureFixture, homebrewCreatureFixture]).companions).toEqual([])
+    expect(current(available.creatures ?? []).companions).toEqual(vm.companions)
     const doc = await PDFDocument.load(await generateTestCharacterSheet(vm, '2014-official'))
     const form = doc.getForm()
     expect(form.getTextField('Companion1__companion name').getText()).toBe('Sable 雪')
-    expect(form.getTextField('Companion1__personality').getText()).toBe('Waits at the ford. 雪')
+    expect(form.getTextField('Companion1__personality').getText()).toBe(
+      'Companion type: Pet\n\nWaits at the ford. \u96ea',
+    )
+    expect(form.getTextField('Companion1__MAX HP').getText()).toBe('41')
+    expect(form.getTextField('Companion1__AC').getText()).toBe('11')
+    expect(form.getTextField('Companion1__stat.0').getText()).toBe('18')
+    expect(form.getTextField('Companion1__Attacks.3').getText()).toContain('Horns')
   })
 
   test('2014 custom companion continuation uses the effective actions', async () => {

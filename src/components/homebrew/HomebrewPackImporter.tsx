@@ -294,6 +294,10 @@ export function HomebrewPackImporter({
                 {preview.counts.items} {preview.counts.items === 1 ? 'item' : 'items'}
                 {!!preview.counts.feats &&
                   ` · ${preview.counts.feats} ${preview.counts.feats === 1 ? 'feat' : 'feats'}`}
+                {!!preview.counts.psionics &&
+                  ` · ${preview.counts.psionics} ${preview.counts.psionics === 1 ? 'psionic talent' : 'psionic talents'}`}
+                {!!preview.counts.creatures &&
+                  ` · ${preview.counts.creatures} ${preview.counts.creatures === 1 ? 'creature' : 'creatures'}`}
                 {!!preview.counts.classes &&
                   ` · ${preview.counts.classes} ${preview.counts.classes === 1 ? 'class' : 'classes'}`}
                 {!!preview.counts.subclasses &&

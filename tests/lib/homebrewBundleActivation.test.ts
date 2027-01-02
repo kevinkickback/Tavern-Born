@@ -22,6 +22,7 @@ import { normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
 import { readHomebrewLibrary, serializeHomebrewLibrary } from '@/lib/storage/homebrewLibrary'
 import type { HomebrewLibrary } from '@/types/homebrew'
 import { makeClassFixture } from '../fixtures/gameDataFixtures'
+import { homebrewCreatureFixture } from '../fixtures/homebrewPackFixture'
 
 function fixture() {
   const spells = ['A', 'B'].map((name) => ({
@@ -208,10 +209,49 @@ test.each([
 
 test('bundle admission isolates same-source siblings, unions overlapping membership and retains raw descriptions without mechanical fallback', () => {
   const { data, library } = fixture()
+  const creatures = ['Bull', 'Sibling Bull'].map((name) => ({
+    ...homebrewCreatureFixture,
+    name,
+    source: 'Custom',
+  }))
+  data.creatures = creatures
+  library.schemaVersion = 7
+  library.entries!.push(
+    ...creatures.map((row, index) => ({
+      id: `creature-${index}`,
+      originId: 'origin',
+      family: 'monster' as const,
+      row,
+      approved: true,
+    })),
+  )
+  for (const bundle of library.bundles!) bundle.entryIds.push('creature-0')
+  data.psionics = ['Visible talent', 'Unbundled talent'].map((name) => ({
+    name,
+    source: 'Custom',
+    type: 'T',
+    entries: ['A thought.'],
+  }))
+  library.entries!.push(
+    ...data.psionics.map((row, index) => ({
+      id: `psionic-${index}`,
+      originId: 'origin',
+      family: 'psionic' as const,
+      row,
+      approved: true,
+    })),
+  )
+  for (const bundle of library.bundles!) bundle.entryIds.push('psionic-0')
   const projected = projectHomebrewBundles(data, library)
   const view = filterCharacterGameData(projected, {
     allowedSources: ['HB-BUNDLE:X', 'HB-BUNDLE:Y'],
   })
+  expect(view.creatures?.map(({ name }) => name)).toEqual(['Bull'])
+  expect(view.psionics?.map(({ name }) => name)).toEqual(['Visible talent'])
+  expect(filterCharacterGameData(projected, { allowedSources: [] }).psionics).toEqual([])
+  expect(filterCharacterGameData(projected, { allowedSources: ['Custom'] }).psionics).toEqual([])
+  expect(filterCharacterGameData(projected, { allowedSources: [] }).creatures).toEqual([])
+  expect(filterCharacterGameData(projected, { allowedSources: ['Custom'] }).creatures).toEqual([])
   expect(view.spells.map(({ name, source }) => [name, source])).toEqual([['A', 'Custom']])
   expect(Object.keys(view.homebrewMechanicalLookups!.spellsByKey)).toEqual(['A|Custom'])
   expect(projected.lookups!.spellsByKey['B|Custom']).toBeDefined()
@@ -250,7 +290,7 @@ test('v5 migration freezes partial legacy approvals into explicit bundles across
     remove: true,
   })
   const saved = readHomebrewLibrary(serializeHomebrewLibrary(next))!
-  expect(saved.schemaVersion).toBe(5)
+  expect(saved.schemaVersion).toBe(7)
   expect(saved.bundles![0].entryIds).toEqual(['0'])
   const projected = projectHomebrewBundles(data, saved)
   expect(normalizeSelectableAllowedSources(['custom'], '2014', projected.sources)).toEqual([

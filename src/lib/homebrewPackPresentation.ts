@@ -10,6 +10,8 @@ export const homebrewPackFamilies = [
   ['background', 'Background', 'Backgrounds', 'origins', 'backgrounds'],
   ['optionalfeature', 'Class option', 'Class Options', 'class-options', 'class-options'],
   ['magicvariant', 'Magic variant', 'Magic Variants', 'equipment', 'magic-variants'],
+  ['monster', 'Creature', 'Creatures', 'creatures', 'creatures'],
+  ['psionic', 'Psionic entry', 'Psionics', 'psionics', 'psionics'],
 ] as const
 
 export function getPackContentFamilies(document: Record<string, unknown>) {

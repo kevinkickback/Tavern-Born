@@ -64,6 +64,7 @@ import {
   readHomebrewCastingAddress,
 } from './homebrewClassCasting'
 import { homebrewCastingSchema } from './homebrewClassCastingSchema'
+import { createHomebrewCreatureSchema } from './homebrewCreatureSchema'
 import {
   createHomebrewFeatSpellValidator,
   getHomebrewFeatSpellDeclarations,
@@ -88,8 +89,15 @@ import {
 } from './homebrewSubclassSpells'
 import { buildGameDataLookups } from './lookups'
 import { decodeOptionalDeclaration } from './optionalClassDeclarationStructure'
-import { parseBackgrounds, parseFeats, parseItems, parseOptionalFeatures } from './parsers/basic'
+import {
+  parseBackgrounds,
+  parseCreatures,
+  parseFeats,
+  parseItems,
+  parseOptionalFeatures,
+} from './parsers/basic'
 import { parseClassDocument } from './parsers/classes'
+import { parsePsionics } from './parsers/psionics'
 import { parseRaces } from './parsers/races'
 import { asObject } from './parsers/shared'
 import { parseSpells } from './parsers/spells'
@@ -199,6 +207,14 @@ function createEntrySchema(leaf: z.ZodType, listItem?: z.ZodType, allowFeatureMa
 }
 const entry = createEntrySchema(prose)
 const entries = entryList(entry)
+const creature = createHomebrewCreatureSchema({ identity, page, prose, entries })
+const psionicTalent = z.strictObject({
+  name: identity,
+  source: identity,
+  page,
+  type: z.literal('T'),
+  entries,
+})
 const originEntry = createEntrySchema(prose, undefined, true)
 const originIdentity = {
   name: identity,
@@ -911,8 +927,11 @@ export function getHomebrewSpellPreviewTiming(row: Record<string, unknown>) {
 }
 
 /** Preview shape validation does not approve an entry for character use. */
-export function hasHomebrewPreviewShape(family: 'spell' | 'item', row: unknown): boolean {
-  return (family === 'spell' ? playableSpell : item).safeParse(row).success
+export function hasHomebrewPreviewShape(
+  family: 'spell' | 'item' | 'psionic',
+  row: unknown,
+): boolean {
+  return { spell: playableSpell, item, psionic: psionicTalent }[family].safeParse(row).success
 }
 
 export function getHomebrewRowIssues(
@@ -926,14 +945,18 @@ export function getHomebrewRowIssues(
     | 'subclass'
     | 'subrace'
     | 'optionalfeature'
-    | 'magicvariant',
+    | 'magicvariant'
+    | 'monster'
+    | 'psionic',
   index: number,
   rows: readonly unknown[],
 ): PackIssue[] {
   const row =
     family === 'background' || family === 'race' || family === 'subrace'
       ? originBody(rows[index])
-      : directOptionBody(rows[index])
+      : family === 'monster' || family === 'psionic'
+        ? asObject(rows[index])
+        : directOptionBody(rows[index])
   const rowKey = family === 'subclass' ? subclassRowKey : namedRowKey
   const key = rowKey(row)
   if (key && rows.some((value, other) => other !== index && rowKey(asObject(value)) === key)) {
@@ -956,6 +979,8 @@ export function getHomebrewRowIssues(
     subrace,
     optionalfeature: optionalFeature,
     magicvariant,
+    monster: creature,
+    psionic: psionicTalent,
   }[family]
   const parsed = schema.safeParse(row)
   if (!parsed.success) {
@@ -1004,6 +1029,8 @@ type PackPreview =
         subspecies?: number
         backgrounds?: number
         optionalFeatures?: number
+        creatures?: number
+        psionics?: number
       }
       partial?: {
         selection: HomebrewSelection
@@ -1024,6 +1051,8 @@ type PackPreview =
             | 'Maneuver'
             | 'Invocation'
             | 'Class option'
+            | 'Creature'
+            | 'Psionic talent'
           id: string
           requiredSources?: string[]
         }[]
@@ -1469,6 +1498,34 @@ function supportsDirectRows(meta: Record<string, unknown>) {
   return (
     Object.keys(meta).every((key) => directOptionMetadataKeys.has(key)) &&
     copyMetadata.safeParse(meta).success
+  )
+}
+
+// Native custom type declarations are presentation metadata, not aliases for Mystic talents.
+const psionicTypeMetadata = z
+  .record(
+    identity,
+    z.strictObject({
+      full: identity,
+      short: identity,
+      color: z
+        .string()
+        .regex(/^(?:[a-fA-F0-9]{6}|[a-fA-F0-9]{3})$/u)
+        .optional(),
+      hasOrder: z.boolean().optional(),
+      isAltDisplay: z.boolean().optional(),
+    }),
+  )
+  .refine(
+    (types) =>
+      Object.keys(types).length <= 64 &&
+      Object.keys(types).every((key) => !['T', 'D'].includes(key.trim().toUpperCase())),
+  )
+function supportsPsionicTalentRows(meta: Record<string, unknown>) {
+  const { psionicTypes, ...ordinary } = meta
+  return (
+    supportsDirectRows(ordinary) &&
+    (psionicTypes === undefined || psionicTypeMetadata.safeParse(psionicTypes).success)
   )
 }
 
@@ -1964,6 +2021,29 @@ function projectDirectOptions(
         },
       )
     : []
+  const creatures =
+    canUseRows && Array.isArray(content.monster)
+      ? selectPlayableRows(
+          creature,
+          content.monster,
+          saved ? (saved.monster ?? []) : undefined,
+        ).flatMap(({ row, index }) => {
+          const source = canonicalSource(row.source)
+          if (!source || (row.edition && row.edition !== metadata.edition)) return []
+          return [{ index, row: { ...row, source, edition: metadata.edition } }]
+        })
+      : []
+  const psionics =
+    supportsPsionicTalentRows(meta) && meta.unlisted !== true
+      ? selectPlayableRows(
+          psionicTalent,
+          content.psionic,
+          saved ? (saved.psionic ?? []) : undefined,
+        ).flatMap(({ row, index }) => {
+          const source = canonicalSource(row.source)
+          return source ? [{ index, row: { ...row, source } }] : []
+        })
+      : []
   const rawFeatures = content.optionalfeature
   const classSource = metadata.edition === 'one' ? 'XPHB' : 'PHB'
   function projectOptionalFeatures(spellCatalog: GameData) {
@@ -2222,6 +2302,8 @@ function projectDirectOptions(
   return {
     canUseRows,
     feats,
+    creatures,
+    psionics,
     subclasses,
     projectSpecies,
     backgroundCandidates,
@@ -2536,6 +2618,8 @@ function projectMixedHomebrew(
       ['spell', spells, saved.spell],
       ['item', items, saved.item],
       ['feat', direct.feats, saved.feat ?? []],
+      ['monster', direct.creatures, saved.monster ?? []],
+      ['psionic', direct.psionics, saved.psionic ?? []],
       ['class', classes, saved.class ?? []],
       ['subclass', direct.subclasses, saved.subclass ?? []],
     ] as const) {
@@ -2635,6 +2719,8 @@ function projectMixedHomebrew(
     spell: playable.counts.spells ? spells.map(({ index }) => index) : [],
     item: playable.counts.items ? items.map(({ index }) => index) : [],
     ...(feats.length && { feat: feats.map(({ index }) => index) }),
+    ...(direct.creatures.length && { monster: direct.creatures.map(({ index }) => index) }),
+    ...(direct.psionics.length && { psionic: direct.psionics.map(({ index }) => index) }),
     ...(classes.length && { class: classes.map(({ index }) => index) }),
     ...(direct.subclasses.length && { subclass: direct.subclasses.map(({ index }) => index) }),
     ...(optionalFeatures.length && {
@@ -2650,6 +2736,8 @@ function projectMixedHomebrew(
     ...selection.item.map((index) => `item.${index}`),
     ...variants.map(({ index }) => `magicvariant.${index}`),
     ...feats.map(({ index }) => `feat.${index}`),
+    ...direct.creatures.map(({ index }) => `monster.${index}`),
+    ...direct.psionics.map(({ index }) => `psionic.${index}`),
     ...classes.map(({ index }) => `class.${index}`),
     ...classes.flatMap(({ featureIndices }) =>
       featureIndices.map((index) => `classFeature.${index}`),
@@ -2673,6 +2761,8 @@ function projectMixedHomebrew(
     !Object.values(playable.counts).some(Boolean) &&
     !variantItems.length &&
     !feats.length &&
+    !direct.creatures.length &&
+    !direct.psionics.length &&
     !classes.length &&
     !direct.subclasses.length &&
     !optionalFeatures.length &&
@@ -2694,6 +2784,18 @@ function projectMixedHomebrew(
     }
   }
   const additionalOptions = [
+    ...direct.psionics.map(({ index, row: { name, source } }) => ({
+      name,
+      source,
+      id: `psionic.${index}`,
+      kind: 'Psionic talent' as const,
+    })),
+    ...direct.creatures.map(({ index, row: { name, source } }) => ({
+      name,
+      source,
+      id: `monster.${index}`,
+      kind: 'Creature' as const,
+    })),
     ...feats.map(({ index, row: { name, source } }) => ({
       name,
       source,
@@ -2752,6 +2854,8 @@ function projectMixedHomebrew(
       ...playable.counts,
       items: playable.counts.items + variantItems.length,
       ...(feats.length && { feats: feats.length }),
+      ...(direct.creatures.length && { creatures: direct.creatures.length }),
+      ...(direct.psionics.length && { psionics: direct.psionics.length }),
       ...(classes.length && { classes: classes.length }),
       ...(direct.subclasses.length && { subclasses: direct.subclasses.length }),
       ...(optionalFeatures.length && { optionalFeatures: optionalFeatures.length }),
@@ -2762,6 +2866,18 @@ function projectMixedHomebrew(
     data: {
       ...playable.data,
       items: [...playable.data.items, ...variantItems],
+      creatures: direct.creatures.length
+        ? [
+            ...(base.creatures ?? []),
+            ...parseCreatures({ monster: direct.creatures.map(({ row }) => row) }),
+          ]
+        : base.creatures,
+      psionics: direct.psionics.length
+        ? [
+            ...(base.psionics ?? []),
+            ...parsePsionics({ psionic: direct.psionics.map(({ row }) => row) }),
+          ]
+        : base.psionics,
       classes: withSubclasses.classes,
       classFeatures: classBase.classFeatures,
       classCastingSources: classBase.classCastingSources,
@@ -2974,6 +3090,8 @@ export function reviewStoredHomebrewOptions(
       'subrace',
       'background',
       'optionalfeature',
+      'monster',
+      'psionic',
     ].map((key) => [
       key,
       Array.isArray(document[key]) ? document[key].map((_, index) => index) : [],

@@ -8,6 +8,7 @@ import {
 } from '@/lib/5etools/classChoiceNormalization'
 import { decodeClassFeatureReference } from '@/lib/5etools/classFeatureIdentity'
 import { createEmptyGameData } from '@/lib/5etools/emptyGameData'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { getCurrentMysticRules, getMysticMasteryResource } from '@/lib/5etools/mysticJourneyRules'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
@@ -51,6 +52,8 @@ import type { Class5e, ClassFeature, GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { homebrewPackFixture, homebrewPsionicFixture } from '../fixtures/homebrewPackFixture'
+import { createManagedHomebrewFixture } from '../fixtures/managedHomebrew'
 import { generateTestCharacterSheet } from '../fixtures/pdfTemplates'
 
 const classFile = 'data/class/class-mystic.json',
@@ -1063,9 +1066,41 @@ describe.skipIf(!hasSource)('configured Mystic psionic actor and current-source 
     ])
     expect(moved.map((row) => row.label)).toEqual(['Psionic Talents'])
   })
-  test('current readiness, Actions and full versus names-only PDFs agree through exact catalog loss and restoration', async () => {
-    const data = catalog(),
-      character = pick(data, actor(), 'Psionic Talents', ['Beacon'])
+  test('current readiness, Actions and full versus names-only PDFs retain native talents through Homebrew pack withdrawal and restoration', async () => {
+    const { data, selector } = await createManagedHomebrewFixture(
+      {
+        _meta: { ...homebrewPackFixture._meta, edition: 'classic' },
+        psionic: [homebrewPsionicFixture],
+      },
+      catalog(),
+    )
+    const initial = { ...actor(3), allowedSources: ['UATheMysticClass', selector] }
+    const active = filterCharacterGameData(data, {
+      originSystem: initial.originSystem,
+      allowedSources: initial.allowedSources,
+    })
+    let character = pick(active, initial, 'Psionic Talents', ['Beacon'])
+    const opening = choices(active, character)
+    const choice = opening.rows.find((row) => row.label === 'Psionic Talents')!
+    character = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        character,
+        applyClassChoiceSelectionWithGrantsCommand(
+          character,
+          character.provenance,
+          choice,
+          [
+            ...character.classChoiceSelections![0].selected,
+            {
+              entityType: 'psionic',
+              name: homebrewPsionicFixture.name,
+              source: homebrewPsionicFixture.source,
+            },
+          ],
+          { classes: active.classes, catalogs: opening.catalogs },
+        ),
+      ),
+    )
     const before = JSON.stringify(character),
       lookups = buildGameDataLookups(data)
     const { catalogs } = choices(data, character)
@@ -1075,21 +1110,32 @@ describe.skipIf(!hasSource)('configured Mystic psionic actor and current-source 
       classChoiceClasses: data.classes,
       classChoiceFeatureCatalogs: catalogs,
     }
-    for (const present of [true, false, true]) {
-      const current = {
-        ...raw,
-        classChoiceFeatureCatalogs: { ...catalogs, psionics: present ? data.psionics : [] },
+    for (const [index, present] of [true, false, true].entries()) {
+      const currentCharacter = {
+        ...character,
+        allowedSources: present ? character.allowedSources : ['UATheMysticClass'],
       }
-      const calculation = createCharacterCalculationContext(character, current, raw)
+      const filtered = filterCharacterGameData(data, {
+        originSystem: currentCharacter.originSystem,
+        allowedSources: currentCharacter.allowedSources,
+      })
+      const current = {
+        ...buildGameDataLookups(filtered),
+        sourceCatalog: filtered.sources,
+        classChoiceClasses: filtered.classes,
+        classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(filtered),
+      }
+      const calculation = createCharacterCalculationContext(currentCharacter, current, raw)
       const actions = deriveCharacterActions(calculation.character, {
         abilityModifiers: calculation.abilityScores.modifiers,
         proficiencyBonus: 2,
         classes: calculation.classes,
         classChoiceFeatureCatalogs: current.classChoiceFeatureCatalogs,
       })
-      expect(actions.some((row) => row.name === 'Beacon')).toBe(present)
+      expect(actions.some((row) => row.name === 'Beacon')).toBe(true)
+      expect(actions.some((row) => row.name === homebrewPsionicFixture.name)).toBe(present)
       const duties = validateClassChoices(
-        character,
+        currentCharacter,
         calculation,
         createClassChoiceCatalogs(current.classChoiceFeatureCatalogs),
       )
@@ -1098,20 +1144,29 @@ describe.skipIf(!hasSource)('configured Mystic psionic actor and current-source 
           (row) => row.title === 'Restore or remove Psionic Talents' && row.severity === 'blocking',
         ),
       ).toBe(!present)
-      const vm = createCharacterSheetViewModel(character, raw, current)
+      const vm = createCharacterSheetViewModel(currentCharacter, raw, current)
       expect(vm.featuresSummary.includes('Beacon')).toBe(true)
-      expect(vm.featuresSummary.includes('bright light')).toBe(present)
+      expect(vm.featuresSummary.includes('bright light')).toBe(true)
+      expect(vm.featuresSummary).toContain(homebrewPsionicFixture.name)
+      expect(vm.featuresSummary.includes(homebrewPsionicFixture.entries[0])).toBe(present)
       const names = withoutSheetDescriptions(vm)
       expect(names.featuresSummary).not.toContain('bright light')
       for (const id of ['2014-official', '2024-official'] as const) {
-        const bytes = await generateTestCharacterSheet(present ? vm : names, id)
+        // The level-3 joint fixture exceeds the main feature box; retain full rules in Notes.
+        const descriptions = index !== 2
+        const bytes = await generateTestCharacterSheet(descriptions ? vm : names, id, {
+          text: { overflow: 'notes' },
+        })
         const text = (await PDFDocument.load(bytes))
           .getForm()
           .getFields()
           .flatMap((field) => (field instanceof PDFTextField ? [field.getText() ?? ''] : []))
           .join('\n')
+          .replace(/\s+/gu, ' ')
         expect(text).toContain('Beacon')
-        expect(text.includes('bright light')).toBe(present)
+        expect(text.includes('bright light')).toBe(descriptions)
+        expect(text).toContain(homebrewPsionicFixture.name)
+        expect(text.includes('small change')).toBe(present && descriptions)
       }
     }
     expect(JSON.stringify(character)).toBe(before)

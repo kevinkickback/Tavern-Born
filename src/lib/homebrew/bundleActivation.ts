@@ -267,6 +267,8 @@ export function admitHomebrewEntries(
     classes,
     spells: data.spells.filter((row) => permit('spell', row)),
     feats: data.feats.filter((row) => permit('feat', row)),
+    creatures: data.creatures?.filter((row) => permit('monster', row)),
+    psionics: data.psionics?.filter((row) => permit('psionic', row)),
     backgrounds: data.backgrounds.filter((row) => permit('background', row)),
     items: items(data.items),
     itemsBase: items(data.itemsBase),

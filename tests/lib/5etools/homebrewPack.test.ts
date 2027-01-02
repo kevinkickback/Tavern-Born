@@ -82,6 +82,8 @@ import {
   makeSpellFixture,
 } from '../../fixtures/gameDataFixtures'
 import {
+  homebrewCreatureFixture,
+  homebrewPsionicFixture,
   homebrewPackFixture as pack,
   homebrewSource as source,
 } from '../../fixtures/homebrewPackFixture'
@@ -2884,4 +2886,116 @@ it('keeps variant alternatives distinct while rejecting duplicate predicates and
     ok: false,
     issues: [expect.objectContaining({ kind: 'missing' })],
   })
+})
+
+it('admits fixed creature stat blocks intact and leaves unsupported mechanics as references', () => {
+  const creature = {
+    ...homebrewCreatureFixture,
+    type: 'custom beast',
+    ac: [0],
+    hp: { average: 0, formula: '1d4 + 2' },
+    speed: { walk: 0 },
+    str: 99,
+  }
+  const document = { _meta: pack._meta, monster: [creature] }
+  const admitted = prepareHomebrewPack(JSON.stringify(document), makeCatalog(), [], undefined, true)
+  expect(admitted.ok).toBe(true)
+  if (!admitted.ok) throw new Error(JSON.stringify(admitted.issues))
+  expect(admitted.counts.creatures).toBe(1)
+  expect(admitted.data.creatures).toContainEqual({ ...creature, edition: 'one' })
+  expect(admitted.partial?.selection.monster).toEqual([0])
+  // These declarations carry semantics absent from the first fixed-stat projection.
+  const unsupported = [
+    { speed: { fly: 40, canHover: true } },
+    { ac: [{ ac: 15, condition: 'while armored' }] },
+    {
+      spellcasting: [
+        { name: 'Spellcasting', headerEntries: ['Uses magic.'], will: ['light|xphb'] },
+      ],
+    },
+    { str: { special: 'owner Strength' } },
+    { alignment: ['NX'] },
+    { type: { type: 'beast', tags: ['bull'] } },
+    { action: [{ ...creature.action[0], type: 'options' }] },
+    { hp: { average: 1, formula: '1d4', isTemporary: true } },
+  ]
+  for (const patch of unsupported) {
+    const result = prepareHomebrewPack(
+      JSON.stringify({ ...document, monster: [{ ...creature, ...patch }] }),
+      makeCatalog(),
+      [],
+      undefined,
+      true,
+    )
+    expect(result.ok, JSON.stringify(patch)).toBe(true)
+    if (!result.ok) throw new Error(JSON.stringify(result.issues))
+    expect(result.counts.creatures ?? 0, JSON.stringify(patch)).toBe(0)
+    expect(result.data.homebrewReferences).toHaveLength(1)
+  }
+  const copy = prepareHomebrewPack(
+    JSON.stringify({
+      ...document,
+      monster: [{ ...creature, _copy: { name: creature.name, source } }],
+    }),
+    makeCatalog(),
+    [],
+    undefined,
+    true,
+  )
+  expect(copy.ok).toBe(false)
+})
+
+it('admits ordinary psionic talents with scoped label metadata and retains foreign power systems as references', () => {
+  const labels = { GD: { full: 'Greater Discipline', short: 'G. Discipline', hasOrder: true } }
+  const document = {
+    _meta: { ...pack._meta, psionicTypes: labels },
+    psionic: [homebrewPsionicFixture],
+    feat: [{ name: 'Other Focus', source, entries: ['Practice focus.'] }],
+  }
+  const result = prepareHomebrewPack(JSON.stringify(document), makeCatalog(), [], undefined, true)
+  expect(result.ok).toBe(true)
+  if (!result.ok) throw new Error(JSON.stringify(result.issues))
+  expect(result.counts.psionics).toBe(1)
+  expect(result.counts.feats ?? 0).toBe(0) // The new metadata policy is scoped to psionics.
+  expect(result.partial?.selection.psionic).toEqual([0])
+  expect(result.data.psionics).toContainEqual(homebrewPsionicFixture)
+  expect(result.data.homebrewReferences?.map(({ name }) => name)).toEqual(['Other Focus'])
+  for (const row of [
+    { ...homebrewPsionicFixture, order: 'Raw' },
+    { ...homebrewPsionicFixture, type: 'MM' },
+    {
+      ...homebrewPsionicFixture,
+      type: 'D',
+      order: 'Awakened',
+      focus: 'Choose another discipline.',
+    },
+  ]) {
+    const unsupported = prepareHomebrewPack(
+      JSON.stringify({ ...document, psionic: [row], feat: undefined }),
+      makeCatalog(),
+      [],
+      undefined,
+      true,
+    )
+    expect(unsupported.ok).toBe(true)
+    if (!unsupported.ok) throw new Error(JSON.stringify(unsupported.issues))
+    expect(unsupported.counts.psionics ?? 0).toBe(0)
+    expect(unsupported.partial?.references).toHaveLength(1)
+  }
+  for (const psionicTypes of [
+    { T: { full: 'Foreign power', short: 'Power' } },
+    { GD: { full: 'Greater Discipline', short: 'G. Discipline', hasOrder: 'yes' } },
+  ]) {
+    const redefined = prepareHomebrewPack(
+      JSON.stringify({ _meta: { ...pack._meta, psionicTypes }, psionic: [homebrewPsionicFixture] }),
+      makeCatalog(),
+      [],
+      undefined,
+      true,
+    )
+    expect(redefined.ok).toBe(true)
+    if (!redefined.ok) throw new Error(JSON.stringify(redefined.issues))
+    expect(redefined.counts.psionics ?? 0).toBe(0)
+    expect(redefined.partial?.references).toHaveLength(1)
+  }
 })

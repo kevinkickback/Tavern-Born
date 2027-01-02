@@ -35,7 +35,12 @@ import type { GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
-import { homebrewPackFixture, homebrewSource } from '../fixtures/homebrewPackFixture'
+import {
+  homebrewCreatureFixture,
+  homebrewPackFixture,
+  homebrewPsionicFixture,
+  homebrewSource,
+} from '../fixtures/homebrewPackFixture'
 
 const composePlaytest = vi.hoisted(() =>
   vi.fn(async (base: GameData) => ({
@@ -120,7 +125,7 @@ test('content-pack copies share entry and reference ownership without duplicatin
     state().changeHomebrew(state().gameData!, request)
   const incoming = JSON.stringify({
     ...JSON.parse(document),
-    monster: [
+    vehicle: [
       {
         name: 'Oak Sentinel',
         source: homebrewSource,
@@ -254,7 +259,11 @@ test('a pack write from a stale settings window cannot overwrite a newer durable
   await set(HOMEBREW_LIBRARY_KEY, newer)
   await expect(state().changeHomebrew(previous, install)).rejects.toThrow('Reload and review')
   expect(state().gameData).toBe(previous)
-  expect((await readGameDataCachePair()).homebrew).toEqual({ revision: newer.revision, packs: [] })
+  expect((await readGameDataCachePair()).homebrew).toEqual({
+    revision: newer.revision,
+    packs: [],
+    pendingCollectionMigration: true,
+  })
 })
 
 test('a base change holds a lost dependency for review and exact restoration reactivates the retained pack', async () => {
@@ -719,7 +728,7 @@ test('unchanged cached catalogs recheck prior citation references once under the
   await set(HOMEBREW_LIBRARY_KEY, previous)
   await state().loadFromCache()
   const current = state().homebrewLibrary!
-  expect(current.supportValidation?.version).toBe(10)
+  expect(current.supportValidation?.version).toBe(11)
   expect(
     asObject(current.entries!.find((entry) => asObject(entry.row).name === 'Armor Practice')!.row)
       .page,
@@ -1030,4 +1039,76 @@ test('worker-prepared Homebrew still rejects a native cache body removed before 
   expect(state().gameData).toBe(prior)
   expect(state().homebrewLibrary).toBe(library)
   expect((await readGameDataCachePair()).homebrew?.packs ?? []).toHaveLength(0)
+})
+
+test('cache open promotes legacy psionic references while retaining current creatures and persists deletion without recovery', async () => {
+  await openCatalog()
+  const raw = JSON.stringify({
+    _meta: homebrewPackFixture._meta,
+    monster: [homebrewCreatureFixture],
+    psionic: [homebrewPsionicFixture],
+  })
+  const origin = {
+    id: 'creatures',
+    filename: 'creatures.json',
+    document: raw,
+    sources: [{ id: homebrewSource, name: 'Workshop', version: '1.0.0' }],
+  }
+  await set(HOMEBREW_LIBRARY_KEY, {
+    version: 6,
+    revision: 'old-creatures',
+    origins: [origin],
+    entries: [
+      {
+        id: 'old-creature',
+        originId: origin.id,
+        family: 'monster',
+        row: homebrewCreatureFixture,
+        approved: true,
+      },
+    ],
+    deletedEntries: [],
+    bundles: [
+      {
+        id: 'creatures',
+        name: 'Creatures',
+        description: '',
+        entryIds: ['old-creature'],
+        referenceOriginIds: [origin.id],
+      },
+    ],
+  })
+  await state().loadFromCache()
+  const current = state().homebrewLibrary!
+  expect(current.schemaVersion).toBe(7)
+  expect(current.supportValidation?.version).toBe(11)
+  expect(current.entries).toEqual([
+    expect.objectContaining({
+      id: 'old-creature',
+      family: 'monster',
+      approved: true,
+      row: homebrewCreatureFixture,
+    }),
+    expect.objectContaining({ family: 'psionic', approved: true, row: homebrewPsionicFixture }),
+  ])
+  expect(state().gameData!.psionics).toContainEqual(homebrewPsionicFixture)
+  expect(state().gameData!.creatures).toContainEqual({ ...homebrewCreatureFixture, edition: 'one' })
+  const stored = (await readGameDataCachePair()).homebrew!
+  expect(stored.schemaVersion).toBe(7)
+  expect(stored.supportValidation).toEqual(current.supportValidation)
+  expect(stored.pendingCollectionMigration).toBeUndefined()
+  await state().changeHomebrew(state().gameData!, {
+    kind: 'collection',
+    expectedLibraryRevision: current.revision,
+    change: {
+      kind: 'delete-entry',
+      id: current.entries!.find(({ family }) => family === 'psionic')!.id,
+    },
+  })
+  await state().loadFromCache()
+  expect(state().homebrewLibrary!.entries).toEqual([current.entries![0]])
+  expect(
+    (state().gameData!.psionics ?? []).filter(({ source }) => source === homebrewSource),
+  ).toEqual([])
+  expect(state().gameData!.creatures).toContainEqual({ ...homebrewCreatureFixture, edition: 'one' })
 })
