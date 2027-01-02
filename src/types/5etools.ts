@@ -112,6 +112,7 @@ export interface Class5e {
   preparedSpellsChange?: string
   edition?: string
   optionalfeatureProgression?: OptFeatureProg[]
+  featProgression?: OptFeatureProg[]
   [key: string]: unknown
 }
 

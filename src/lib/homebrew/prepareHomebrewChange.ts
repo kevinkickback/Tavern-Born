@@ -102,7 +102,7 @@ export async function reviewHomebrewSupport(
   return {
     ...reconciled,
     supportValidation: {
-      version: 14 as const,
+      version: 15 as const,
       basis:
         basis ??
         (await (signal
@@ -341,7 +341,7 @@ export async function prepareHomebrewChange(
   if (
     reconciled.pendingCollectionMigration ||
     (!(change.kind === 'collection' && change.change.kind === 'source-credits') &&
-      (reconciled.supportValidation?.version !== 14 ||
+      (reconciled.supportValidation?.version !== 15 ||
         reconciled.supportValidation.basis !== validationBasis ||
         change.kind !== 'collection' ||
         change.change.kind.startsWith('restore-')))

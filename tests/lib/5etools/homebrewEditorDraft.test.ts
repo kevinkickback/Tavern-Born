@@ -3,6 +3,10 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import {
+  getClassFeatureOptionBlocks,
+  replaceClassFeatureOptionBlock,
+} from '@/lib/5etools/classFeatureOptions'
+import {
   createHomebrewClassEquipmentValidator,
   homebrewClassEquipment,
 } from '@/lib/5etools/homebrewOrigins'
@@ -322,6 +326,31 @@ it('keeps authored class features attached through a class rename, pack source c
       entries: [
         'You watch over the harbor.',
         { type: 'table', rows: [[{ type: 'bonus', value: 2 }, 'Safe waters']] },
+        {
+          type: 'entries',
+          name: 'Practice choices',
+          entries: [
+            {
+              type: 'list',
+              items: [
+                'Keep this list note.',
+                {
+                  type: 'options',
+                  count: 1,
+                  style: 'list-hang-notitle',
+                  entries: [
+                    {
+                      type: 'refOptionalfeature',
+                      optionalfeature: 'Harbor Practice|HarborClasses',
+                    },
+                    { type: 'refOptionalfeature', optionalfeature: 'Archery' },
+                    { type: 'refOptionalfeature', optionalfeature: 'Foreign Practice|Other' },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
       ],
     },
   ])!
@@ -358,12 +387,61 @@ it('keeps authored class features attached through a class rename, pack source c
       page: 0,
     },
   ])
+  const block = getClassFeatureOptionBlocks(data.classFeatures[0].entries)[0]
+  expect(block.block.entries).toEqual([
+    { type: 'refOptionalfeature', optionalfeature: 'Harbor Practice|TideClasses' },
+    { type: 'refOptionalfeature', optionalfeature: 'Archery' },
+    { type: 'refOptionalfeature', optionalfeature: 'Foreign Practice|Other' },
+  ])
+  const edited = replaceClassFeatureOptionBlock(data.classFeatures[0].entries, block.path, {
+    ...block.block,
+    count: 2,
+  })
+  expect(getClassFeatureOptionBlocks(edited)[0].block).toMatchObject({
+    count: 2,
+    style: 'list-hang-notitle',
+  })
+  const removed = replaceClassFeatureOptionBlock(edited, block.path, undefined)
+  expect(removed).toEqual([
+    ...(data.classFeatures[0].entries?.slice(0, 2) ?? []),
+    {
+      type: 'entries',
+      name: 'Practice choices',
+      entries: [{ type: 'list', items: ['Keep this list note.'] }],
+    },
+  ])
+  const onlyChoice = [{ type: 'list', items: [block.block] }]
+  expect(
+    replaceClassFeatureOptionBlock(
+      onlyChoice,
+      getClassFeatureOptionBlocks(onlyChoice)[0].path,
+      undefined,
+    ),
+  ).toEqual([])
   const installedDraft = editInstalledPack(installed)
+  const structuralEdit = writeClassDraft(
+    installedDraft,
+    0,
+    asObject(editorRows(installedDraft.document, 'class')[0]),
+    [{ ...data.classFeatures[0], entries: edited }],
+  )!
+  expect(
+    validateEditorDraft(structuralEdit, data, base, { revision: 'installed', packs: [installed] }),
+  ).toMatchObject({ issues: [expect.objectContaining({ path: 'class.0', kind: 'conflict' })] })
+
   const proseEdit = writeClassDraft(
     installedDraft,
     0,
     asObject(editorRows(installedDraft.document, 'class')[0]),
-    [{ ...data.classFeatures[0], entries: ['The harbor has a yearly ritual involving dancing.'] }],
+    [
+      {
+        ...data.classFeatures[0],
+        entries: [
+          'The harbor has a yearly ritual involving dancing.',
+          ...(data.classFeatures[0].entries?.slice(1) ?? []),
+        ],
+      },
+    ],
   )!
   const reviewedEdit = validateEditorDraft(proseEdit, data, base, {
     revision: 'installed',

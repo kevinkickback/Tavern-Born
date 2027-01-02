@@ -20,7 +20,7 @@ import { makeSourceTag } from '@/lib/provenance/sourceLabels'
 import type { Class5e } from '@/types/5etools'
 import type { NormalizedCharacterChoice } from '@/types/classRules'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
+import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
 import {
   authorManagedClassSpellFixture,
   makeManagedClassSpellFixtures,
@@ -46,6 +46,50 @@ function choice(overrides: Partial<NormalizedCharacterChoice> = {}): NormalizedC
     ...overrides,
   }
 }
+
+// Count/history subjects supply a current declared pool; import authority is covered by native journeys.
+function optionalAuthority(pool: NormalizedCharacterChoice, names: readonly string[]) {
+  const cls = makeClassFixture({
+    name: pool.owner.name,
+    source: pool.owner.source,
+    classFeatures: [],
+    classFeatureRefs: [],
+    optionalfeatureProgression: [
+      { name: pool.label, featureType: ['MM'], progression: [...pool.selectionCountByLevel] },
+    ],
+    normalizedRules: {
+      resources: [],
+      asiLevels: [],
+      ritualCasting: false,
+      choices: [pool],
+      choiceDiagnostics: [],
+    },
+  })
+  const data = makeGameDataFixture({
+    classes: [cls],
+    classFeatures: [],
+    sources: [{ abbreviation: pool.owner.source, name: pool.owner.name, group: 'supplement' }],
+    optionalfeatures: names.map((name) => ({
+      name,
+      source: pool.owner.source,
+      featureType: ['MM'],
+      entries: [`${name} rules.`],
+    })),
+  })
+  return { classes: [cls], catalogs: buildClassChoiceFeatureCatalogs(data) }
+}
+
+const metamagicAuthority = () =>
+  optionalAuthority(choice(), [
+    'Careful Spell',
+    'Quickened Spell',
+    'Subtle Spell',
+    'Twinned Spell',
+    'A',
+    'B',
+    'C',
+    'D',
+  ])
 
 describe('class choice commands', () => {
   test.each([
@@ -127,14 +171,21 @@ describe('class choice commands', () => {
 
   test('persists source-qualified selections with deterministic acquisition levels', () => {
     const character = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: ['XPHB'],
       classProgression: [{ name: 'Sorcerer', source: 'XPHB', levels: 10 }],
     })
-    const patch = applyClassChoiceSelectionCommand(character, choice(), [
-      { entityType: 'optionalFeature', name: 'Careful Spell', source: 'XPHB' },
-      { entityType: 'optionalFeature', name: 'Quickened Spell', source: 'XPHB' },
-      { entityType: 'optionalFeature', name: 'Subtle Spell', source: 'XPHB' },
-      { entityType: 'optionalFeature', name: 'Twinned Spell', source: 'XPHB' },
-    ])
+    const patch = applyClassChoiceSelectionCommand(
+      character,
+      choice(),
+      [
+        { entityType: 'optionalFeature', name: 'Careful Spell', source: 'XPHB' },
+        { entityType: 'optionalFeature', name: 'Quickened Spell', source: 'XPHB' },
+        { entityType: 'optionalFeature', name: 'Subtle Spell', source: 'XPHB' },
+        { entityType: 'optionalFeature', name: 'Twinned Spell', source: 'XPHB' },
+      ],
+      metamagicAuthority(),
+    )
 
     expect(patch.classChoiceSelections?.[0]).toMatchObject({
       choiceId: 'class:sorcerer|xphb|choice:metamagic|2',
@@ -220,25 +271,40 @@ describe('class choice commands', () => {
 
   test('allows incomplete drafts but rejects excess and duplicate selections', () => {
     const character = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: ['XPHB'],
       classProgression: [{ name: 'Sorcerer', source: 'XPHB', levels: 2 }],
     })
     expect(
-      applyClassChoiceSelectionCommand(character, choice(), [
-        { entityType: 'optionalFeature', name: 'Careful Spell', source: 'XPHB' },
-      ]).classChoiceSelections?.[0]?.selected,
+      applyClassChoiceSelectionCommand(
+        character,
+        choice(),
+        [{ entityType: 'optionalFeature', name: 'Careful Spell', source: 'XPHB' }],
+        metamagicAuthority(),
+      ).classChoiceSelections?.[0]?.selected,
     ).toHaveLength(1)
     expect(() =>
-      applyClassChoiceSelectionCommand(character, choice(), [
-        { entityType: 'optionalFeature', name: 'A' },
-        { entityType: 'optionalFeature', name: 'B' },
-        { entityType: 'optionalFeature', name: 'C' },
-      ]),
+      applyClassChoiceSelectionCommand(
+        character,
+        choice(),
+        [
+          { entityType: 'optionalFeature', name: 'A', source: 'XPHB' },
+          { entityType: 'optionalFeature', name: 'B', source: 'XPHB' },
+          { entityType: 'optionalFeature', name: 'C', source: 'XPHB' },
+        ],
+        metamagicAuthority(),
+      ),
     ).toThrow(/allows 2 selections/i)
     expect(() =>
-      applyClassChoiceSelectionCommand(character, choice(), [
-        { entityType: 'optionalFeature', name: 'A' },
-        { entityType: 'optionalFeature', name: 'A' },
-      ]),
+      applyClassChoiceSelectionCommand(
+        character,
+        choice(),
+        [
+          { entityType: 'optionalFeature', name: 'A', source: 'XPHB' },
+          { entityType: 'optionalFeature', name: 'A', source: 'XPHB' },
+        ],
+        metamagicAuthority(),
+      ),
     ).toThrow(/duplicate/i)
   })
 
@@ -386,6 +452,7 @@ describe('class choice commands', () => {
     const originalFeature = choice({
       id: 'original-feature',
       label: 'Original Training',
+      kind: 'class-feature',
       owner: {
         type: 'class',
         name: 'Test Class',
@@ -398,6 +465,7 @@ describe('class choice commands', () => {
     const variantFeature = choice({
       id: 'variant-feature',
       label: 'Replacement Training',
+      kind: 'class-feature',
       owner: {
         type: 'class',
         name: 'Test Class',
@@ -438,6 +506,7 @@ describe('class choice commands', () => {
     const unrelatedFeature = choice({
       id: 'unrelated-feature',
       label: 'Unrelated Training',
+      kind: 'class-feature',
       owner: {
         type: 'class',
         name: 'Test Class',
@@ -713,6 +782,8 @@ describe('class choice commands', () => {
   test('level-down and class removal retract only slots no longer owned', () => {
     const selections = applyClassChoiceSelectionCommand(
       makeCharacterFixture({
+        originSystem: '2024',
+        allowedSources: ['XPHB'],
         classProgression: [
           { name: 'Sorcerer', source: 'XPHB', levels: 10 },
           { name: 'Fighter', source: 'PHB', levels: 1 },
@@ -720,11 +791,12 @@ describe('class choice commands', () => {
       }),
       choice(),
       [
-        { entityType: 'optionalFeature', name: 'A' },
-        { entityType: 'optionalFeature', name: 'B' },
-        { entityType: 'optionalFeature', name: 'C' },
-        { entityType: 'optionalFeature', name: 'D' },
+        { entityType: 'optionalFeature', name: 'A', source: 'XPHB' },
+        { entityType: 'optionalFeature', name: 'B', source: 'XPHB' },
+        { entityType: 'optionalFeature', name: 'C', source: 'XPHB' },
+        { entityType: 'optionalFeature', name: 'D', source: 'XPHB' },
       ],
+      metamagicAuthority(),
     ).classChoiceSelections
 
     const reduced = reconcileClassChoiceSelections(selections, [
@@ -917,6 +989,7 @@ describe('class choice commands', () => {
 
   test('level-down reconciliation retracts generated features and their exact tags', () => {
     const character = makeCharacterFixture({
+      allowedSources: ['TEST'],
       classProgression: [{ name: 'Test Class', source: 'TEST', levels: 10 }],
       features: [],
     })
@@ -935,6 +1008,7 @@ describe('class choice commands', () => {
         { entityType: 'optionalFeature', name: 'Option C', source: 'TEST' },
         { entityType: 'optionalFeature', name: 'Option D', source: 'TEST' },
       ],
+      optionalAuthority(trainingOptions, ['Option A', 'Option B', 'Option C', 'Option D']),
     )
     const appliedCharacter = makeCharacterFixture({
       ...character,

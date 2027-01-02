@@ -3169,7 +3169,7 @@ describe.runIf(available)('configured inherited class progression', () => {
         ).toBe(false)
         expect(selection(disabled)).toEqual(selection(saved))
         expect(() => choose({ ...learned, allowedSources: ['XPHB'] }, misty)).toThrow(
-          /earned at-will Invocation/,
+          /Optional feature availability changed/,
         )
         const withoutGain = reopen(
           saved,

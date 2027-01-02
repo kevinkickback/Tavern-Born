@@ -88,6 +88,7 @@ import {
   getClassChoiceGrantedFeature,
   getClassChoiceOptionKey,
   getFeatureOwnerKey,
+  isDirectOptionalFeatureChoice,
 } from '@/lib/character/classChoiceIdentity'
 import {
   type ClassChoiceFeatureCatalogs,
@@ -228,6 +229,7 @@ function currentLiteralChoice(
   authority: ClassChoiceAuthority | undefined,
   verifiedInvocationCantrips: boolean,
 ): NormalizedCharacterChoice {
+  if (choice.kind === 'optional-feature' && !selected.length) return choice
   if (choice.id === ARMOR_REPLICATION_CHOICE_ID && selected.length) {
     const catalogs = authority?.catalogs
     const owner = findOwner(character, choice)
@@ -570,6 +572,7 @@ function currentLiteralChoice(
         ),
     )
     if (
+      (selected.length && choice.kind === 'optional-feature') ||
       optionalPool ||
       homebrewOwner ||
       choosesHomebrew ||
@@ -594,16 +597,17 @@ function currentLiteralChoice(
         ).find((row) => row.id === choice.id)
       if (!current || !authority?.catalogs)
         throw new RangeError('Current source rules cannot verify this optional feature pool.')
-      const prerequisites = choosesHomebrew
-        ? buildPrerequisiteSnapshot({
-            character,
-            classLookup: buildClassLookup([...authority.classes]),
-            classChoiceFeatureCatalogs: authority.catalogs,
-            classChoicePrerequisites: authority.prerequisites,
-            effectiveAbilityScores: authority.prerequisites?.effectiveAbilityScores,
-            effectiveSpellProfiles: authority.prerequisites?.effectiveSpellProfiles,
-          })
-        : undefined
+      const prerequisites =
+        choosesHomebrew || isDirectOptionalFeatureChoice(current)
+          ? buildPrerequisiteSnapshot({
+              character,
+              classLookup: buildClassLookup([...authority.classes]),
+              classChoiceFeatureCatalogs: authority.catalogs,
+              classChoicePrerequisites: authority.prerequisites,
+              effectiveAbilityScores: authority.prerequisites?.effectiveAbilityScores,
+              effectiveSpellProfiles: authority.prerequisites?.effectiveSpellProfiles,
+            })
+          : undefined
       const eligible = new Set(
         resolveClassChoiceOptions(
           current,

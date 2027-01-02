@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { normalizeClassChoices } from '@/lib/5etools/classChoiceNormalization'
 import { decodeClassFeatureReference } from '@/lib/5etools/classFeatureIdentity'
 import { getFilteredFeatAlternative } from '@/lib/5etools/filteredFeatAlternative'
 import { getCharacterClassChoices } from '@/lib/character/classChoiceOptions'
@@ -87,6 +88,7 @@ describe('XPHB explicit filtered alternatives', () => {
       { entityType: 'feat', name: 'Blessed Warrior', source: 'XPHB' },
     ])
     expect(choice.maximumSelections).toBe(1)
+    expect(choice.optionFilter?.categories).toEqual(['FS', 'FS:P'])
     expect(() =>
       applyClassChoiceSelectionWithGrantsCommand(
         character,
@@ -179,6 +181,24 @@ describe('XPHB explicit filtered alternatives', () => {
         1,
       ),
     ).toEqual({ present: true })
+    const owner = {
+      name: 'Paladin',
+      source: 'XPHB',
+      featProgression: [
+        {
+          name: 'Fighting Style',
+          category: ['FS', 'FS:P'],
+          progression: { '2': 1 },
+        },
+      ],
+    }
+    for (const mode of [undefined, { declarationsOnly: true as const }]) {
+      const rejected = normalizeClassChoices(owner, [ref], mode)
+      expect(rejected.choices).toEqual([])
+      expect(rejected.diagnostics).toContainEqual(
+        expect.objectContaining({ featureName: 'Fighting Style' }),
+      )
+    }
   })
 
   test('replacing the Class producer retires its cantrips and editor lifetime', () => {

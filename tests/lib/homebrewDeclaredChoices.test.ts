@@ -11,6 +11,7 @@ import { getFeatSkillChoiceBlocks } from '@/lib/5etools/featExpertiseRules'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { prepareHomebrewPack } from '@/lib/5etools/homebrewPack'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
 import {
@@ -35,6 +36,7 @@ import {
 import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import { getCurrentClassChoiceSelections } from '@/lib/character/currentClassChoiceSelections'
 import { getDeclaredFeatOptionPool } from '@/lib/character/declaredFeatOptions'
+import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
 import { hasCurrentFeatCastingOwner } from '@/lib/character/featCastingOwner'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
@@ -48,7 +50,7 @@ import { applyClassGrants } from '@/lib/provenance/applyClassGrants'
 import { getInvalidFeatSelectionPaths } from '@/lib/provenance/featSelectionValidation'
 import { getCharacterReadiness } from '@/lib/readiness/characterReadiness'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Feat5e } from '@/types/5etools'
+import type { Class5e, Feat5e, GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -174,6 +176,153 @@ function actor() {
     classProgression: [{ name: 'Field Scholar', source, levels: 1 }],
   })
 }
+
+test.each([
+  'class',
+  'subclass',
+] as const)('an unrelated invalid feat field preserves ordinary %s pools through command, reopen and source changes', (kind) => {
+  const source = 'XGE'
+  const level = kind === 'class' ? 1 : 3
+  const progressions = ['Techniques', 'Independent'].map((name) => ({
+    name,
+    featureType: ['MM'],
+    progression: { [level]: 1, '5': 2 },
+  }))
+  const features = progressions.map(({ name }) => ({
+    name,
+    source,
+    className: 'Review Class',
+    classSource: source,
+    level,
+    entries: ['You learn the declared techniques.'],
+    ...(kind === 'subclass' && { subclassShortName: 'Review', subclassSource: source }),
+  }))
+  const references = features.map(({ name }) =>
+    kind === 'class'
+      ? `${name}|Review Class|XGE|1|XGE`
+      : `${name}|Review Class|XGE|Review|XGE|3|XGE`,
+  )
+  const build = (featName?: string) => {
+    const declarations = {
+      optionalfeatureProgression: progressions,
+      ...(featName && {
+        featProgression: [{ name: featName, category: ['G'], progression: { '1': -1 } }],
+      }),
+    }
+    const parsed = parseClassDocument({
+      class: [
+        {
+          name: 'Review Class',
+          source,
+          hd: { number: 1, faces: 8 },
+          classFeatures: kind === 'class' ? references : [],
+          ...(kind === 'class' && declarations),
+        },
+      ],
+      classFeature: kind === 'class' ? features : [],
+      subclass:
+        kind === 'subclass'
+          ? [
+              {
+                name: 'Review School',
+                shortName: 'Review',
+                source,
+                className: 'Review Class',
+                classSource: source,
+                subclassFeatures: references,
+                ...declarations,
+              },
+            ]
+          : [],
+      subclassFeature: kind === 'subclass' ? features : [],
+    })
+    return makeGameDataFixture({
+      ...parsed,
+      classes: parsed.classes as Class5e[],
+      classFeatures: parsed.classFeatures as GameData['classFeatures'],
+      optionalfeatures: ['Review Technique', 'Second Technique'].map((name) => ({
+        name,
+        source,
+        featureType: ['MM'],
+        entries: ['A current technique.'],
+      })),
+      sources: [{ abbreviation: source, name: 'Review supplement', group: 'supplement' }],
+    })
+  }
+  const character = makeCharacterFixture({
+    originSystem: '2014',
+    allowedSources: [source],
+    classProgression: [
+      {
+        name: 'Review Class',
+        source,
+        levels: level,
+        ...(kind === 'subclass' && { subclass: 'Review School', subclassSource: source }),
+      },
+    ],
+  })
+  const catalogs = (data: GameData) => buildClassChoiceFeatureCatalogs(data)
+  const definitions = (data: GameData) => {
+    const current = catalogs(data)
+    return getCharacterClassChoices(
+      data.classes[0],
+      kind === 'subclass' ? data.classes[0].subclasses?.[0] : undefined,
+      createOptionalClassFeatureActivity(character, current),
+      current,
+    )
+  }
+  const authority = (data: GameData) => ({ classes: data.classes, catalogs: catalogs(data) })
+  const contributions = (saved: Character, data: GameData) =>
+    getEffectiveClassChoiceFeatureRoutes(
+      saved,
+      catalogs(filterCharacterGameData(data, saved)),
+    ).contributions.map(({ name }) => name)
+  const original = build()
+  const choice = definitions(original).find(({ label }) => label === 'Techniques')!
+  const option = { entityType: 'optionalFeature' as const, name: 'Review Technique', source }
+  const select = (data: GameData) =>
+    applyClassChoiceSelectionWithGrantsCommand(
+      character,
+      character.provenance,
+      choice,
+      [option],
+      authority(data),
+    )
+  const saved = characterPersistenceSchema.parse(
+    JSON.parse(JSON.stringify(applyCharacterCommandResult(character, select(original)))),
+  )
+  expect(saved.classChoiceSelections?.[0]?.selected).toEqual([{ ...option, slotLevel: level }])
+  const brokenFeat = build('Unrelated Training')
+  expect(
+    definitions(brokenFeat)
+      .map(({ label }) => label)
+      .sort(),
+  ).toEqual(['Independent', 'Techniques'])
+  expect(select(brokenFeat).characterPatch.classChoiceSelections).toEqual(
+    saved.classChoiceSelections,
+  )
+  const owner = kind === 'class' ? brokenFeat.classes[0] : brokenFeat.classes[0].subclasses![0]
+  expect(owner.normalizedRules?.choiceDiagnostics).toContainEqual(
+    expect.objectContaining({ featureName: 'Feat progression' }),
+  )
+  expect(owner.normalizedRules?.choices.some(({ kind }) => kind === 'feat')).toBe(false)
+  expect(contributions(saved, brokenFeat)).toEqual(['Review Technique'])
+  const collision = build('Techniques!')
+  expect(definitions(collision).map(({ label }) => label)).toEqual(['Independent'])
+  expect(() => select(collision)).toThrow(/cannot verify/)
+  expect(contributions(saved, collision)).toEqual([])
+  expect(contributions(saved, brokenFeat)).toEqual(['Review Technique'])
+  const withdrawn = { ...saved, allowedSources: ['PHB'] }
+  expect(contributions(withdrawn, brokenFeat)).toEqual([])
+  expect(withdrawn.classChoiceSelections).toEqual(saved.classChoiceSelections)
+  expect(contributions(saved, original)).toEqual(['Review Technique'])
+  const cleared = applyCharacterCommandResult(
+    withdrawn,
+    applyClassChoiceSelectionWithGrantsCommand(withdrawn, withdrawn.provenance, choice, []),
+  )
+  expect(cleared.classChoiceSelections).toEqual([])
+  expect(contributions(cleared, brokenFeat)).toEqual([])
+})
 
 test('declared Homebrew class progression retains current descriptions through reopen, source loss and PDF', async () => {
   const data = catalog(),
@@ -451,6 +600,111 @@ test('class-acquired fixed training enables a guarded option through current sel
   expect(active(reopened, lost).features.some((row) => row.name === 'Footwork')).toBe(false)
   expect(active(reopened, lost).proficiencies.armor).not.toContain('shield')
   expect(active(reopened).features.some((row) => row.name === 'Footwork')).toBe(true)
+
+  // Native feat categories use this same current-provider command and grant path.
+  const declaration = {
+    name: 'Field Training',
+    category: ['FS', 'FS:FIELD'],
+    progression: { '1': 1, '3': 2 },
+  }
+  Object.assign(raw.class[0], { featProgression: [declaration] })
+  Object.assign(raw.feat[1], { category: 'FS' })
+  const nativeData = catalog(raw)
+  const nativeClass = nativeData.classes.find((row) => row.name === 'Field Scholar')!
+  const nativeCatalogs = buildClassChoiceFeatureCatalogs(nativeData)
+  const nativeChoice = nativeClass.normalizedRules!.choices.find(
+    (row) => row.label === 'Field Training',
+  )!
+  const normalClass = parseClassDocument(raw).classes[0] as typeof nativeClass
+  expect(
+    normalClass.normalizedRules!.choices.find((row) => row.label === 'Field Training'),
+  ).toEqual(nativeChoice)
+  const authority = {
+    classes: nativeData.classes,
+    catalogs: nativeCatalogs,
+    feats: nativeData.feats,
+  }
+  const initial = actor()
+  const pick = { entityType: 'feat' as const, name: 'Field Training', source }
+  const own = applyCharacterCommandResult(
+    initial,
+    applyClassChoiceSelectionWithGrantsCommand(
+      initial,
+      initial.provenance,
+      nativeChoice,
+      [pick],
+      authority,
+    ),
+  )
+  const nativeReopen = parseCharacterData(JSON.parse(JSON.stringify(own))).data!
+  expect(
+    nativeReopen.classChoiceSelections!.find((row) => row.choiceId === nativeChoice.id)!.selected,
+  ).toEqual([expect.objectContaining({ ...pick, slotLevel: 1 })])
+  expect(current(nativeReopen, nativeData).effectiveCharacter.proficiencies.armor).toContain(
+    'shield',
+  )
+  const missingOwner = { ...nativeData, classes: [] }
+  expect(current(nativeReopen, missingOwner).effectiveCharacter.proficiencies.armor).not.toContain(
+    'shield',
+  )
+  expect(current(nativeReopen, nativeData).effectiveCharacter.proficiencies.armor).toContain(
+    'shield',
+  )
+  expect(() =>
+    applyClassChoiceSelectionWithGrantsCommand(
+      initial,
+      initial.provenance,
+      nativeChoice,
+      [pick, { entityType: 'feat', name: 'Extra Techniques', source }],
+      authority,
+    ),
+  ).toThrow()
+  const advanced = {
+    ...nativeReopen,
+    classProgression: [{ name: 'Field Scholar', source, levels: 3 }],
+  }
+  const two = applyCharacterCommandResult(
+    advanced,
+    applyClassChoiceSelectionWithGrantsCommand(
+      advanced,
+      advanced.provenance,
+      nativeChoice,
+      [pick, { entityType: 'feat', name: 'Extra Techniques', source }],
+      authority,
+    ),
+  )
+  expect(
+    two
+      .classChoiceSelections!.find((row) => row.choiceId === nativeChoice.id)!
+      .selected.map(({ slotLevel }) => slotLevel),
+  ).toEqual([1, 3])
+  const cleared = applyCharacterCommandResult(
+    nativeReopen,
+    applyClassChoiceSelectionWithGrantsCommand(
+      nativeReopen,
+      nativeReopen.provenance,
+      nativeChoice,
+      [],
+      authority,
+    ),
+  )
+  expect(current(cleared, nativeData).effectiveCharacter.proficiencies.armor).not.toContain(
+    'shield',
+  )
+  for (const patch of [
+    { featProgression: [{ ...declaration, progression: { '*': 1 } }] },
+    { featProgression: [{ ...declaration, progression: { '1': 2, '3': 1 } }] },
+    { featProgression: [{ ...declaration, name: 'Techniques!' }] },
+  ]) {
+    const rejected = prepareHomebrewPack(
+      JSON.stringify({ ...raw, class: [{ ...raw.class[0], ...patch }] }),
+      base,
+      [],
+      undefined,
+      true,
+    )
+    expect(rejected.ok && rejected.counts.classes).not.toBe(1)
+  }
 })
 
 test('Homebrew feat choices are saved as intent, derive once, survive reopen and suspend without their pack', () => {

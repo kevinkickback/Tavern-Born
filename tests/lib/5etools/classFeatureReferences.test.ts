@@ -231,7 +231,7 @@ describe('class-feature reference composition', () => {
     const owner = parse([`Shared|Wizard|${packedSource}|8`], [target], 'HB')
     expect(owner.classFeatureRefs?.[0]?.source).toBe(source)
     expect(owner.normalizedRules?.choices[0]?.owner.featureSource).toBe(source)
-    expect(owner.normalizedRules?.choices[0]?.options[0]?.source).toBe(source)
+    expect(owner.normalizedRules?.choices[0]?.options[0]?.source).toBe('PHB')
     expect(owner.normalizedRules?.choices[0]?.options[1]?.source).toBe('XPHB')
 
     const unresolved = parse([`Shared|Wizard|${packedSource}|8`], [], 'HB')
@@ -240,7 +240,7 @@ describe('class-feature reference composition', () => {
       // Raw feature metadata can omit its defaulted source before composition.
       makeGameDataFixture({ classFeatures: [target as ClassFeature] }),
     ])
-    expect(composed.classes[0].normalizedRules?.choices[0]?.options[0]?.source).toBe(source)
+    expect(composed.classes[0].normalizedRules?.choices[0]?.options[0]?.source).toBe('PHB')
     expect(composed.classes[0].normalizedRules?.choices[0]?.options[1]?.source).toBe('XPHB')
   })
 

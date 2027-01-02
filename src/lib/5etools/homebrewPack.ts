@@ -36,6 +36,7 @@ import {
 } from '@/types/homebrew'
 import { isCircleOfTheLand } from './circleOfTheLand'
 import { isClassCastingFeatureName } from './classCastingStructure'
+import { getFeatProgressionIssue, nativeFeatProgressions } from './classFeatProgression'
 import {
   decodeSubclassFeatureReference,
   getClassFeatureIdentity,
@@ -43,6 +44,7 @@ import {
   getDeclaredSubclassSelectionLevel,
   getSubclassFeatureIdentity,
 } from './classFeatureIdentity'
+import { readOptionalFeatureReference } from './classFeatureOptions'
 import { normalizeClassRules } from './classRuleNormalization'
 import { DAMAGE_TYPE_LABELS, SP_SCHOOL_ABV_TO_FULL } from './constants'
 import { createDeclaredFeatSchema } from './declaredFeatSchema'
@@ -146,6 +148,7 @@ function createEntrySchema(
   listItem?: z.ZodType,
   allowFeatureMarker = false,
   maximumDepth = 3,
+  optionBlock?: z.ZodType,
 ) {
   let entry = leaf
   for (let depth = 0; depth < maximumDepth; depth += 1) {
@@ -191,6 +194,7 @@ function createEntrySchema(
           }),
         table,
       ]),
+      ...(optionBlock ? [optionBlock] : []),
     ])
   }
   return entry
@@ -326,6 +330,7 @@ const classRowRules = z
     homebrewCasting: homebrewCastingSchema.optional(),
     ...nativeClassCastingFields,
     optionalfeatureProgression: homebrewClassOptionProgressions,
+    featProgression: nativeFeatProgressions,
     classFeatures: z
       .array(
         z.union([
@@ -342,6 +347,9 @@ const classRowRules = z
       .max(MAX_HOMEBREW_CLASS_FEATURES),
   })
   .superRefine((row, context) => {
+    const progressionIssue = getFeatProgressionIssue(row)
+    if (progressionIssue)
+      context.addIssue({ code: 'custom', path: ['featProgression'], message: progressionIssue })
     const { issue } = readNativeClassCasting(row)
     if (issue) context.addIssue({ code: 'custom', path: ['spellcastingAbility'], message: issue })
     if (
@@ -353,6 +361,39 @@ const classRowRules = z
         code: 'custom',
         path: ['classTableGroups'],
         message: 'A spell-slot table requires a supported casting declaration.',
+      })
+  })
+
+const classFeatureOptionBlock = z
+  .strictObject({
+    type: z.literal('options'),
+    count: z.number().int().min(1).max(32),
+    style: z.literal('list-hang-notitle').optional(),
+    entries: z
+      .array(
+        z.strictObject({
+          type: z.literal('refOptionalfeature'),
+          optionalfeature: z
+            .string()
+            .max(1024)
+            .refine(
+              (uid) => !!readOptionalFeatureReference(uid),
+              'Use a class option reference in Name|Source format, or a native PHB reference.',
+            ),
+        }),
+      )
+      .min(1)
+      .max(32),
+  })
+  .superRefine((block, context) => {
+    const keys = block.entries.map(({ optionalfeature }) => {
+      const ref = readOptionalFeatureReference(optionalfeature)
+      return ref && JSON.stringify([ref.name.toLowerCase(), ref.source?.toLowerCase()])
+    })
+    if (new Set(keys).size !== keys.length || block.count > keys.length)
+      context.addIssue({
+        code: 'custom',
+        message: 'Choose enough distinct class option references.',
       })
   })
 
@@ -371,6 +412,7 @@ const classFeatureRules = z.strictObject({
       undefined,
       false,
       6,
+      classFeatureOptionBlock,
     ),
   ),
 })
@@ -391,6 +433,7 @@ const subclassRules = z.strictObject({
   additionalSpells: homebrewSubclassSpellBlocks.optional(),
   subclassSpells: homebrewSubclassSpellList.optional(),
   optionalfeatureProgression: homebrewClassOptionProgressions,
+  featProgression: nativeFeatProgressions,
 })
 const subclassOwner = subclassRules.pick({
   name: true,
@@ -837,7 +880,10 @@ const background = ruleSchema('rules', backgroundRules)
 const feat = ruleSchema('rules', featRules)
 const classRow = ruleSchema('rules', classRowRules)
 const classFeature = ruleSchema('rules', classFeatureRules)
-const subclass = ruleSchema('rules', subclassRules)
+const subclass = ruleSchema('rules', subclassRules).superRefine((row, context) => {
+  const issue = getFeatProgressionIssue(row)
+  if (issue) context.addIssue({ code: 'custom', path: ['featProgression'], message: issue })
+})
 const subclassCopy = ruleSchema('rules', subclassCopyRules)
 const subclassFeature = ruleSchema('rules', subclassFeatureRules)
 const optionalFeature = ruleSchema('rules', optionalFeatureRules)
@@ -1849,12 +1895,21 @@ function projectHomebrewClasses(
         ...(native && { nativeClassCasting: true as const }),
         ...(homebrewCasting && { homebrewCasting }),
       }
+      const normalizedRules = normalizeClassRules(installedClass, cls.classFeatureRefs)
+      if (row.featProgression && normalizedRules.choiceDiagnostics.length) {
+        issues.push({
+          kind: 'unsupported',
+          path: `class.${index}.featProgression`,
+          message: normalizedRules.choiceDiagnostics.map(({ message }) => message).join(' '),
+        })
+        return []
+      }
       return [
         {
           index,
           row: {
             ...installedClass,
-            normalizedRules: normalizeClassRules(installedClass, cls.classFeatureRefs),
+            normalizedRules,
           },
           features: parsed.classFeatures as ClassFeature[],
           casting:
@@ -2337,6 +2392,12 @@ function projectDirectOptions(
     const [option] = (parsed.classes[0] as Class5e).subclasses ?? []
     if (
       !option ||
+      (row.featProgression &&
+        option.normalizedRules?.choiceDiagnostics.some(
+          ({ featureName }) =>
+            featureName === 'Feat progression' ||
+            row.featProgression?.some(({ name }) => nameKey(name) === nameKey(featureName)),
+        )) ||
       option.subclassFeatureRefs?.length !== row.subclassFeatures.length ||
       option.subclassFeatureRefs.some(
         ({ feature, sourceIdentityConflict }) => !feature || sourceIdentityConflict,

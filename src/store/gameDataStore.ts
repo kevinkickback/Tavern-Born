@@ -655,7 +655,7 @@ export const useGameDataStore = create<GameDataState>()(
           if (
             homebrew &&
             ((homebrew.entries?.length &&
-              (homebrew.supportValidation?.version !== 14 ||
+              (homebrew.supportValidation?.version !== 15 ||
                 homebrew.supportValidation.basis !== supportFingerprint)) ||
               homebrew.pendingDeletionCleanup ||
               homebrew.pendingCollectionMigration)
@@ -1335,7 +1335,7 @@ export const useGameDataStore = create<GameDataState>()(
             homebrew &&
             (homebrew.pendingCollectionMigration ||
               (homebrew.entries?.length &&
-                (homebrew.supportValidation?.version !== 14 ||
+                (homebrew.supportValidation?.version !== 15 ||
                   homebrew.supportValidation.basis !== computeGameDataFingerprint(effective.base))))
           ) {
             reviewedHomebrew = {

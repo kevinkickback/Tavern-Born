@@ -133,6 +133,11 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   const phb = JSON.parse(await readFile('resources/srd/data/spells/spells-phb.json', 'utf8')) as {
     spell: { name: string; source: string }[]
   }
+  const optionalData = JSON.parse(
+    await readFile('resources/srd/data/optionalfeatures.json', 'utf8'),
+  ) as {
+    optionalfeature: { name: string; source: string }[]
+  }
   const equipment: GameData['items'] = [
     { name: 'Flute', source: 'PHB', type: 'INS|PHB', rarity: 'none' },
     { name: 'Dice Set', source: 'PHB', type: 'GS|PHB', rarity: 'none' },
@@ -157,6 +162,9 @@ test('reopens and exports an authored class with its same-pack subclass', async 
     gameData: makeGameDataFixture({
       ...makeBundledClassCastingLayer('class/class-wizard.json'),
       races: [makeRaceFixture({ name: 'Human', source: 'PHB' })],
+      optionalfeatures: optionalData.optionalfeature.filter(
+        (row) => row.name === 'Defense' && row.source === 'PHB',
+      ),
       backgrounds: [{ name: 'Acolyte', source: 'PHB', edition: 'classic' }],
       items: prepareToolProficiencySources(equipment, equipment),
       spells: parseSpells(
@@ -371,7 +379,19 @@ test('reopens and exports an authored class with its same-pack subclass', async 
     await feature.getByRole('button', { name: 'Save feature' }).click()
     await editor.getByLabel('Feature rules text').fill(rules)
   }
+  await openHomebrewSections(page, ['Feat progression'])
+  const featProgression = editor.getByRole('group', { name: 'Feat progression', exact: true })
+  await featProgression.getByRole('button', { name: 'Add feat progression', exact: true }).click()
+  await featProgression.getByLabel('Choice name', { exact: true }).fill('Harbor Training')
+  await featProgression.getByLabel('Feat category codes (comma separated)').fill('G, HARBOR')
+  await featProgression.getByLabel('Total options at level 1').fill('1')
   await addFeature('Watch the Tide', '1', 'You can read the {@b harbor currents} at a glance.')
+  await openHomebrewSections(page, ['Feature choices'])
+  const featureChoices = editor.getByRole('group', { name: 'Feature choices', exact: true })
+  await featureChoices.getByRole('button', { name: 'Add option block', exact: true }).click()
+  await featureChoices.getByLabel('Class option references', { exact: true }).fill('Defense')
+  await featureChoices.getByLabel('Number of class options to choose', { exact: true }).fill('1')
+
   await addFeature('Lantern Watch', '2', 'Your lantern marks a safe way across the harbor.')
   await addFeature('Harbor Specialty', '2', 'Choose a harbor specialty.')
   await editor.getByRole('checkbox', { name: /grants a subclass feature/i }).check()
@@ -395,6 +415,9 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   const pack = JSON.parse(
     await preview.getByRole('textbox', { name: 'Entry JSON text' }).inputValue(),
   )
+  expect(pack.class[0].featProgression).toEqual([
+    { name: 'Harbor Training', category: ['G', 'HARBOR'], progression: { '1': 1 } },
+  ])
   const homebrewSourceId = pack._meta.sources[0].json
   expect(pack.class[0].startingEquipment.defaultData).toEqual([
     {
@@ -491,6 +514,7 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   )
   const nativePack = structuredClone(pack)
   const nativeClass = nativePack.class[0]
+  delete nativeClass.featProgression
   const nativeCasting = nativeClass.homebrewCasting
   delete nativeClass.homebrewCasting
   Object.assign(nativeClass, {
@@ -756,6 +780,10 @@ test('reopens and exports an authored class with its same-pack subclass', async 
     wizard.getByRole('combobox', { name: /Choose arcane focus.*starting equipment choice 2/i }),
     'Crystal',
   )
+  await wizard.getByRole('button', { name: 'Choose Watch the Tide', exact: true }).click()
+  const optionPicker = page.getByRole('dialog', { name: 'Choose Watch the Tide', exact: true })
+  await optionPicker.getByText('Defense', { exact: true }).click()
+  await optionPicker.getByRole('button', { name: 'Confirm', exact: true }).click()
   await wizard.getByRole('button', { name: 'Choose spells', exact: true }).click()
   const spellChoices = page.getByRole('dialog', { name: 'Harbor Sentinel spells at level 1' })
   await spellChoices
@@ -789,6 +817,12 @@ test('reopens and exports an authored class with its same-pack subclass', async 
       weapons: expect.arrayContaining(['simple', 'Longbow']),
       tools: expect.arrayContaining(["Smith's Tools"]),
     },
+    classChoiceSelections: expect.arrayContaining([
+      expect.objectContaining({
+        kind: 'optional-feature',
+        selected: [expect.objectContaining({ name: 'Defense', source: 'PHB' })],
+      }),
+    ]),
     managedClassSpellChoices: expect.arrayContaining([
       expect.objectContaining({ target: { name: 'Shield', source: 'PHB' } }),
     ]),
@@ -800,7 +834,11 @@ test('reopens and exports an authored class with its same-pack subclass', async 
   await nav.getByRole('button', { name: 'Editor', exact: true }).click()
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   const features = page.getByRole('region', { name: 'Class features' })
-  await features.getByRole('button', { name: 'Watch the Tide', exact: true }).click()
+  await page
+    .getByRole('region', { name: 'Class Options', exact: true })
+    .getByRole('group', { name: 'Watch the Tide', exact: true })
+    .getByRole('button', { name: 'Watch the Tide', exact: true })
+    .click()
   await expect(page.getByText(/You can read the harbor currents at a glance/)).toBeVisible()
   await expect(features.getByRole('button', { name: 'Lantern Watch', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Choose subclass', exact: true })).toHaveCount(0)
@@ -872,6 +910,7 @@ test('reopens and exports an authored class with its same-pack subclass', async 
       'Shield',
       'Longbow',
       'Crystal',
+      'Defense',
     ]) {
       expect(text).toContain(phrase)
     }

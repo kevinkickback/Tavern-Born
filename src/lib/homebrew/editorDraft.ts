@@ -8,6 +8,10 @@ import {
   getDeclaredSubclassSelectionLevel,
 } from '@/lib/5etools/classFeatureIdentity'
 import {
+  getClassFeatureOptionBlocks,
+  rebaseClassFeatureOptionReferences,
+} from '@/lib/5etools/classFeatureOptions'
+import {
   getHomebrewRowIssues,
   getHomebrewSubclassEditorCatalog,
   getHomebrewSubclassFeatureRowIssues,
@@ -388,9 +392,19 @@ export function updateDraftSource(
       const next = { ...row, source }
       if (previous === source) return next
       const rebased = replaceClassDraftFeatures(document, row, next)
-      document.classFeature = rebased.featureRows
-      const casting = asObject(row.homebrewCasting)
       const rewriteUid = rebaseReference(previousSource, source)
+      const owned = new Set(
+        classDraftFeatures(
+          { ...document, classFeature: rebased.featureRows },
+          { ...next, classFeatures: rebased.classFeatures },
+        ).map(({ index }) => index),
+      )
+      document.classFeature = rebased.featureRows.map((feature, index) =>
+        owned.has(index)
+          ? { ...feature, entries: rebaseClassFeatureOptionReferences(feature.entries, rewriteUid) }
+          : feature,
+      )
+      const casting = asObject(row.homebrewCasting)
       return {
         ...next,
         ...(row.startingProficiencies !== undefined && {
@@ -795,7 +809,10 @@ export function validateEditorDraft(
     const oldClass = asObject(oldClassRows[index])
     const nextClass = asObject(classRows[index])
     const identities = (document: EditorDraft['document'], row: Record<string, unknown>) =>
-      classDraftFeatures(document, row).map(({ row }) => getClassFeatureIdentity(row))
+      classDraftFeatures(document, row).map(({ row }) => [
+        getClassFeatureIdentity(row),
+        getClassFeatureOptionBlocks(row.entries).map(({ block }) => block),
+      ])
     if (
       JSON.stringify(oldClass) !== JSON.stringify(nextClass) ||
       JSON.stringify(identities(previous, oldClass)) !==

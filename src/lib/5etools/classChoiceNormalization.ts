@@ -20,6 +20,11 @@ import {
   normalizedChoiceIdPart as normalizedIdPart,
 } from './classChoiceId'
 import {
+  getConflictingFeatProgressionNames,
+  getFeatProgressionCounts,
+  getFeatProgressionIssue,
+} from './classFeatProgression'
+import {
   decodeClassFeatureReference,
   decodeSubclassFeatureReference,
   getClassFeatureIdentity,
@@ -27,10 +32,12 @@ import {
   getSubclassFeatureIdentity,
   getSubclassFeatureReferenceLevel,
 } from './classFeatureIdentity'
+import { getClassFeatureOptionBlocks, readOptionalFeatureReference } from './classFeatureOptions'
 import { normalizeClassProficiencyChoices } from './classProficiencyChoices'
 import {
   EPIC_BOON_LEVEL,
   getEpicBoonAdvancementReference,
+  hasEpicBoonAdvancementReference,
   isEpicBoonAdvancement,
   isEpicBoonFeatureReference,
   isRevisedEpicBoonOwner,
@@ -212,7 +219,7 @@ function getOptionReference(
     return parseSubclassFeatureReference(entry.subclassFeature)
   }
   if (typeof entry.optionalfeature === 'string') {
-    return parseNamedEntityReference(entry.optionalfeature, 'optionalFeature', fallbackSource)
+    return readOptionalFeatureReference(entry.optionalfeature)
   }
   if (typeof entry.feat === 'string') {
     return parseNamedEntityReference(entry.feat, 'feat', fallbackSource)
@@ -233,26 +240,18 @@ function getOptionReference(
   return undefined
 }
 
-function collectOptionBlocks(value: unknown, blocks: Record<string, unknown>[]): void {
-  if (Array.isArray(value)) {
-    for (const entry of value) collectOptionBlocks(entry, blocks)
-    return
-  }
-  const object = asRecord(value)
-  if (!object) return
-  if (object.type === 'options') blocks.push(object)
-  if (Array.isArray(object.entries)) collectOptionBlocks(object.entries, blocks)
-}
-
 function choiceNameStem(value: string): string {
   return normalizedIdPart(value)
     .replace(/-options?$/, '')
     .replace(/s$/, '')
 }
 
+function collectOptionBlocks(value: unknown, blocks: Record<string, unknown>[]) {
+  blocks.push(...getClassFeatureOptionBlocks(value).map(({ block }) => block))
+}
+
 function isProgressionBackedOptionBlock(
   featureName: string,
-  level: number,
   options: readonly NormalizedChoiceOptionReference[],
   progressions: readonly OptFeatureProg[],
 ): boolean {
@@ -264,11 +263,7 @@ function isProgressionBackedOptionBlock(
     (progression) => choiceNameStem(progression.name) === featureStem,
   )
   if (nameMatches.length === 1) return true
-  const levelMatches = progressions.filter(
-    (progression) =>
-      normalizeProgression(progression.progression).findIndex((count) => count > 0) + 1 === level,
-  )
-  return levelMatches.length === 1
+  return false
 }
 
 function getFeatureText(ref: ClassFeatureReference): string {
@@ -570,23 +565,36 @@ function normalizeFeatureOptionChoices(
       const verified = getBlessedStrikesOptionBlock(feature)
       if (verified) blocks.push(verified)
     } else {
-      collectOptionBlocks(feature.entries ?? [], blocks)
+      blocks.push(...getClassFeatureOptionBlocks(feature.entries ?? []).map(({ block }) => block))
     }
 
     blocks.forEach((block, blockIndex) => {
-      const options = Array.isArray(block.entries)
-        ? block.entries.flatMap((entry) => {
-            const option = getOptionReference(entry, getFeatureSource(ref, classData.source))
-            return option ? [option] : []
-          })
+      const arms = Array.isArray(block.entries)
+        ? block.entries.map((entry) =>
+            getOptionReference(entry, getFeatureSource(ref, classData.source)),
+          )
         : []
-      if (isProgressionBackedOptionBlock(ref.name, level, options, progressions)) {
+      if (arms.some((option) => !option)) {
+        diagnostics.push(
+          choiceDiagnostic(
+            owner,
+            ref,
+            level,
+            'unresolved-options',
+            `Option block ${blockIndex + 1} contains an unsupported reference.`,
+          ),
+        )
+        return
+      }
+      const options = arms as NormalizedChoiceOptionReference[]
+      const progressionBacked = isProgressionBackedOptionBlock(ref.name, options, progressions)
+      if (block.count === undefined && progressionBacked) {
         return
       }
       const rawCount = block.count
       const count =
-        typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount > 0
-          ? Math.trunc(rawCount)
+        typeof rawCount === 'number' && Number.isSafeInteger(rawCount) && rawCount > 0
+          ? rawCount
           : undefined
       if (!count) {
         // Upstream subclass data also uses count-less option blocks to group features which are
@@ -630,6 +638,29 @@ function normalizeFeatureOptionChoices(
         return
       }
 
+      const distinct = new Set(
+        options.map((option) =>
+          JSON.stringify([
+            option.entityType,
+            option.name.trim().toLowerCase(),
+            option.source?.trim().toLowerCase(),
+            option.ref?.trim().toLowerCase(),
+          ]),
+        ),
+      )
+      if (distinct.size !== options.length || count > distinct.size) {
+        diagnostics.push(
+          choiceDiagnostic(
+            owner,
+            ref,
+            level,
+            'unresolved-options',
+            `Option block ${blockIndex + 1} needs enough distinct declared alternatives.`,
+          ),
+        )
+        return
+      }
+      if (progressionBacked) return
       const label = blocks.length > 1 ? `${ref.name} ${blockIndex + 1}` : ref.name
       choices.push({
         id: buildChoiceId(owner, label, level),
@@ -980,6 +1011,125 @@ function normalizeOptionalFeatureProgressions(
   })
 }
 
+function normalizeFeatProgressions(
+  row: Pick<Class5e, 'featProgression' | 'optionalfeatureProgression'>,
+  refs: readonly ChoiceFeatureReference[],
+  owner: ChoiceOwner,
+  reservedEpicBoon?: { hasDeclaration: boolean },
+): ChoiceNormalizationResult {
+  const issue = getFeatProgressionIssue(row)
+  const diagnostic = (name: string, message: string): ClassChoiceDiagnostic => ({
+    code: 'unsupported-required-choice',
+    className: owner.name,
+    classSource: owner.source,
+    ...(owner.subclassName && { subclassName: owner.subclassName }),
+    ...(owner.subclassSource && { subclassSource: owner.subclassSource }),
+    featureName: name,
+    message,
+  })
+  if (issue) return { choices: [], diagnostics: [diagnostic('Feat progression', issue)] }
+  const diagnostics: ClassChoiceDiagnostic[] = []
+  const choices = (row.featProgression ?? []).flatMap((progression, index) => {
+    const counts = getFeatProgressionCounts(progression.progression)
+    const categories = progression.category?.map((value) => value.trim().toUpperCase()) ?? []
+    const epicBoon = normalizedIdPart(progression.name) === 'epic-boon'
+    const overlapsEpicBoon = epicBoon || categories.includes('EB')
+    if (reservedEpicBoon && overlapsEpicBoon) {
+      if (
+        !epicBoon ||
+        categories.length !== 1 ||
+        categories[0] !== 'EB' ||
+        !counts.every((count, index) => count === (index < EPIC_BOON_LEVEL - 1 ? 0 : 1))
+      )
+        diagnostics.push(
+          diagnostic(
+            progression.name,
+            'This feat progression conflicts with the existing level-19 Epic Boon advancement.',
+          ),
+        )
+      else if (!reservedEpicBoon.hasDeclaration)
+        diagnostics.push(
+          diagnostic(
+            progression.name,
+            'This Epic Boon progression requires its level-19 advancement declaration.',
+          ),
+        )
+      return []
+    }
+    const firstLevel = counts.findIndex((count) => count > 0) + 1
+    const matching = refs.filter(
+      (ref) =>
+        normalizedIdPart(ref.name) === normalizedIdPart(progression.name) &&
+        getReferenceLevel(ref, owner.type) === firstLevel,
+    )
+    if (
+      epicBoon &&
+      matching.some((ref) => /or another (?:feat|\{@5etools feat)/u.test(getFeatureText(ref)))
+    ) {
+      diagnostics.push(
+        diagnostic(
+          progression.name,
+          'This Epic Boon alternative requires an explicitly revised class and its supported advancement.',
+        ),
+      )
+      return []
+    }
+    // A malformed explicit alternative must never become a generic category fallback.
+    const explicit = matching.map((ref) =>
+      getFilteredFeatAlternative(ref, owner, 'feat', ['FS'], 1),
+    )
+    if (
+      explicit.some(({ present }) => present) &&
+      (matching.length !== 1 || explicit.some((value) => value.present && !value.options))
+    ) {
+      diagnostics.push(
+        diagnostic(
+          progression.name,
+          'The explicit feat alternative has unsupported, ambiguous or changed acquisition rules.',
+        ),
+      )
+      return []
+    }
+    // Preserve the existing exact acquisition proof for listed spell-grant alternatives.
+    const listed = normalizeSingleFilterChoices(matching, [], owner)
+    const alternative = listed.choices.find((choice) =>
+      choice.source.field.endsWith(':entries.filter-alternative-v1'),
+    )
+    if (alternative) {
+      if (Math.max(...counts) !== 1 || !categories.includes('FS') || listed.diagnostics.length) {
+        diagnostics.push(
+          diagnostic(
+            progression.name,
+            'This listed feat alternative requires its single Fighting Style acquisition.',
+          ),
+        )
+        return []
+      }
+      return [
+        {
+          ...alternative,
+          optionFilter: {
+            ...alternative.optionFilter,
+            entityType: 'feat' as const,
+            categories: [...(progression.category ?? [])],
+          },
+          selectionCountByLevel: counts,
+        },
+      ]
+    }
+    return normalizeOptionalFeatureProgressions([progression], refs, owner, 'featProgression').map(
+      (choice) => ({
+        ...choice,
+        source: { ...choice.source, field: `featProgression[${index}]` },
+      }),
+    )
+  })
+  return {
+    choices,
+    diagnostics,
+  }
+}
+
 function normalizeTableBackedFilterChoices(
   classData: Pick<Class5e, 'name' | 'source' | 'classTableGroups'>,
   refs: readonly ClassFeatureReference[],
@@ -1072,7 +1222,11 @@ function normalizeSingleFilterChoices(
     if (
       existing.some(
         (choice) =>
-          filtersSameProgressionFamily(choice, filter) ||
+          (filtersSameProgressionFamily(choice, filter) &&
+            (choice.source.field.startsWith('featProgression[')
+              ? normalizedIdPart(choice.label) === normalizedIdPart(ref.name) &&
+                choice.level === level
+              : true)) ||
           (filter.entityType === 'optionalFeature' &&
             choice.source.kind === 'optional-feature-progression' &&
             choiceNameStem(choice.label) === choiceNameStem(ref.name)),
@@ -1235,33 +1389,66 @@ export function normalizeClassChoices(
     | 'classTableGroups'
     | 'classFeatures'
     | 'optionalfeatureProgression'
+    | 'featProgression'
   >,
   refs: readonly ClassFeatureReference[],
   options?: { declarationsOnly: true },
 ): ChoiceNormalizationResult {
   const owner = classChoiceOwner(classData)
-  if (options?.declarationsOnly)
-    return {
-      choices: normalizeOptionalFeatureProgressions(
-        classData.optionalfeatureProgression ?? [],
-        refs,
-        owner,
-      ),
-      diagnostics: [],
-    }
-  const misplacedBoons = isRevisedEpicBoonOwner(classData)
+  const revisedEpicBoon = isRevisedEpicBoonOwner(classData)
+  const progressionIssue = getFeatProgressionIssue(classData)
+  const conflictingNames = getConflictingFeatProgressionNames(classData)
+  // The level-19 advancement stays reserved even when its current declaration is lost.
+  const reservedEpicBoon =
+    revisedEpicBoon &&
+    (refs.some(isEpicBoonFeatureReference) ||
+      (!progressionIssue &&
+        classData.featProgression?.some((progression) => {
+          const counts = getFeatProgressionCounts(progression.progression)
+          return (
+            (normalizedIdPart(progression.name) === 'epic-boon' ||
+              progression.category?.some((category) => category.trim().toUpperCase() === 'EB')) &&
+            counts[EPIC_BOON_LEVEL - 1] > counts[EPIC_BOON_LEVEL - 2]
+          )
+        })))
+  const misplacedBoons = revisedEpicBoon
     ? refs.filter(
         (ref) =>
           isEpicBoonFeatureReference(ref) && getClassFeatureReferenceLevel(ref) !== EPIC_BOON_LEVEL,
       )
     : []
+  const feats = normalizeFeatProgressions(
+    classData,
+    refs,
+    owner,
+    reservedEpicBoon
+      ? {
+          hasDeclaration: hasEpicBoonAdvancementReference({
+            ...classData,
+            classFeatureRefs: [...refs],
+          }),
+        }
+      : undefined,
+  )
+  const optional = normalizeOptionalFeatureProgressions(
+    classData.optionalfeatureProgression ?? [],
+    refs,
+    owner,
+  )
+  const progression = [...optional, ...feats.choices]
+  // A rejected declaration cannot fall back to a second prose-derived gain.
+  if (feats.diagnostics.length) {
+    const names = new Set(
+      (Array.isArray(classData.featProgression) ? classData.featProgression : []).flatMap((row) =>
+        typeof row?.name === 'string' ? [normalizedIdPart(row.name)] : [],
+      ),
+    )
+    refs = refs.filter((ref) => !names.has(normalizedIdPart(ref.name)))
+  }
+  // The existing advancement owns this declaration, including unavailable recovery candidates.
+  if (classData.featProgression && reservedEpicBoon)
+    refs = refs.filter((ref) => !isEpicBoonFeatureReference(ref))
   if (misplacedBoons.length) refs = refs.filter((ref) => !misplacedBoons.includes(ref))
-  const psionic = normalizePsionicChoices({ ...classData, classFeatureRefs: [...refs] }, undefined)
-  const declarations = collectUnconditionalFeatureReferences(refs, 'classFeature')
-  const tables = normalizeFeatureTableChoices(owner, declarations)
-  const terrain = normalizeNaturalExplorerChoices(owner, declarations)
-  const enemy = normalizeFavoredEnemyChoices(owner, declarations)
-  const canny = normalizeClassProficiencyChoices(owner, declarations)
   const direct = normalizeFeatureOptionChoices(
     classData,
     refs,
@@ -1269,17 +1456,32 @@ export function normalizeClassChoices(
     'diagnose',
     classData.optionalfeatureProgression ?? [],
   )
-  const progression = normalizeOptionalFeatureProgressions(
-    classData.optionalfeatureProgression ?? [],
-    refs,
-    owner,
-  )
+  const sameFeatGain = (choice: NormalizedCharacterChoice) =>
+    feats.choices.some(
+      (feat) =>
+        feat.kind === choice.kind &&
+        feat.level === choice.level &&
+        normalizedIdPart(feat.label) === normalizedIdPart(choice.label),
+    )
+  if (options?.declarationsOnly)
+    return {
+      choices: [...direct.choices.filter((choice) => !sameFeatGain(choice)), ...progression]
+        .filter((choice) => !conflictingNames.has(normalizedIdPart(choice.label)))
+        .sort((left, right) => left.level - right.level || left.id.localeCompare(right.id)),
+      diagnostics: [...feats.diagnostics, ...direct.diagnostics],
+    }
+  const psionic = normalizePsionicChoices({ ...classData, classFeatureRefs: [...refs] }, undefined)
+  const declarations = collectUnconditionalFeatureReferences(refs, 'classFeature')
+  const tables = normalizeFeatureTableChoices(owner, declarations)
+  const terrain = normalizeNaturalExplorerChoices(owner, declarations)
+  const enemy = normalizeFavoredEnemyChoices(owner, declarations)
+  const canny = normalizeClassProficiencyChoices(owner, declarations)
   const tableBacked = normalizeTableBackedFilterChoices(classData, refs)
   const accumulated = [
     ...psionic.choices,
-    ...direct.choices,
+    ...direct.choices.filter((choice) => !sameFeatGain(choice)),
     ...progression,
-    ...tableBacked,
+    ...tableBacked.filter((choice) => !sameFeatGain(choice)),
     ...tables.choices,
     ...terrain.choices,
     ...enemy.choices,
@@ -1293,12 +1495,13 @@ export function normalizeClassChoices(
     accumulated,
     owner,
   )
-  const choices = [...accumulated, ...singleFilters.choices].sort(
-    (left, right) => left.level - right.level || left.id.localeCompare(right.id),
-  )
+  const choices = [...accumulated, ...singleFilters.choices]
+    .filter((choice) => !conflictingNames.has(normalizedIdPart(choice.label)))
+    .sort((left, right) => left.level - right.level || left.id.localeCompare(right.id))
   return {
     choices,
     diagnostics: [
+      ...feats.diagnostics,
       ...psionic.diagnostics,
       ...direct.diagnostics,
       ...singleFilters.diagnostics,
@@ -1354,10 +1557,18 @@ export function normalizeSubclassRules(
   const tables = normalizeFeatureTableChoices(owner, declarations)
   const storm = normalizeStormAuraChoices(owner, declarations)
   const proficiencies = normalizeSubclassProficiencyChoices(owner, subclass as Subclass5e, refs)
-  const expandedRefs = collectSubclassChoiceFeatureRefs(refs)
+  let expandedRefs = collectSubclassChoiceFeatureRefs(refs)
   const optionalFeatureProgressions = subclass.optionalfeatureProgression ?? []
-  const featProgressions = subclass.featProgression ?? []
-  const progressions = [...optionalFeatureProgressions, ...featProgressions]
+  const conflictingNames = getConflictingFeatProgressionNames(subclass)
+  const feats = normalizeFeatProgressions(subclass, expandedRefs, owner)
+  if (feats.diagnostics.length) {
+    const names = new Set(
+      (Array.isArray(subclass.featProgression) ? subclass.featProgression : []).flatMap((row) =>
+        typeof row?.name === 'string' ? [normalizedIdPart(row.name)] : [],
+      ),
+    )
+    expandedRefs = expandedRefs.filter((ref) => !names.has(normalizedIdPart(ref.name)))
+  }
   const progression = [
     ...normalizeOptionalFeatureProgressions(
       optionalFeatureProgressions,
@@ -1366,26 +1577,23 @@ export function normalizeSubclassRules(
       'optionalfeatureProgression',
       { ...subclass, subclassFeatureRefs: [...refs] } as Subclass5e,
     ),
-    ...normalizeOptionalFeatureProgressions(
-      featProgressions,
-      expandedRefs,
-      owner,
-      'featProgression',
-    ),
+    ...feats.choices,
   ]
   const direct = normalizeFeatureOptionChoices(
     classData,
     expandedRefs,
     owner,
     'presentation',
-    progressions,
+    optionalFeatureProgressions,
   )
   const directChoices = direct.choices.filter(
     (choice) =>
       !progression.some(
         (candidate) =>
           normalizedIdPart(candidate.label) === normalizedIdPart(choice.label) &&
-          candidate.kind === choice.kind,
+          candidate.kind === choice.kind &&
+          (!candidate.source.field.startsWith('featProgression[') ||
+            candidate.level === choice.level),
       ),
   )
   const creatureTags = normalizeCreatureTagChoices(expandedRefs, directChoices, owner)
@@ -1403,10 +1611,11 @@ export function normalizeSubclassRules(
     resources: [],
     asiLevels: [],
     ritualCasting: false,
-    choices: [...accumulated, ...singleFilters.choices].sort(
-      (left, right) => left.level - right.level || left.id.localeCompare(right.id),
-    ),
+    choices: [...accumulated, ...singleFilters.choices]
+      .filter((choice) => !conflictingNames.has(normalizedIdPart(choice.label)))
+      .sort((left, right) => left.level - right.level || left.id.localeCompare(right.id)),
     choiceDiagnostics: [
+      ...feats.diagnostics,
       ...psionic.diagnostics.filter((row) => !!row.subclassName),
       ...getSubclassProficiencyDiagnostics(owner, proficiencies),
       ...direct.diagnostics,

@@ -491,6 +491,13 @@ describe('revised Epic Boon advancement', () => {
       (ref: unknown) => !JSON.stringify(ref).includes('Epic Boon|Ranger|XPHB|19'),
     )
     const removed = parseClassDocument(raw, path)
+    const removedRanger = (removed.classes as Class5e[]).find((row) => row.source === 'XPHB')!
+    expect(
+      removedRanger.normalizedRules?.choices.some((choice) => choice.label === 'Epic Boon'),
+    ).toBe(false)
+    expect(removedRanger.normalizedRules?.choiceDiagnostics).toContainEqual(
+      expect.objectContaining({ featureName: 'Epic Boon', code: 'unsupported-required-choice' }),
+    )
     const missing = {
       ...catalogs,
       classes: (removed.classes as Class5e[]).filter((row) => row.source === 'XPHB'),

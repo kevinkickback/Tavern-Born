@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
+import { normalizeSubclassRules } from '@/lib/5etools/classChoiceNormalization'
 import { decodeClassFeatureReference } from '@/lib/5etools/classFeatureIdentity'
 import { normalizeClassRules } from '@/lib/5etools/classRuleNormalization'
 import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
@@ -108,6 +109,98 @@ test('preserves independently authored neighboring choices and ASI levels', () =
   const rules = normalizeClassRules(owner, [styleRef, asiRef, ref])
   expect(rules.asiLevels).toEqual([4, 19])
   expect(rules.choices.map((choice) => choice.label)).toEqual(['Fighting Style'])
+  const native = {
+    ...tagged,
+    entries: [tagged.entries[0].replace('{@5etools feat|feats.html}', 'feat')],
+  }
+  expect(isEpicBoonAdvancement(native)).toBe(true)
+  expect(
+    isEpicBoonAdvancement({
+      ...native,
+      entries: [native.entries[0].replace('or another', 'and another')],
+    }),
+  ).toBe(false)
+  const declared = {
+    ...owner,
+    featProgression: [{ name: 'Epic Boon', category: ['EB'], progression: { '19': 1 } }],
+  }
+  for (const feature of [
+    native,
+    undefined,
+    { ...native, sourceIdentityConflict: true as const },
+    { ...native, entries: ['You gain two feats.'] },
+  ]) {
+    const refs = [{ ...ref, feature }]
+    expect(normalizeClassRules(declared, refs).choices).toEqual([])
+    expect(normalizeClassRules({ ...declared, installedHomebrew: true }, refs).choices).toEqual([])
+  }
+  const conflict = {
+    ...declared,
+    featProgression: [{ ...declared.featProgression[0]!, progression: { '19': 2 } }],
+  }
+  expect(normalizeClassRules(conflict, [ref]).choiceDiagnostics).toContainEqual(
+    expect.objectContaining({ featureName: 'Epic Boon' }),
+  )
+  expect(normalizeClassRules(conflict, [ref]).choices).toEqual([])
+  const renamed = {
+    ...declared,
+    featProgression: [{ ...declared.featProgression[0]!, name: 'Extra Boon', category: [' eb '] }],
+  }
+  expect(normalizeClassRules(renamed, [ref]).choices).toEqual([])
+  expect(normalizeClassRules(renamed, [ref]).choiceDiagnostics).toContainEqual(
+    expect.objectContaining({ featureName: 'Extra Boon' }),
+  )
+})
+
+test('keeps lost revised advancement declarations reserved without reserving independent feat schedules', () => {
+  const declared = {
+    ...owner,
+    featProgression: [{ name: 'Epic Boon', category: ['EB'], progression: { '19': 1 } }],
+  }
+  const moved = {
+    ...ref,
+    ...decodeClassFeatureReference('Epic Boon|Ranger|XPHB|18'),
+    feature: { ...tagged, level: 18 },
+  }
+  for (const refs of [[], [moved]]) {
+    const rules = normalizeClassRules(declared, refs)
+    expect(rules.choices).toEqual([])
+    expect(rules.choiceDiagnostics).toContainEqual(
+      expect.objectContaining({ featureName: 'Epic Boon', code: 'unsupported-required-choice' }),
+    )
+    expect(normalizeClassRules({ ...declared, installedHomebrew: true }, refs).choices).toEqual([])
+  }
+  const renamed = {
+    ...declared,
+    featProgression: [{ ...declared.featProgression[0], name: 'Extra Boon' }],
+  }
+  expect(normalizeClassRules(renamed, []).choices).toEqual([])
+  expect(normalizeClassRules(renamed, []).choiceDiagnostics).toContainEqual(
+    expect.objectContaining({ featureName: 'Extra Boon' }),
+  )
+  const classic = normalizeClassRules({ ...declared, source: 'TCE' }, [])
+  expect(classic.choices).toHaveLength(1)
+  for (const level of [4, 20]) {
+    const independent = normalizeClassRules(
+      {
+        ...renamed,
+        featProgression: [{ name: 'Extra Boon', category: ['EB'], progression: { [level]: 1 } }],
+      },
+      [],
+    )
+    expect(independent.choiceDiagnostics).toEqual([])
+    expect(independent.choices[0]).toMatchObject({ label: 'Extra Boon', level })
+  }
+  const subclass = normalizeSubclassRules(
+    owner,
+    { name: 'Boon School', source: 'XPHB', featProgression: declared.featProgression },
+    [],
+  )
+  expect(subclass.choices[0]).toMatchObject({
+    label: 'Epic Boon',
+    owner: { type: 'subclass' },
+    level: 19,
+  })
 })
 
 test.each([
