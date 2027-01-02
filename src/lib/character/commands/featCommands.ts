@@ -362,6 +362,7 @@ function resolveProficiencyChoice(
   adding: boolean,
   choiceId?: string,
   catalogs?: import('@/lib/character/classChoiceFeatureCatalogs').ClassChoiceFeatureCatalogs,
+  concreteToolValidated = false,
 ): CharacterCommandResult {
   const normalized = normalizeKey(itemName)
   const matchingChoice = choiceId
@@ -395,7 +396,8 @@ function resolveProficiencyChoice(
     adding &&
     (domain === 'tools' || domain === 'skills') &&
     matchingChoice.sourceTag.sourceType === 'class' &&
-    (!isCurrentClassProficiencyChoice(character, matchingChoice, catalogs) ||
+    ((domain === 'tools' && !concreteToolValidated) ||
+      !isCurrentClassProficiencyChoice(character, matchingChoice, catalogs) ||
       (domain === 'skills' &&
         (!matchingChoice.optionPool.some((name) => normalizeKey(name) === normalized) ||
           matchingChoice.selected.some((name) => normalizeKey(name) === normalized))))
@@ -526,7 +528,7 @@ export function resolveConcreteToolChoiceCommand(
         )))
   )
     return { characterPatch: {}, provenanceUpdate: ledger }
-  return resolveProficiencyChoiceCommand(
+  const result = resolveProficiencyChoice(
     character,
     ledger,
     'tools',
@@ -534,7 +536,10 @@ export function resolveConcreteToolChoiceCommand(
     adding,
     current.id,
     catalogs,
+    true,
   )
+  if (adding && result.provenanceUpdate === ledger) return result
+  return projectProficiencyCommandResult(character, result, catalogs)
 }
 
 export function retractFeatOptionsCommand(

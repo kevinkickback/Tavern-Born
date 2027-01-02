@@ -3644,6 +3644,38 @@ it('uses structured class tool choices and grouped prerequisites with current ow
     { chooseCount: 1, optionPool: ['Drum', 'Dice Set'] },
   ])
   expect(actor.proficiencies.tools).toEqual(["smith's tools"])
+  const expectDirectToolAddsRejected = (character: typeof actor, choices: typeof slots) => {
+    for (const choice of choices) {
+      for (const name of [
+        'Missing Tool',
+        choice.optionPool.includes('gaming set') ? 'Dice Set' : 'Drum',
+      ]) {
+        expect(
+          resolveProficiencyChoiceCommand(
+            character,
+            character.provenance,
+            'tools',
+            name,
+            true,
+            choice.id,
+            catalogs,
+          ),
+        ).toEqual({ characterPatch: {}, provenanceUpdate: character.provenance })
+      }
+    }
+  }
+  expectDirectToolAddsRejected(actor, slots)
+  expect(
+    resolveProficiencyChoiceCommand(
+      actor,
+      actor.provenance,
+      'tools',
+      'Drum',
+      true,
+      undefined,
+      catalogs,
+    ),
+  ).toEqual({ characterPatch: {}, provenanceUpdate: actor.provenance })
   for (const classes of [
     [],
     [{ ...cls, source: 'Other' }],
@@ -3672,6 +3704,9 @@ it('uses structured class tool choices and grouped prerequisites with current ow
     actor,
     resolveConcreteToolChoiceCommand(actor, slots[0], 'Flute', true, pools, catalogs),
   )
+  expect(resolveConcreteToolChoiceCommand(actor, slots[1], 'Flute', true, pools, catalogs)).toEqual(
+    { characterPatch: {}, provenanceUpdate: actor.provenance },
+  )
   actor = applyCharacterCommandResult(
     actor,
     resolveConcreteToolChoiceCommand(actor, slots[1], 'Dice Set', true, pools, catalogs),
@@ -3697,6 +3732,7 @@ it('uses structured class tool choices and grouped prerequisites with current ow
   )
   const multiSlot = multi.provenance.choices.find(({ domain }) => domain === 'tools')!
   expect(multiSlot.optionPool).toEqual(['gaming set'])
+  expectDirectToolAddsRejected(multi, [multiSlot])
   const picked = applyCharacterCommandResult(
     multi,
     resolveConcreteToolChoiceCommand(multi, multiSlot, 'Dice Set', true, pools, catalogs),
