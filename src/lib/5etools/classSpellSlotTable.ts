@@ -282,7 +282,5 @@ export function getParsedClassSpellSlotProgression(value: unknown): number[][] |
       if (Array.isArray(rows)) return rows.filter(Array.isArray) as number[][]
     }
   }
-  if (groups.some((group) => 'rowsSpellProgression' in object(group))) return undefined
-  const table = readNativeClassSpellSlotTable(value, 'established')
-  return table?.kind === 'ordinary' ? table.rows : undefined
+  return undefined
 }

@@ -50,7 +50,7 @@ describe('spellSlots', () => {
     expect(
       getSpellSlotsFromClassData({ ...cls, classTableGroups: [null, 7, 'metadata', group] }, 3),
     ).toEqual({ 1: { max: 3, used: 0 }, 2: { max: 2, used: 0 } })
-    expect(getParsedClassSpellSlotProgression(cls)).toEqual(group.rows)
+    expect(getParsedClassSpellSlotProgression(cls)).toBeUndefined()
     expect(getSpellSlotsFromClassData(cls, 3)).toEqual({
       1: { max: 3, used: 0 },
       2: { max: 2, used: 0 },

@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import { buildClassLookup, buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseFeats } from '@/lib/5etools/parsers/basic'
 import { buildItemLookup } from '@/lib/5etools/startingEquipment'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getClassChoiceGrantedFeature } from '@/lib/character/classChoiceIdentity'
@@ -28,6 +30,7 @@ import type { Item5e } from '@/types/5etools'
 import type { Character, CharacterClassChoiceSelection } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture, makeProficienciesFixture } from '../fixtures/characterFixtures'
+import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
 import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
 function applyChange(character: Character, result: ReturnType<typeof applyClassProgressionUpdate>) {
@@ -647,7 +650,15 @@ describe('Class Commands', () => {
       )
     }
     const saved = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(character)))
-    const context = createCharacterCalculationContext(saved, {})
+    const currentData = makeBundledClassCastingLayer(`class/class-${name.toLowerCase()}.json`)
+    currentData.feats = parseFeats(
+      JSON.parse(readFileSync('resources/srd/data/feats.json', 'utf8')),
+    )
+    const currentLookups = {
+      ...buildGameDataLookups(currentData),
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(currentData),
+    }
+    const context = createCharacterCalculationContext(saved, currentLookups)
     expect(context.abilityScores.total.strength).toBe(originSystem === '2024' ? 14 : 13)
 
     const reduced = applyChange(saved, applyLevelDown(saved, saved.provenance, context))
@@ -656,7 +667,9 @@ describe('Class Commands', () => {
     expect(reopened.classProgression[0]?.levels).toBe(levels - 1)
     expect(reopened.feats).toEqual([])
     expect(reopened.provenance.feats.grappler).toBeUndefined()
-    expect(createCharacterCalculationContext(reopened, {}).abilityScores.total.strength).toBe(13)
+    expect(
+      createCharacterCalculationContext(reopened, currentLookups).abilityScores.total.strength,
+    ).toBe(13)
     expect(
       updateCharacterLevel(reopened, reopened.provenance, levels).characterPatch.feats,
     ).toEqual([])

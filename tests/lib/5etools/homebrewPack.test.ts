@@ -702,6 +702,24 @@ describe('standalone homebrew packs', () => {
       expect(
         (parseClassDocument(tableOnly).classes[0] as Class5e).nativeClassCasting,
       ).toBeUndefined()
+      const rejectedDisplay = parseClassDocument({
+        ...tableOnly,
+        class: [
+          {
+            ...tableOnly.class[0],
+            classTableGroups: [
+              {
+                title: 'Spell Slots per Spell Level',
+                colLabels: ['1st'],
+                rows: Array.from({ length: 20 }, () => [9]),
+              },
+            ],
+          },
+        ],
+      })
+      expect(rejectedDisplay.classCastingSources).toEqual([])
+      expect((rejectedDisplay.classes[0] as Class5e).nativeClassCasting).toBeUndefined()
+      expect((rejectedDisplay.classes[0] as Class5e).spellSlotProgression).toBeUndefined()
       for (const table of [
         { type: 'table', rows: [] },
         { type: 'table', rows: [['one'], ['two', 'extra']] },
@@ -863,6 +881,10 @@ describe('standalone homebrew packs', () => {
       expect(normalLive.classes[normalLive.classes.length - 1]).toMatchObject({
         nativeClassCasting: true,
       })
+      if (!isPact)
+        expect((normal!.classes[0] as Class5e).spellSlotProgression?.[0]).toEqual([
+          2, 0, 0, 0, 0, 0, 0, 0, 0,
+        ])
       expect(normalLive.classes[normalLive.classes.length - 1]?.installedHomebrew).toBeUndefined()
       const reserved = parseClassDocument({
         ...raw,
