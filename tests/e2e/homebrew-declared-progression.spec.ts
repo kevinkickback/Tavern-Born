@@ -26,11 +26,8 @@ test('authors class-option progression and round-trips its levels through the JS
     editor = workspace.locator('[data-slot=split-pane-left]'),
     preview = workspace.locator('[data-slot=split-pane-right]')
   await editor.getByLabel('Name', { exact: true }).fill('Field Scholar')
-  await chooseSelectOption(
-    editor.getByRole('combobox', { name: 'First saving throw' }),
-    'Intelligence',
-  )
-  await chooseSelectOption(editor.getByRole('combobox', { name: 'Second saving throw' }), 'Wisdom')
+  await editor.getByRole('checkbox', { name: 'Intelligence saving throw', exact: true }).check()
+  await editor.getByRole('checkbox', { name: 'Wisdom saving throw', exact: true }).check()
   await editor.getByRole('button', { name: 'Add feature', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Add class feature' })
   await expect(
@@ -49,6 +46,7 @@ test('authors class-option progression and round-trips its levels through the JS
   await preview.getByRole('tab', { name: 'JSON', exact: true }).click()
   const json = preview.getByRole('textbox', { name: 'Entry JSON text' })
   const document = JSON.parse(await json.inputValue())
+  expect(document.class[0].proficiency).toEqual(['int', 'wis'])
   expect(document.class[0].optionalfeatureProgression).toEqual([
     { name: 'Techniques', featureType: ['FM:T'], progression: { '1': 1, '2': 2 } },
   ])
