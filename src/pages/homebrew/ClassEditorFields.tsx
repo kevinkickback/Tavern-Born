@@ -34,6 +34,7 @@ import { MAX_HOMEBREW_CLASS_FEATURES } from '@/types/homebrew'
 import { OptionProgressionFields } from './CharacterOptionFields'
 import { ClassCastingFields } from './ClassCastingFields'
 import { ClassEquipmentFields } from './ClassEquipmentFields'
+import { ClassFeatureOptionFields } from './ClassFeatureOptionFields'
 import { ClassTrainingFields } from './ClassTrainingFields'
 import {
   ChoiceField,
@@ -150,7 +151,14 @@ export function ClassEditorFields({
         onBlur={() => setNameInput(undefined)}
       />
       {!locked && (
-        <OptionProgressionFields row={row} patch={(change) => patch({ ...row, ...change })} />
+        <>
+          <OptionProgressionFields row={row} patch={(change) => patch({ ...row, ...change })} />
+          <OptionProgressionFields
+            row={row}
+            patch={(change) => patch({ ...row, ...change })}
+            field="featProgression"
+          />
+        </>
       )}
       <FieldGroup label="Class introduction">
         <RulesText
@@ -450,6 +458,17 @@ export function ClassEditorFields({
                 }
               />
             </fieldset>
+            <ClassFeatureOptionFields
+              key={`options:${text(feature)}`}
+              row={feature}
+              locked={locked}
+              patch={(change) =>
+                patch(
+                  row,
+                  features.map((entry, index) => (index === selected ? change : entry)),
+                )
+              }
+            />
           </>
         )}
       </FieldGroup>

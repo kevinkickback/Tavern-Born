@@ -21,7 +21,10 @@ import {
   getCurrentBlessedStrikes,
   isBlessedStrikesOption,
 } from '@/lib/5etools/blessedStrikesSource'
-import { getProgressiveChoiceGainCount } from '@/lib/5etools/classChoiceNormalization'
+import {
+  getProgressiveChoiceGainCount,
+  normalizeClassChoices,
+} from '@/lib/5etools/classChoiceNormalization'
 import { getClassOrderBranch, getClassOrderById } from '@/lib/5etools/classOrderIdentity'
 import { getCurrentClassOrderOption } from '@/lib/5etools/classOrderSource'
 import { findClassReference } from '@/lib/5etools/classReference'
@@ -233,6 +236,7 @@ import {
   getClassChoiceOptionKey,
   getFeatureOwnerKey,
   getInvocationCantripLabel,
+  isDirectOptionalFeatureChoice,
 } from './classChoiceIdentity'
 import { getCurrentOwnedProficiencyCandidates } from './classProficiencyAuthority'
 import { resolveClassProficiencyOptions } from './classProficiencyOptions'
@@ -405,7 +409,10 @@ function getCatalog(
     | 'itemsBase'
     | 'optionalFeatures'
   > &
-    Pick<ClassChoiceFeatureCatalogs, 'classes' | 'subclassFeatureCandidates' | 'psionics'>,
+    Pick<
+      ClassChoiceFeatureCatalogs,
+      'classes' | 'subclassFeatureCandidates' | 'psionics' | 'optionalFeatureCandidates'
+    >,
 ): readonly ChoiceCatalogEntity[] {
   if (entityType === 'featureOption' || entityType === 'proficiency') return []
   if (entityType === 'classFeature') return catalogs.classFeatures
@@ -687,6 +694,40 @@ export function resolveClassChoiceOptionEntity(
   if (option.entityType === 'classFeature' || option.entityType === 'subclassFeature') {
     return resolveClassChoiceFeatureEntity(option, catalogs)
   }
+  if (option.entityType === 'optionalFeature') {
+    if (!option.source?.trim()) return undefined
+    const key = getClassChoiceOptionKey(option)
+    const candidates =
+      catalogs.optionalFeatureCandidates !== undefined
+        ? (catalogs.optionalFeatureCandidates.get(key) ?? [])
+        : catalogs.optionalFeatures.filter(
+            (row) =>
+              getClassChoiceOptionKey({
+                entityType: 'optionalFeature',
+                name: row.name,
+                source: row.source,
+              }) === key,
+          )
+    const available = catalogs.optionalFeatures.filter(
+      (row) =>
+        getClassChoiceOptionKey({
+          entityType: 'optionalFeature',
+          name: row.name,
+          source: row.source,
+        }) === key,
+    )
+    return candidates.length === 1 &&
+      available.length === 1 &&
+      getClassChoiceOptionKey({
+        entityType: 'optionalFeature',
+        name: candidates[0].name,
+        source: candidates[0].source,
+      }) === key &&
+      !('sourceIdentityConflict' in candidates[0] && candidates[0].sourceIdentityConflict) &&
+      !('sourceIdentityConflict' in available[0] && available[0].sourceIdentityConflict)
+      ? candidates[0]
+      : undefined
+  }
   return getCatalog(option.entityType, catalogs).find(
     (entity) =>
       normalized(entity.name) === normalized(option.name) &&
@@ -952,6 +993,17 @@ export function getCurrentClassChoiceDeclaration(
     catalogs.ambiguousClassFeatureTargets?.has(target)
   )
     return undefined
+  if (isDirectOptionalFeatureChoice(choice)) {
+    const current = normalizeClassChoices(
+      owners[0],
+      owners[0].classFeatureRefs ?? [],
+      owners[0].installedHomebrew || owners[0].nativeClassCasting
+        ? { declarationsOnly: true }
+        : undefined,
+    ).choices.filter((row) => row.id === choice.id)
+    if (current.length !== 1 || JSON.stringify(current[0]) !== JSON.stringify(choice))
+      return undefined
+  }
   const digest = getFeatureSourceDigest([ref.feature], false)
   return getCurrentDirectClassFeature(
     owners[0],
@@ -1237,11 +1289,42 @@ export function resolveClassChoiceOptions(
       ).values(),
     ]
   }
+  const directOptional = isDirectOptionalFeatureChoice(choice)
+  const directSources =
+    directOptional && character
+      ? new Set(
+          getEffectiveSources(
+            character.allowedSources ?? [],
+            character.originSystem ?? '2014',
+            catalogs.sourceCatalog,
+          ).map(normalized),
+        )
+      : undefined
+  const directDeclaration = directOptional
+    ? getCurrentClassChoiceDeclaration(choice, catalogs)
+    : undefined
+  if (
+    directOptional &&
+    (!directDeclaration ||
+      (character &&
+        [choice.owner.source, directDeclaration.classSource, directDeclaration.source].some(
+          (source) =>
+            !directSources?.has(normalized(source)) ||
+            !permitsClassRuleSource(character, source, catalogs.sourceCatalog),
+        )))
+  )
+    return [
+      ...new Map(
+        [...choice.options, ...saved].map((reference) => [
+          getClassChoiceOptionKey(reference),
+          { reference, availability: 'retained' as const, entries: [] },
+        ]),
+      ).values(),
+    ]
   const filter = choice.optionFilter
   const fightingStyle =
     filter?.entityType === 'feat' &&
-    filter.categories?.length === 1 &&
-    filter.categories[0] === 'FS' &&
+    filter.categories?.some((category) => normalized(category) === 'fs') &&
     normalized(choice.owner.featureName) === 'fighting style'
   const declaration =
     filter?.requiresMastery || fightingStyle
@@ -1518,6 +1601,14 @@ export function resolveClassChoiceOptions(
   )
   const byKey = new Map(
     resolved
+      .map((option) =>
+        directOptional &&
+        character &&
+        (!directSources?.has(normalized(option.reference.source)) ||
+          !permitsClassRuleSource(character, option.reference.source, catalogs.sourceCatalog))
+          ? { ...option, availability: 'retained' as const, entries: [] }
+          : option,
+      )
       .filter((option) => !homebrewKeys.has(getClassChoiceOptionKey(option.reference)))
       .map((option) =>
         fightingStyle && declaration ? satisfyFightingStyleRequirement(option) : option,
@@ -1526,9 +1617,10 @@ export function resolveClassChoiceOptions(
         if (
           !choice.source.field.endsWith(':entries.filter-alternative-v1') ||
           option.reference.entityType !== 'feat' ||
-          !choice.options.some(
+          (!choice.options.some(
             (row) => getClassChoiceOptionKey(row) === getClassChoiceOptionKey(option.reference),
-          )
+          ) &&
+            !option.prerequisite?.some((row) => row.otherSummary !== undefined))
         )
           return option
         const candidates = catalogs.feats.filter(

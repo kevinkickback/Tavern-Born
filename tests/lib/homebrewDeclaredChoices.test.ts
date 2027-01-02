@@ -11,6 +11,7 @@ import { getFeatSkillChoiceBlocks } from '@/lib/5etools/featExpertiseRules'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { prepareHomebrewPack } from '@/lib/5etools/homebrewPack'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
 import {
@@ -451,6 +452,111 @@ test('class-acquired fixed training enables a guarded option through current sel
   expect(active(reopened, lost).features.some((row) => row.name === 'Footwork')).toBe(false)
   expect(active(reopened, lost).proficiencies.armor).not.toContain('shield')
   expect(active(reopened).features.some((row) => row.name === 'Footwork')).toBe(true)
+
+  // Native feat categories use this same current-provider command and grant path.
+  const declaration = {
+    name: 'Field Training',
+    category: ['FS', 'FS:FIELD'],
+    progression: { '1': 1, '3': 2 },
+  }
+  Object.assign(raw.class[0], { featProgression: [declaration] })
+  Object.assign(raw.feat[1], { category: 'FS' })
+  const nativeData = catalog(raw)
+  const nativeClass = nativeData.classes.find((row) => row.name === 'Field Scholar')!
+  const nativeCatalogs = buildClassChoiceFeatureCatalogs(nativeData)
+  const nativeChoice = nativeClass.normalizedRules!.choices.find(
+    (row) => row.label === 'Field Training',
+  )!
+  const normalClass = parseClassDocument(raw).classes[0] as typeof nativeClass
+  expect(
+    normalClass.normalizedRules!.choices.find((row) => row.label === 'Field Training'),
+  ).toEqual(nativeChoice)
+  const authority = {
+    classes: nativeData.classes,
+    catalogs: nativeCatalogs,
+    feats: nativeData.feats,
+  }
+  const initial = actor()
+  const pick = { entityType: 'feat' as const, name: 'Field Training', source }
+  const own = applyCharacterCommandResult(
+    initial,
+    applyClassChoiceSelectionWithGrantsCommand(
+      initial,
+      initial.provenance,
+      nativeChoice,
+      [pick],
+      authority,
+    ),
+  )
+  const nativeReopen = parseCharacterData(JSON.parse(JSON.stringify(own))).data!
+  expect(
+    nativeReopen.classChoiceSelections!.find((row) => row.choiceId === nativeChoice.id)!.selected,
+  ).toEqual([expect.objectContaining({ ...pick, slotLevel: 1 })])
+  expect(current(nativeReopen, nativeData).effectiveCharacter.proficiencies.armor).toContain(
+    'shield',
+  )
+  const missingOwner = { ...nativeData, classes: [] }
+  expect(current(nativeReopen, missingOwner).effectiveCharacter.proficiencies.armor).not.toContain(
+    'shield',
+  )
+  expect(current(nativeReopen, nativeData).effectiveCharacter.proficiencies.armor).toContain(
+    'shield',
+  )
+  expect(() =>
+    applyClassChoiceSelectionWithGrantsCommand(
+      initial,
+      initial.provenance,
+      nativeChoice,
+      [pick, { entityType: 'feat', name: 'Extra Techniques', source }],
+      authority,
+    ),
+  ).toThrow()
+  const advanced = {
+    ...nativeReopen,
+    classProgression: [{ name: 'Field Scholar', source, levels: 3 }],
+  }
+  const two = applyCharacterCommandResult(
+    advanced,
+    applyClassChoiceSelectionWithGrantsCommand(
+      advanced,
+      advanced.provenance,
+      nativeChoice,
+      [pick, { entityType: 'feat', name: 'Extra Techniques', source }],
+      authority,
+    ),
+  )
+  expect(
+    two
+      .classChoiceSelections!.find((row) => row.choiceId === nativeChoice.id)!
+      .selected.map(({ slotLevel }) => slotLevel),
+  ).toEqual([1, 3])
+  const cleared = applyCharacterCommandResult(
+    nativeReopen,
+    applyClassChoiceSelectionWithGrantsCommand(
+      nativeReopen,
+      nativeReopen.provenance,
+      nativeChoice,
+      [],
+      authority,
+    ),
+  )
+  expect(current(cleared, nativeData).effectiveCharacter.proficiencies.armor).not.toContain(
+    'shield',
+  )
+  for (const patch of [
+    { featProgression: [{ ...declaration, progression: { '*': 1 } }] },
+    { featProgression: [{ ...declaration, progression: { '1': 2, '3': 1 } }] },
+    { featProgression: [{ ...declaration, name: 'Techniques!' }] },
+  ]) {
+    const rejected = prepareHomebrewPack(
+      JSON.stringify({ ...raw, class: [{ ...raw.class[0], ...patch }] }),
+      base,
+      [],
+      undefined,
+      true,
+    )
+    expect(rejected.ok && rejected.counts.classes).not.toBe(1)
+  }
 })
 
 test('Homebrew feat choices are saved as intent, derive once, survive reopen and suspend without their pack', () => {

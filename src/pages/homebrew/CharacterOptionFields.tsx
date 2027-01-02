@@ -447,24 +447,36 @@ export function PrerequisiteFields({
   )
 }
 
-export function OptionProgressionFields({ row, patch, feat = false }: Props & { feat?: boolean }) {
-  const parsed = recordRows(row.optionalfeatureProgression)
+export function OptionProgressionFields({
+  row,
+  patch,
+  feat = false,
+  field = 'optionalfeatureProgression',
+}: Props & { feat?: boolean; field?: 'optionalfeatureProgression' | 'featProgression' }) {
+  const categories = field === 'featProgression'
+  const parsed = recordRows(row[field])
   const declarations = parsed ?? []
   const identity = useDeclarationKeys(declarations.length)
   if (!parsed)
     return (
-      <FieldGroup label={feat ? 'Class option grant' : 'Class option progression'}>
-        <JsonFieldNotice label="Class option progressions" />
+      <FieldGroup
+        label={
+          categories ? 'Feat progression' : feat ? 'Class option grant' : 'Class option progression'
+        }
+      >
+        <JsonFieldNotice label={categories ? 'Feat progressions' : 'Class option progressions'} />
       </FieldGroup>
     )
   const change = (index: number, value: Row) =>
     patch({
-      optionalfeatureProgression: declarations.map((row, at) =>
-        at === index ? { ...row, ...value } : row,
-      ),
+      [field]: declarations.map((row, at) => (at === index ? { ...row, ...value } : row)),
     })
   return (
-    <FieldGroup label={feat ? 'Class option grant' : 'Class option progression'}>
+    <FieldGroup
+      label={
+        categories ? 'Feat progression' : feat ? 'Class option grant' : 'Class option progression'
+      }
+    >
       {declarations.map((declaration, index) => {
         const schedule = Array.isArray(declaration.progression)
           ? Object.fromEntries(
@@ -480,7 +492,7 @@ export function OptionProgressionFields({ row, patch, feat = false }: Props & { 
               typeof count === 'number' &&
               (feat ? level === '*' : /^(?:[1-9]|1\d|20)$/.test(level)),
           )
-        const featureTypes = readStringList(declaration.featureType)
+        const codes = readStringList(declaration[categories ? 'category' : 'featureType'])
         return (
           <div key={identity.keys[index]} className="space-y-3 border-b pb-3">
             <TextField
@@ -489,12 +501,18 @@ export function OptionProgressionFields({ row, patch, feat = false }: Props & { 
               onChange={(name) => change(index, { name })}
             />
             <TextField
-              label={feat ? 'Option type code' : 'Option type codes (comma separated)'}
-              value={featureTypes?.join(', ') ?? ''}
-              disabled={featureTypes === undefined}
+              label={
+                categories
+                  ? 'Feat category codes (comma separated)'
+                  : feat
+                    ? 'Option type code'
+                    : 'Option type codes (comma separated)'
+              }
+              value={codes?.join(', ') ?? ''}
+              disabled={codes === undefined}
               onChange={(value) =>
                 change(index, {
-                  featureType: value
+                  [categories ? 'category' : 'featureType']: value
                     .split(',')
                     .map((value) => value.trim())
                     .filter(Boolean),
@@ -515,7 +533,7 @@ export function OptionProgressionFields({ row, patch, feat = false }: Props & { 
             ) : (
               <>
                 <p className="text-sm text-muted-foreground">
-                  Enter the total options available at each class level. The count carries forward.
+                  Enter the total choices available at each class level. The count carries forward.
                 </p>
                 {Object.entries(schedule).map(([level, count]) => (
                   <div key={level} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
@@ -579,7 +597,7 @@ export function OptionProgressionFields({ row, patch, feat = false }: Props & { 
               onClick={() => {
                 identity.remove(index)
                 const next = declarations.filter((_, at) => at !== index)
-                patch({ optionalfeatureProgression: next.length ? next : undefined })
+                patch({ [field]: next.length ? next : undefined })
               }}
             >
               Remove progression {index + 1}
@@ -594,18 +612,18 @@ export function OptionProgressionFields({ row, patch, feat = false }: Props & { 
           variant="outline"
           onClick={() =>
             patch({
-              optionalfeatureProgression: [
+              [field]: [
                 ...declarations,
                 {
-                  name: 'Class options',
-                  featureType: [],
+                  name: categories ? 'Feats' : 'Class options',
+                  [categories ? 'category' : 'featureType']: categories ? ['G'] : [],
                   progression: feat ? { '*': 1 } : { '1': 1 },
                 },
               ],
             })
           }
         >
-          Add {feat ? 'class option grant' : 'option progression'}
+          Add {categories ? 'feat progression' : feat ? 'class option grant' : 'option progression'}
         </Button>
       )}
     </FieldGroup>

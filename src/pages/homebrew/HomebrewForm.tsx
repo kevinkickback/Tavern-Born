@@ -51,6 +51,7 @@ const fields: Record<string, string[]> = {
   Prerequisites: ['prerequisite'],
   'Class option grant': ['optionalfeatureProgression'],
   'Class option progression': ['optionalfeatureProgression'],
+  'Feat progression': ['featProgression'],
   'Add armor training': ['armorProficiencies'],
   'Add weapon category': ['weaponProficiencies'],
   'Proficiency grants': [

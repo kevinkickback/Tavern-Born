@@ -108,6 +108,47 @@ test('preserves independently authored neighboring choices and ASI levels', () =
   const rules = normalizeClassRules(owner, [styleRef, asiRef, ref])
   expect(rules.asiLevels).toEqual([4, 19])
   expect(rules.choices.map((choice) => choice.label)).toEqual(['Fighting Style'])
+  const native = {
+    ...tagged,
+    entries: [tagged.entries[0].replace('{@5etools feat|feats.html}', 'feat')],
+  }
+  expect(isEpicBoonAdvancement(native)).toBe(true)
+  expect(
+    isEpicBoonAdvancement({
+      ...native,
+      entries: [native.entries[0].replace('or another', 'and another')],
+    }),
+  ).toBe(false)
+  const declared = {
+    ...owner,
+    featProgression: [{ name: 'Epic Boon', category: ['EB'], progression: { '19': 1 } }],
+  }
+  for (const feature of [
+    native,
+    undefined,
+    { ...native, sourceIdentityConflict: true as const },
+    { ...native, entries: ['You gain two feats.'] },
+  ]) {
+    const refs = [{ ...ref, feature }]
+    expect(normalizeClassRules(declared, refs).choices).toEqual([])
+    expect(normalizeClassRules({ ...declared, installedHomebrew: true }, refs).choices).toEqual([])
+  }
+  const conflict = {
+    ...declared,
+    featProgression: [{ ...declared.featProgression[0]!, progression: { '19': 2 } }],
+  }
+  expect(normalizeClassRules(conflict, [ref]).choiceDiagnostics).toContainEqual(
+    expect.objectContaining({ featureName: 'Epic Boon' }),
+  )
+  expect(normalizeClassRules(conflict, [ref]).choices).toEqual([])
+  const renamed = {
+    ...declared,
+    featProgression: [{ ...declared.featProgression[0]!, name: 'Extra Boon', category: [' eb '] }],
+  }
+  expect(normalizeClassRules(renamed, [ref]).choices).toEqual([])
+  expect(normalizeClassRules(renamed, [ref]).choiceDiagnostics).toContainEqual(
+    expect.objectContaining({ featureName: 'Extra Boon' }),
+  )
 })
 
 test.each([

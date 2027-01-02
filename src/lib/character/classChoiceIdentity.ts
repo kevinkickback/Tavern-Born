@@ -16,6 +16,15 @@ import type {
 } from '@/types/character'
 import type { NormalizedCharacterChoice, NormalizedChoiceOptionReference } from '@/types/classRules'
 
+export function isDirectOptionalFeatureChoice(choice: NormalizedCharacterChoice): boolean {
+  return (
+    choice.owner.type === 'class' &&
+    choice.kind === 'optional-feature' &&
+    choice.source.kind === 'class-feature-options' &&
+    choice.source.field.endsWith(':entries')
+  )
+}
+
 /** Legacy filter producers use either prefix for subclass UIDs; owner.type defines the schema. */
 export function getClassChoiceDeclaration(
   choice: NormalizedCharacterChoice,

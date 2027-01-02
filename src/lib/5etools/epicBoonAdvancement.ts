@@ -17,6 +17,8 @@ export function isEpicBoonTarget(target: string): boolean {
 
 const configuredAward =
   'You gain an {@filter Epic Boon feat|feats|category=EB} or another {@5etools feat|feats.html} of your choice for which you qualify. '
+const nativeAward =
+  'You gain an {@filter Epic Boon feat|feats|category=EB} or another feat of your choice for which you qualify. '
 const bundledAward =
   'You gain an Epic Boon feat (see "Feats") or another feat of your choice for which you qualify. '
 const plainAward =
@@ -60,7 +62,7 @@ export function isEpicBoonAdvancement(feature: ClassFeature): boolean {
     return false
 
   const text = entries[0].trim()
-  return [configuredAward, bundledAward, plainAward].some(
+  return [configuredAward, nativeAward, bundledAward, plainAward].some(
     (award) => text.startsWith(award) && recommendation.test(text.slice(award.length)),
   )
 }

@@ -87,6 +87,7 @@ import {
   applyRaceAsiDistributionCommand,
   applyRaceSelectionCommand,
 } from '@/lib/character/commands/raceCommands'
+import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
 import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
@@ -4613,12 +4614,35 @@ it('imports native class training and fixed package alternatives through initial
     classSource: source,
     level: index + 1,
     page: index === 0 ? 0 : 'Appendix',
-    entries: [{ type: 'entries', name: 'Harbor rules', entries: ['You watch over the harbor.'] }],
+    entries: [
+      { type: 'entries', name: 'Harbor rules', entries: ['You watch over the harbor.'] },
+      ...(index === 0
+        ? [
+            {
+              type: 'options',
+              count: 1,
+              entries: [
+                { type: 'refOptionalfeature', optionalfeature: 'Archery' },
+                { type: 'refOptionalfeature', optionalfeature: `Harbor Practice|${source}` },
+              ],
+            },
+          ]
+        : []),
+    ],
   }))
   const input = {
     ...pack,
     class: [owner],
     classFeature: features,
+    optionalfeature: [
+      {
+        name: 'Harbor Practice',
+        source,
+        featureType: ['FS:F'],
+        prerequisite: [{ ability: [{ str: 10 }] }],
+        entries: ['You practice the harbor forms.'],
+      },
+    ],
     subclass: [
       {
         name: 'Lookout',
@@ -4739,6 +4763,154 @@ it('imports native class training and fixed package alternatives through initial
   expect(normalActor.proficiencies.skills).toEqual(primary.proficiencies.skills)
   expect(normalClass.classFeatureRefs?.[0].feature?.page).toBe(0)
   expect(normalClass.startingProficiencies?.skills).toEqual(owner.startingProficiencies.skills)
+  for (const currentClass of [cls, normalClass]) {
+    const data = {
+      ...preview.data,
+      classes: [currentClass],
+      sources:
+        currentClass === normalClass
+          ? preview.data.sources.map((book) => ({
+              ...book,
+              homebrewInternal: undefined,
+              group: 'supplement' as const,
+            }))
+          : preview.data.sources,
+    }
+    const catalogs = buildClassChoiceFeatureCatalogs(data)
+    const prerequisites = (actor = primary) => ({
+      effectiveAbilityScores: deriveEffectiveAbilityScores(actor).total,
+    })
+    const authority = (current = catalogs, actor = primary) => ({
+      classes: [currentClass],
+      catalogs: current,
+      prerequisites: prerequisites(actor),
+    })
+    const routes = (actor = primary, current = catalogs) =>
+      getEffectiveClassChoiceFeatureRoutes(actor, current, prerequisites(actor))
+
+    const choice = getCharacterClassChoices(
+      currentClass,
+      undefined,
+      createOptionalClassFeatureActivity(primary, catalogs),
+      catalogs,
+    ).find(({ label }) => label === 'Watch')!
+    expect(choice.options).toEqual([
+      { entityType: 'optionalFeature', name: 'Archery', source: 'PHB' },
+      { entityType: 'optionalFeature', name: 'Harbor Practice', source },
+    ])
+    const views = (actor = primary, current = catalogs, definition = choice) =>
+      resolveClassChoiceOptions(definition, createClassChoiceCatalogs(current), [], 1, actor)
+    expect(
+      views().find(({ reference }) => reference.name === 'Harbor Practice')?.availability,
+    ).toBe('eligible')
+    const picked = characterPersistenceSchema.parse(
+      JSON.parse(
+        JSON.stringify(
+          applyCharacterCommandResult(
+            primary,
+            applyClassChoiceSelectionWithGrantsCommand(
+              primary,
+              primary.provenance,
+              choice,
+              [choice.options[1]],
+              authority(),
+            ),
+          ),
+        ),
+      ),
+    )
+    expect(
+      picked.classChoiceSelections?.find(({ choiceId }) => choiceId === choice.id)?.selected,
+    ).toMatchObject([{ entityType: 'optionalFeature', name: 'Harbor Practice', source }])
+    expect(routes(picked).contributions.map(({ name }) => name)).toContain('Harbor Practice')
+    if (currentClass === normalClass)
+      for (const current of [
+        { ...catalogs, classes: [] },
+        { ...catalogs, classes: [currentClass, currentClass] },
+        { ...catalogs, classFeatureCandidates: new Map() },
+        { ...catalogs, optionalFeatureCandidates: new Map() },
+        buildClassChoiceFeatureCatalogs({
+          ...data,
+          optionalfeatures: [
+            ...data.optionalfeatures,
+            data.optionalfeatures.find((row) => asObject(row).name === 'Harbor Practice')!,
+          ],
+        }),
+        buildClassChoiceFeatureCatalogs({
+          ...data,
+          optionalfeatures: data.optionalfeatures.map((row) =>
+            asObject(row).name === 'Harbor Practice'
+              ? { ...asObject(row), source: 'WrongPrinting' }
+              : row,
+          ),
+        }),
+      ]) {
+        expect(
+          views(primary, current).find(({ reference }) => reference.name === 'Harbor Practice')
+            ?.availability,
+        ).toBe('retained')
+        expect(routes(picked, current).contributions.map(({ name }) => name)).not.toContain(
+          'Harbor Practice',
+        )
+        expect(() =>
+          applyClassChoiceSelectionWithGrantsCommand(
+            primary,
+            primary.provenance,
+            choice,
+            [choice.options[1]],
+            authority(current),
+          ),
+        ).toThrow()
+      }
+    expect(
+      views(primary, catalogs, { ...choice, maximumSelections: 2 }).every(
+        ({ availability }) => availability === 'retained',
+      ),
+    ).toBe(true)
+    const disabled = { ...picked, allowedSources: ['XPHB'] }
+    if (currentClass === normalClass) {
+      for (const forged of [
+        { ...choice, optionFilter: { entityType: 'optionalFeature' as const } },
+        {
+          ...choice,
+          optionFilter: { entityType: 'optionalFeature' as const },
+          source: { ...choice.source, kind: 'optional-feature-progression' as const },
+        },
+      ])
+        expect(() =>
+          applyClassChoiceSelectionWithGrantsCommand(
+            primary,
+            primary.provenance,
+            forged,
+            [{ entityType: 'optionalFeature', name: 'Undeclared', source }],
+            authority(),
+          ),
+        ).toThrow()
+      const ineligible = { ...primary, abilityScores: { ...primary.abilityScores, strength: 8 } }
+      expect(() =>
+        applyClassChoiceSelectionWithGrantsCommand(
+          ineligible,
+          ineligible.provenance,
+          choice,
+          [choice.options[1]],
+          authority(catalogs, ineligible),
+        ),
+      ).toThrow()
+      expect(
+        routes({ ...picked, abilityScores: ineligible.abilityScores }).contributions.map(
+          ({ name }) => name,
+        ),
+      ).not.toContain('Harbor Practice')
+    }
+    expect(views(disabled).every(({ availability }) => availability === 'retained')).toBe(true)
+    expect(routes(disabled).contributions.map(({ name }) => name)).not.toContain('Harbor Practice')
+    expect(routes(picked).contributions.map(({ name }) => name)).toContain('Harbor Practice')
+    const cleared = applyCharacterCommandResult(
+      picked,
+      applyClassChoiceSelectionWithGrantsCommand(picked, picked.provenance, choice, []),
+    )
+    expect(routes(cleared).contributions.map(({ name }) => name)).not.toContain('Harbor Practice')
+  }
   const skillChoice = primary.provenance.choices.find(({ domain }) => domain === 'skills')!
   const skillCatalogs = buildClassChoiceFeatureCatalogs(preview.data)
   expect(isCurrentClassProficiencyChoice(primary, skillChoice, skillCatalogs)).toBe(true)

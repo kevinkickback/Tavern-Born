@@ -44,6 +44,7 @@ import {
   getClassChoiceFeatureId,
   getClassChoiceGrantedFeature,
   getClassChoiceOptionKey,
+  isDirectOptionalFeatureChoice,
 } from './classChoiceIdentity'
 import {
   createClassChoiceCatalogs,
@@ -319,6 +320,7 @@ function buildCurrentClassChoiceSelections(
           choiceId: selection.choiceId,
           name: option.name,
           guarded:
+            isDirectOptionalFeatureChoice(choice) ||
             !!getOptionalClassPoolSection(choice) ||
             !!catalogs?.sourceCatalog?.some(
               (book) =>

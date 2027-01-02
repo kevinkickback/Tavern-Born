@@ -30,9 +30,9 @@ const WINDOWS_BRIDGE_BUDGETS = Object.freeze({
 
 const TAURI_BUNDLE_BUDGETS = Object.freeze({
   ...BUNDLE_BUDGETS,
-  // Native training, equipment and class envelopes measured 8855.412 KiB on Node 24.
-  // Includes lossless authoring controls and shared consumers; other limits stay unchanged.
-  rendererCode: 8892 * KIB,
+  // Native class acquisition and current authoring measured 8907.827 KiB on Node 24.
+  // Includes the existing six-level class prose contract; other limits stay unchanged.
+  rendererCode: 8908 * KIB,
   largestLazyScript: 900 * KIB,
 })
 

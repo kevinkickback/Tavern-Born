@@ -491,7 +491,12 @@ export function SubclassEditorFields({
           }}
         />
       </div>
-      {!locked && <OptionProgressionFields row={row} patch={patch} />}
+      {!locked && (
+        <>
+          <OptionProgressionFields row={row} patch={patch} />
+          <OptionProgressionFields row={row} patch={patch} field="featProgression" />
+        </>
+      )}
       <FieldGroup label="Subclass features">
         {!locked && (
           <p className="text-sm text-muted-foreground">

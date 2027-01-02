@@ -236,7 +236,7 @@ configuredTest('Proficiencies edits only the skill side of the Cavalier choice',
     removeSavedSkillProficiencyCommand(alternate, alternate.provenance, 'dwarvish', remove.id)
       .characterPatch,
   ).toEqual({})
-  const absent = { ...authority, catalogs: { ...catalogs, classes: [] } }
+  const absent = { ...authority, classes: [], catalogs: { ...catalogs, classes: [] } }
   const dormant = getSkillProficiencyChoices(selected, absent)
   expect(dormant.rows).toContainEqual(
     expect.objectContaining({ itemName: 'Persuasion — retained, inactive' }),

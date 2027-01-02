@@ -36,7 +36,7 @@ const RETIRED_RESTORE_KEYS = ['tb:game-data-previous-cache', 'tb:game-data-previ
 
 export { GAME_DATA_SETTINGS_KEY }
 export const GAME_DATA_STORE_VERSION = 1
-export const GAME_DATA_CACHE_SCHEMA_VERSION = 111
+export const GAME_DATA_CACHE_SCHEMA_VERSION = 112
 let abortableCacheStore: ReturnType<typeof createStore> | undefined
 
 export interface GameDataCacheEntry {

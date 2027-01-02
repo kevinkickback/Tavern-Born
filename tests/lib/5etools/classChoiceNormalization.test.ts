@@ -7,6 +7,7 @@ import {
   normalizeClassChoices,
   normalizeSubclassRules,
 } from '@/lib/5etools/classChoiceNormalization'
+import { getFeatProgressionIssue } from '@/lib/5etools/classFeatProgression'
 import { parseClasses } from '@/lib/5etools/parsers'
 import { getClassChoiceDeclaration } from '@/lib/character/classChoiceIdentity'
 import type { Class5e, ClassFeatureReference, SubclassFeatureReference } from '@/types/5etools'
@@ -390,35 +391,65 @@ describe('class choice normalization', () => {
       'invalid-count',
       'unresolved-options',
     ])
+    for (const block of [
+      {
+        count: 1,
+        entries: [{ type: 'refOptionalfeature', optionalfeature: 'One' }, 'unsupported'],
+      },
+      { count: 1.5, entries: [{ type: 'refOptionalfeature', optionalfeature: 'One' }] },
+      { count: 1, entries: [{ type: 'refOptionalfeature', optionalfeature: 'One|PHB|wrong' }] },
+      {
+        count: 1,
+        entries: [
+          { type: 'refOptionalfeature', optionalfeature: 'One' },
+          { type: 'refOptionalfeature', optionalfeature: 'One|PHB' },
+        ],
+      },
+      { count: 2, entries: [{ type: 'refOptionalfeature', optionalfeature: 'One' }] },
+    ]) {
+      const rejected = normalizeClassChoices(
+        { name: 'Test Class', source: 'HB' },
+        [featureRef('Invalid Choice', 2, [{ type: 'options', ...block }], 'HB')],
+        { declarationsOnly: true },
+      )
+      expect(rejected.choices).toEqual([])
+      expect(rejected.diagnostics).toHaveLength(1)
+    }
   })
 
   test('normalizes typed entity references in direct option blocks', () => {
-    const result = normalizeClassChoices({ name: 'Test Class', source: 'TST' }, [
-      featureRef(
-        'Optional Paths',
-        2,
+    for (const mode of [undefined, { declarationsOnly: true } as const]) {
+      const result = normalizeClassChoices(
+        { name: 'Test Class', source: 'TST' },
         [
-          {
-            type: 'options',
-            count: 1,
-            entries: [
-              { type: 'refOptionalfeature', optionalfeature: 'First Path|ALT' },
-              { type: 'refOptionalfeature', optionalfeature: 'Second Path|TST' },
+          featureRef(
+            'Optional Paths',
+            2,
+            [
+              {
+                type: 'options',
+                count: 1,
+                entries: [
+                  { type: 'refOptionalfeature', optionalfeature: 'First Path' },
+                  { type: 'refOptionalfeature', optionalfeature: 'Second Path|TST' },
+                ],
+              },
             ],
-          },
+            'TST',
+          ),
         ],
-        'TST',
-      ),
-    ])
+        mode,
+      )
 
-    expect(result.diagnostics).toEqual([])
-    expect(result.choices[0]).toMatchObject({
-      kind: 'optional-feature',
-      options: [
-        { entityType: 'optionalFeature', name: 'First Path', source: 'ALT' },
-        { entityType: 'optionalFeature', name: 'Second Path', source: 'TST' },
-      ],
-    })
+      expect(result.diagnostics).toEqual([])
+      expect(result.choices[0]).toMatchObject({
+        kind: 'optional-feature',
+        options: [
+          { entityType: 'optionalFeature', name: 'First Path', source: 'PHB' },
+          { entityType: 'optionalFeature', name: 'Second Path', source: 'TST' },
+        ],
+      })
+    }
   })
 
   test('uses an optional-feature progression as the single choice-count owner', () => {
@@ -431,6 +462,18 @@ describe('class choice normalization', () => {
         ],
       },
       [
+        featureRef(
+          'Independent Gift',
+          2,
+          [
+            {
+              type: 'options',
+              count: 1,
+              entries: [{ type: 'refOptionalfeature', optionalfeature: 'Gift|TST' }],
+            },
+          ],
+          'TST',
+        ),
         featureRef(
           'Mystic Technique Options',
           2,
@@ -449,14 +492,44 @@ describe('class choice normalization', () => {
     )
 
     expect(result.diagnostics).toEqual([])
-    expect(result.choices).toHaveLength(1)
-    expect(result.choices[0]).toMatchObject({
+    expect(result.choices).toHaveLength(2)
+    expect(result.choices.find(({ label }) => label === 'Independent Gift')).toMatchObject({
+      minimumSelections: 1,
+    })
+    const progression = result.choices.find(({ label }) => label === 'Mystic Techniques')!
+    expect(progression).toMatchObject({
       label: 'Mystic Techniques',
       kind: 'optional-feature',
       optionFilter: { entityType: 'optionalFeature', featureTypes: ['MT'] },
     })
-    expect(getRequiredChoiceSelectionCount(result.choices[0]!, 2)).toBe(2)
-    expect(getRequiredChoiceSelectionCount(result.choices[0]!, 8)).toBe(3)
+    expect(getRequiredChoiceSelectionCount(progression!, 2)).toBe(2)
+    expect(getRequiredChoiceSelectionCount(progression!, 8)).toBe(3)
+    const invalidBacked = normalizeClassChoices(
+      {
+        name: 'Test Class',
+        source: 'TST',
+        optionalfeatureProgression: [
+          { name: 'Mystic Techniques', featureType: ['MT'], progression: { '2': 2 } },
+        ],
+      },
+      [
+        featureRef(
+          'Mystic Technique Options',
+          2,
+          [
+            {
+              type: 'options',
+              count: 1.5,
+              entries: [{ type: 'refOptionalfeature', optionalfeature: 'First Technique|TST' }],
+            },
+          ],
+          'TST',
+        ),
+      ],
+      { declarationsOnly: true },
+    )
+    expect(invalidBacked.diagnostics.map(({ code }) => code)).toEqual(['invalid-count'])
+    expect(invalidBacked.choices.map(({ label }) => label)).toEqual(['Mystic Techniques'])
   })
 
   test('normalizes cumulative optional-feature progression and replacement rules', () => {
@@ -634,6 +707,71 @@ describe('class choice normalization', () => {
       level: 1,
       optionFilter: { entityType: 'feat', categories: ['FS'] },
     })
+    const declaration = {
+      name: 'Fighting Style',
+      category: ['FS', 'FS:T'],
+      progression: { '1': 1, '4': 2 },
+    }
+    const owner = { name: 'Test Class', source: 'TST', featProgression: [declaration] }
+    const refs = [
+      featureRef(
+        'Fighting Style',
+        1,
+        ['You gain a {@filter Fighting Style feat|feats|category=FS} of your choice.'],
+        'TST',
+      ),
+      featureRef(
+        'Second Style',
+        6,
+        ['Choose one {@filter Fighting Style feat|feats|category=FS} of your choice.'],
+        'TST',
+      ),
+    ]
+    const native = normalizeClassChoices(owner, refs)
+    expect(native.diagnostics).toEqual([])
+    expect(native.choices.map(({ label }) => label)).toEqual(['Fighting Style', 'Second Style'])
+    expect(native.choices[0]).toMatchObject({
+      optionFilter: { entityType: 'feat', categories: ['FS', 'FS:T'] },
+      source: { field: 'featProgression[0]' },
+    })
+    expect(getRequiredChoiceSelectionCount(native.choices[0]!, 3)).toBe(1)
+    expect(getRequiredChoiceSelectionCount(native.choices[0]!, 4)).toBe(2)
+    expect(normalizeClassChoices(owner, refs, { declarationsOnly: true }).choices).toEqual([
+      native.choices[0],
+    ])
+    const subclass = normalizeSubclassRules(
+      owner,
+      { name: 'School', source: 'TST', featProgression: [declaration] },
+      [],
+    )
+    expect(subclass.choices[0]).toMatchObject({
+      owner: { type: 'subclass', subclassName: 'School' },
+      selectionCountByLevel: native.choices[0]!.selectionCountByLevel,
+    })
+    for (const progression of [
+      { '*': 1 },
+      { '0': 1 },
+      { '21': 1 },
+      { '1': 1.5 },
+      { '1': 33 },
+      { '1': 2, '4': 1 },
+      { '1': 0 },
+      [1],
+    ] as Array<number[] | Record<string, number>>) {
+      const invalid = { ...owner, featProgression: [{ ...declaration, progression }] }
+      expect(getFeatProgressionIssue(invalid)).toBeDefined()
+      expect(normalizeClassChoices(invalid, refs).choices.map(({ label }) => label)).not.toContain(
+        'Fighting Style',
+      )
+    }
+    expect(
+      getFeatProgressionIssue({
+        ...owner,
+        optionalfeatureProgression: [
+          { name: 'Fighting Style!', featureType: ['T'], progression: { '1': 1 } },
+        ],
+      }),
+    ).toBeDefined()
   })
 
   test('normalizes a source-filtered plural choice count without a class table', () => {
